@@ -5,7 +5,7 @@ from ..stack_resolution_authority_model import INTRINSIC_COUNTER_PROHIBITION_TEM
 from ..rules.capabilities import CapabilityRegistry
 from .counter_templates import is_intrinsically_uncounterable_spell
 from .dependency_gate import explicit_capability_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 def intrinsic_counter_prohibition_node(

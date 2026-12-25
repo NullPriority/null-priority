@@ -15,7 +15,7 @@ from ..crime_model import crime_fact_dependencies
 from ..rules.conditional_free_cast_shapes import conditional_free_cast_capabilities
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
-from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .runtime_templates import static_runtime_template
 from .descriptor_template_common import descriptor_envelope
 

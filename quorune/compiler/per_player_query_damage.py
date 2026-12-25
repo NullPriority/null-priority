@@ -35,7 +35,7 @@ def entry_nonbasic_damage_node(*, node_id, line, material_line, span, capability
         ENTRY_NONBASIC_DAMAGE_DEPENDENCIES, entry_nonbasic_damage_effect, per_player_query_damage_node_capabilities,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     effects = (entry_nonbasic_damage_effect(),)
     mechanics = (PER_PLAYER_QUERY_DAMAGE_MECHANIC, "fixed-simultaneous-damage", "cr-120-damage",

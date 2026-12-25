@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from _quorune_rules_native import native_opponent_total_exile_only_body, native_opponent_total_free_cast_body
 from ..replacement.immutable import FrozenMap
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 SCOPE='opponents_total_mana_free_cast'
 EXILE_SCOPE = "opponents_total_mana_exile_only"
@@ -49,9 +50,7 @@ def runtime_dependencies(program):
     marked=any(effect.get('scope') in SCAN_SCOPES for effect in program.effects)
     if not marked and not {CAPABILITY, EXILE_CAPABILITY}.intersection(getattr(program, "capability_dependencies", ())):return ()
     required=node_capabilities(program.effects,program.target_schema,program.coverage)
-    if (not required or (program.event,program.active_zone)!=('resolve','stack')
-            or not program.ability_id.startswith('spell:') or program.handlers or program.cost_schema is not None
-            or program.event_condition is not None):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError('Opponent total-mana exile requires its complete original resolving spell')
     return required
 

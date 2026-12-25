@@ -3,7 +3,7 @@ from _quorune_rules_native import native_token_attack_exile_trigger
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.token_attack_play import DEPENDENCIES,TEMPLATE,condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def token_attack_play_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):

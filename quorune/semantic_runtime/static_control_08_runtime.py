@@ -17,6 +17,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .p2_bind_common import make_p2_effect_binder
 
 
 # === p2_b4_47_runtime ===
@@ -1256,13 +1257,4 @@ def execute_p2_b6_07_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_07_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_07_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_07_effect = make_p2_effect_binder(P2_B6_07_OPS, _bind_source_fields)

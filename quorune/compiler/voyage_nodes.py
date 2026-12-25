@@ -2,7 +2,7 @@
 
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _UPKEEP = re.compile(

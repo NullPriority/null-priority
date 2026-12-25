@@ -3,7 +3,7 @@ from _quorune_rules_native import native_tymna_postcombat
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.postcombat_damage_life_draw import DEPENDENCIES,TEMPLATE,condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 def node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
     if not native_tymna_postcombat(' '.join(material_line.split())):return None

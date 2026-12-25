@@ -4,7 +4,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_choices.land_surplus import DEPS, EFFECT
 from .dependency_gate import dependency_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def departure_search_node(*, node_id, line, material_line, span, card_name,

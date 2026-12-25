@@ -268,7 +268,7 @@ def casting_player_discard_node(*, node_id, line, material_line, span, capabilit
         CASTING_PLAYER_DISCARD_TEMPLATE, casting_player_discard_dependencies, casting_player_discard_effect,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     gate = explicit_capabilities_gate(casting_player_discard_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)

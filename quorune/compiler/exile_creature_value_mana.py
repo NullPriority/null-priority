@@ -6,7 +6,7 @@ from ..rules.exile_creature_value_mana import CAPABILITY,HANDLER,OUTPUT,RESTRICT
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def selected_exile_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals):

@@ -10,7 +10,7 @@ from ..rules.attachment_actions import (
 )
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_attachment_templates import created_token_attachment_effect
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from ..rules.capabilities import CapabilityRegistry
 
 

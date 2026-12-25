@@ -31,7 +31,6 @@ def enlist_scry_node(*, node_id, line, span, material_line, capability_registry,
     from ..rules.enlist_shapes import (
         ENLIST_OBSERVER_EVENT, ENLIST_SCRY_DEPENDENCIES, ENLIST_SCRY_TEMPLATE, enlist_source_condition,
     )
-    from .ir_model import append_residual
     from .scry_templates import FixedScryEffectTemplate
 
     count = native.native_enlist_scry_count(material_line)

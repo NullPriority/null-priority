@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import player_draw_mana_tax as rules
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def player_draw_mana_tax_node(

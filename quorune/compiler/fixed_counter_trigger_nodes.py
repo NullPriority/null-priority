@@ -31,7 +31,7 @@ from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 from . import trigger_result_templates
 from .trigger_result_templates import accepts_counter_binding_result
 from .fixed_public_event_trigger_bindings import source_damage_incarnation_condition, validate_public_trigger_metadata
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .trigger_runtime_coverage import fixed_typed_result_requires_current_ability
 from .spell_cast_predicates import (
     FixedSpellCastCharacteristicKind,

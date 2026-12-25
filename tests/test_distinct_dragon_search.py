@@ -1,14 +1,21 @@
 import scenario_protocol_fixture as scenario
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.library_search_model import DISTINCT_QUALIFIED_SEARCH_CAPABILITY, FixedCountedLibrarySearchTemplate
+from quorune.library_search_model import (
+    DISTINCT_DRAGON_EXCLUDED_NAME_FIELD,
+    DISTINCT_QUALIFIED_SEARCH_CAPABILITY,
+    FixedCountedLibrarySearchTemplate,
+)
+from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
+from quorune.selection.search_predicates import search_leaf_matches
 
 
 class DistinctDragonSearchTests(InheritedNativeFixture, unittest.TestCase):
@@ -93,3 +100,31 @@ class DistinctDragonSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.assertEqual(before, game.state.players["A"].stats.get("shuffle_count", 0))
         self.replay(game, load=True)
+
+
+class DistinctDragonSmartApostropheTests(unittest.TestCase):
+    def test_excluded_name_normalizes_right_single_quotation_mark(self):
+        query = ObjectQuerySpec(zones=("library",))
+        row = SimpleNamespace(zone="library", types=(), subtypes=(), mana_value=0.0)
+        record = SimpleNamespace(name="Nicol Bolas's Dragon")
+        cases = (
+            ("Nicol Bolas\u2019s Dragon", "Nicol Bolas's Dragon", False),
+            ("Nicol Bolas's Dragon", "Nicol Bolas\u2019s Dragon", False),
+            ("Nicol Bolas\u2019s Dragon", "Nicol Bolas\u2019s Dragon", False),
+            ("Shivan Dragon", "Nicol Bolas\u2019s Dragon", True),
+        )
+        for rules_name, excluded_name, expected in cases:
+            with (
+                self.subTest(rules_name=rules_name, excluded_name=excluded_name),
+                patch("quorune.selection.search_predicates.object_matches_query", return_value=True),
+                patch("quorune.carddb_characteristics.library_card_rules_names", return_value=(rules_name,)),
+            ):
+                self.assertIs(
+                    expected,
+                    search_leaf_matches(
+                        row,
+                        record,
+                        query,
+                        {DISTINCT_DRAGON_EXCLUDED_NAME_FIELD: excluded_name},
+                    ),
+                )

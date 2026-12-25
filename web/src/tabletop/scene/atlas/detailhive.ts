@@ -1,11 +1,7 @@
 import {Group} from "three";
 import {Sculpt, brass, enamel, gold, ink, shine, tau, type V} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-
-function ease(t:number){
-  const u=Math.max(0,Math.min(1,t));
-  return u*u*(3-2*u);
-}
+import {ease} from "./ease";
 
 /** A torn wax lip feeds a little apiarist's collecting dish. */
 export function enrich(set:LivingSet):void{

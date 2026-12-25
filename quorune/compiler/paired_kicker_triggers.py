@@ -5,7 +5,7 @@ from ..rules.paired_kicker_triggers import TEMPLATE, paired_kicker_trigger_condi
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
 from .exile_templates import targeted_exile_effect_template
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .return_to_hand_templates import targeted_return_to_hand_effect_template
 
 

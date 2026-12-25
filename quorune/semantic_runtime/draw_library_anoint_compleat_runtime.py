@@ -224,20 +224,15 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     )
 
 
-def legal_controlled_battlefield_creatures(
-    host_or_query: Any,
-    controller: str,
-) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-        and str(getattr(card, "controller", "") or "") == controller
-    ]
-    return tuple(sorted(set(refs)))
+from .semantic_runtime_helpers_04 import (
+    shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
+)
+
+
+def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
+    return _shared_legal_controlled_bf_creatures(
+        host_or_query, controller, is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 # ---------------------------------------------------------------------------

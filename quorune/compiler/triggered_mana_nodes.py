@@ -21,7 +21,7 @@ from ..triggered_mana_model import (
     TriggeredManaChoice,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _SUBJECT = r"permanent|land|creature|plains|island|swamp|mountain|forest"

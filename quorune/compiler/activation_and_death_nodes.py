@@ -1,14 +1,12 @@
 """Closed source triggers for a committed activation or the source's own death."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.creature_ability_activation import (
     ARTIFACT_ABILITY_ACTIVATED, ARTIFACT_DAMAGE_REQUIREMENTS, artifact_activation_condition, artifact_activation_damage,
 )
 from ..rules.manifest_shapes import DEATH_MANIFEST_REQUIREMENTS, death_manifest_effect
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 def activation_or_death_node(*, node_id, line, material_line, span, source_name, capability_registry,
@@ -31,14 +29,11 @@ def activation_or_death_node(*, node_id, line, material_line, span, source_name,
         template, mechanics = "self-death-manifest-counter-total-v1", ("manifest", "cr-701-manifest")
     else:
         return None
-    gate = explicit_capabilities_gate(needs, capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-                               reason="Source trigger requires its public occurrence and complete result",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, event=event,
-        active_zone="battlefield", event_condition=condition, effects=(effect,), lowerable=True,
-        exact=not blocked, template_id=template, residual_ids=blocked,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=("cr-603-handling-triggered-abilities", *mechanics),
-        **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=needs,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=event,
+        reason="Source trigger requires its public occurrence and complete result",
+        template_id=template, effects=(effect,), event_condition=condition,
+        mechanics=("cr-603-handling-triggered-abilities", *mechanics),
     )

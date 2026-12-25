@@ -594,19 +594,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
 
 
-def _card_type_parts_lower(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(sp.lower() for sp in supertypes),
-    )
+from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+
+
+def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:

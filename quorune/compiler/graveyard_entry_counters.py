@@ -4,7 +4,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.graveyard_entry_counters import DEPENDENCIES,TEMPLATE,condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def graveyard_entry_counter_node(*,node_id,line,material_line,span,card_name,capability_registry,capability_profile,residuals):

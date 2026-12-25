@@ -131,16 +131,11 @@ P2_B2_10_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
+from .semantic_runtime_helpers_04 import shared_require_resolving_item as _shared_require_resolving_item
+
+
 def _assert_resolving_stack_item(sink: Any, actor: str, stack_ref: str, label: str) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+    return _shared_require_resolving_item(sink, stack_ref, actor, label)
 
 
 def _card_has_type(sink: Any, card: Any, card_type: str) -> bool:

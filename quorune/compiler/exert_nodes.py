@@ -15,7 +15,7 @@ from .damage_templates import source_pronoun_damage_effect_template
 from .static_runtime_nodes import runtime_handler_node
 from .dependency_gate import explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation, source_declaration_sequence
 
 

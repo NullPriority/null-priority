@@ -22,7 +22,7 @@ from ..rules.p2_sa_77 import (
     CAMP_MANA_TRIGGER_DEPS,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .p2_face_registry import P2FaceHandler
 from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 

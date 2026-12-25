@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..native_rules import native
 from ..rules.counter_power_tax import TEMPLATE, counter_power_tax_dependencies, counter_power_tax_effects, counter_power_tax_schema
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 def compile_counter_power_tax_face(*, record, face_id, face_name, oracle_text, material_rows,

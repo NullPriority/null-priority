@@ -12,6 +12,7 @@ from .reanimation_followup import (
     _validate_subject, battlefield_entry_followup_capabilities, commit_battlefield_entry_followup,
     current_linked_subject,
 )
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 FIELD = "combat_departure_v1"
 DUE = "due_combat_departure_v1"
@@ -97,9 +98,7 @@ def dependencies(program):
     if not any(FIELD in e or DUE in e for e in nested_effects((program.effects, program.handlers))):
         return ()
     required = node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=())
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("Combat departure requires the entire targeted spell")
     return required
 

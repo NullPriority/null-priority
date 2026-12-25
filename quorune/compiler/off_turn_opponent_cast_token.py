@@ -7,7 +7,7 @@ from ..rules.spell_cast_events import (
     off_turn_opponent_token_condition, off_turn_opponent_token_effect,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def off_turn_opponent_token_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):

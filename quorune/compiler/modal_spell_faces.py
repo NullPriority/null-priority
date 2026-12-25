@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..characteristic_evaluation import type_parts
 from .dependency_gate import dependency_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .modal_token_branches import ModalTokenBranchCompiler
 
 

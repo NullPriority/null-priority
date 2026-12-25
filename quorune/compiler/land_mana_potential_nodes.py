@@ -8,7 +8,7 @@ from ..land_mana_potential import (
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def land_potential_mana_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):

@@ -13,6 +13,7 @@ from .exile_piles import (
     partition_exile_piles,
     tag_exile_pile_batch,
 )
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "library.exile_two_face_down_piles_opponent_choice"
@@ -42,10 +43,8 @@ def effect_spec(*, pile_size: int = 3, life_loss: int = 3) -> dict[str, object]:
 
 def is_closed_opponent_exile_piles_program(program) -> bool:
     if (len(program.effects) != 1 or program.effects[0].get("op") != OPERATION
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.target_schema is not None or program.event_condition is not None
-            or program.cost_schema is not None or MECHANIC not in program.coverage
+            or not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None or MECHANIC not in program.coverage
             or not set(DEPENDENCIES).issubset(program.capability_dependencies)):
         return False
     effect = program.effects[0]

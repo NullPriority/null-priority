@@ -329,25 +329,17 @@ def legal_creatures_for_reincarnation(host_or_query: Any) -> tuple[str, ...]:
     )
 
 
-def legal_graveyard_creatures_for_owner(
-    host_or_query: Any,
-    owner_seat: str,
-) -> tuple[str, ...]:
+from .semantic_runtime_helpers_04 import (
+    shared_legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner,
+)
+
+
+def legal_graveyard_creatures_for_owner(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:
     """Return refs of all creature cards in ``owner_seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _in_graveyard(card):
-            continue
-        if _card_owner(card) != owner_seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return _shared_legal_gy_creatures_for_owner(
+        host_or_query, owner_seat,
+        in_graveyard_fn=_in_graveyard, card_owner_fn=_card_owner, is_creature_card_fn=_is_creature_card,
+    )
 
 
 def check_reincarnation_death_triggers(

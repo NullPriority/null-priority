@@ -1,13 +1,9 @@
 import {Group, InstancedMesh, Mesh, Object3D} from "three";
 import {Sculpt, brass, enamel, gold, shine, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
+import {ease} from "./ease";
 
 const {sin,cos,sqrt,PI}=Math;
-function ease(t:number){
-  const u=Math.min(1,Math.max(0,t));
-  return u*u*(3-2*u);
-}
-
 export function enrich(set:LivingSet):void {
   // The sandstone spine bows east here, leaving a pocket in its lee.
   const hollow=new Group();

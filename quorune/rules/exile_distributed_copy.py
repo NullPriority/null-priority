@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.intents import ExilePermanentIntent
 from ..semantic_runtime.token_creation_intent import DistributedTokenCreationIntent
 from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 MARKER = 'exile_distributed_copy_version'
 COPY_OPERATION = 'create_distributed_exile_copies'
@@ -43,9 +44,7 @@ def runtime_dependencies(program):
     if not marked and MECHANIC not in program.coverage and CAPABILITY not in getattr(program, 'capability_dependencies', ()):
         return ()
     owned = node_capabilities(program.effects, program.target_schema, program.coverage)
-    if (not owned or (program.event, program.active_zone) != ('resolve', 'stack')
-            or not program.ability_id.startswith('spell:') or program.event_condition is not None
-            or program.cost_schema is not None or program.handlers):
+    if not owned or not is_unconditional_direct_spell_program(program):
         raise ValueError('Distributed exile copies require their original resolving targeted spell')
     return owned
 

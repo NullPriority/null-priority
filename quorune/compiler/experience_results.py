@@ -9,7 +9,7 @@ from ..rules.experience_results import (
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def experience_static_modifier(text, *, source_name):

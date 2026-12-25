@@ -4,7 +4,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
 from ..rules.karazikar_attacks import FIRST_DEPS,SECOND_DEPS,FIRST_TEMPLATE,SECOND_TEMPLATE,first_condition,second_condition,first_effects,second_effects,first_target
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 def node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
     kind=native_karazikar_attack_clause(' '.join(material_line.split()))

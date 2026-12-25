@@ -20,6 +20,7 @@ from dataclasses import dataclass
 import re
 from typing import Any
 from .p2_common import state_replay_hash
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FAMILY_ID = "p2-b38"
@@ -120,9 +121,8 @@ def combat_ending_dependencies(program):
             and not any(_offers_combat_ending(row) for row in program.effects)):
         return ()
     required = combat_ending_node_capabilities(program.effects, program.target_schema, program.coverage)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers or program.cost_schema is not None
-            or program.trigger_limit is not None or program.event_condition is not None
+    if (not required or not is_unconditional_direct_spell_program(program)
+            or program.trigger_limit is not None
             or program.provenance.get("template_id") != COMBAT_ENDING_TEMPLATE):
         raise ValueError("Ending combat requires the original controlled creature untap and optional instruction")
     return required

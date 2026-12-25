@@ -27,7 +27,7 @@ def ripple_keyword_node(*,node_id,line,material_line,span,capability_registry,
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.ripple import ripple_instruction,ripple_event_condition,RIPPLE_TRIGGER_CAPABILITIES
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode,append_residual
+    from .ir_model import OracleNode
     spec=ripple_spec_from_line(material_line)
     if mechanics!=('ripple',) or spec is None or ripple_spec_from_line(line)!=spec:return None
     gate=explicit_capabilities_gate(RIPPLE_TRIGGER_CAPABILITIES,

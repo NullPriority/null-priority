@@ -180,30 +180,16 @@ def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> 
     return True
 
 
+from .semantic_runtime_helpers_04 import shared_legal_opponent_seats as _shared_legal_opponent_seats
+
+
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return in-game, targetable opponent seats in turn order."""
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or ()) if str(s))
-    if not raw_order:
-        players = getattr(state, "players", None) or {}
-        raw_order = tuple(str(s) for s in players.keys() if str(s))
-    if controller and controller in raw_order:
-        idx = raw_order.index(controller)
-        ordered = raw_order[idx:] + raw_order[:idx]
-    else:
-        ordered = raw_order
-    out: list[str] = []
-    for seat in ordered:
-        if seat == controller:
-            continue
-        if not _player_in_game(host_or_query, seat):
-            continue
-        if not _player_is_targetable_by(host_or_query, controller, seat):
-            continue
-        out.append(seat)
-    return tuple(out)
+    return _shared_legal_opponent_seats(
+        host_or_query, controller,
+        player_in_game_fn=_player_in_game,
+        player_is_targetable_by_fn=_player_is_targetable_by,
+    )
 
 
 def is_legal_target_opponent(
@@ -253,19 +239,13 @@ def nonland_hand_refs_for(host_or_query: Any, seat: str) -> tuple[str, ...]:
     return tuple(refs)
 
 
+from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+
+
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "graveyard"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    gy_list = getattr(pstate, "graveyard", None) if pstate is not None else None
-    if isinstance(gy_list, list) and oid and oid not in gy_list:
-        gy_list.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
+    _shared_move_card_to_graveyard(
+        state, card, remove_from_all_zones_fn=_remove_from_all_zones, card_owner_fn=_card_owner,
+    )
 
 
 def _combat_attacker_ids(state: Any) -> set[str]:

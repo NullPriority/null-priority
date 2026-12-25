@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..rules.capabilities import CapabilityRegistry
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 FADING_UPKEEP_CAPABILITY = "counter.lifecycle.fading"

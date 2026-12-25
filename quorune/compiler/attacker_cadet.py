@@ -3,7 +3,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.attacker_cadet import (ATTACK_DEPENDENCIES,ATTACK_TEMPLATE,attack_effect,condition,
                                     native_attacker_each_opponent_damage)
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def attacker_damage_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):

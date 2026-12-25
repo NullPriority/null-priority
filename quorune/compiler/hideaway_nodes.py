@@ -10,7 +10,7 @@ from ..hideaway_model import (
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_numbers import fixed_number
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _PRINTED_HIDEAWAY = re.compile(

@@ -7,7 +7,7 @@ from ..native_rules import native
 from ..rules import sacrifice_lesser_return as rules
 from ..rules.trigger_limits import OPTIONAL_RESULT_LIMIT_KIND, TriggerLimitSpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def sacrifice_lesser_return_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):

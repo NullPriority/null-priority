@@ -4,7 +4,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import cast_random_damage
 from ..rules.source_references import SourceReferenceSpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def linked_damage_node(*, node_id, line, material_line, span, card_name,

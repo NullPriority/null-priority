@@ -302,7 +302,7 @@ def source_departure_land_bounded_hand_node(*, node_id, line, material_line, spa
     )
     from ..rules.source_references import SourceReferenceSpec
     from .dependency_gate import dependency_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     match = re.fullmatch(
         r"When (?P<source>.+?) leaves the battlefield, draw a card, then you may put a permanent card "

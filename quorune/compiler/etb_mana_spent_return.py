@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import etb_mana_spent_return as rules
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def etb_mana_spent_return_node(

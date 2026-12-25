@@ -162,18 +162,15 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_types_normalized(host_or_query, card)
 
 
+from .semantic_runtime_helpers_04 import (
+    shared_legal_battlefield_creature_refs as _shared_legal_bf_creature_refs,
+)
+
+
 def legal_creature_refs_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if is_creature_on_battlefield(host_or_query, card):
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return _shared_legal_bf_creature_refs(
+        host_or_query, iter_state_cards_fn=_iter_state_cards, is_creature_on_bf_fn=is_creature_on_battlefield,
+    )
 
 
 def hand_refs_for(host_or_query: Any, player: str) -> tuple[str, ...]:
@@ -224,19 +221,13 @@ def ordered_players_from_controller(host_or_query: Any, controller: str) -> tupl
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
+from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+
+
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "graveyard"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    gy_list = getattr(pstate, "graveyard", None) if pstate is not None else None
-    if isinstance(gy_list, list) and oid and oid not in gy_list:
-        gy_list.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
+    _shared_move_card_to_graveyard(
+        state, card, remove_from_all_zones_fn=_remove_from_all_zones, card_owner_fn=_card_owner,
+    )
 
 
 def cant_block_refs_for_turn(

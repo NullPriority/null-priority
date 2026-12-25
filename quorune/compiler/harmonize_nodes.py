@@ -4,7 +4,7 @@ from ..harmonize import EVENT, FIXED_MANA_VERSION, MECHANIC, HarmonizeSpec, harm
 from ..util import mana_cost_to_vector, parse_mana_symbols
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _PRICE = re.compile(r"Harmonize (?P<cost>(?:\{(?:X|[0-9]+|[WUBRGC])\})+)\.?", re.I)

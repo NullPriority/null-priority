@@ -6,7 +6,7 @@ from ..fixed_top_exile import FIXED_TOP_EXILE_MECHANIC
 from ..rules.wand_of_wonder import DEPENDENCIES, MECHANIC, cost_schema, effect_spec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 _LINES = (

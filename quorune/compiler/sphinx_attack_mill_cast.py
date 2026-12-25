@@ -3,7 +3,7 @@ from _quorune_rules_native import native_sphinx_attack_trigger
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.sphinx_attack_mill_cast import DEPENDENCIES,MECHANIC,batch_condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def sphinx_attack_mill_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):

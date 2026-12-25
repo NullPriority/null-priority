@@ -3,7 +3,7 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import nonhand_cast_entry_haste as haste, resolved_graveyard_creature_cast as graveyard
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def once_discard_graveyard_creature_template(ability, text):

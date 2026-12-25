@@ -169,12 +169,13 @@ def _player_state(host_or_query: Any, seat: str) -> Any | None:
     return None
 
 
+from .semantic_runtime_helpers_04 import shared_record_stats as _shared_record_stats
+
+
 def _record_stats(sink: Any, seat: str, key: str, entry: Mapping[str, Any]) -> None:
-    pstate = _player_state(sink, seat)
-    if pstate is None:
-        return
-    bucket = _ensure_stats_list(pstate, key)
-    bucket.append(dict(entry))
+    _shared_record_stats(
+        sink, seat, key, entry, player_state_fn=_player_state, ensure_stats_list_fn=_ensure_stats_list,
+    )
 
 
 def _current_turn_sequence(host_or_query: Any, explicit: Any = None) -> int:

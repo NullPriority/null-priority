@@ -6,7 +6,7 @@ from ..chosen_color_mana_abilities import compile_chosen_color_activated_mana_ab
 from ..chosen_color_mana_model import CHOSEN_COLOR_MANA_CAPABILITY
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def chosen_color_activated_mana_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):

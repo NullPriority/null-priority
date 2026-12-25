@@ -5,7 +5,7 @@ from ..source_sacrifice_model import fixed_source_sacrifice_dependencies, reflex
 from ..rules.source_sacrifice_reflexive_search import MECHANICS, child_program
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .library_search_templates import fixed_library_search_effect_template
 
 

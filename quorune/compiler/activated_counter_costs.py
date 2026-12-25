@@ -58,7 +58,7 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
     from ..rules.storage_mana import CAPABILITY, HANDLER
     from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     if not ability.mana_ability or not ability.uncompiled_costs:
         return None

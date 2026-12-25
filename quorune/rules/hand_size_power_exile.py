@@ -19,6 +19,7 @@ from ..target_numeric import (
     TargetNumericCharacteristicSpec,
     TargetNumericComparison,
 )
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "hand_size_power_exile"
@@ -92,10 +93,7 @@ def bind(host, effect: Mapping, item, *, resolve_source):
     program = host.semantics.get(item.semantic_key)
     if (item.kind not in {"spell", "spell_copy"} or program is None
             or not host.semantic_program_is_current_trusted(program)
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.cost_schema is not None
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")
+            or not is_unconditional_direct_spell_program(program)
             or not _program_authorizes_effect(program, effect)
             or not set(required) <= set(program.capability_dependencies)):
         raise ValueError("Hand-size power exile requires its original resolving spell")

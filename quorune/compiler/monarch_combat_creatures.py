@@ -3,7 +3,7 @@ from _quorune_rules_native import native_monarch_combat_creatures_trigger
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.monarch_combat_creatures import DEPENDENCIES,EVENT,TEMPLATE,condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def monarch_combat_creatures_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):

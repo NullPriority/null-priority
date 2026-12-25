@@ -102,7 +102,7 @@ def _infinity_trigger_node(*, node_id, line, span, capability_registry, capabili
                            residuals, required, template, effects, target_schema, condition, mechanics):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
                                       capability_profile=capability_profile)

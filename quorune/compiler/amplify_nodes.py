@@ -7,7 +7,7 @@ from . import regex_working_set as re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.amplify import AMPLIFY_CAPABILITY, AMPLIFY_HANDLER, AmplifySpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, SourceSpan, append_residual
+from .ir_model import OracleNode, SourceSpan
 from .descriptor_template_common import descriptor_envelope
 
 

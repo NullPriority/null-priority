@@ -6,7 +6,7 @@ from ..public_quantity_mana_abilities import compile_mana_activation_costs
 from ..rules.token_tap_mana import CAPABILITY,HANDLER,TokenTapManaSpec
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 from .descriptor_template_common import descriptor_envelope
 
 def token_tap_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals):

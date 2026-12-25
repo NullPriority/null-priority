@@ -202,17 +202,13 @@ def _return_card_to_battlefield_under_owner(sink: Any, card: Any, actor: str) ->
 # Public legality & waterbend helpers
 # ---------------------------------------------------------------------------
 
+from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+
+
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return _shared_legal_opponent_creatures(
+        host_or_query, controller, is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -750,18 +746,11 @@ P2_B6_12_OPS: frozenset[str] = frozenset(
 
 
 
-def _card_type_parts_lower(
-    host_or_query: Any, card: Any
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(p.lower() for p in supertypes),
-    )
+from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+
+
+def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:

@@ -12,7 +12,7 @@ from ..rules.source_references import SourceReferenceSpec
 from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec, SCALAR_AMOUNT_MECHANIC
 from .declared_effect_amounts import declared_effect_amount_template
 from .dependency_gate import dependency_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .multikicker_nodes import _printed_cost
 
 

@@ -111,17 +111,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_primary_types(host_or_query, card)
 
 
-def _has_targeting_block(card: Any, controller: str) -> bool:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, Mapping):
-        return False
-    if ann.get("shroud") is True or ann.get("illegal_target") is True:
-        return True
-    if ann.get("hexproof") is True:
-        card_ctrl = str(getattr(card, "controller", "") or "")
-        if card_ctrl and controller and card_ctrl != controller:
-            return True
-    return False
+from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targeting_block
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:

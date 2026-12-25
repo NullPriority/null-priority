@@ -11,7 +11,7 @@ from ..semantic_runtime.activated_abilities import activated_ability_catalog_des
 from ..semantic_runtime.graveyard_copy_keyword import GRAVEYARD_COPY_KEYWORD_CAPABILITY,GRAVEYARD_COPY_KEYWORD_HANDLER
 from .activated_costs import activated_ability_cost,activated_ability_cost_capabilities
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 _COST=r'(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+'
 

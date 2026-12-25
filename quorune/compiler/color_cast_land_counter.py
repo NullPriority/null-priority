@@ -2,7 +2,7 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.color_cast_land_counter import DEPENDENCIES,MECHANIC,condition,effect,parse,target_schema
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def color_cast_land_counter_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
