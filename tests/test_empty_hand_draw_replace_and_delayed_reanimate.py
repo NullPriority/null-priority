@@ -51,7 +51,10 @@ class _FakeCard:
             self.logical_object_id = f"lid:{self.ref}"
 
 
-_FakePlayer = StubFiveZonePlayer
+@dataclass
+class _FakePlayer:
+    seat: str
+    life: int = 40
 
 
 @dataclass
