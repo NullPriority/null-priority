@@ -20,10 +20,7 @@ from .semantic_runtime_helpers_09 import (
     shared_is_on_battlefield_in_state,
     shared_creature_effective_power,
 )
-from .semantic_runtime_helpers_10 import (
-    shared_card_mana_value,
-    shared_is_permanent_card,
-)
+from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 
 # === p2_b2_31_runtime ===
@@ -626,7 +623,9 @@ def _card_mana_value(host_or_sink: Any, card: Any) -> int:
 
 
 def _is_permanent_card(host_or_sink: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_sink, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_sink, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
 
 
 def _is_land_card(host_or_sink: Any, card: Any) -> bool:

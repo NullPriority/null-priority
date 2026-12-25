@@ -33,7 +33,6 @@ from .semantic_runtime_helpers_04 import (
     shared_card_ref as _card_ref,
 )
 from .semantic_runtime_helpers_11 import shared_move_card_to_owner_zone
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -245,7 +244,9 @@ def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone_name, create_zones_dict=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, ensure=True, create="zones_dict")
 
 
 def _move_card_to_owner_zone(sink: Any, card: Any, zone_name: str) -> str:

@@ -205,7 +205,7 @@ def ordered_players_from_controller(host_or_query: Any, controller: str) -> tupl
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:

@@ -25,7 +25,7 @@ from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats
+from ..rules.p2_host_helpers import filtered_active_seats
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -101,7 +101,7 @@ def is_creature_card(host: Any, card: Any) -> bool:
 
 
 def _active_seats(query_or_sink: Any) -> list[str]:
-    return shared_filtered_active_seats(query_or_sink, resolve_state_fn=lambda s: getattr(s, "state", None), filter_in_game=True, stringify=False, return_type=list)
+    return filtered_active_seats(query_or_sink, resolve_state_fn=lambda s: getattr(s, "state", None), filter_in_game=True, stringify=False, return_type=list)
 
 
 def ordered_opponents(query_or_sink: Any, controller: str) -> tuple[str, ...]:

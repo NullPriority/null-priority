@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .library_shuffle import deterministic_shuffle_in_place
 
 
@@ -100,7 +99,12 @@ def _printed_type_line(host: Any, card: Any) -> str:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line, check_face_down=True)
+    if card is None:
+        return False
+    if getattr(card, "face_down", False):
+        return True
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_creature_row(row: Any) -> bool:

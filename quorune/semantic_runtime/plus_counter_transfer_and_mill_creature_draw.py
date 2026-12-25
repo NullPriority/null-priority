@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_card_types_casefold_frozen
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
@@ -130,7 +130,7 @@ def _is_legal_battlefield_creature(
     card: Any | None,
     caster: str,
 ) -> bool:
-    if not shared_is_battlefield_creature(
+    if not is_battlefield_creature(
         host_or_query, card, check_phased_out=True, is_creature_fn=is_creature_card
     ):
         return False

@@ -24,7 +24,8 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats, shared_zone_list
+from ..rules.p2_host_helpers import filtered_active_seats
+from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,7 +132,7 @@ from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _active_seats(host_or_query: Any) -> tuple[str, ...]:
-    return shared_filtered_active_seats(host_or_query, resolve_state_fn=_resolve_state, direct_if_not_none=False, skip_empty=True)
+    return filtered_active_seats(host_or_query, resolve_state_fn=_resolve_state, direct_if_not_none=False, skip_empty=True)
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:

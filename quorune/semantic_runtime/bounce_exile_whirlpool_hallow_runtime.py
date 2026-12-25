@@ -24,7 +24,7 @@ from typing import Any, Mapping
 from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_10 import shared_top_library_card
 
 # ---------------------------------------------------------------------------
@@ -212,7 +212,7 @@ def _place_library_card(state: Any, seat: str, card: Any, placement: str) -> str
 
 def legal_creatures_for_whirlpool_whelm(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,

@@ -26,10 +26,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import (
-    shared_current_turn_sequence,
-    shared_legal_opponent_creature_refs,
-)
+from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
 
 # ---------------------------------------------------------------------------
@@ -162,7 +159,9 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> int | None:
-    return shared_current_turn_sequence(host_or_query, fallback, resolve_state_fn=_resolve_state, attrs=("turn_sequence", "turn_number", "turn"), default=None)
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return current_turn_sequence(host_or_query, fallback, resolve_state_fn=_resolve_state, attrs=("turn_sequence", "turn_number", "turn"), default=None)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:

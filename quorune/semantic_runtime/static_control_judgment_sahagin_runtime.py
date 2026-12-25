@@ -20,7 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_cards
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
 
@@ -86,7 +86,7 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
 
 
 def _is_equipment_on_battlefield(host_or_query: Any, card: Any | None) -> bool:

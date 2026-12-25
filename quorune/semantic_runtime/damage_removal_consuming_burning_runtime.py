@@ -20,7 +20,6 @@ from typing import Any, Mapping
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
@@ -99,7 +98,9 @@ def _ordered_active_seats(state: Any, active_seat: str) -> tuple[str, ...]:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    return shared_ensure_stats_list(pstate, key, copy_mapping=True, copy_tuple_bucket=True)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

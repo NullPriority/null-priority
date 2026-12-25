@@ -30,7 +30,7 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
@@ -211,7 +211,7 @@ def _return_card_to_battlefield_under_owner(sink: Any, card: Any, actor: str) ->
 # Public legality & waterbend helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -221,7 +221,7 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,

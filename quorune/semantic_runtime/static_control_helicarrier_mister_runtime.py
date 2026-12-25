@@ -96,7 +96,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_teamwork_declaration_from_cards
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 from .draw_replacements import draw_one_card
 
 
@@ -149,7 +149,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, revision_mode="zero", turn_sequence_fn=_current_turn_sequence)
+    log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, revision_mode="zero", turn_sequence_fn=_current_turn_sequence)
 
 
 def _combat_object_ids(state: Any) -> set[str]:

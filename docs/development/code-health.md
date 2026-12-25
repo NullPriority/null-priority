@@ -275,12 +275,18 @@ authored-production size; measure accepted-card throughput separately.
   `dispatch_face_handlers`. Neutral aliases (`FaceHandler`,
   `register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`,
   `load_face_spec_handlers`) back all 9 `p2_wire_*.py` modules.
-- **Numbered helper retirements:** `semantic_choice_helpers_03.py` retired into
-  `model.py`; `semantic_choice_helpers_02.py` retired into
-  `response_extraction.py` and callers; `semantic_runtime_helpers_12.py` retired
-  into leaf `context.py`. Shared test-support `.lookup()` helpers remain pure
-  in `fixture_db_support.py`, `runtime_assertion_support.py`, and
-  `session_fixture_support.py`.
+- **Numbered helper retirements:** `6/15` numbered helper buckets retired
+  (`0/3` `semantic_choice_helpers_*` remaining, `semantic_runtime_helpers_07`,
+  `semantic_runtime_helpers_08` → `event_logging.py`, and
+  `semantic_runtime_helpers_12` → leaf `context.py`). Shared test-support
+  `.lookup()` helpers remain pure in `fixture_db_support.py`,
+  `runtime_assertion_support.py`, and `session_fixture_support.py`.
+- **Rule binder and placement retirements:** `p2_bind_common.py` retired into
+  `op_guarded_effect_binder.py`; `place_card_instance` and `place_state_card`
+  retired; `test_neutral_face_handler_registry` registered.
+- **Native loader boundary:** `0` raw `_quorune_rules_native` bypasses remain
+  in `quorune/`, `server/`, or `scripts/` (`44/44` ABI checks in
+  `native_rules.py`).
 - **Verified native pilots:**
   - Pilot #1 (`object_query.rs`, ABI 8): direct-attribute `ObjectQueryPlan`,
     `GO 33/35` (`5.8×–28.9×` vs Python at `N >= 8`, `-32%` to `-99.3%` allocs),

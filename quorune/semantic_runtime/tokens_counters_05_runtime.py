@@ -1060,9 +1060,7 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
     return tuple(sorted(set(seats)))
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
-)
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
 from .draw_replacements import draw_one_card
 
 

@@ -26,7 +26,7 @@ from ..rules.activation_costs import FixedTapCostCandidate
 from .context import SemanticNodeError, shared_bind_versioned_actor_source, shared_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
+from .zone_move_intent import shared_move_card_to_zone
 from ..rules.p2_host_helpers import active_seat
 
 if TYPE_CHECKING:
@@ -139,30 +139,6 @@ from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
-from .semantic_runtime_helpers_06 import shared_move_card_to_zone_zto_fallback
-
-
-def _move_card_zone_fallback(
-    state: Any,
-    card: Any,
-    destination: str,
-    *,
-    owner_seat: str | None = None,
-    controller: str | None = None,
-) -> bool:
-    return shared_move_card_zone_fallback(
-        state,
-        card,
-        destination,
-        owner_seat=owner_seat,
-        controller=controller,
-        owner_fn=_card_owner,
-        controller_fn=_card_controller,
-        remove_from_zone_list_fn=_remove_from_zone_list,
-    )
-
-
 def _move_card_to_zone(
     sink: Any,
     card: Any,
@@ -171,7 +147,14 @@ def _move_card_to_zone(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, exiling_controller=exiling_controller, handle_exile=True, handle_battlefield=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    target_ctrl = (controller or _card_owner(card)) if destination == "battlefield" else controller
+    return shared_move_card_to_zone(
+        sink,
+        card,
+        destination,
+        controller=target_ctrl,
+        exiling_controller=exiling_controller,
+    )
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:

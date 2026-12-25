@@ -35,7 +35,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
 from .semantic_runtime_helpers_09 import shared_card_by_ref
-from .semantic_runtime_helpers_10 import shared_zone_list
 from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
 
 # ---------------------------------------------------------------------------
@@ -107,7 +106,9 @@ def is_land_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _zone_list(pstate: Any, zone_name: str, *, create: bool = False) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, create=create, fallback_attr=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, create=create, fallback_attr=True)
 
 
 def _player_library_cards(host_or_query: Any, seat: str) -> list[Any]:

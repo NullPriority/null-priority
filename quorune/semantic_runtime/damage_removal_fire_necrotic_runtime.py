@@ -19,10 +19,8 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import (
-    shared_battlefield_creature_refs_from_cards,
-    shared_ensure_annotations_list_bucket,
-)
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
@@ -116,7 +114,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )

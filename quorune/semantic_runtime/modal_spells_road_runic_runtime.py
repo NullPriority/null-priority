@@ -20,7 +20,6 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_require_version_flag
 from ..characteristic_evaluation import effective_type_line
-from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,7 +108,9 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
 
 
 def _is_face_down(card: Any) -> bool:

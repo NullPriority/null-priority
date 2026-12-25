@@ -39,7 +39,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from stack_item_support import make_effect_stack_item
-from fake_runtime_support import IndexedStateEventSink
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_44.json"
@@ -49,7 +49,7 @@ TALON_OID = "0e4d2fbc-1b34-4501-9022-8ea800cb2d24"
 COALBORN_OID = "49f1dd11-aa10-442d-aaca-dd94d1ca108a"
 
 
-_FakeSink = IndexedStateEventSink
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(card_db: CardDatabase) -> tuple[_FakeSink, GameState]:

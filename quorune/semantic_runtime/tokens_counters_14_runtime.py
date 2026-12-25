@@ -42,7 +42,8 @@ from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ens
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_card_keywords_query, shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
+from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 
 # === p2_b1_w05_runtime ===
@@ -733,7 +734,7 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", empty_actor_as_none=True, default_phase="main", default_step="main")
+    log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", empty_actor_as_none=True, default_phase="main", default_step="main")
 
 
 def _grant_temp_keyword(card: Any, keyword: str, tag: str) -> None:

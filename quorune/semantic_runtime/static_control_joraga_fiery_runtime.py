@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
 )
@@ -201,7 +201,7 @@ def _card_has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )

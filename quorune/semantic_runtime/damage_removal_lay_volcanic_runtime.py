@@ -22,10 +22,8 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_legal_zone_card_refs,
-)
+from .semantic_runtime_helpers_09 import shared_legal_zone_card_refs
+from ..object_query import is_battlefield_creature
 from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
@@ -102,7 +100,7 @@ from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query, card, types_fn=_card_types_and_subtypes
     ) if _is_battlefield_permanent(card) else False
 

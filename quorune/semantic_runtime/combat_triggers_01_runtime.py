@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # === p2_b1_w06_runtime ===
@@ -260,7 +259,10 @@ def _card_keywords(host: Any, card: Any) -> set[str]:
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _card_is_targetable_by(host: Any, card: Any, actor: str) -> bool:

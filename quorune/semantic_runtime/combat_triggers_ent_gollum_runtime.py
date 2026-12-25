@@ -26,7 +26,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
@@ -96,7 +96,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query, card, card_data_fn=lambda h, c: {"type_line": _card_type_line(h, c)}
     )
 

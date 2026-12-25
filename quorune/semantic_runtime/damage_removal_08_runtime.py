@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
 from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_move_card_to_zone
+from .zone_move_intent import shared_move_card_to_zone
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_11 import shared_parse_int
 from .context import (

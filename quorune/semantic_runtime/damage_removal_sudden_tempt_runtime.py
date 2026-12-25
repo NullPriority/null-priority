@@ -117,7 +117,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    shared_emit_coded_event(sink, code, summary, details, turn_sequence_fn=_current_turn_sequence)
+    emit_coded_event(sink, code, summary, details, turn_sequence_fn=_current_turn_sequence)
 
 
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
@@ -125,10 +125,8 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_ordered,
-    shared_emit_coded_event,
-)
+from .event_logging import emit_coded_event
+from .semantic_runtime_helpers_06 import shared_card_colors_ordered
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:

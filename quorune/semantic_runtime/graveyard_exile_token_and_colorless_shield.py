@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_graveyard_creature_owned_by,
     shared_iter_card_refs_for_seat_sorted,
 )
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -145,7 +145,7 @@ def is_graveyard_creature_owned_by(
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def legal_graveyard_creature_refs(

@@ -108,7 +108,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    shared_emit_typed_event(sink, event_type, payload, use_sink_actor=True, turn_sequence_fn=_current_turn_sequence, dict_fallback_kind=True)
+    emit_typed_event(sink, event_type, payload, use_sink_actor=True, turn_sequence_fn=_current_turn_sequence, dict_fallback_kind=True)
 
 
 def _move_card(
@@ -169,7 +169,8 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
-from .semantic_runtime_helpers_06 import shared_emit_typed_event, shared_resolve_mana_value
+from .event_logging import emit_typed_event
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_has_keyword_local
 

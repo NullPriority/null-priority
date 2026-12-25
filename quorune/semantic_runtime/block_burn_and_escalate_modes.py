@@ -42,7 +42,7 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
 )
-from .semantic_runtime_helpers_11 import shared_is_tapped
+from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants

@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_05 import (
     shared_is_creature_on_battlefield_unphased,
     shared_iter_card_refs_for_seat_sorted,
 )
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -134,7 +133,9 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 def _player_zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, fallback_attr=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, fallback_attr=True)
 
 
 def _has_shroud(card: Any) -> bool:

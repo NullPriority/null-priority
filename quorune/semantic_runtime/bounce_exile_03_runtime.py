@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_typ
 from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_11 import shared_resolve_item_source_identity
 
 
 # === p2_b1_14_runtime ===
@@ -304,6 +303,8 @@ def _apnap_seat_order(host: Any) -> tuple[str, ...]:
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     """Resolve (object_id, logical_object_id, card_ref) for a resolving trigger's source."""
+    from ..stack_resolution import shared_resolve_item_source_identity
+
     return shared_resolve_item_source_identity(
         host,
         item,

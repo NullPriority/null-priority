@@ -23,7 +23,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 # ---------------------------------------------------------------------------
@@ -183,7 +183,7 @@ def _create_faerie_token(
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )

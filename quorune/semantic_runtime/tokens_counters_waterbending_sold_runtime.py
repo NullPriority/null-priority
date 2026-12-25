@@ -17,7 +17,6 @@ from typing import Any, Mapping
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
     shared_lookup_card_record,
     shared_legal_zone_card_refs,
 )
@@ -118,9 +117,12 @@ def _card_types(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return "creature" in _card_types(host_or_query, card) or shared_is_creature_predicate(
-        host_or_query, card, check_ann_is_creature=True
-    )
+    if card is None:
+        return False
+    if "creature" in _card_types(host_or_query, card):
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:

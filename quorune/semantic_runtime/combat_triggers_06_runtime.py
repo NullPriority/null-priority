@@ -31,10 +31,7 @@ from .semantic_runtime_helpers_09 import (
     shared_effective_card_data_query,
     shared_card_has_type,
 )
-from .semantic_runtime_helpers_10 import (
-    shared_ensure_stats_list,
-    shared_numeric_power,
-)
+from .semantic_runtime_helpers_10 import shared_numeric_power
 
 
 # === p2_b3_01_runtime ===
@@ -678,7 +675,9 @@ def _mana_value(host_or_query: Any, card: Any) -> int:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(player_state, key, check_is_dict=False)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _battlefield_cards_for_seat(host_or_query: Any, seat: str) -> list[Any]:

@@ -103,7 +103,7 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
     return shared_lookup_card_record(
         host_or_query, card, db_attrs=("card_db", "db"),
-        lookup_order=(("lookup", "name"), ("by_oracle_id", "oracle_id"), ("get_by_oracle_id", "oracle_id"), ("by_name", "name"), ("get", "name")),
+        lookup_order=(("by_oracle_id", "oracle_id"), ("get_by_oracle_id", "oracle_id"), ("lookup", "name"), ("by_name", "name"), ("get", "name")),
     )
 
 

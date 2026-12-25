@@ -22,7 +22,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
     shared_opponent_seats_query,
 )
-from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b2_36_runtime ===

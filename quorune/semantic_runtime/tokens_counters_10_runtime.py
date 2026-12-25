@@ -30,16 +30,16 @@ from .semantic_runtime_helpers_05 import (
     shared_next_state_seq,
 )
 from .event_logging import emit_event_safe_log_or_event
+from ..mana import shared_deduct_generic_mana_pool
+from ..rules.p2_host_helpers import lookup_card_by_ref
 from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
-    shared_find_card_by_ref,
     shared_is_permanent_card,
 )
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
 from .semantic_runtime_helpers_11 import (
-    shared_deduct_generic_mana_pool,
     shared_extract_target_ref_from_item,
 )
 
@@ -191,7 +191,7 @@ def _extract_target_ref(item: Any, label: str) -> str:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    return shared_find_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True, match_object_id=True)
+    return lookup_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True, match_object_id=True)
 
 
 def _find_woodwurm_attack_semantic_key(host: Any) -> str | None:

@@ -197,7 +197,7 @@ def legal_damage_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -207,7 +207,7 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         sink,
         actor,
         event_type,

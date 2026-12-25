@@ -22,7 +22,8 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import shared_card_by_ref
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_01_runtime ===
@@ -116,7 +117,7 @@ def _card_data(host: Any, card: Any) -> dict[str, Any]:
 
 
 def _is_battlefield_creature(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host, card, card_data_fn=_card_data)
+    return is_battlefield_creature(host, card, card_data_fn=_card_data)
 
 
 def _card_by_ref(state: Any, ref: str) -> Any | None:

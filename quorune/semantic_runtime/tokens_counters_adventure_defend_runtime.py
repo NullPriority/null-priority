@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
 from .revealed_library_top import shared_top_library_refs
-from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
+from .library_shuffle import deterministic_shuffle
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -162,7 +162,7 @@ def _deterministic_shuffle(
     turn_seq = getattr(state, "turn_sequence", 0)
     revision = getattr(state, "revision", 0)
     material = f"{base_seed}:{turn_seq}:{revision}:{controller}:{source_ref}:{','.join(items)}"
-    return shared_deterministic_shuffle(items, material=material)  # type: ignore[return-value]
+    return deterministic_shuffle(items, material=material)
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:

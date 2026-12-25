@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 if TYPE_CHECKING:
     from .target_source import TargetingSource
 from .qualified_hexproof import (
@@ -178,9 +178,48 @@ def target_protection_verdict(
     return TargetProtectionVerdict.ALLOWED
 
 
+def has_targeting_block(card: Any, controller: str) -> bool:
+    """Return True if shroud, illegal_target, or opponent-side hexproof blocks targeting."""
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return False
+    if ann.get("shroud") is True or ann.get("illegal_target") is True:
+        return True
+    if ann.get("hexproof") is True:
+        card_ctrl = str(getattr(card, "controller", "") or "")
+        if card_ctrl and controller and card_ctrl != controller:
+            return True
+    return False
+
+
+def is_legal_creature_target(
+    host_or_query: Any,
+    card: Any,
+    *,
+    controller: str = "",
+    source_ref: str = "",
+    is_creature_card_fn: Callable[[Any, Any], bool],
+) -> bool:
+    """Return True if ``card`` is a targetable battlefield creature."""
+    if card is None:
+        return False
+    ref = str(getattr(card, "ref", "") or "")
+    if not ref or (source_ref and ref == source_ref):
+        return False
+    if str(getattr(card, "zone", "") or "") != "battlefield":
+        return False
+    if not is_creature_card_fn(host_or_query, card):
+        return False
+    if has_targeting_block(card, controller):
+        return False
+    return True
+
+
 __all__ = [
     "TargetProtectionError",
     "TargetProtectionSnapshot",
     "TargetProtectionVerdict",
+    "has_targeting_block",
+    "is_legal_creature_target",
     "target_protection_verdict",
 ]

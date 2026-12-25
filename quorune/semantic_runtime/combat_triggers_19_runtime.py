@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_05 import (
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_next_token_object_id
-from .semantic_runtime_helpers_11 import shared_spend_generic_mana
+from ..mana import shared_spend_generic_mana
 
 
 # === p2_b6_47_runtime ===

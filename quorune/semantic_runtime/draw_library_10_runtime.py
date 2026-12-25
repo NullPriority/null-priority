@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
     shared_card_types_and_subtypes_query,
 )
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 
 
 # === p2_b7_05_runtime ===
@@ -178,7 +177,9 @@ def _is_legal_outside_card(host_or_query: Any, card: Any, owner: str) -> bool:
 
 
 def _ensure_zone_list(pstate: Any, zone: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone, create_zones_dict=True, coerce_tuple_set_only=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone, ensure=True, create="zones_dict", coerce="tuple_set")
 
 
 def _remove_from_stack(state: Any, card: Any) -> None:

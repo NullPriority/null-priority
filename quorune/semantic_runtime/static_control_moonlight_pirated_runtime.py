@@ -19,9 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
@@ -82,7 +81,16 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _car
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_overlay", "ann", "card", "rec"), ann_overlay_key=PIRATED_COPY_ANNOTATION_KEY, record_for_fn=_card_record_for, require_card=True, require_strip=False)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        overlay = ann.get(PIRATED_COPY_ANNOTATION_KEY)
+        if isinstance(overlay, Mapping):
+            tl = overlay.get("type_line")
+            if isinstance(tl, str) and tl:
+                return tl
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types_subtypes_supertypes(

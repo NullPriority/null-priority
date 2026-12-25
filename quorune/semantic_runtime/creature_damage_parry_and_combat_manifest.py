@@ -106,7 +106,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_primary_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targeting_block
+from ..target_protection import has_targeting_block as _has_targeting_block
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:

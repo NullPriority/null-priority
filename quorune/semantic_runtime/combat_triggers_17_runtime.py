@@ -23,7 +23,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
 )
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b3_11_runtime ===
@@ -88,6 +87,8 @@ P2_B3_11_ORACLE_IDS: dict[str, str] = {
 
 
 def _current_resolving_item(sink: Any, stack_ref: str, actor: str) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,

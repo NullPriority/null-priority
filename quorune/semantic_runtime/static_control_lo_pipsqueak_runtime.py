@@ -108,7 +108,13 @@ def _card_subtypes_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_ann_is_creature=True)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _is_lo_and_li_card(card: Any) -> bool:
@@ -147,7 +153,6 @@ def _move_card_to_zone(
 
 
 from .library_shuffle import shuffle_player_library as _shuffle_player_library
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # ---------------------------------------------------------------------------

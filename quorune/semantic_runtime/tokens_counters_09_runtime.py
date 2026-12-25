@@ -29,11 +29,8 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
-from .semantic_runtime_helpers_06 import (
-    shared_draw_one_card_via_move,
-    shared_move_card_to_zone_zto_fallback,
-)
+from .zone_move_intent import shared_move_card_to_zone
+from .semantic_runtime_helpers_06 import shared_draw_one_card_via_move
 
 
 # === p2_b1_17_runtime ===
@@ -844,35 +841,6 @@ P2_B5_32_OPS: frozenset[str] = frozenset(
 
 
 
-def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    ref = str(getattr(card, "ref", "") or "")
-    for idx in range(len(zone_list) - 1, -1, -1):
-        entry = zone_list[idx]
-        if entry == oid or (ref and entry == ref) or entry is card:
-            zone_list.pop(idx)
-
-
-def _move_card_zone_fallback(
-    state: Any,
-    card: Any,
-    destination: str,
-    *,
-    owner_seat: str | None = None,
-    controller: str | None = None,
-) -> bool:
-    return shared_move_card_zone_fallback(
-        state,
-        card,
-        destination,
-        owner_seat=owner_seat,
-        controller=controller,
-        owner_fn=_card_owner,
-        controller_fn=_card_controller,
-        remove_from_zone_list_fn=_remove_from_zone_list,
-    )
-
-
 def _move_card_to_zone(
     sink: Any,
     card: Any,
@@ -880,7 +848,8 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, handle_battlefield=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    target_ctrl = (controller or _card_owner(card)) if destination == "battlefield" else controller
+    return shared_move_card_to_zone(sink, card, destination, controller=target_ctrl)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:

@@ -76,15 +76,18 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
-    shared_is_creature_predicate,
     shared_is_targetable_by,
 )
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:

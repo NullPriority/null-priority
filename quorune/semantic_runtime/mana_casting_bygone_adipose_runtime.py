@@ -97,7 +97,7 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_is_creature_predicate
+from .semantic_runtime_helpers_09 import shared_card_toughness_query
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
@@ -121,7 +121,13 @@ def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
 
 
 def _card_is_creature(card: Any, card_db: Any = None) -> bool:
-    return shared_is_creature_predicate(card_db, card, type_line_fn=lambda d, c: _card_type_line(c, d), check_raw_types=True)
+    if card is None:
+        return False
+    tl = _card_type_line(card, card_db)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    raw_types = getattr(card, "types", None)
+    return bool(raw_types) and "creature" in {str(t).strip().casefold() for t in raw_types}
 
 
 def _card_mana_value(card: Any, card_db: Any = None) -> int:

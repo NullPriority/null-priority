@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
+from .zone_move_intent import shared_move_card_to_owner_hand
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_09 import (

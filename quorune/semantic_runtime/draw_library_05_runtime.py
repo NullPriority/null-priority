@@ -18,7 +18,6 @@ from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
 from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_37_runtime ===
@@ -122,6 +121,8 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,

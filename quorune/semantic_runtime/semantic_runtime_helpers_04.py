@@ -8,6 +8,11 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+# Re-exported while unowned callers finish migrating to zone_move_intent.
+from .zone_move_intent import (
+    shared_move_card_to_graveyard,
+    shared_move_card_to_zone,
+)
 
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
@@ -283,169 +288,6 @@ def shared_card_colors(
             found.append(ch)
     return tuple(found)
 
-def shared_move_card_to_zone(
-    sink: Any,
-    card: Any,
-    dest_zone: str,
-    *,
-    controller: str,
-    tapped: bool = False,
-    controller_fn: Callable[[Any], str],
-    owner_fn: Callable[[Any], str],
-) -> bool:
-    """Move ``card`` to ``dest_zone`` (lazily using ``ZoneTransitionOwner``)."""
-    state = shared_resolve_state_87928090(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
-            dest_zone,
-            controller=controller,
-            tapped=tapped,
-        )
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = controller_fn(card)
-    card_owner = owner_fn(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_seat = card_owner if dest_zone in ("graveyard", "hand", "library") else controller
-    dst_pstate = players.get(dst_seat)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.setdefault(dest_zone, [])
-            if isinstance(dst_list, list) and object_id not in dst_list:
-                dst_list.append(object_id)
-
-    card.zone = dest_zone
-    card.controller = controller
-    card.tapped = tapped
-    return True
-
-
-def shared_move_card_to_owner_hand(
-    sink: Any,
-    card: Any,
-    *,
-    controller_fn: Callable[[Any], str],
-    owner_fn: Callable[[Any], str],
-) -> bool:
-    """Move ``card`` to its owner's hand (lazily using ``ZoneTransitionOwner``)."""
-    state = shared_resolve_state_87928090(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    card_owner = owner_fn(card)
-    if not card_owner:
-        return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
-            "hand",
-            controller=card_owner,
-        )
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = controller_fn(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_pstate = players.get(card_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.setdefault("hand", [])
-            if isinstance(hand_list, list) and object_id not in hand_list:
-                hand_list.append(object_id)
-
-    card.zone = "hand"
-    card.controller = card_owner
-    card.tapped = False
-    return True
-
-
-def shared_move_card_zone_fallback(
-    state: Any,
-    card: Any,
-    destination: str,
-    *,
-    owner_seat: str | None = None,
-    controller: str | None = None,
-    owner_fn: Callable[[Any], str],
-    controller_fn: Callable[[Any], str],
-    remove_from_zone_list_fn: Callable[[list[Any], Any], None],
-) -> bool:
-    """Fallback zone move updating player zone lists and card zone/controller fields."""
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return False
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = owner_fn(card)
-    old_ctrl = controller_fn(card)
-    for seat_key in (old_owner, old_ctrl):
-        pstate = players.get(seat_key)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
-            remove_from_zone_list_fn(zones[old_zone], card)
-
-    dst_seat = owner_seat or old_owner
-    if destination == "battlefield" and controller:
-        dst_seat = controller
-    dst_pstate = players.get(dst_seat) or players.get(old_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.get(destination)
-            if isinstance(dst_list, list):
-                remove_from_zone_list_fn(dst_list, card)
-                dst_list.append(oid)
-    card.zone = destination
-    if destination == "battlefield":
-        card.controller = controller or old_owner
-        card.tapped = False
-    return True
-
-
 def shared_creature_toughness(
     host_or_query: Any,
     card: Any,
@@ -713,28 +555,6 @@ def shared_player_stats_required(state: Any, seat: str) -> dict[str, Any]:
         stats = dict(stats or {})
         player_state.stats = stats
     return stats
-
-
-def shared_move_card_to_graveyard(
-    state: Any,
-    card: Any,
-    *,
-    remove_from_all_zones_fn: Callable[[Any, str], None],
-    card_owner_fn: Callable[[Any], str],
-) -> None:
-    """Move ``card`` into its owner's graveyard and mirror onto ``state.graveyard``."""
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        remove_from_all_zones_fn(state, oid)
-    card.zone = "graveyard"
-    owner = card_owner_fn(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    gy_list = getattr(pstate, "graveyard", None) if pstate is not None else None
-    if isinstance(gy_list, list) and oid and oid not in gy_list:
-        gy_list.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
 
 
 def shared_card_types_and_subtypes(

@@ -430,29 +430,6 @@ def shared_ensure_stats_list_8efb1da7(player_state: Any, key: str) -> list[dict[
     return entries
 
 
-def shared_extract_target_ref_8673c423(item: Any, effect: Mapping[str, Any]) -> str:
-    for key in ("target_ref", "selected_target_ref"):
-        val = effect.get(key)
-        if isinstance(val, str) and val:
-            return val
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        for key in ("target_ref", "selected_target_ref"):
-            val = item_ctx.get(key)
-            if isinstance(val, str) and val:
-                return val
-        targets = item_ctx.get("targets")
-        if isinstance(targets, (list, tuple)) and targets:
-            first = targets[0]
-            if isinstance(first, str) and first:
-                return first
-            if isinstance(first, Mapping):
-                ref = first.get("ref") or first.get("target_ref")
-                if isinstance(ref, str) and ref:
-                    return ref
-    return ""
-
-
 def shared_card_by_ref_ffdf602a(host: Any, ref: str | None) -> Any | None:
     if not ref:
         return None
@@ -486,18 +463,6 @@ def shared_card_record_for_cd29ebf8(host_or_query: Any, card: Any) -> Any | None
         return None
 
 
-def shared_ensure_counters_dict_dac18e34(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, dict):
-        return counters
-    new_counters: dict[str, int] = {}
-    if isinstance(counters, Mapping):
-        for k, v in counters.items():
-            new_counters[str(k)] = int(v)
-    setattr(card, "counters", new_counters)
-    return new_counters
-
-
 def shared_ensure_stats_dict_c290c436(pstate: Any, key: str) -> dict[str, Any]:
     stats = getattr(pstate, "stats", None)
     if not isinstance(stats, dict):
@@ -512,16 +477,6 @@ def shared_ensure_stats_dict_c290c436(pstate: Any, key: str) -> dict[str, Any]:
 
 def shared_card_owner_b8fc6491(card: Any) -> str:
     return str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-
-
-def shared_remove_from_all_zones_d4d1c28f(state: Any, object_id: str) -> None:
-    for pstate in (getattr(state, "players", None) or {}).values():
-        zones = getattr(pstate, "zones", None)
-        if not isinstance(zones, Mapping):
-            continue
-        for zone_list in zones.values():
-            if isinstance(zone_list, list) and object_id in zone_list:
-                zone_list.remove(object_id)
 
 
 def shared_effective_card_data_08a00de1(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -596,20 +551,6 @@ def shared_emit_event_404cca7f(
     return event
 
 
-def shared_resolve_x_value_0c7b331e(effect: Mapping[str, Any], item: Any) -> int:
-    for key in ("x_value", "chosen_x", "x", "value_x"):
-        raw = effect.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return max(0, raw)
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("x_value", "chosen_x", "x", "value_x"):
-            raw = context.get(key)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                return max(0, raw)
-    return 0
-
-
 shared_emit_log_fbd20abb = shared_log_event_01936d56
 
 
@@ -641,18 +582,6 @@ def shared_card_type_line_0336cdd9(host: Any, card: Any) -> str:
         except Exception:
             pass
     return ""
-
-
-def shared_parse_optional_int_d6d574f3(raw: Any) -> int | None:
-    if isinstance(raw, bool) or raw is None:
-        return None
-    if isinstance(raw, (int, float)):
-        return int(raw)
-    if isinstance(raw, str):
-        stripped = raw.strip()
-        if stripped.lstrip("-").isdigit():
-            return int(stripped)
-    return None
 
 
 def shared_ensure_annotations_list_4cc3399d(state: Any) -> list[dict[str, Any]]:
@@ -820,28 +749,6 @@ def shared_ensure_card_annotations_dict_4c40e4e9(card: Any) -> dict[str, Any]:
     new_anns = dict(anns)
     setattr(card, "annotations", new_anns)
     return new_anns
-
-
-def shared_apply_damage_to_planeswalker_4ef69fda(target: Any, amount: int) -> int:
-    """Remove ``amount`` loyalty counters from a planeswalker, returning removed count."""
-    if amount <= 0:
-        return 0
-    counters = getattr(target, "counters", None)
-    if isinstance(counters, dict) and "loyalty" in counters:
-        current = int(counters.get("loyalty", 0) or 0)
-        new_val = max(0, current - amount)
-        counters["loyalty"] = new_val
-        return current - new_val
-    loyalty = getattr(target, "loyalty", None)
-    if isinstance(loyalty, int) and not isinstance(loyalty, bool):
-        new_val = max(0, loyalty - amount)
-        target.loyalty = new_val
-        return loyalty - new_val
-    if counters is None:
-        counters = {}
-        setattr(target, "counters", counters)
-    counters["loyalty"] = 0
-    return amount
 
 
 def shared_card_type_line_f231ae35(host: Any, card: Any) -> str:

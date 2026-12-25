@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_a
 from ..util import parse_optional_int as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from ..target_predicates import battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 
 
@@ -567,7 +567,7 @@ def record_fantastic_four_mode(
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 

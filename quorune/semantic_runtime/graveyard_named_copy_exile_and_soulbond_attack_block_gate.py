@@ -25,10 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-    shared_is_creature_predicate,
-)
+from .semantic_runtime_helpers_09 import shared_card_name_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -381,11 +378,9 @@ def _card_is_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host,
-        card,
-        type_line_fn=lambda h, c: " ".join(_safe_type_parts(h, c)[0]),
-    )
+    if card is None:
+        return False
+    return "creature" in _safe_type_parts(host, card)[0]
 
 
 def _collect_card_keywords(host: Any, card: Any) -> set[str]:

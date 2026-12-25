@@ -24,9 +24,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-)
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,7 +78,7 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host, card, check_phased_out=True,
         types_fn=lambda h, c: type_parts(_card_type_line(h, c)),
     )

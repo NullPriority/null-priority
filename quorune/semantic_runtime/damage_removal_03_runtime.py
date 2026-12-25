@@ -34,10 +34,8 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..token_creation_identity import next_token_object_id_from_len
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_opponent_seats_query,
-)
+from .semantic_runtime_helpers_09 import shared_opponent_seats_query
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_44_runtime ===
@@ -108,7 +106,7 @@ P2_B4_44_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)),
         check_ann_is_creature=True,
     )

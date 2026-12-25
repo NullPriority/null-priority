@@ -22,7 +22,8 @@ from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
+from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_09 import shared_card_name_query
 from .semantic_runtime_helpers_11 import shared_apply_eot_pt_mod
 
 
@@ -496,7 +497,17 @@ P2_B7_17_OPS: frozenset[str] = frozenset(
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_added_types=True)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 

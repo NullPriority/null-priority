@@ -82,7 +82,8 @@ Verified pilot reference baselines:
 Implementation safety checks:
 - **Direct `getattr` safety:** Avoid dynamic/unbounded attribute walking; bind
   only the required interned attributes through safe PyO3 accessors and fail
-  closed on unexpected shapes.
+  closed on unexpected shapes. Before deleting any `quorune/` import or
+  constant, grep Rust sources for `getattr` string references to it.
 - **MSRV (`rust-version = "1.90"`):** Keep stdlib calls within MSRV 1.90 (for
   example, use `fetch_update` instead of newer `try_update`).
 - **Architecture check:** Run `scripts/validate_architecture.py --source-check`

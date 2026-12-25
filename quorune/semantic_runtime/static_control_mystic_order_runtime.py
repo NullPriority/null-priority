@@ -21,7 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from ..target_predicates import controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_05 import shared_next_state_seq
 
 # ---------------------------------------------------------------------------
@@ -314,7 +314,7 @@ def legal_creatures_for_controller(
     """Return refs of all creatures currently on the battlefield controlled by
     ``controller_seat``.
     """
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller_seat,
         on_battlefield_fn=_on_battlefield,

@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_04 import (
     shared_ensure_annotations_list_bucket,
     shared_card_types_via_type_line,
 )
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,7 +110,7 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list

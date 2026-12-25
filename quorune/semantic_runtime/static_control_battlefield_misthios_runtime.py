@@ -20,12 +20,8 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import (
-    shared_battlefield_creature_refs_from_cards,
-    shared_card_type_line_ann_rec_card,
-    shared_ensure_annotations_list_bucket,
-    shared_card_types_via_type_line,
-)
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec_card, shared_ensure_annotations_list_bucket, shared_card_types_via_type_line
 from .semantic_runtime_helpers_05 import shared_card_record_for
 
 # ---------------------------------------------------------------------------
@@ -140,7 +136,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )

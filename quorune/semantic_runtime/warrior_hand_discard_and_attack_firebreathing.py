@@ -215,7 +215,7 @@ def nonland_hand_refs_for(host_or_query: Any, seat: str) -> tuple[str, ...]:
     )
 
 
-from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:

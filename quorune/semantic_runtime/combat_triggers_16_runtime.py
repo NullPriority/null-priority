@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import printed_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -16,7 +16,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
     shared_is_creature_card_checked,
 )
 from .draw_replacements import draw_one_card
@@ -485,7 +484,30 @@ def _voting_order(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("db", "ann"), db_attrs=("card_db",), db_oid_mode="direct", db_lookup_mode="direct", name_fallback_to_name=True, allow_mapping_entry=True, require_str=False, require_strip=False)
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is not None and card is not None and not getattr(card, "is_token", False):
+        if tl := printed_type_line(card_db, card):
+            return tl
+        if not getattr(card, "printed_name", None):
+            name = getattr(card, "name", None)
+            lookup = getattr(card_db, "lookup", None)
+            if name and callable(lookup):
+                try:
+                    rec = lookup(str(name))
+                except Exception:
+                    rec = None
+                if rec is not None:
+                    val = getattr(rec, "type_line", None)
+                    if not val and isinstance(rec, Mapping):
+                        val = rec.get("type_line")
+                    if val:
+                        return str(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        val = ann.get("type_line")
+        if val:
+            return str(val)
+    return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

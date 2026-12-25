@@ -29,10 +29,7 @@ from .semantic_runtime_helpers_04 import (
     shared_is_creature_via_type_line,
     shared_card_ref as _card_ref,
 )
-from .semantic_runtime_helpers_10 import (
-    shared_resolve_effective_type_line,
-    shared_zone_list,
-)
+from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -155,7 +152,9 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, mapping_ok=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, mapping_ok=True)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:

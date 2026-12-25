@@ -19,7 +19,7 @@ from .context import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -33,7 +33,6 @@ from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
-    shared_card_type_line_ordered,
 )
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
@@ -494,7 +493,12 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card"), eff_fn=_effective_data)
+    data = _effective_data(host_or_query, card)
+    if isinstance(data, Mapping):
+        tl = data.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    return effective_type_line(host_or_query, card)
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:

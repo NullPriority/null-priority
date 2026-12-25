@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -171,7 +170,9 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 def _player_zone_list(pstate: Any, zone_name: str) -> list[str] | None:
-    return shared_zone_list(pstate, zone_name, create_only_if_none=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, create="if_none")
 
 
 def _ensure_card_in_zone(state: Any, card: Any, zone_name: str, owner: str) -> None:

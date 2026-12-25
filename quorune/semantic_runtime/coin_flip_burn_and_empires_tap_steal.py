@@ -23,10 +23,8 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_is_on_battlefield,
-)
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield
+from ..object_query import is_battlefield_creature
 from ..rules.p2_host_helpers import filtered_active_seats
 
 # ---------------------------------------------------------------------------
@@ -196,7 +194,7 @@ def _seed_for_sink(sink: Any, state: Any) -> Any:
 
 
 def _is_creature(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host, card, type_parts_fn=_effective_type_parts) if _is_on_battlefield(card) else False
+    return is_battlefield_creature(host, card, type_parts_fn=_effective_type_parts) if _is_on_battlefield(card) else False
 
 
 def _is_any_target_permanent(host: Any, card: Any) -> bool:

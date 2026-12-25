@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
     shared_has_keyword_local,
 )
-from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
 
 # === p2_b2_11_runtime ===
@@ -725,7 +724,9 @@ def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:
 
 
 def _is_permanent_card(card: Any, db: Any | None = None) -> bool:
-    return shared_is_permanent_card(card, db, PERMANENT_TYPES, type_line_fn=_card_type_line, lowercase_types=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(card, db, PERMANENT_TYPES, type_line_fn=_card_type_line, lowercase_types=True)
 
 
 def _is_multicolored(card: Any, db: Any | None = None) -> bool:

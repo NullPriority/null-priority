@@ -34,7 +34,6 @@ from .semantic_runtime_helpers_05 import (
     shared_zone_seat_matching_refs,
 )
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # === p2_b2_15_runtime ===
@@ -661,9 +660,19 @@ def _is_tapped(card: Any) -> bool:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host_or_query, card, type_line_fn=_card_type_line, check_ann_is_creature=True, check_added_types=True
-    )
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
+            return True
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:

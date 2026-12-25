@@ -31,8 +31,8 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from ..target_predicates import controlled_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
 from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
@@ -241,7 +241,7 @@ def _sacrifice_permanent(sink: Any, card: Any) -> bool:
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,
@@ -270,7 +270,7 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -282,7 +282,7 @@ def legal_nontoken_artifacts_or_enchantments(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of nontoken artifacts or enchantments controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,

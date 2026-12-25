@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 from .semantic_runtime_helpers_06 import shared_card_power_query
 
@@ -114,7 +114,7 @@ def _grant_deathtouch_eot(card: Any, source_ref: str, turn_seq: int) -> None:
 # ---------------------------------------------------------------------------
 
 def legal_burn_the_accursed_targets(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )

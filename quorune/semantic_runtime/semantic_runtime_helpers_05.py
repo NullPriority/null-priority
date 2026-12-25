@@ -284,7 +284,6 @@ def shared_log_event_or_append(
     *,
     turn_sequence_fn: Callable[[Any], int],
     default_phase: str = "main1",
-    default_step: str = "main",
 ) -> None:
     """Delegate logging to ``sink._log`` or append an ``Event`` to ``state.events``."""
     log_fn = getattr(sink, "_log", None)
@@ -303,7 +302,7 @@ def shared_log_event_or_append(
                 turn_sequence=turn_sequence_fn(state),
                 active_player=str(getattr(state, "active_player", actor) or actor),
                 phase=str(getattr(state, "phase", default_phase) or default_phase),
-                step=str(getattr(state, "step", default_step) or default_step),
+                step=str(getattr(state, "step", "main") or "main"),
                 actor=actor,
                 code=code,
                 summary=summary,
@@ -1244,7 +1243,7 @@ def shared_card_type_parts_resolved(
     record_for_fn: Callable[[Any, Any], Any] | None = None,
     require_card: bool = False, eff_catch: bool = True, eff_require_strip: bool = False,
     ann_parts_fallback: bool = False, container: str = "frozenset",
-    normalize: str = "casefold", skip_empty: bool = False,
+    normalize: str = "casefold",
 ) -> tuple[Any, Any, Any]:
     """Resolve ``(types, subtypes, supertypes)`` across ordered fallback ``steps``."""
     empty = (set(), set(), set()) if container == "set" else ((), (), ()) if container == "tuple" else (frozenset(), frozenset(), frozenset())
@@ -1274,7 +1273,7 @@ def shared_card_type_parts_resolved(
         elif step == "card":
             type_line = str(getattr(card, "type_line", "") or "")
     if type_line:
-        return _pack_parts(*type_parts_fn(type_line), container, normalize, skip_empty)
+        return _pack_parts(*type_parts_fn(type_line), container, normalize, False)
     if ann_parts_fallback and isinstance(ann := getattr(card, "annotations", None), Mapping):
         return _pack_parts(ann.get("types") or (), ann.get("subtypes") or (), ann.get("supertypes") or (), container, "casefold" if normalize == "none" else normalize, True)
     return empty
@@ -1343,8 +1342,8 @@ def shared_is_creature_card_checked(
     type_line_fn: Callable[[Any, Any], str], type_parts_fn: Callable[[str], Any],
     require_card: bool = False, require_battlefield: bool = False,
     check_card_tl_fallback: bool = False, split_double_face: bool = False,
-    check_ann_is_creature: bool = False, check_ann_types: bool = False,
-    check_ann_added_types: bool = False, check_card_types_attr: bool = False,
+    check_ann_types: bool = False,
+    check_ann_added_types: bool = False,
 ) -> bool:
     """Return True if ``card`` is a creature according to enabled checks."""
     if (require_card and card is None) or (require_battlefield and getattr(card, "zone", None) != "battlefield"):
@@ -1359,12 +1358,8 @@ def shared_is_creature_card_checked(
             return True
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        if check_ann_is_creature and ann.get("is_creature") is True:
-            return True
         for enabled, key, do_strip in ((check_ann_types, "types", False), (check_ann_added_types, "added_types", True)):
             if enabled and isinstance(vals := ann.get(key), (list, tuple, set, frozenset)):
                 if any((str(t).strip().lower() if do_strip else str(t).lower()) == "creature" for t in vals):
                     return True
-    if check_card_types_attr and isinstance(ct := getattr(card, "card_types", None), (set, frozenset, list, tuple)):
-        return any(str(t).lower() == "creature" for t in ct)
     return False

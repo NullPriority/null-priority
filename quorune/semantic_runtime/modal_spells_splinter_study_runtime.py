@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_11 import shared_ensure_counters
@@ -94,11 +95,10 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host_or_query,
-        card,
-        type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""),
-    )
+    if card is None:
+        return False
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -116,7 +116,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_09 import (
     shared_effective_card_data_query,
     shared_is_battlefield_creature,
-    shared_is_creature_predicate,
 )
 
 

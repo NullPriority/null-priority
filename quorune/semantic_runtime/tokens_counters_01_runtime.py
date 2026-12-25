@@ -19,7 +19,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from ..rules.p2_host_helpers import lookup_card_by_ref
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_17_runtime ===
@@ -127,6 +126,8 @@ _MUTANT_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 
 
 def _require_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,

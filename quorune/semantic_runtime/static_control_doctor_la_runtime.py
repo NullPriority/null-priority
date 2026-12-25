@@ -28,10 +28,10 @@ from .semantic_runtime_helpers_05 import (
     shared_is_targetable_by_keywords_and_protections,
     shared_sorted_oid_battlefield_target_refs,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_creature_effective_power,
-    shared_total_controlled_creature_power,
-)
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
+from .semantic_runtime_helpers_09 import shared_creature_effective_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -335,11 +335,28 @@ def total_controlled_creature_power(
 ) -> int:
     """Return the total effective power of all creatures controlled by
     ``controller`` on the battlefield (negative powers subtract per CR 107.1b)."""
-    return shared_total_controlled_creature_power(
-        host_or_query, controller, resolve_state_fn=_resolve_state,
-        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
-        is_creature_fn=_is_creature, power_fn=_creature_effective_power, sort_oids=True,
+    if not controller:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(_creature_effective_power(host_or_query, c)),
+        )
+        for oid in sorted(cards.keys())
+        if (c := cards[oid]) is not None
+        and _on_battlefield(c)
+        and _card_controller(c) == controller
+        and _is_creature(host_or_query, c)
     )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def laan_trigger_condition_met(

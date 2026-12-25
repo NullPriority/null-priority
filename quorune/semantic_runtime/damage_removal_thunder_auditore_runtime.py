@@ -28,11 +28,8 @@ from .context import (
     shared_bind_controller_source,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_04 import (
-    shared_battlefield_creature_refs_from_cards,
-    shared_card_type_line_ann_rec,
-    shared_card_types_via_type_line,
-)
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec, shared_card_types_via_type_line
 from .semantic_runtime_helpers_05 import shared_card_record_for
 
 # ---------------------------------------------------------------------------
@@ -190,7 +187,7 @@ def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> Non
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )

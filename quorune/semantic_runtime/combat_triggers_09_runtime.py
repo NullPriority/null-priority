@@ -27,10 +27,8 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
 )
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_legal_zone_card_refs,
-)
+from .semantic_runtime_helpers_09 import shared_legal_zone_card_refs
+from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 
@@ -579,7 +577,7 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts_lower)
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts_lower)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:

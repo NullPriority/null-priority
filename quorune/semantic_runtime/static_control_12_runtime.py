@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
+from .zone_move_intent import shared_move_card_to_owner_hand
 from .draw_replacements import draw_cards_batch
 
 

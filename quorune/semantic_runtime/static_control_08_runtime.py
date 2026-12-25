@@ -22,11 +22,11 @@ from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
-    shared_is_battlefield_creature,
     shared_lookup_card_record,
     shared_card_mana_cost,
     shared_has_keyword_local,
 )
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_47_runtime ===
@@ -804,7 +804,7 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_coward(host_or_query: Any, card: Any) -> bool:

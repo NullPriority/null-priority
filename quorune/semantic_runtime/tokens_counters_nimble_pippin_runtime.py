@@ -28,7 +28,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_types_and_subtypes_lower_frozen,
     shared_legal_battlefield_creatures_for_relation,
 )
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,7 +110,7 @@ from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query, card, types_fn=_card_types_and_subtypes
     ) if _is_battlefield_permanent(card) else False
 

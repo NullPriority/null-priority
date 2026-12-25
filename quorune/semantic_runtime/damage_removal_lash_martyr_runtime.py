@@ -20,8 +20,8 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from ..rules.p2_host_helpers import active_seat
 from .semantic_runtime_helpers_10 import (
-    shared_active_seat,
     shared_top_library_card,
 )
 
@@ -88,7 +88,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 def _active_seat(state: Any) -> str:
-    return shared_active_seat(state, attrs=("active_player", "active_seat", "current_player"), use_players_fallback=True)
+    return active_seat(state, attrs=("active_player", "active_seat", "current_player"), use_players_fallback=True)
 
 
 def _opponents_in_apnap_order(state: Any, controller: str) -> tuple[str, ...]:

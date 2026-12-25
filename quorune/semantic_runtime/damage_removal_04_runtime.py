@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_04 import shared_card_colors
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields, shared_copied_profile
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
@@ -872,7 +872,7 @@ def legal_copy_targets_for_gigantoplasm(
     """Return refs of all creatures currently on the battlefield excluding
     Gigantoplasm itself (non-targeting replacement effect, CR 707.5).
     """
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,

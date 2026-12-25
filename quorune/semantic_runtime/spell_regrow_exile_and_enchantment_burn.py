@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_05 import (
     shared_card_types_casefold_frozen,
     shared_is_card_in_player_graveyard,
 )
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -189,7 +188,9 @@ def legal_starfall_targets(
 
 
 def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
-    return shared_zone_list(player, zone_name, mapping_ok=True, fallback_attr=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(player, zone_name, mapping_ok=True, fallback_attr=True)
 
 
 def _move_graveyard_card_to_hand(

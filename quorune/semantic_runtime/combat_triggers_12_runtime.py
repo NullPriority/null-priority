@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 # === p2_b2_07_runtime ===
@@ -748,7 +748,7 @@ def _next_card_ref(state: Any, prefix: str = "saproling") -> str:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         sink,
         actor,
         code,

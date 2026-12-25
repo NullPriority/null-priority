@@ -28,9 +28,6 @@ from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,7 +105,10 @@ def _card_mana_value(host: Any, card: Any) -> int:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_instant_or_sorcery_card(host: Any, card: Any) -> bool:

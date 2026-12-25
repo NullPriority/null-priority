@@ -21,9 +21,9 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_09 import (
-    shared_total_controlled_creature_power,
-)
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -261,12 +261,25 @@ def total_controlled_creature_power(
     turn_sequence: int | None = None,
 ) -> int:
     """Return the total effective power of creatures controlled by ``controller_seat``."""
-    return shared_total_controlled_creature_power(
-        host_or_query, controller_seat, resolve_state_fn=_resolve_state,
-        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
-        is_creature_fn=_is_creature_card,
-        power_fn=lambda h, c: p2_b5_05_effective_power(h, c, turn_sequence=turn_sequence),
+    if not controller_seat:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller_seat,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(p2_b5_05_effective_power(host_or_query, c, turn_sequence=turn_sequence)),
+        )
+        for oid, c in cards.items()
+        if _on_battlefield(c) and _card_controller(c) == controller_seat and _is_creature_card(host_or_query, c)
     )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def legal_creatures_for_a_good_day_to_die(host_or_query: Any) -> tuple[str, ...]:

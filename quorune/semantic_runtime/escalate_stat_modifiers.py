@@ -17,7 +17,6 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .event_logging import emit_event_with_fallback
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
     shared_is_targetable_by,
@@ -307,7 +306,9 @@ def legal_creature_target_refs(host_or_query: Any, actor: str) -> tuple[str, ...
 
 
 def _ensure_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key, create_stats_dict=False)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key, create_stats_dict=False)
 
 
 def _append_pt_modifier(

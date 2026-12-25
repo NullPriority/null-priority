@@ -96,7 +96,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from ..target_predicates import controlled_creature_refs_unsorted
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
@@ -226,7 +226,7 @@ def legal_creatures_controlled_by(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,

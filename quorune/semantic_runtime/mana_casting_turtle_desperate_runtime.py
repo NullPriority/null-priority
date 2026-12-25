@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_10 import shared_numeric_power
@@ -100,11 +101,10 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host_or_query,
-        card,
-        type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""),
-    )
+    if card is None:
+        return False
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 from ..util import parse_optional_int as _parse_optional_int
@@ -132,10 +132,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_effective_card_data_query,
-    shared_is_creature_predicate,
-)
+from .semantic_runtime_helpers_09 import shared_effective_card_data_query
 
 
 def _move_card(sink: Any, card: Any, zone: str, *, controller: str | None = None) -> bool:

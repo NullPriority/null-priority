@@ -1,7 +1,10 @@
 from __future__ import annotations
 from ..next_spell_costs import apply_next_spell_cost_reduction
 
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
+
+from ..characteristic_evaluation import type_parts
+from ..rules.p2_common import PERMANENT_TYPES
 
 from ..counter_placement import CounterPlacementError, place_counters_on_refs
 from ..errors import GameRuleError
@@ -682,6 +685,169 @@ def _apply_set_day_night(host, effect, *, actor, operation, reason):
     from ..day_night import set_day_night_designation
     validate_day_night_designation({key:value for key,value in effect.items() if key!='_runtime_source'})
     return set_day_night_designation(host,effect['designation'],reason=reason)
+
+
+_PERMANENT_ANNOTATION_FLAGS: tuple[str, ...] = (
+    "is_artifact",
+    "is_battle",
+    "is_creature",
+    "is_enchantment",
+    "is_land",
+    "is_planeswalker",
+    "is_permanent",
+)
+
+
+def current_turn_sequence(
+    host_or_state: Any,
+    fallback: int | None = None,
+    *,
+    resolve_state_fn: Callable[[Any], Any] | None = None,
+    attrs: tuple[str, ...] = ("turn_sequence", "turn_number"),
+    default: int | None = 0,
+) -> int | None:
+    """Return the integer turn sequence from ``host_or_state`` or ``fallback``."""
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = resolve_state_fn(host_or_state) if resolve_state_fn is not None else host_or_state
+    if state is None:
+        return default
+    for attr in attrs:
+        val = getattr(state, attr, None)
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return default
+
+
+def ensure_annotations_list(
+    state: Any,
+    *,
+    suppress_setattr_errors: bool = False,
+) -> list[dict[str, Any]]:
+    """Ensure ``state.annotations`` is a mutable list and return it."""
+    anns = getattr(state, "annotations", None)
+    if isinstance(anns, list):
+        return anns
+    new_anns: list[dict[str, Any]] = []
+    if suppress_setattr_errors:
+        try:
+            setattr(state, "annotations", new_anns)
+        except Exception:
+            pass
+    else:
+        setattr(state, "annotations", new_anns)
+    return new_anns
+
+
+def ensure_stats_list(
+    player_state: Any,
+    key: str,
+    *,
+    check_is_dict: bool = True,
+    copy_mapping: bool = False,
+    copy_tuple_bucket: bool = False,
+    create_stats_dict: bool = True,
+) -> list[Any]:
+    """Ensure ``player_state.stats[key]`` is a mutable list and return it."""
+    if player_state is None:
+        return []
+    stats = getattr(player_state, "stats", None)
+    invalid = (not isinstance(stats, dict)) if check_is_dict else (stats is None)
+    if invalid:
+        if not create_stats_dict:
+            return []
+        stats = dict(stats) if (copy_mapping and isinstance(stats, Mapping)) else {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, list):
+        bucket = list(bucket) if (copy_tuple_bucket and isinstance(bucket, (tuple, list))) else []
+        stats[key] = bucket
+    return bucket
+
+
+def is_permanent_card(
+    host_or_query: Any,
+    card: Any,
+    permanent_types: frozenset[str] | set[str] = PERMANENT_TYPES,
+    *,
+    type_line_fn: Callable[..., str] | None = None,
+    type_parts_fn: Callable[[Any, Any], tuple[Any, Any, Any]] | None = None,
+    check_annotations: bool = False,
+    lowercase_types: bool = False,
+) -> bool:
+    """Return True if ``card`` is a permanent according to its types or annotations."""
+    if type_parts_fn is not None:
+        types, _sub, _sup = type_parts_fn(host_or_query, card)
+    else:
+        tl = type_line_fn(host_or_query, card) if type_line_fn is not None else ""
+        types = type_parts(tl)[0] if tl else ()
+    if types:
+        if lowercase_types:
+            if any(str(t).lower() in permanent_types for t in types):
+                return True
+        elif any(t in permanent_types for t in types):
+            return True
+    if check_annotations:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            if any(annotations.get(flag) is True for flag in _PERMANENT_ANNOTATION_FLAGS):
+                return True
+    return False
+
+
+def zone_list(
+    pstate: Any,
+    zone_name: str,
+    *,
+    ensure: bool = False,
+    mapping_ok: bool = False,
+    fallback_attr: bool = False,
+    create: bool | str = False,
+    coerce: str | None = None,
+    missing_zones_error: type[Exception] | None = None,
+) -> list[Any] | None:
+    """Return (or ensure) the mutable zone list for ``zone_name`` on ``pstate``."""
+    default: list[Any] | None = [] if ensure else None
+    if pstate is None:
+        return default
+    zones = getattr(pstate, "zones", None)
+    zones_ok = (
+        isinstance(zones, Mapping) if (mapping_ok and not ensure) else isinstance(zones, dict)
+    )
+    if zones_ok:
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+        if isinstance(zones, dict):
+            if coerce == "iterables":
+                coerced = list(z or ())
+                zones[zone_name] = coerced
+                return coerced
+            if coerce == "tuple_set":
+                coerced = list(z) if isinstance(z, (tuple, set)) else []
+                zones[zone_name] = coerced
+                return coerced
+            if create is True or (create == "if_none" and z is None):
+                new_list: list[Any] = []
+                zones[zone_name] = new_list
+                return new_list
+            if ensure:
+                bucket = zones.setdefault(zone_name, [])
+                if isinstance(bucket, list):
+                    return bucket
+    elif ensure and missing_zones_error is not None:
+        raise missing_zones_error(
+            f"PlayerState for {getattr(pstate, 'seat', '?')!r} lacks mutable zones dict"
+        )
+    elif ensure and create == "zones_dict":
+        new_zones: dict[str, Any] = {zone_name: []}
+        setattr(pstate, "zones", new_zones)
+        return new_zones[zone_name]
+    if fallback_attr:
+        attr = getattr(pstate, zone_name, None)
+        if isinstance(attr, list):
+            return attr
+    return default
 
 
 HANDLERS = {

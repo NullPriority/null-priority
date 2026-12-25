@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ensure_annotations_list
+from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
@@ -144,7 +144,9 @@ from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _e
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list(state, suppress_setattr_errors=True)
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state, suppress_setattr_errors=True)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

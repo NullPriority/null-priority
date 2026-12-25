@@ -27,10 +27,8 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_is_on_battlefield,
-)
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield
+from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
 
@@ -241,7 +239,7 @@ def _is_player_targetable_by(host_or_query: Any, seat: str, controller: str) -> 
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:

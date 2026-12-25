@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_11 import shared_add_counters
 
 # ---------------------------------------------------------------------------
@@ -163,7 +163,7 @@ def is_noncreature_nonland_card(host_or_query: Any, card: Any) -> bool:
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def is_targetable_permanent(

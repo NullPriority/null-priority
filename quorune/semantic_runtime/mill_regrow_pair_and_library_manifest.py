@@ -26,10 +26,8 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_token
 from .semantic_runtime_helpers_10 import shared_zone_list
-from .semantic_runtime_helpers_11 import (
-    shared_move_card_to_owner_zone,
-    shared_top_library_refs,
-)
+from .revealed_library_top import shared_top_library_refs
+from .semantic_runtime_helpers_11 import shared_move_card_to_owner_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

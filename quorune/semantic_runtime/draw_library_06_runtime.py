@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from ..characteristic_evaluation import effective_type_line
 from .semantic_runtime_helpers_11 import (
     shared_apply_eot_pt_mod,
     shared_resolve_target_ref,
@@ -657,7 +657,7 @@ P2_B7_37_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_db_entry, require_card=True)
+    return effective_type_line(host_or_query, card)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:

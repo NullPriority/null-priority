@@ -492,68 +492,6 @@ def shared_card_types_and_subtypes_query(
     return types_out, subs_out
 
 
-def shared_is_creature_predicate(
-    host_or_query: Any,
-    card: Any,
-    *,
-    type_line_fn: Callable[[Any, Any], str] | None = None,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    check_ann_is_creature: bool = False,
-    check_added_types: bool = False,
-    check_copied: bool = False,
-    check_raw_types: bool = False,
-    check_face_down: bool = False,
-    check_ann_types: bool = False,
-    check_card_types_attr: bool = False,
-) -> bool:
-    """Return True if ``card`` has card type Creature under the requested checks."""
-    if card is None:
-        return False
-    if check_face_down and getattr(card, "face_down", False):
-        return True
-    tl = type_line_fn(host_or_query, card) if type_line_fn is not None else ""
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in {t.casefold() for t in types}:
-            return True
-    if check_raw_types:
-        raw_types = getattr(card, "types", None)
-        if raw_types and "creature" in {str(t).strip().casefold() for t in raw_types}:
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if check_ann_is_creature and ann.get("is_creature") is True:
-            return True
-        if check_ann_types:
-            raw = ann.get("types")
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                if any(str(t).strip().lower() == "creature" for t in raw):
-                    return True
-        if check_added_types:
-            added = ann.get("added_types")
-            if isinstance(added, (list, tuple, set, frozenset)):
-                if any(str(t).strip().lower() == "creature" for t in added):
-                    return True
-        if check_copied:
-            copied = ann.get("copied_characteristics")
-            if isinstance(copied, Mapping):
-                ctl = str(copied.get("type_line") or "")
-                if ctl and "creature" in type_parts(ctl)[0]:
-                    return True
-    if record_for_fn is not None:
-        rec = record_for_fn(host_or_query, card)
-        if rec is not None:
-            rec_tl = str(getattr(rec, "type_line", "") or "")
-            if rec_tl and "creature" in type_parts(rec_tl)[0]:
-                return True
-    if check_card_types_attr:
-        raw_ct = getattr(card, "card_types", None)
-        if isinstance(raw_ct, (list, tuple, set, frozenset)):
-            if any(str(t).strip().lower() == "creature" for t in raw_ct):
-                return True
-    return False
-
-
 def shared_card_colors_extended(
     host_or_query: Any,
     card: Any,
@@ -1155,15 +1093,3 @@ def shared_is_targetable_by(
     kws = {str(k).strip().casefold() for k in (keywords or ())}
     return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
 
-
-def shared_total_controlled_creature_power(
-    host_or_query: Any, controller: str, *, resolve_state_fn: Callable[[Any], Any],
-    on_battlefield_fn: Callable[[Any], bool], controller_fn: Callable[[Any], str],
-    is_creature_fn: Callable[[Any, Any], bool], power_fn: Callable[[Any, Any], int], sort_oids: bool = False,
-) -> int:
-    """Sum effective power of battlefield creatures controlled by ``controller``."""
-    if not controller:
-        return 0
-    cards = getattr(resolve_state_fn(host_or_query), "cards", None) or {}
-    seq = (cards[oid] for oid in sorted(cards.keys())) if sort_oids else cards.values()
-    return sum(power_fn(host_or_query, c) for c in seq if on_battlefield_fn(c) and controller_fn(c) == controller and is_creature_fn(host_or_query, c))

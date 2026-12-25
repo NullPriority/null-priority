@@ -49,7 +49,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
+from ..mana import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

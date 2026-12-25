@@ -18,14 +18,13 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import (
     SemanticNodeError,
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
@@ -107,7 +106,21 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_lookup_card_record, require_strip=False)
+    try:
+        return effective_type_line(host_or_query, card)
+    except KeyError:
+        # Library tests can carry synthetic cards with annotations/type_line
+        # and no backing catalog oracle_id.
+        val = getattr(card, "type_line", None)
+        if isinstance(val, str) and val:
+            return val
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            for key in ("effective_type_line", "type_line"):
+                ann_val = annotations.get(key)
+                if isinstance(ann_val, str) and ann_val:
+                    return ann_val
+        return ""
 
 
 def _is_instant_card(host_or_query: Any, card: Any) -> bool:

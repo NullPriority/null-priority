@@ -852,64 +852,25 @@ def shared_log_event_with_defaults(
     default_phase: str = "",
     default_step: str = "",
 ) -> None:
-    """Log an event via ``sink._log`` or append an ``Event`` instance to ``state.events``."""
-    payload = dict(details)
-    if use_callable_check:
-        log_fn = getattr(sink, "_log", None)
-        if callable(log_fn):
-            log_fn(actor, code, summary, payload)
-            return
-    elif hasattr(sink, "_log"):
-        sink._log(actor, code, summary, payload)
-        return
-    state = shared_resolve_state_87928090(sink)
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    from ..entity_models import Event
+    """Delegate to ``event_logging.log_event_with_defaults``."""
+    from .event_logging import log_event_with_defaults
 
-    next_id = len(events) + 1
-    if revision_mode == "zero":
-        revision = 0
-    elif revision_mode == "next_id":
-        revision = int(getattr(state, "revision", next_id) or next_id)
-    else:
-        revision = int(getattr(state, "revision", 0) or 0)
-
-    if turn_sequence_fn is not None:
-        turn_seq = turn_sequence_fn(sink if turn_seq_arg == "sink" else state)
-    else:
-        raw_seq = getattr(state, "turn_sequence", 0)
-        if validate_turn_seq and (not isinstance(raw_seq, int) or isinstance(raw_seq, bool)):
-            turn_seq = 0
-        else:
-            turn_seq = raw_seq
-
-    if active_player_fn is not None:
-        active_player = active_player_fn(sink)
-    elif empty_actor_as_none:
-        active_player = getattr(state, "active_player", None) or actor or None
-    elif active_player_fallback_actor:
-        active_player = getattr(state, "active_player", None) or actor
-    else:
-        active_player = getattr(state, "active_player", None)
-
-    phase = str(getattr(state, "phase", default_phase) or default_phase)
-    step = str(getattr(state, "step", default_step) or default_step)
-    event_actor = (actor or None) if empty_actor_as_none else actor
-    events.append(
-        Event(
-            event_id=next_id,
-            revision=revision,
-            turn_sequence=turn_seq,
-            active_player=active_player,
-            phase=phase,
-            step=step,
-            actor=event_actor,
-            code=code,
-            summary=summary,
-            details=payload,
-        )
+    log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        use_callable_check=use_callable_check,
+        revision_mode=revision_mode,
+        turn_sequence_fn=turn_sequence_fn,
+        turn_seq_arg=turn_seq_arg,
+        validate_turn_seq=validate_turn_seq,
+        active_player_fn=active_player_fn,
+        active_player_fallback_actor=active_player_fallback_actor,
+        empty_actor_as_none=empty_actor_as_none,
+        default_phase=default_phase,
+        default_step=default_step,
     )
 
 
@@ -918,55 +879,21 @@ def shared_emit_typed_event(
     event_type: str,
     payload: dict[str, Any],
     *,
-    actor_fallback: str = "system",
     use_sink_actor: bool = False,
     turn_sequence_fn: Callable[[Any], int] | None = None,
     dict_fallback_kind: bool = False,
 ) -> None:
-    """Emit ``(event_type, payload)`` via ``emit_event``/``record_event``, ``_log``, or ``state.events``."""
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(event_type, payload)
-            return
-        except TypeError:
-            pass
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        if use_sink_actor:
-            actor = str(payload.get("controller") or getattr(sink, "actor", "") or "")
-        else:
-            actor = str(payload.get("controller") or payload.get("caster") or actor_fallback)
-        try:
-            log_fn(actor, event_type, event_type, dict(payload))
-            return
-        except Exception:
-            pass
-    state = shared_resolve_state_87928090(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
+    """Delegate to ``event_logging.emit_typed_event``."""
+    from .event_logging import emit_typed_event
 
-            if turn_sequence_fn is not None:
-                turn_seq = int(payload.get("turn_sequence") or turn_sequence_fn(sink))
-            else:
-                turn_seq = int(payload.get("turn_sequence", 0) or 0)
-            events.append(
-                Event(
-                    code=event_type,
-                    summary=event_type,
-                    details=dict(payload),
-                    turn_sequence=turn_seq,
-                )
-            )
-            return
-        except Exception:
-            pass
-        if dict_fallback_kind:
-            events.append({"kind": event_type, "type": event_type, "payload": payload})
-        else:
-            events.append({"code": event_type, "summary": event_type, "details": dict(payload)})
+    emit_typed_event(
+        sink,
+        event_type,
+        payload,
+        use_sink_actor=use_sink_actor,
+        turn_sequence_fn=turn_sequence_fn,
+        dict_fallback_kind=dict_fallback_kind,
+    )
 
 
 def shared_emit_coded_event(
@@ -978,60 +905,17 @@ def shared_emit_coded_event(
     turn_sequence_fn: Callable[[Any], int],
     full_event: bool = False,
 ) -> None:
-    """Emit ``(code, summary, details)`` via ``_log``, ``emit_event``/``record_event``, or ``Event``."""
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        actor = str(details.get("controller") or details.get("player") or "")
-        try:
-            log_fn(actor, code, summary, dict(details))
-            return
-        except Exception:
-            pass
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(code, dict(details))
-            return
-        except TypeError:
-            pass
-    state = shared_resolve_state_87928090(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        if full_event:
-            turn_seq = int(details.get("turn_sequence") or turn_sequence_fn(sink))
-            actor = str(details.get("controller") or details.get("player") or "") or None
-            from ..entity_models import Event
+    """Delegate to ``event_logging.emit_coded_event``."""
+    from .event_logging import emit_coded_event
 
-            events.append(
-                Event(
-                    event_id=len(events) + 1,
-                    revision=int(getattr(state, "revision", 0) or 0),
-                    turn_sequence=turn_seq,
-                    active_player=getattr(state, "active_player", None),
-                    phase=str(getattr(state, "phase", "") or ""),
-                    step=str(getattr(state, "step", "") or ""),
-                    actor=actor,
-                    code=code,
-                    summary=summary,
-                    details=dict(details),
-                )
-            )
-            return
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=code,
-                    summary=summary,
-                    details=dict(details),
-                    turn_sequence=turn_sequence_fn(sink),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"code": code, "summary": summary, "details": dict(details)})
+    emit_coded_event(
+        sink,
+        code,
+        summary,
+        details,
+        turn_sequence_fn=turn_sequence_fn,
+        full_event=full_event,
+    )
 
 
 def _parse_int_opt(val: Any, *, allow_float: bool = False) -> int | None:
@@ -1147,7 +1031,7 @@ def shared_card_colors_query(
     host_or_query: Any, card: Any, *,
     sources: tuple[str, ...] = ("ann", "card", "rec"), mode: str = "first",
     record_for_fn: Callable[[Any, Any], Any] | None = None,
-    db_attr: str = "card_db", skip_db_for_tokens: bool = False,
+    skip_db_for_tokens: bool = False,
     case: str = "upper", return_type: str = "frozenset", allowed: Iterable[str] | None = None,
     check_added_colors: bool = False, check_color_override: bool = False,
     check_colors_json: bool = False, normalize_fn: Callable[[Any], str | None] | None = None,
@@ -1200,7 +1084,7 @@ def shared_card_colors_query(
                 except Exception:
                     pass
         elif src == "db" and not (skip_db_for_tokens and getattr(card, "is_token", False)):
-            db = getattr(host_or_query, db_attr, None)
+            db = getattr(host_or_query, "card_db", None)
             name = getattr(card, "printed_name", None) or getattr(card, "name", None)
             if db is not None and name and hasattr(db, "lookup"):
                 try:

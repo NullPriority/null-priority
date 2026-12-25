@@ -83,11 +83,13 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
     shared_log_event_with_defaults,
 )
+from ..characteristic_evaluation import type_parts
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 from .semantic_runtime_helpers_09 import (
     shared_card_toughness_query,
-    shared_is_creature_predicate,
     shared_lookup_card_record,
-    shared_total_controlled_creature_power,
 )
 
 
@@ -99,7 +101,14 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=lambda h, c: getattr(c, "type_line", None) or "", record_for_fn=_card_record)
+    if card is None:
+        return False
+    tl = getattr(card, "type_line", None) or ""
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    rec = _card_record(host_or_query, card)
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
@@ -217,11 +226,25 @@ def total_controlled_creature_power(host_or_query: Any, controller: str) -> int:
     """Return the total effective power (Layer 7c) of creatures controlled by
     ``controller`` on the battlefield.
     """
-    return shared_total_controlled_creature_power(
-        host_or_query, controller, resolve_state_fn=_resolve_state,
-        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
-        is_creature_fn=_is_creature, power_fn=_card_power,
+    if not controller:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(_card_power(host_or_query, c)),
+        )
+        for oid, c in cards.items()
+        if _on_battlefield(c) and _card_controller(c) == controller and _is_creature(host_or_query, c)
     )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def should_trigger_tactical_officer(

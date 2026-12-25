@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_draw_cards_list,
@@ -842,7 +842,7 @@ def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )

@@ -22,7 +22,7 @@ from typing import Any, Mapping
 from ..native_rules import native
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from ..target_predicates import legal_own_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -234,14 +234,14 @@ def parse_broker_target(host_or_query: Any, raw_target: str) -> tuple[str, str]:
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,
     )
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 from ..rules.p2_host_helpers import filtered_active_seats
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b3_08_runtime ===
@@ -123,6 +122,8 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,

@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_04 import shared_current_resolving_item as _curre
 from .semantic_runtime_helpers_05 import shared_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 from .event_logging import log_sink_state_event
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b3_06_runtime ===
@@ -663,7 +663,7 @@ def _find_card_by_object_id(sink: Any, object_id: str | None) -> CardInstance | 
 
 
 def _find_card_by_ref(sink: Any, ref: str | None) -> CardInstance | None:
-    return shared_find_card_by_ref(sink, ref, unwrap_state=True, stringify_ref=True)
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, stringify_ref=True)
 
 
 def _is_creature_p2_b3_44(host: Any, card: CardInstance) -> bool:

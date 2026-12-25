@@ -530,15 +530,210 @@ def append_state_event(
     events.append(Event(**kwargs))
 
 
+def log_event_with_defaults(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    use_callable_check: bool = False,
+    revision_mode: str = "state",
+    turn_sequence_fn: Callable[[Any], int] | None = None,
+    turn_seq_arg: str = "state",
+    validate_turn_seq: bool = False,
+    active_player_fn: Callable[[Any], Any] | None = None,
+    active_player_fallback_actor: bool = True,
+    empty_actor_as_none: bool = False,
+    default_phase: str = "",
+    default_step: str = "",
+) -> None:
+    """Log an event via ``sink._log`` or append an ``Event`` instance to ``state.events``."""
+    payload = dict(details)
+    if use_callable_check:
+        log_fn = getattr(sink, "_log", None)
+        if callable(log_fn):
+            log_fn(actor, code, summary, payload)
+            return
+    elif hasattr(sink, "_log"):
+        sink._log(actor, code, summary, payload)
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if not isinstance(events, list):
+        return
+
+    next_id = len(events) + 1
+    if revision_mode == "zero":
+        revision = 0
+    elif revision_mode == "next_id":
+        revision = int(getattr(state, "revision", next_id) or next_id)
+    else:
+        revision = int(getattr(state, "revision", 0) or 0)
+
+    if turn_sequence_fn is not None:
+        turn_seq = turn_sequence_fn(sink if turn_seq_arg == "sink" else state)
+    else:
+        raw_seq = getattr(state, "turn_sequence", 0)
+        if validate_turn_seq and (not isinstance(raw_seq, int) or isinstance(raw_seq, bool)):
+            turn_seq = 0
+        else:
+            turn_seq = raw_seq
+
+    if active_player_fn is not None:
+        active_player = active_player_fn(sink)
+    elif empty_actor_as_none:
+        active_player = getattr(state, "active_player", None) or actor or None
+    elif active_player_fallback_actor:
+        active_player = getattr(state, "active_player", None) or actor
+    else:
+        active_player = getattr(state, "active_player", None)
+
+    phase = str(getattr(state, "phase", default_phase) or default_phase)
+    step = str(getattr(state, "step", default_step) or default_step)
+    event_actor = (actor or None) if empty_actor_as_none else actor
+    events.append(
+        Event(
+            event_id=next_id,
+            revision=revision,
+            turn_sequence=turn_seq,
+            active_player=active_player,
+            phase=phase,
+            step=step,
+            actor=event_actor,
+            code=code,
+            summary=summary,
+            details=payload,
+        )
+    )
+
+
+def emit_typed_event(
+    sink: Any,
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    use_sink_actor: bool = False,
+    turn_sequence_fn: Callable[[Any], int] | None = None,
+    dict_fallback_kind: bool = False,
+) -> None:
+    """Emit ``(event_type, payload)`` via ``emit_event``/``record_event``, ``_log``, or ``state.events``."""
+    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
+    if callable(emit):
+        try:
+            emit(event_type, payload)
+            return
+        except TypeError:
+            pass
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        if use_sink_actor:
+            actor = str(payload.get("controller") or getattr(sink, "actor", "") or "")
+        else:
+            actor = str(payload.get("controller") or payload.get("caster") or "system")
+        try:
+            log_fn(actor, event_type, event_type, dict(payload))
+            return
+        except Exception:
+            pass
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        try:
+            if turn_sequence_fn is not None:
+                turn_seq = int(payload.get("turn_sequence") or turn_sequence_fn(sink))
+            else:
+                turn_seq = int(payload.get("turn_sequence", 0) or 0)
+            events.append(
+                Event(
+                    code=event_type,
+                    summary=event_type,
+                    details=dict(payload),
+                    turn_sequence=turn_seq,
+                )
+            )
+            return
+        except Exception:
+            pass
+        if dict_fallback_kind:
+            events.append({"kind": event_type, "type": event_type, "payload": payload})
+        else:
+            events.append({"code": event_type, "summary": event_type, "details": dict(payload)})
+
+
+def emit_coded_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    turn_sequence_fn: Callable[[Any], int],
+    full_event: bool = False,
+) -> None:
+    """Emit ``(code, summary, details)`` via ``_log``, ``emit_event``/``record_event``, or ``Event``."""
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        actor = str(details.get("controller") or details.get("player") or "")
+        try:
+            log_fn(actor, code, summary, dict(details))
+            return
+        except Exception:
+            pass
+    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
+    if callable(emit):
+        try:
+            emit(code, dict(details))
+            return
+        except TypeError:
+            pass
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        if full_event:
+            turn_seq = int(details.get("turn_sequence") or turn_sequence_fn(sink))
+            actor = str(details.get("controller") or details.get("player") or "") or None
+            events.append(
+                Event(
+                    event_id=len(events) + 1,
+                    revision=int(getattr(state, "revision", 0) or 0),
+                    turn_sequence=turn_seq,
+                    active_player=getattr(state, "active_player", None),
+                    phase=str(getattr(state, "phase", "") or ""),
+                    step=str(getattr(state, "step", "") or ""),
+                    actor=actor,
+                    code=code,
+                    summary=summary,
+                    details=dict(details),
+                )
+            )
+            return
+        try:
+            events.append(
+                Event(
+                    code=code,
+                    summary=summary,
+                    details=dict(details),
+                    turn_sequence=turn_sequence_fn(sink),
+                )
+            )
+            return
+        except Exception:
+            pass
+        events.append({"code": code, "summary": summary, "details": dict(details)})
+
+
 __all__ = [
     "append_state_event",
     "build_and_append_event",
+    "emit_coded_event",
     "emit_event_safe_log_or_event",
     "emit_event_with_fallback",
     "emit_log_event",
     "emit_log_or_record_event",
     "emit_log_with_annotation",
+    "emit_typed_event",
     "log_event_dict_fallback",
+    "log_event_with_defaults",
     "log_event_with_id",
     "log_minimal_event",
     "log_sink_state_event",

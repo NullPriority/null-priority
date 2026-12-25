@@ -23,9 +23,7 @@ from typing import Any, Mapping
 from ..rules.random_selection import resolve_coin
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-)
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,7 +84,10 @@ from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _i
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _live_players(host: Any) -> tuple[str, ...]:

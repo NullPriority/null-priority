@@ -52,7 +52,6 @@ from .semantic_runtime_helpers_06 import (
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_51_runtime ===
@@ -104,6 +103,8 @@ P2_B2_51_OPS: frozenset[str] = frozenset({
 
 def _require_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
     """Confirm the named resolving triggered ability is on top of the stack."""
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,

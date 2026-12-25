@@ -107,7 +107,11 @@ blocks. Do not attribute shared infrastructure to each card or claim token,
 performance, coverage or correctness gains without corresponding evidence.
 
 Return the complete patch including new files, a compact ledger, and an exact
-resume point. Preserve the current user's commit, push and CI boundaries. Itemize
+resume point. Preserve the current user's commit, push and CI boundaries. For
+authorized publication, hand the pinned candidate SHA to the nonblocking
+asynchronous publication lane described in
+[Coordination](references/coordination.md#nonblocking-asynchronous-publication-lane)
+so development continues unblocked while pre-push hooks and CI run. Itemize
 the source inspection and any separately authorized mechanical checks actually
 performed. Report deferred tests, application behavior, gameplay acceptance and
 publication status separately. An authored patch remains unverified wherever

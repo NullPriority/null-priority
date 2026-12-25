@@ -44,7 +44,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
-from fake_runtime_support import IndexedStateEventSink
+from fake_runtime_support import ConfigurableEventSink
 
 TILLER_OID = "b6d2f392-5637-49ec-b6cb-603edd89e788"
 ANGELIC_OID = "3d036f68-5f3a-4182-88f0-cdd685817dd0"
@@ -57,7 +57,7 @@ GIDEON_OID = "813c19f5-3580-488d-9eee-c7a563def532"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_38.json"
 
 
-_FakeSink = IndexedStateEventSink
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

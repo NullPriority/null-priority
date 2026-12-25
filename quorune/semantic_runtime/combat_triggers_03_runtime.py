@@ -45,7 +45,6 @@ from .semantic_runtime_helpers_06 import (
 )
 from .semantic_runtime_helpers_10 import (
     shared_add_plus_one_counter,
-    shared_is_permanent_card,
     shared_legal_hand_cards,
 )
 
@@ -631,7 +630,9 @@ P2_B5_17_OPS: frozenset[str] = frozenset(
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line, check_annotations=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line, check_annotations=True)
 
 
 

@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -281,7 +280,9 @@ def _card_for_stack_item(host_or_query: Any, item: Any) -> Any:
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone_name, coerce_iterables=True, missing_zones_error=SemanticNodeError)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, ensure=True, coerce="iterables", missing_zones_error=SemanticNodeError)
 
 
 def _iter_stack(host_or_query: Any) -> list[Any]:

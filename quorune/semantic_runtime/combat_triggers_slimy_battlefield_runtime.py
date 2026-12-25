@@ -18,8 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..characteristic_evaluation import effective_type_line
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -91,7 +91,7 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "ann_copied", "rec"), record_for_fn=_lookup_card_record, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

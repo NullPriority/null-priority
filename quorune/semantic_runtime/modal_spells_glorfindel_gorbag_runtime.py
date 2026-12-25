@@ -19,9 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .semantic_runtime_helpers_05 import shared_card_record_for
 from .draw_replacements import draw_one_card
 
 # ---------------------------------------------------------------------------
@@ -103,7 +103,7 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner

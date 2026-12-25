@@ -112,10 +112,7 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-    shared_is_on_battlefield,
-)
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 
 def _card_type_parts(
@@ -135,9 +132,16 @@ def _is_on_battlefield(card: Any) -> bool:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return "creature" in _card_type_parts(host_or_query, card)[0] or shared_is_creature_predicate(
-        host_or_query, card, check_added_types=True
-    )
+    if card is None:
+        return False
+    if "creature" in _card_type_parts(host_or_query, card)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:

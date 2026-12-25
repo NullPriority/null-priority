@@ -35,7 +35,6 @@ from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
 )
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -202,7 +201,9 @@ def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone_name, create_zones_dict=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, ensure=True, create="zones_dict")
 
 
 def _allocate_token_id(state: Any, source_ref: str, index: int) -> str:

@@ -44,7 +44,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
-from fake_runtime_support import IndexedStateEventSink
+from fake_runtime_support import ConfigurableEventSink
 
 NIMBLE_HOBBIT_OID = "547da0ef-f1e1-4b04-ba83-4845552b0dc4"
 PIPPINS_BRAVERY_OID = "c7ec52b1-295a-4daa-86fd-dcbe6fb412d7"
@@ -54,7 +54,7 @@ SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_32.jso
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_272.json"
 
 
-_FakeSink = IndexedStateEventSink
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

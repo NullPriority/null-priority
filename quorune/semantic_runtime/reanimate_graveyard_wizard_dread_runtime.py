@@ -85,7 +85,7 @@ def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
@@ -186,7 +186,8 @@ from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_colors_extended, shared_card_subtypes_with_annotations, shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import shared_card_colors_extended, shared_card_subtypes_with_annotations
+from ..object_query import is_battlefield_creature
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
