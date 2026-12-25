@@ -376,7 +376,7 @@ class TestP2Sb246(unittest.TestCase):
             owner="p1",
             ref="gy_swamp",
         )
-        # Bottom card stays in library (top of library in Quorune is index -1)
+        # Bottom card stays in library (top of library in Null Priority is index -1)
         host.add_card(
             oracle_id=SWAMP_OID,
             printed_name="Swamp",

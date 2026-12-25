@@ -347,7 +347,7 @@ class TestP2Sb176(unittest.TestCase):
         self.assertEqual(res["status"], "resolved")
         self.assertTrue(res["moved"])
         self.assertEqual(secret_card.zone, "library")
-        # Top of library in Quorune is index -1
+        # Top of library in Null Priority is index -1
         self.assertEqual(state.players["p2"].zones["library"], ["l-1", "h-1"])
         self.assertEqual(state.players["p2"].zones["hand"], ["h-2"])
         ev = state.events[-1]

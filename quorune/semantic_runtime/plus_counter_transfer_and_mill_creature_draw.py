@@ -421,7 +421,7 @@ def execute_coerced_confession(
         for _ in range(COERCED_CONFESSION_MILL_COUNT):
             if not target_library:
                 break
-            # Quorune canonical library top is the end of zones["library"]
+            # Null Priority canonical library top is the end of zones["library"]
             # (matching quorune.milling._mandatory_top / CR 401.1).
             entry = str(target_library.pop())
             card = _resolve_card_from_zone_entry(host_or_query, entry)

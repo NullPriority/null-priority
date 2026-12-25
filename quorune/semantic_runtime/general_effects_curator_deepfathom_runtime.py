@@ -229,7 +229,7 @@ def scan_discover_library(
 ) -> tuple[str | None, tuple[str, ...]]:
     """Return ``(hit_ref, skipped_exiled_refs)`` scanning from the top of library.
 
-    In Quorune's library representation, the top of the library is the end of
+    In Null Priority's library representation, the top of the library is the end of
     ``player.zones["library"]`` (index ``-1``).
     """
     state = _resolve_state(host_or_query)

@@ -316,7 +316,7 @@ def _hand_card_refs(host_or_query: Any, player: str) -> tuple[str, ...]:
 def _move_hand_card_to_top_of_library(sink: Any, player: str, card: Any) -> bool:
     """Move ``card`` from ``player``'s hand to the top of ``player``'s library.
 
-    In Quorune, the top of a library zone list is index ``-1``.
+    In Null Priority, the top of a library zone list is index ``-1``.
     """
     state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", "") or "")

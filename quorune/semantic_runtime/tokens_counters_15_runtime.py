@@ -135,7 +135,7 @@ def _extract_x_value(item: Any, effect: Mapping[str, Any], default: int = 0) -> 
 def _pay_flashback_mana(pstate: Any, red_req: int = 1, generic_req: int = 3) -> bool:
     """Attempt to pay {3}{R} from ``pstate.mana_pool`` if present.
 
-    Colorless key in Quorune mana pools is ``"C"``.
+    Colorless key in Null Priority mana pools is ``"C"``.
     """
     pool = getattr(pstate, "mana_pool", None)
     if not isinstance(pool, dict):

@@ -205,7 +205,7 @@ class ExpandTheSphereChoiceHandler:
         actor = shared_validate_version_and_actor(effect, context, "p2_b3_24_version", "Expand the Sphere effect version is invalid", "Expand the Sphere requires a valid actor")
 
         lib_rows = list(context.query.objects(zones=("library",), owner=actor))
-        # In Quorune, query.objects returns library bottom-to-top; top cards are at the end.
+        # In Null Priority, query.objects returns library bottom-to-top; top cards are at the end.
         top_rows = list(reversed(lib_rows[-EXPAND_THE_SPHERE_LOOK_COUNT:]))
         looked_refs = tuple(str(row.ref) for row in top_rows)
         legal_land_refs = tuple(

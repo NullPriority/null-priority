@@ -751,7 +751,7 @@ def resolve_lightning_runner_attack_trigger(
 
 
 def lightning_runner_extra_combat_effect() -> dict[str, Any]:
-    """Return Quorune's canonical extra-combat effect payload for controlled creatures."""
+    """Return Null Priority's canonical extra-combat effect payload for controlled creatures."""
     return extra_combat_effect(ExtraCombatUntap.CONTROLLED_CREATURES)
 
 

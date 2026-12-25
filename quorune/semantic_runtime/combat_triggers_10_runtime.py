@@ -1046,7 +1046,7 @@ def _mill_top_cards_fallback(sink: Any, seat: str, count: int) -> list[str]:
     for _ in range(max(0, count)):
         if not lib:
             break
-        # Library top in Quorune is index -1 (matches quorune.milling._mandatory_top)
+        # Library top in Null Priority is index -1 (matches quorune.milling._mandatory_top)
         oid = lib[-1]
         card = state.cards.get(oid)
         if card is None:
