@@ -326,7 +326,7 @@ def attach_engine_record_card(
     engine.state.cards[oid] = card
     zone_seat = seat if (zone_seat_is_controller_on_bf and zone == "battlefield") else owner_seat
     zones = engine.state.players[zone_seat].zones
-    if require_zone:
+    if require_zone and zone != "stack":
         bucket = zones[zone]
     elif zone in zones:
         bucket = zones[zone]

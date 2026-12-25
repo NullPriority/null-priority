@@ -118,7 +118,7 @@ def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession
         capability_registry=default_reg,
         pre_promote=ensure_caves_of_androzani_chapter_programs,
         promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb41_program(prog),
-        pass_trust_keys=False,
+        extra_trust_keys=(ELEVENTH_HOUR_HUMAN_COST_PROGRAM_KEY,),
         opening_mode="keep_and_advance_a_main",
     )
     return session, trusted_reg

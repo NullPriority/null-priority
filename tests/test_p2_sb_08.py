@@ -132,7 +132,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_registry=default_reg,
         pre_promote=ensure_prydwen_knight_static_program,
         promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb08_program(prog),
-        pass_trust_keys=False,
+        extra_trust_keys=(PRYDWEN_KNIGHT_STATIC_SEMANTIC_KEY,),
     )
     return session, trusted_reg
 
