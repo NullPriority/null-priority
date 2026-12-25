@@ -132,10 +132,11 @@ from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 a
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
-def _move_card_to_hand(sink: Any, card: Any, *, owner_seat: str) -> bool:
+def _move_card_to_hand(sink: Any, card: Any, *, owner_seat: str | None = None) -> bool:
     """Move ``card`` to ``owner_seat``'s hand using ``ZoneTransitionOwner``."""
+    resolved_owner = _card_owner(card) if owner_seat is None else owner_seat
     return bool(shared_move_card_zone_dispatch(
-        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
+        sink, card, "hand", owner_seat=resolved_owner, controller=resolved_owner,
         dispatch_order="zto_only", zto_guard="always", remove_mode="old_ctrl_and_owner",
         include_ref_on_remove=True, dedup_append=True, reset_tapped=True,
         require_oid=True, return_bool=True,
