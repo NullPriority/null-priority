@@ -2089,11 +2089,17 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
   fixture.showTurn("A", "postcombat_main", "main");
   const first = combatHit(22);
   const second = combatHit(23, { step: 2 });
+  type DamagePaint = {
+    receivedAt: number; installedAt: number; actionableFrameAt: number; actionable: boolean;
+    hitRevision?: string; viewRevision?: string; steps: string[][]; duplicateLabels: boolean;
+  };
+  let sample: DamagePaint | undefined;
+  const performanceSample = () => sample;
+  const previousRevision = await page.locator(".game-shell").first().getAttribute("data-view-revision");
+  expect(previousRevision).toMatch(/^\d+$/);
+  await page.exposeFunction("recordTestDamagePaint", (value: DamagePaint) => { sample = value; });
   await page.evaluate(() => {
-    const target = window as unknown as { testDamagePaint?: {
-      receivedAt: number; installedAt: number; actionableFrameAt: number; actionable: boolean;
-      hitRevision?: string; viewRevision?: string; steps: string[][]; duplicateLabels: boolean;
-    } };
+    const target = window as unknown as { recordTestDamagePaint: (value: DamagePaint) => Promise<void> };
     const observer = new MutationObserver(() => {
       const hits = Array.from(document.querySelectorAll<HTMLElement>("[data-damage-revision]"));
       const active = document.querySelector<HTMLButtonElement>('[data-testid="decision-panel"][data-decision-id="second-main-after-damage"] [data-testid="action-pass"]');
@@ -2102,29 +2108,27 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
       requestAnimationFrame(actionableFrameAt => {
         const sample = hits[0];
         const actionable = !active.disabled && !active.closest("[inert]");
-        target.testDamagePaint = {
+        void target.recordTestDamagePaint({
           receivedAt: Number(sample.dataset.damageReceivedAt), installedAt: Number(sample.dataset.damageInstalledAt),
           actionableFrameAt, actionable, hitRevision: sample.dataset.damageRevision,
           viewRevision: document.querySelector<HTMLElement>(".game-shell")?.dataset.viewRevision,
           steps: hits.map(node => [node.dataset.damageStep!, node.dataset.firstStrike!,
             node.dataset.damageRecipient!, node.dataset.damageSource!]),
           duplicateLabels: new Set(hits.map(node => node.dataset.combatCue)).size !== hits.length,
-        };
+        });
         if (actionable && sample.isConnected) active.click();
       });
     });
     observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["data-decision-id"] });
   });
   fixture.showMotionEvents([first, second]);
-  await fixture.publish(cuePriority("second-main-after-damage"), "active", [], [cueAttacker], []);
-  const performanceSample = () => page.evaluate(() => (window as unknown as { testDamagePaint: {
-    receivedAt: number; installedAt: number; actionableFrameAt: number; actionable: boolean;
-    hitRevision?: string; viewRevision?: string; steps: string[][]; duplicateLabels: boolean;
-  } }).testDamagePaint);
+  // Receive the browser's frame sample without trace snapshots during the measured paint.
+  await fixture.publish(cuePriority("second-main-after-damage"), "active", [], [cueAttacker], [], [], undefined, false);
   await expect.poll(performanceSample).toMatchObject({
     actionable: true, steps: [["1", "true", "B", "A17"], ["2", "false", "B", "A17"]], duplicateLabels: false,
   });
-  const presentation = await performanceSample();
+  const presentation = performanceSample()!;
+  expect(presentation.viewRevision).toBe(String(Number(previousRevision) + 1));
   expect(presentation.hitRevision).toBe(presentation.viewRevision);
   expect(presentation.installedAt).toBeGreaterThanOrEqual(presentation.receivedAt);
   expect(presentation.actionableFrameAt - presentation.installedAt).toBeLessThan(560);
