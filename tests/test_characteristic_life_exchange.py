@@ -7,7 +7,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
-from quorune.effect_runtime import characteristic_life_exchange as resolution
+from quorune.effect_runtime import life_effects as resolution
 from quorune.errors import GameRuleError
 from quorune.life_gain_permission import ALLOW_ALL_LIFE_GAIN, LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash

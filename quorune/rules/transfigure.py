@@ -16,6 +16,7 @@ from ..fixed_mana_model import FIXED_MANA_COST_PATTERN, fixed_mana_variants
 from ..model import StackItem
 from ..util import pay_mana_from_pool
 from .keyword_meta import KeywordCostSpec, extract_keyword_variable_cost
+from .p2_common import can_pay_mana_spec
 
 TRANSFIGURE_MECHANIC = "transfigure"
 TRANSFIGURE_HANDLER_ID = "ability.activated.transfigure.v1"
@@ -182,14 +183,7 @@ def build_transfigure_activation_spec(material_line: str) -> dict[str, object] |
 
 def can_pay_transfigure_cost(host, actor: str, spec: TransfigureSpec) -> bool:
     """Return ``True`` when ``actor``'s current mana pool can pay ``spec.mana_cost``."""
-    player = host.state.players.get(actor)
-    if player is None:
-        return False
-    try:
-        pay_mana_from_pool(player.mana_pool, spec.mana_requirements)
-    except ValueError:
-        return False
-    return True
+    return can_pay_mana_spec(host, actor, spec)
 
 
 def dispatch_transfigure(

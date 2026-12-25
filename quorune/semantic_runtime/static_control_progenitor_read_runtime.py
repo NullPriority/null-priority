@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -398,23 +399,15 @@ def legal_copy_targets_for_mimic(
     host_or_query: Any,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    """Return refs of all creatures on the battlefield excluding Mimic itself.
-
-    CR 707.5 / non-targeting replacement effect: includes hexproof/shroud
-    creatures since this choice does not target.
+    """Return refs of all creatures currently on the battlefield excluding
+    Progenitor Mimic itself (non-targeting replacement effect, CR 707.5).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref == source_ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+        exclude_ref=source_ref,
+    )
 
 
 def progenitor_mimic_copied_profile(

@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_own
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
+from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 
 
 # === p2_b3_01_runtime ===
@@ -733,23 +734,6 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
     return base + plus - minus
 
 
-def _parse_mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:

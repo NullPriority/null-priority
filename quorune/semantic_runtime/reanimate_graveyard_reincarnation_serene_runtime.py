@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -321,18 +322,11 @@ def cleanup_reincarnation_riders(
 
 def legal_creatures_for_reincarnation(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_graveyard_creatures_for_owner(

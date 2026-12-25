@@ -4,9 +4,7 @@ import argparse
 import gzip
 import json
 from pathlib import Path
-import struct
 import sys
-import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +24,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.util import stable_json
+from scripts.canonical_gzip import canonical_gzip as _canonical_gzip
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -92,24 +91,6 @@ def validate_frontier_census(report: dict, oracle: dict, programs: dict) -> None
         raise ValueError("Card-unlock frontier CardProgram states are stale")
     if report["hard_construction_failures"] != programs["failures"]:
         raise ValueError("Card-unlock frontier hard failures are stale")
-
-
-def _canonical_gzip(payload: bytes) -> bytes:
-    """Return a platform-independent RFC 1952 stream with a zero timestamp."""
-
-    compressor = zlib.compressobj(
-        level=9,
-        method=zlib.DEFLATED,
-        wbits=-zlib.MAX_WBITS,
-    )
-    body = compressor.compress(payload) + compressor.flush()
-    header = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
-    trailer = struct.pack(
-        "<II",
-        zlib.crc32(payload) & 0xFFFFFFFF,
-        len(payload) & 0xFFFFFFFF,
-    )
-    return header + body + trailer
 
 
 def _canonical_report_bytes(report: dict) -> bytes:

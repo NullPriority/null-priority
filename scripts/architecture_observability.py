@@ -232,14 +232,6 @@ def classify_state_writes(
     }
 
 
-def _parents(tree: ast.AST) -> dict[ast.AST, ast.AST]:
-    return {
-        child: parent
-        for parent in ast.walk(tree)
-        for child in ast.iter_child_nodes(parent)
-    }
-
-
 def _symbol(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> str:
     values: list[str] = []
     current = node

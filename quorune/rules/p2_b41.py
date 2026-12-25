@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..counter_names import normalized_counter_name
+from .p2_common import non_empty_str
 
 FAMILY_ID = "p2-b41"
 SCHEMA_VERSION = 1
@@ -137,9 +138,7 @@ class P2B41Error(ValueError):
 
 
 def _require_non_empty_str(value: Any, label: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise P2B41Error(f"{label} must be a non-empty string")
-    return value
+    return non_empty_str(value, label, error_type=P2B41Error)
 
 
 def _require_non_negative_int(value: Any, label: str) -> int:

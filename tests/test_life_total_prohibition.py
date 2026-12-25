@@ -217,7 +217,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((44, 40, 40, 40), tuple(game.state.players[p].life for p in "ABCD"))
 
     def test_exchange_rejects_stale_permission_snapshot_before_commit(self):
-        from quorune.effect_runtime import life_effects, player_life_exchange
+        from quorune.effect_runtime import life_effects
         from quorune.errors import GameRuleError
         from quorune.life_gain_permission import LifeGainPermissionSnapshot
 
@@ -230,11 +230,11 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         locked = LifeGainPermissionSnapshot(("B",))
         with patch.object(life_effects, "collect_life_gain_permissions", return_value=locked):
             with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
-                player_life_exchange._resolve_pair(game.engine, ("A", "B"), effect={}, actor="A", reason="exchange")
+                life_effects._resolve_pair(game.engine, ("A", "B"), effect={}, actor="A", reason="exchange")
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_exchange_rejects_missing_or_repriced_instructions(self):
-        from quorune.effect_runtime import life_effects, player_life_exchange
+        from quorune.effect_runtime import life_effects
         from quorune.errors import GameRuleError
 
         game = self.session(119_700_706)
@@ -254,7 +254,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(alteration=altered.__name__):
                 with patch.object(life_effects, "prepare_life_effect_changes", side_effect=altered):
                     with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
-                        player_life_exchange._resolve_pair(
+                        life_effects._resolve_pair(
                             game.engine, ("A", "B"), effect={}, actor="A", reason="exchange",
                         )
                 self.assertEqual(before, authoritative_state_hash(game.state))

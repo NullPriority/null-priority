@@ -66741,7 +66741,7 @@
       "implementation_components": [
         "quorune.rules.characteristic_life_exchange.characteristic_life_exchange_program_dependencies",
         "quorune.rules.characteristic_life_exchange.plan_characteristic_life_exchange",
-        "quorune.effect_runtime.characteristic_life_exchange.apply_characteristic_life_exchange"
+        "quorune.effect_runtime.life_effects.apply_characteristic_life_exchange"
       ],
       "implementation_mutation_rationale": "Bypassing the gain permission changes the creature even when the player cannot gain life.",
       "implementation_mutation_status": "killed",
@@ -67002,7 +67002,7 @@
       "implementation_components": [
         "quorune.rules.player_life_exchange.player_life_exchange_runtime_dependencies",
         "quorune.rules.player_life_exchange.plan_player_life_exchange",
-        "quorune.effect_runtime.player_life_exchange.apply_player_life_exchange"
+        "quorune.effect_runtime.life_effects.apply_player_life_exchange"
       ],
       "implementation_mutation_rationale": "Omitting the gain preflight lets the other half of a prohibited exchange occur.",
       "implementation_mutation_status": "killed",
@@ -68318,8 +68318,8 @@
         "quorune.compiler.event_result_value_templates.event_result_instruction",
         "quorune.compiler.event_result_value_templates.scheduled_fractional_life_instruction",
         "quorune.compiler.fractional_player_templates.fractional_player_result_template",
-        "quorune.effect_runtime.fractional_life.apply_fractional_life_loss",
-        "quorune.effect_runtime.fractional_life.apply_life_loss",
+        "quorune.effect_runtime.life_effects.apply_fractional_life_loss",
+        "quorune.effect_runtime.life_effects.apply_life_loss",
         "quorune.event_player_result_values.event_result_value_capabilities",
         "quorune.fractional_quantity_model.HalfQuantitySpec",
         "quorune.rules.fractional_player_result_shapes.half_life_node_capabilities",
@@ -68744,7 +68744,7 @@
       "implementation_components": [
         "quorune.compiler.per_player_query_life.per_player_query_life_template",
         "quorune.compiler.per_player_query_life.source_attack_opponent_subtype_absence_life_result",
-        "quorune.effect_runtime.fractional_life.apply_life_loss",
+        "quorune.effect_runtime.life_effects.apply_life_loss",
         "quorune.effect_runtime.life_effects._apply_per_player_query_loss",
         "quorune.per_player_query_life_model.BoundPerPlayerLifeLoss",
         "quorune.per_player_query_life_model.PerPlayerQueryLifeLossSpec",
@@ -69042,7 +69042,7 @@
         "quorune.compiler.third_life_templates.third_life_effect_template",
         "quorune.rules.third_life_shapes.third_life_node_capabilities",
         "quorune.rules.third_life_shapes.third_life_program_dependencies",
-        "quorune.effect_runtime.fractional_life.apply_fractional_life_loss",
+        "quorune.effect_runtime.life_effects.apply_fractional_life_loss",
         "quorune.rules.special_node_shapes.special_result_trigger_runtime_dependencies"
       ],
       "implementation_mutation_rationale": "After positive actual3BBcast and independent four-player third losses/privacy/exactreplay pass, fresh half-divisor substitution reaches native arithmetic and is killed by exact life assertions. Independent exact-Fraction arithmetic sweep and positive-before-unit mutation also pass.",

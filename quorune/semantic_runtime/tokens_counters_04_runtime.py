@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
+from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 
 
 # === p2_b2_03_runtime ===
@@ -940,41 +941,12 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
-    keywords: set[str] = set()
-    raw = getattr(card, "keywords", None)
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        keywords.update(str(k).lower() for k in raw)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_kw = ann.get("keywords")
-        if isinstance(ann_kw, (list, tuple, set, frozenset)):
-            keywords.update(str(k).lower() for k in ann_kw)
-        if ann.get("indestructible"):
-            keywords.add("indestructible")
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_kw = getattr(rec, "keywords", None)
-        if isinstance(rec_kw, (list, tuple, set, frozenset)):
-            keywords.update(str(k).lower() for k in rec_kw)
-        ot = str(getattr(rec, "oracle_text", None) or "").lower()
-        if "indestructible" in ot:
-            keywords.add("indestructible")
-    state = _resolve_state(host_or_query)
-    state_ann = getattr(state, "annotations", None)
-    if isinstance(state_ann, list):
-        cur_turn = _current_turn_sequence(host_or_query)
-        target_ref = str(getattr(card, "ref", "") or "")
-        for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
-                continue
-            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
-                continue
-            granted = entry.get("granted_keywords")
-            if isinstance(granted, (list, tuple, set, frozenset)):
-                keywords.update(str(k).lower() for k in granted)
-    return keywords
+    return shared_card_keywords_lower(
+        host_or_query,
+        card,
+        record_for_fn=_card_record_for,
+        current_turn_sequence_fn=_current_turn_sequence,
+    )
 
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:

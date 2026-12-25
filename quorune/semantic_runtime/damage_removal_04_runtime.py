@@ -24,6 +24,8 @@ from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_own
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
+from .semantic_runtime_helpers_04 import shared_card_colors
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 
 
 # === p2_b3_09_runtime ===
@@ -777,38 +779,9 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return shared_card_colors(
+        host_or_query, card, record_for_fn=_lookup_card_record
+    )
 
 
 def _is_black_card(host_or_query: Any, card: Any) -> bool:
@@ -926,18 +899,12 @@ def legal_copy_targets_for_gigantoplasm(
     """Return refs of all creatures currently on the battlefield excluding
     Gigantoplasm itself (non-targeting replacement effect, CR 707.5).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref == source_ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+        exclude_ref=source_ref,
+    )
 
 
 def gigantoplasm_copied_profile(

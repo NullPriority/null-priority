@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
 from pathlib import Path
 import sqlite3
-import struct
 import sys
-import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +38,7 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.util import stable_json, stable_json_sha256 as _hash
+from scripts.canonical_gzip import canonical_gzip as _canonical_gzip
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -69,22 +67,6 @@ PLATFORM_INPUT = ROOT / "coverage" / "platform-readiness.json"
 INTERACTION_EVIDENCE_INPUT = (
     ROOT / "platform" / "reusable-piece-interaction-evidence.json"
 )
-
-
-def _canonical_gzip(payload: bytes) -> bytes:
-    compressor = zlib.compressobj(
-        level=9,
-        method=zlib.DEFLATED,
-        wbits=-zlib.MAX_WBITS,
-    )
-    body = compressor.compress(payload) + compressor.flush()
-    header = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
-    trailer = struct.pack(
-        "<II",
-        zlib.crc32(payload) & 0xFFFFFFFF,
-        len(payload) & 0xFFFFFFFF,
-    )
-    return header + body + trailer
 
 
 def _canonical_json_bytes(value: dict) -> bytes:

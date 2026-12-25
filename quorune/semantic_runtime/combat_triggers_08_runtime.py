@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 
 
 # === p2_b5_06_runtime ===
@@ -263,18 +264,11 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_nontoken_artifacts_or_enchantments(

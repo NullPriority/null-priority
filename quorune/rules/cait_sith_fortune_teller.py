@@ -8,13 +8,12 @@ creature you control gets +X/+0 until end of turn, where X is that card's mana v
 from __future__ import annotations
 
 from collections.abc import Mapping
-import re
 
 from ..errors import GameRuleError
-from .effect_shape_walkers import nested_effects
 from .rdup_2_common import (
+    clause_matches,
     clean_effect,
-    normalize_clause,
+    program_contains_effect,
     validate_resolving_trigger,
     validate_trigger_program,
 )
@@ -57,21 +56,17 @@ def effects() -> tuple[dict, dict]:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = normalize_clause(text, strip_prefix=True)
-    return re.fullmatch(
+    return clause_matches(
+        text,
         r"at the beginning of combat on your turn, scry 1, then exile the top card of your library\. "
         r"you may play that card this turn\. when you exile a card this way, target creature you control "
         r"gets \+x/\+0 until end of turn, where x is that card's mana value\.",
-        normalized,
-        re.IGNORECASE,
-    ) is not None
+        strip_prefix=True,
+    )
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(
-        FIELD in effect or APPLY_FIELD in effect or effect.get("op") == PUMP_OP
-        for effect in nested_effects((program.effects, program.handlers))
-    ):
+    if not program_contains_effect(program, ops=(PUMP_OP,), fields=(FIELD, APPLY_FIELD)):
         return ()
     if (
         len(program.effects) == 2

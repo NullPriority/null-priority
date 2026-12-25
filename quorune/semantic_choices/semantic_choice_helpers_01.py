@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Mapping as TypingMapping
 
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.semantic_runtime_helpers_03 import (
     shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref,
 )
@@ -603,3 +604,105 @@ def shared_optional_int(value: Any) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     return None
+
+
+def shared_extract_single_ref_refs_choices(response: Any, field_name: str) -> str:
+    """Extract a single object ref from common response shapes."""
+    raw: Any = None
+    if isinstance(response, Mapping):
+        if field_name in response:
+            raw = response[field_name]
+        elif "refs" in response:
+            raw = response["refs"]
+        elif "ref" in response:
+            raw = response["ref"]
+        elif "value" in response:
+            raw = response["value"]
+        elif "choices" in response:
+            raw = response["choices"]
+    elif hasattr(response, field_name):
+        raw = getattr(response, field_name)
+    elif hasattr(response, "values") and not isinstance(response, (str, bytes)):
+        raw = getattr(response, "values")
+    else:
+        raw = response
+
+    if raw is None or raw == "" or raw == ():
+        return ""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        items = [str(r) for r in raw if r is not None and str(r)]
+        if len(items) != 1:
+            raise SemanticChoiceError(
+                f"Expected exactly 1 object ref for {field_name!r}, got {len(items)}"
+            )
+        return items[0]
+    raise SemanticChoiceError(
+        f"Invalid object choice response for {field_name!r}: {response!r}"
+    )
+
+
+def shared_extract_optional_str_recursive(response: Any, *field_names: str) -> str | None:
+    if response is None:
+        return None
+    if isinstance(response, str):
+        return response or None
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            if item is not None and str(item):
+                return str(item)
+        return None
+    if isinstance(response, Mapping):
+        for key in field_names:
+            if key in response:
+                return shared_extract_optional_str_recursive(response[key], *field_names)
+        return None
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+
+
+def shared_extract_scalar_value(response: Any, field_name: str) -> str:
+    if isinstance(response, Mapping):
+        raw = response.get(field_name)
+        if raw is None and "value" in response:
+            raw = response.get("value")
+        return str(raw) if raw is not None else ""
+    if hasattr(response, field_name):
+        raw = getattr(response, field_name)
+        return str(raw) if raw is not None else ""
+    return str(response) if response is not None else ""
+
+
+def shared_resolve_controller_from_effect_or_item(effect: Mapping[str, Any], item: Any) -> str:
+    raw = str(effect.get("controller") or getattr(item, "controller", "") or "")
+    if raw == "$controller":
+        return str(getattr(item, "controller", "") or "")
+    return raw
+
+
+def shared_parse_selected_triples(raw: Any) -> list[tuple[str, str, str]]:
+    result: list[tuple[str, str, str]] = []
+    if not raw:
+        return result
+    for entry in raw:
+        if isinstance(entry, (list, tuple)) and len(entry) == 3:
+            result.append((str(entry[0]), str(entry[1]), str(entry[2])))
+    return result
+
+
+def shared_extract_nonneg_int(val: Any, default: int = 0) -> int:
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def shared_eligible_graveyard_creature_candidates(query: Any, player: str) -> FrozenMap:
+    rows: dict[str, str] = {}
+    for row in query.objects(zones=("graveyard",), owner=player):
+        types = {str(t).casefold() for t in row.types}
+        if "creature" in types:
+            rows[row.ref] = row.logical_object_id
+    return FrozenMap(rows)

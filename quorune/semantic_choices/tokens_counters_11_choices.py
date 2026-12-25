@@ -112,13 +112,7 @@ def _eligible_vault_87_ch2_targets(query: Any, controller: str) -> FrozenMap:
     return FrozenMap(rows)
 
 
-def _eligible_concoct_candidates(query: Any, player: str) -> FrozenMap:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("graveyard",), owner=player):
-        types = {str(t).casefold() for t in row.types}
-        if "creature" in types:
-            rows[row.ref] = row.logical_object_id
-    return FrozenMap(rows)
+from .semantic_choice_helpers_01 import shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates
 
 
 @dataclass(frozen=True, slots=True)

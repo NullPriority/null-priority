@@ -7,7 +7,7 @@ import test_impl248_28 as pooled
 from test_life_effect_runtime import _Host
 
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.effect_runtime.player_life_exchange import resolve_life_redistribution
+from quorune.effect_runtime.life_effects import resolve_life_redistribution
 from quorune.hand_library_redraw_model import HandLibraryArrivalOrder
 from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash
@@ -96,7 +96,7 @@ class ExchangeTests(unittest.TestCase):
         assignments = tuple(zip("ABCD", "BCAD"))
         kwargs = dict(effect={}, actor="A", reason="totals")
         for denial in (LifeGainPermissionSnapshot(("A",)), LifeGainPermissionSnapshot((), ("C",))):
-            with patch("quorune.effect_runtime.player_life_exchange.collect_life_gain_permissions",
+            with patch("quorune.effect_runtime.life_effects.collect_life_gain_permissions",
                        return_value=denial):
                 self.assertIsNone(resolve_life_redistribution(host, assignments, **kwargs))
             self.assertEqual((10, 20, 30, 40), pooled.totals(host))

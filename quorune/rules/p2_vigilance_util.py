@@ -21,6 +21,7 @@ import random
 from typing import Any
 
 from ..tap_state import VIGILANCE_KEYWORD
+from .p2_common import non_empty_str
 
 CAPABILITY_ID = "combat.attack.vigilance"
 FAMILY_ID = "p2-vigilance"
@@ -71,9 +72,7 @@ class P2VigilanceError(ValueError):
 
 
 def _require_non_empty_str(value: Any, label: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise P2VigilanceError(f"{label} must be a non-empty string")
-    return value
+    return non_empty_str(value, label, error_type=P2VigilanceError)
 
 
 def _normalize_keywords(keywords: Iterable[str]) -> frozenset[str]:

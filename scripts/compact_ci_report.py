@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import replace
 import gzip
 import hashlib
-from io import BytesIO
 import json
 import logging
 from pathlib import Path
@@ -14,6 +13,7 @@ import zlib
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckLoader
 from quorune.util import stable_json
+from scripts.canonical_gzip import canonical_gzip
 from scripts.compact_ci_dependencies import (
     DynamicSite,
     Provenance,
@@ -358,10 +358,7 @@ def dependency_report_json(report: Mapping[str, object]) -> str:
 
 def dependency_report_bytes(report: Mapping[str, object]) -> bytes:
     """Store the complete packed report as a gzip stream with a fixed header."""
-    buffer = BytesIO()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, mtime=0) as stream:
-        stream.write(dependency_report_json(report).encode("utf-8"))
-    return buffer.getvalue()
+    return canonical_gzip(dependency_report_json(report).encode("utf-8"))
 
 
 def load_dependency_report(path: Path) -> dict[str, object]:

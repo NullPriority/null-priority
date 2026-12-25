@@ -17,6 +17,7 @@ from ..characteristic_evaluation import type_parts
 from ..counter_placement import place_counters_on_refs
 from .context import SemanticNodeError
 from ..entity_models import CardInstance, Event, StackItem
+from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
 
 
 # === p2_b3_06_runtime ===
@@ -86,22 +87,6 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
     return next((c for c in host.state.cards.values() if c.ref == ref), None)
 
 
-def _current_resolving_item(
-    sink: Any,
-    stack_ref: str,
-    actor: str,
-    allowed_kinds: frozenset[str],
-) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if (
-                item.controller != actor
-                or item.kind not in allowed_kinds
-                or item.context.get("currently_resolving") is not True
-            ):
-                raise SemanticNodeError("Stack item is not currently resolving for this actor")
-            return item
-    raise SemanticNodeError(f"Resolving stack item not found: {stack_ref}")
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:

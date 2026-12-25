@@ -47,11 +47,7 @@ from .semantic_choice_helpers_01 import (
 from .model import capability_choice_context
 
 
-def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
-    raw = str(effect.get("controller") or getattr(item, "controller", "") or "")
-    if raw == "$controller":
-        return str(getattr(item, "controller", "") or "")
-    return raw
+from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or_item as _resolve_controller
 
 
 def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:

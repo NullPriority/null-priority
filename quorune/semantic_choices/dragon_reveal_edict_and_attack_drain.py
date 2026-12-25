@@ -43,16 +43,7 @@ from .semantic_choice_helpers_01 import (
 from .model import choice_source_binding
 
 
-def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get(field_name)
-        if raw is None and "value" in response:
-            raw = response.get("value")
-        return str(raw) if raw is not None else ""
-    if hasattr(response, field_name):
-        raw = getattr(response, field_name)
-        return str(raw) if raw is not None else ""
-    return str(response) if response is not None else ""
+from .semantic_choice_helpers_01 import shared_extract_scalar_value as _extract_scalar_value
 
 
 # ---------------------------------------------------------------------------

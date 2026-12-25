@@ -123,14 +123,7 @@ def _legal_strax_creature_rows(
     return sorted(legal, key=lambda r: r.ref)
 
 
-def _parse_selected_triples(raw: Any) -> list[tuple[str, str, str]]:
-    result: list[tuple[str, str, str]] = []
-    if not raw:
-        return result
-    for entry in raw:
-        if isinstance(entry, (list, tuple)) and len(entry) == 3:
-            result.append((str(entry[0]), str(entry[1]), str(entry[2])))
-    return result
+from .semantic_choice_helpers_01 import shared_parse_selected_triples as _parse_selected_triples
 
 
 # ---------------------------------------------------------------------------

@@ -109,7 +109,7 @@ class PerPlayerQueryLifeRuntimeTests(unittest.TestCase):
     def test_life_owner_prepares_one_heterogeneous_canonical_batch_and_zero_prepares_none(self):
         from unittest.mock import Mock
         import quorune.effect_runtime.life_effects as owner
-        from quorune.effect_runtime.fractional_life import apply_life_loss
+        from quorune.effect_runtime.life_effects import apply_life_loss
         host=Row(active_seats=['A','B','C','D'],_log=Mock())
         bound=Bound('A',Relation.ALL,(LifeChange('A',-1),LifeChange('B',-4)))
         effect={'op':'lose_life','scope':'all_active_players','amount':bound.to_dict()}
@@ -126,7 +126,7 @@ class PerPlayerQueryLifeRuntimeTests(unittest.TestCase):
     def test_existing_half_quantity_keeps_its_rounding_and_uniform_scope_router(self):
         from unittest.mock import Mock
         from quorune.fractional_quantity_model import HalfQuantitySpec
-        from quorune.effect_runtime.fractional_life import apply_life_loss
+        from quorune.effect_runtime.life_effects import apply_life_loss
         import quorune.effect_runtime.life_effects as owner
         host=Row(active_seats=['A','B'],state=Row(players={'A':Row(life=41),'B':Row(life=40)}),_log=Mock())
         effect={'op':'lose_life','scope':'all_active_players','amount':HalfQuantitySpec('up').to_dict()}

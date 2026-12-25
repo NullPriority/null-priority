@@ -318,14 +318,14 @@
       "first_id": "continuous.characteristics.other_nonhuman_undying_anthem",
       "last_id": "permanent.destroy.actual_death_copy_tokens",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "b405f46fbc94289f0a5a05379f9afde9dc47089fa2a2058b11378481c9f2d66a"
+      "sha256": "2c2eb9f5ea26437cd32dd160023c83931026ab857124fbb44cadf1088545dd57"
     },
     {
       "count": 879,
       "first_id": "permanent.destroy.affected_artifacts_controller_mana_value_life",
       "last_id": "spell.tokens_and_artifact_creature_protection_choice",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "7745b59695a334fc3ebe573483fa8dd38789e433ba6205526cef39df24f8298a"
+      "sha256": "aa0adae37e5d576b80e2f9a81195af9d68eda656ab9bce74ccdf3ca44b657603"
     },
     {
       "count": 879,
