@@ -37,6 +37,7 @@ from quorune.semantic_runtime.tokens_counters_09_runtime import (
     bind_p2_b5_32_effect,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_state() -> GameState:
@@ -93,23 +94,11 @@ def _add_card(
         anns["type_line"] = type_line
     if is_creature:
         anns["is_creature"] = True
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=anns,
+        set_tapped_after=True, zone_owner_mode="bf_controller", zone_storage="zones_strict",
     )
-    card.tapped = False
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(
-        object_id
-    )
-    return card
 
 
 class _FakeSink:

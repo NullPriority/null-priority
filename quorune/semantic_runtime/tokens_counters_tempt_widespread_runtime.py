@@ -98,29 +98,10 @@ from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _car
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    db = getattr(host_or_query, "card_db", None) or getattr(host_or_query, "db", None)
-    if db is None:
-        return None
-    oracle_id = str(getattr(card, "oracle_id", "") or "")
-    name = str(getattr(card, "printed_name", "") or getattr(card, "name", "") or "")
-    for fn_name, arg in (
-        ("lookup", name),
-        ("by_oracle_id", oracle_id),
-        ("get_by_oracle_id", oracle_id),
-        ("by_name", name),
-        ("get", name),
-    ):
-        if not arg:
-            continue
-        fn = getattr(db, fn_name, None)
-        if callable(fn):
-            try:
-                rec = fn(arg)
-                if rec is not None:
-                    return rec
-            except Exception:
-                continue
-    return None
+    return shared_lookup_card_record(
+        host_or_query, card, db_attrs=("card_db", "db"),
+        lookup_order=(("lookup", "name"), ("by_oracle_id", "oracle_id"), ("get_by_oracle_id", "oracle_id"), ("by_name", "name"), ("get", "name")),
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
@@ -128,6 +109,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_colors_ordered,
     shared_emit_coded_event,
 )
+from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any]) -> None:

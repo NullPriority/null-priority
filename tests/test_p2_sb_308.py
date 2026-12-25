@@ -29,6 +29,7 @@ from quorune.semantic_runtime.damage_removal_09_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 CLOSING_STATEMENT_OID = "79ac7b6a-1c25-45f6-84b4-5c4a78d6fd6e"
 CONTACT_OTHER_PLANE_OID = "a352cc67-eae8-4fa5-abba-507821c4cf47"
@@ -112,14 +113,13 @@ def _make_stack_item(
     source_object_id: str,
     effects: list[dict],
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": effects},
+        effects=effects,
     )
 
 

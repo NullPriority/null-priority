@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_is_creature_card_checked,
 )
+from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
 
 
 # === p2_b3_12_runtime ===
@@ -590,29 +591,9 @@ def _ensure_player_stat_list(player: Any, key: str) -> list[dict[str, Any]]:
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(seat, 1)
-            if isinstance(drawn, (list, tuple)) and drawn:
-                return str(drawn[0])
-            return None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    player = state.players.get(seat)
-    if player is None:
-        return None
-    library = player.zones.get("library")
-    hand = player.zones.get("hand")
-    if not library or hand is None:
-        return None
-    oid = str(library.pop(0))
-    hand.append(oid)
-    card = state.cards.get(oid)
-    if card is not None:
-        card.zone = "hand"
-    return oid
+    return shared_draw_one_card_via_draw_cards_or_pop(
+        sink, seat, set_controller=False, return_card_ref=False
+    )
 
 
 def _move_countered_spell_to_graveyard(sink: Any, target_item: Any, actor: str) -> str | None:

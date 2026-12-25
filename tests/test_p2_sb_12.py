@@ -80,7 +80,10 @@ from quorune.semantic_runtime.tokens_counters_09_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import TriggerProcessingOwner
-from session_fixture_support import pass_until_choice_or_clear as _pass_until_choice_or_clear
+from session_fixture_support import (
+    pass_until_choice_or_clear as _pass_until_choice_or_clear,
+    create_uniform_commander_session,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -119,12 +122,6 @@ def _build_session(
     *,
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB12 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
     cap_reg = _cloned_registry_with_sb12_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
@@ -168,11 +165,14 @@ def _build_session(
             sem.put(updated)
             target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB12 Test",
+        seats=seats,
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+    )
     return session, cap_reg
 
 

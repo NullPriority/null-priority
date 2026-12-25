@@ -37,6 +37,7 @@ from quorune.semantic_runtime.clue_end_step_and_exile_burn import (
     should_exile_on_death_this_turn,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -126,10 +127,9 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, context: dict | None = None) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=ref,
         source_object_id=ref,

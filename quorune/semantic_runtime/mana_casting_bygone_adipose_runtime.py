@@ -95,16 +95,12 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_card_type_line_query, shared_is_creature_predicate
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
-    rec = _card_record(card_db, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and ann.get("type_line"):
-        return str(ann["type_line"])
-    return str(getattr(card, "type_line", "") or "")
+    return shared_card_type_line_query(card_db, card, sources=("rec", "ann", "card"), record_for_fn=_card_record)
 
 
 def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
@@ -124,47 +120,15 @@ def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
 
 
 def _card_is_creature(card: Any, card_db: Any = None) -> bool:
-    type_line = _card_type_line(card, card_db)
-    if type_line:
-        parsed = type_parts(type_line)
-        if "creature" in {t.casefold() for t in parsed[0]}:
-            return True
-    raw_types = getattr(card, "types", None)
-    if raw_types and "creature" in {str(t).strip().casefold() for t in raw_types}:
-        return True
-    return False
+    return shared_is_creature_predicate(card_db, card, type_line_fn=lambda d, c: _card_type_line(c, d), check_raw_types=True)
 
 
 def _card_mana_value(card: Any, card_db: Any = None) -> int:
-    rec = _card_record(card_db, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return max(0, int(mv))
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and isinstance(ann.get("mana_value"), (int, float)):
-        return max(0, int(ann["mana_value"]))
-    return 0
+    return shared_resolve_mana_value(card_db, card, sources=("rec", "ann"), keys=("mana_value",), record_for_fn=_card_record, clamp_nonneg=True)
 
 
 def _card_toughness(card: Any, card_db: Any = None) -> int:
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and "toughness_override" in ann:
-        try:
-            return int(ann["toughness_override"])
-        except (TypeError, ValueError):
-            pass
-    rec = _card_record(card_db, card)
-    if rec is not None:
-        raw = getattr(rec, "toughness", None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            try:
-                return int(raw.strip())
-            except ValueError:
-                return 0
-    return 0
+    return shared_card_toughness_query(card_db, card, record_for_fn=_card_record, check_override=True)
 
 
 def _find_card_by_ref_or_id(state: Any, token: str) -> CardInstance | None:

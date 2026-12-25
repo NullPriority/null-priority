@@ -85,6 +85,7 @@ from quorune.session import CommanderSession
 from quorune.turn_history import record_creature_attack_history
 from native_database_fixture import native_database_teardown
 from session_fixture_support import add_engine_card
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -125,36 +126,17 @@ def _attach_card(
     tapped: bool = False,
     entered_this_turn: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb32_seq"):
-        engine._p2_sb32_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb32_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb32obj{engine._p2_sb32_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    entered_seq = (
-        engine.state.turn_sequence
-        if (zone == "battlefield" and entered_this_turn)
-        else (max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None)
-    )
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine, record, seat, zone,
+        seq_attr="_p2_sb32_seq",
+        id_format="sb32obj{seq:08d}",
+        ref=ref,
+        ref_suffix_mode="id_prefix6",
         is_token=is_token,
         tapped=tapped,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=entered_seq,
+        entered_this_turn=entered_this_turn,
+        require_zone=True,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:

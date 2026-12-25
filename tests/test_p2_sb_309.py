@@ -39,6 +39,7 @@ from quorune.semantic_runtime.mana_casting_05_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_09.json"
@@ -120,14 +121,15 @@ def _add_card(
 
 
 def _make_stack_item(op: str, controller: str, source_oid: str, *, kind: str = "trigger") -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=f"stack:{op}",
         stack_id=f"sid_{op}",
         label=op,
         kind=kind,
         controller=controller,
         source_object_id=source_oid,
-        context={"effects": [{"op": op, "controller": controller}]},
+        op=op,
+        effect_fields={"controller": controller},
     )
 
 

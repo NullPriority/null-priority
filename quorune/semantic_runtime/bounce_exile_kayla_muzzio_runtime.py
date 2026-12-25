@@ -32,6 +32,7 @@ from typing import Any, Mapping, Sequence
 
 from ..errors import GameRuleError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from .semantic_runtime_helpers_09 import shared_card_type_set_query
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -103,33 +104,7 @@ def _lookup_record(host: Any, card: Any) -> Any | None:
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a card object."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return {str(t).casefold() for t in types if t}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None) or {}
-    if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return {str(t).casefold() for t in raw_types if t}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
-    rec = _lookup_record(host, card)
-    if rec is not None:
-        tl = str(getattr(rec, "type_line", "") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
-    return set()
+    return shared_card_type_set_query(host, card, kind="types", battlefield_only=True, record_for_fn=_lookup_record)
 
 
 def card_is_artifact(host: Any, card: Any) -> bool:

@@ -29,6 +29,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -112,12 +113,7 @@ _MANA_POOL_KEYS: tuple[str, ...] = ("W", "U", "B", "R", "G", "C")
 
 
 def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    for card in sink.state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
+    return shared_card_by_ref(sink, ref, unwrap_state=True)
 
 
 def _current_resolving_item(
@@ -170,14 +166,7 @@ def is_land_card(card_type_line: str) -> bool:
 
 
 def _effective_type_line(sink_or_state: Any, card: Any) -> str:
-    if hasattr(sink_or_state, "_effective_card_data"):
-        try:
-            data = sink_or_state._effective_card_data(card)
-            if isinstance(data, Mapping) and data.get("type_line"):
-                return str(data["type_line"])
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_query(sink_or_state, card, sources=("eff",))
 
 
 def _unwrap_state(engine_or_state: Any) -> Any:

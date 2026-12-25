@@ -45,6 +45,7 @@ from quorune.semantic_runtime.block_burn_and_escalate_modes import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -110,30 +111,17 @@ def _add_card(
     tapped: bool = False,
     attacking: bool = False,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann: dict = {"type_line": type_line, "tapped": tapped}
     if attacking:
         ann["attacking"] = True
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        tapped=tapped, attacking=attacking, set_tapped_after=True, set_attacking_after=True,
+        key_by="ref", zone_owner_mode="controller",
+        zone_storage="attr_if_present" if zone == "battlefield" else "none",
+        dedup_zone=True,
     )
-    card.tapped = tapped
-    if attacking:
-        card.attacking = True
-    state.cards[ref] = card
-    if zone == "battlefield":
-        bf = getattr(state.players[ctrl], "battlefield", None)
-        if isinstance(bf, list) and ref not in bf:
-            bf.append(ref)
-    return card
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:

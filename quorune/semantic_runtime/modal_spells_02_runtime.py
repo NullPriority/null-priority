@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_card_power_query,
 )
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 # === p2_b4_36_runtime ===
@@ -94,29 +95,15 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, kind, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    from ..entity_models import Event
-
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0)),
-                turn_sequence=int(getattr(state, "turn_sequence", 0)),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "")),
-                step=str(getattr(state, "step", "")),
-                actor=actor,
-                code=kind,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(
+        sink,
+        actor,
+        kind,
+        summary,
+        details,
+        use_callable_check=True,
+        active_player_fallback_actor=False,
+    )
 
 
 def top_library_refs(

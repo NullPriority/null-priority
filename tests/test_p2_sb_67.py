@@ -48,6 +48,7 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     role_token_characteristics,
 )
 from session_fixture_support import create_direct_state_engine
+from tests.engine_card_fixture_support import place_state_card
 
 CARD_DB_PATH = os.environ.get(
     "MTG_CARD_DB",
@@ -84,31 +85,19 @@ def _add_card(
     is_token: bool = False,
     tapped: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
     visible = zone in {"battlefield", "graveyard", "exile"}
     seats = list(engine.state.turn_order)
-    card = CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=oracle_id or f"test-{object_id}",
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        is_token=is_token,
-        tapped=tapped,
+    return place_state_card(
+        engine.state, object_id=object_id, ref=object_id,
+        oracle_id=oracle_id or f"test-{object_id}", printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, is_token=is_token, tapped=tapped,
         zone_timestamp=1,
         entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else 0,
         known_to=seats if visible else [owner],
         revealed_to=seats if visible else [],
-        annotations={
-            "type_line": type_line,
-            "oracle_text": oracle_text,
-        },
+        annotations={"type_line": type_line, "oracle_text": oracle_text},
+        zone_owner_mode="bf_controller", zone_storage="zones_strict",
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner if zone != "battlefield" else ctrl].zones[zone].append(object_id)
-    return card
 
 
 def _push_resolving_item(

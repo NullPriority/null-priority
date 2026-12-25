@@ -42,6 +42,7 @@ from quorune.semantic_runtime.combat_triggers_11_runtime import (
     build_teamwork_declaration,
     clear_thwip_eot_buffs,
 )
+from tests.engine_card_fixture_support import make_namespace_card_sink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_24.json"
@@ -85,49 +86,17 @@ def _make_card(
 
 
 def _make_host(cards: list[CardInstance], *, active_player: str = "P1", turn_sequence: int = 1):
-    p1 = PlayerState(seat="P1", name="P1", in_game=True)
-    p2 = PlayerState(seat="P2", name="P2", in_game=True)
-    players = {"P1": p1, "P2": p2}
-    cards_by_id: dict[str, CardInstance] = {}
-    for card in cards:
-        cards_by_id[card.object_id] = card
-        owner_state = players.get(card.controller if card.zone == "battlefield" else card.owner)
-        if owner_state is not None:
-            owner_state.zones.setdefault(card.zone, []).append(card.object_id)
-
-    state = SimpleNamespace(
-        players=players,
-        cards=cards_by_id,
-        events=[],
-        annotations=[],
-        turn_order=["P1", "P2"],
+    return make_namespace_card_sink(
+        cards,
+        seats=("P1", "P2"),
         active_player=active_player,
-        active_seat=active_player,
         turn_sequence=turn_sequence,
-        turn_number=turn_sequence,
-        phase="main1",
-        step="main1",
-        revision=1,
-        turn_history=SimpleNamespace(schema_version=1, turn_sequence=turn_sequence),
+        include_phase=True,
+        include_active_seat=True,
+        include_turn_number=True,
+        with_log=True,
+        expose_actor=False,
     )
-
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        state.events.append(
-            Event(
-                event_id=len(state.events) + 1,
-                revision=state.revision,
-                turn_sequence=state.turn_sequence,
-                active_player=state.active_player,
-                phase=state.phase,
-                step=state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(state=state, _log=_log, card_db=None)
 
 
 class TestP2SB204(unittest.TestCase):

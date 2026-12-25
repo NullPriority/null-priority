@@ -951,32 +951,7 @@ def _create_token(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    if hasattr(sink, "draw_cards"):
-        try:
-            state = _resolve_state(sink)
-            pstate = (getattr(state, "players", None) or {}).get(seat)
-            before = list(pstate.zones.get("hand", [])) if pstate is not None else []
-            sink.draw_cards(seat, 1)
-            after = list(pstate.zones.get("hand", [])) if pstate is not None else []
-            new_oids = [oid for oid in after if oid not in before]
-            return str(new_oids[0]) if new_oids else None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return None
-    library = pstate.zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None
-    oid = library.pop(0)
-    hand = pstate.zones.setdefault("hand", [])
-    hand.append(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = seat
-    return str(oid)
+    return shared_draw_one_card_hand_diff(sink, seat, cast_str=True)
 
 
 def _move_card_to_owner_hand(sink: Any, card: Any, actor: str) -> None:
@@ -1089,6 +1064,7 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
 from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
 )
+from .semantic_runtime_helpers_08 import shared_draw_one_card_hand_diff
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

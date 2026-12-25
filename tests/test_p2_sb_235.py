@@ -52,6 +52,7 @@ from quorune.semantic_runtime.static_control_lo_pipsqueak_runtime import (
     validate_attack_declaration_for_pipsqueak,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_55.json"
@@ -86,27 +87,15 @@ def _add_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann = dict(annotations or {})
     if type_line:
         ann["type_line"] = type_line
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        counters=dict(counters or {}),
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        counters=dict(counters or {}), str_object_id=True,
+        zone_owner_mode="owner" if zone in ("library", "hand", "graveyard") else "controller",
     )
-    state.cards[card.object_id] = card
-    pstate = state.players.get(owner if zone in ("library", "hand", "graveyard") else ctrl)
-    if pstate is not None:
-        pstate.zones.setdefault(zone, []).append(card.object_id)
-    return card
 
 
 def _make_host(state: GameState, card_db: CardDatabase | None = None) -> SimpleNamespace:

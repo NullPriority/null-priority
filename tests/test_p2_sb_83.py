@@ -47,6 +47,7 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     saint_traft_token_spec_for_resolution,
     spell_has_convoke_p2_b3_23,
 )
+from stack_item_support import make_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_23.json"
@@ -113,11 +114,10 @@ def _place_permanent(
 
 def _make_stack_item(engine: CommanderEngine, seat: str, label: str, *, context: dict | None = None) -> StackItem:
     ref = engine._next_ref("S")
-    item = StackItem(
+    item = make_stack_item(
         stack_id=ref,
         ref=ref,
         controller=seat,
-        kind="spell",
         label=label,
         context={"currently_resolving": True, **(context or {})},
     )

@@ -485,3 +485,67 @@ def create_direct_state_engine(
     if semantics is not None:
         return CommanderEngine(db, state, semantics)  # type: ignore[arg-type]
     return CommanderEngine(db, state)  # type: ignore[arg-type]
+
+
+def create_uniform_commander_session(
+    db: CardDatabase,
+    *,
+    deck_name: str,
+    commander: str = "Isamaru, Hound of Konda",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
+    seats: Sequence[str] = ("A", "B", "C", "D"),
+    seed: int = 1,
+    first_player: str | None = None,
+    semantics: SemanticRegistry | None = None,
+    trust_keys: set[str] | frozenset[str] | None = None,
+    opening_mode: str = "keep_mulligans",
+    max_opening_steps: int = 16,
+) -> CommanderSession:
+    from quorune.session import CommanderSession
+    from tests import p2_session_fixture as p2_session
+
+    deck = make_deck(deck_name, commander, list(fillers))
+    decks = {seat: deck for seat in seats}
+    engine = create_seeded_engine(
+        db,
+        decks,
+        seed=seed,
+        first_player=first_player if first_player is not None else seats[0],
+        semantics=semantics,
+    )
+    if trust_keys is not None:
+        p2_session.trust_program_keys(engine, trust_keys)
+    session = CommanderSession._from_opening(db, decks, engine)
+    if opening_mode == "keep_mulligans":
+        if max_opening_steps == 16:
+            p2_session.finish_declared_mulligans(session)
+        else:
+            for _ in range(max_opening_steps):
+                dec = session.state.pending_decision
+                if dec is None or dec.kind == "priority":
+                    break
+                principals = session.pending_principals()
+                if not principals or dec.kind != "mulligan.declare":
+                    break
+                if not session.act(principals[0], {"action_id": "keep"}).ok:
+                    break
+    elif opening_mode == "keep_and_advance_a_main":
+        p2_session.finish_declared_mulligans(session)
+        p2_session.advance_to_a_precombat_main(engine, session)
+    elif opening_mode == "first_action":
+        for _ in range(max_opening_steps):
+            dec = session.state.pending_decision
+            if dec is None or dec.kind == "priority":
+                break
+            principals = session.pending_principals()
+            if not principals:
+                break
+            principal = principals[0]
+            seat = principal.split(":", 1)[1] if ":" in principal else principal
+            actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
+            if not actions:
+                break
+            session.act(principal, {"action_id": actions[0]["action_id"]})
+    elif opening_mode != "none":
+        raise ValueError(f"Unsupported opening_mode: {opening_mode!r}")
+    return session

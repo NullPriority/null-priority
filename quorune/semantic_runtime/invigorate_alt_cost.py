@@ -37,6 +37,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -91,19 +92,7 @@ def _card_type_parts(host: Any, card: CardInstance | Any) -> tuple[tuple[str, ..
 
 
 def _is_creature_on_battlefield(host: Any, card: CardInstance | Any) -> bool:
-    if card is None or _card_zone(card) != "battlefield":
-        return False
-    card_types, _subtypes, _supertypes = _card_type_parts(host, card)
-    if "creature" in card_types:
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get("is_creature", False)):
-            return True
-        extra_types = ann.get("card_types") or ()
-        if any(str(t).casefold() == "creature" for t in extra_types):
-            return True
-    return False
+    return shared_is_battlefield_creature(host, card, type_parts_fn=_card_type_parts, check_ann_is_creature=True, ann_card_types_fallback=True)
 
 
 def _is_forest_on_battlefield(host: Any, card: CardInstance | Any) -> bool:

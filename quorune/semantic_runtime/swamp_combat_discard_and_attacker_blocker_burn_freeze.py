@@ -160,6 +160,7 @@ def _resolve_card_in_state(host_or_query: Any, ref: str) -> Any | None:
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state_for
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 
 def _zone_id_list(pstate: Any, zone_name: str) -> list[str]:
@@ -209,11 +210,7 @@ def _move_card_to_owner_graveyard(sink: Any, card: Any) -> None:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    return str(getattr(card, "zone", "") or "").lower() == "battlefield"
+    return shared_is_on_battlefield(card, casefold=True)
 
 
 def is_swamp_permanent(host_or_query: Any, card: Any) -> bool:

@@ -1,7 +1,10 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A ``sa-78``."""
 
 from __future__ import annotations
-from capability_registry_support import promote_new_fragment_capabilities
+from capability_registry_support import (
+    promote_new_fragment_capabilities,
+    registry_with_promoted_fragment_without_cap,
+)
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -76,55 +79,13 @@ def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry
 
 
 def _registry_without_cap(base: CapabilityRegistry, missing_id: str) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted"
+    return registry_with_promoted_fragment_without_cap(
+        base,
+        _load_raw_registry(),
+        FRAGMENT_PATH,
+        missing_id,
+        transitive=True,
     )
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        if entry["id"] in existing_ids or entry["id"] == missing_id:
-            continue
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            caps.append(promoted)
-        else:
-            caps[entry["id"]] = promoted
-    removed = {missing_id}
-    entries_list = caps if isinstance(caps, list) else list(caps.values())
-    changed = True
-    while changed:
-        changed = False
-        for entry in entries_list:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    if isinstance(caps, list):
-        raw["capabilities"] = [entry for entry in caps if entry["id"] not in removed]
-    else:
-        raw["capabilities"] = {k: v for k, v in caps.items() if k not in removed}
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
 
 
 class P2WireSA78Tests(unittest.TestCase):

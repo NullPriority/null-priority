@@ -825,6 +825,7 @@ def validate_teamwork_payment(
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
+from .semantic_runtime_helpers_03 import shared_pay_teamwork_if_needed
 
 
 # ---------------------------------------------------------------------------
@@ -975,14 +976,17 @@ def _pay_teamwork_if_needed(
     teamwork_refs: tuple[str, ...],
     teamwork_already_paid: bool,
 ) -> list[str]:
-    tapped_refs: list[str] = []
-    if used_teamwork and not teamwork_already_paid and teamwork_refs:
-        decl = build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
-        selected = validate_teamwork_payment(sink, actor, source_card, decl)
-        for creature in selected:
-            creature.tapped = True
-            tapped_refs.append(str(creature.ref))
-    return tapped_refs
+    return shared_pay_teamwork_if_needed(
+        sink,
+        actor=actor,
+        source_card=source_card,
+        threshold=threshold,
+        used_teamwork=used_teamwork,
+        teamwork_refs=teamwork_refs,
+        teamwork_already_paid=teamwork_already_paid,
+        validate_fn=validate_teamwork_payment,
+        require_refs=True,
+    )
 
 
 def _execute_vision_sacrifice_artifact(

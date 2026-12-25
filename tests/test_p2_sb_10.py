@@ -92,6 +92,7 @@ from quorune.session import CommanderSession
 from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     add_engine_card,
+    create_uniform_commander_session,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -124,12 +125,6 @@ def _cloned_registry_with_sb10_trusted() -> CapabilityRegistry:
 
 
 def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB10 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb10_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
@@ -166,21 +161,13 @@ def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession,
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    engine._p2_sb10_synth = {}  # type: ignore[attr-defined]
-    orig_card_record = engine.card_record
-
-    def _card_record(card):
-        oid = getattr(card, "oracle_id", None) if not isinstance(card, str) else card
-        if oid in engine._p2_sb10_synth:  # type: ignore[attr-defined]
-            return engine._p2_sb10_synth[oid]  # type: ignore[attr-defined]
-        return orig_card_record(card)
-
-    engine.card_record = _card_record  # type: ignore[method-assign]
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB10 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+    )
     return session, cap_reg
 
 

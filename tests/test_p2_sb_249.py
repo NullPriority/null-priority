@@ -42,6 +42,7 @@ from quorune.semantic_runtime.tokens_counters_giant_heir_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 GIANT_OPPORTUNITY_OID = "395aa62e-0786-4bd8-a88f-998e4700742e"
 HEIR_OID = "6bcdbded-46f0-44b9-86ad-edd6414e7ef6"
@@ -113,22 +114,11 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=controller,
-        controller=controller,
-        counters=dict(counters or {}),
-        is_token=is_token,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
+        zone=zone, owner=controller, controller=controller, annotations=ann,
+        counters=dict(counters or {}), is_token=is_token, zone_owner_mode="controller",
     )
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _stack_item(ref: str, op: str, controller: str = "p1") -> StackItem:

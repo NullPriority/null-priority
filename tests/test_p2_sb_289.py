@@ -30,6 +30,7 @@ from quorune.semantic_runtime.tokens_counters_05_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 MULTIPLE_CHOICE_OID = "b4d23acf-ff1f-4a6a-9ede-2667a99e9665"
 NOT_FORGOTTEN_OID = "e0fa6d08-1808-4a29-b1e4-5cec9d31d798"
@@ -94,15 +95,15 @@ def _make_stack_item(
     op: str,
     x_value: int = 0,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=f"src_{ref}",
         x_value=x_value,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

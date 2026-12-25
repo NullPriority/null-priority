@@ -76,6 +76,7 @@ def _resolve_db(host_or_query: Any) -> Any:
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method, shared_log_event_minimal
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -227,23 +228,12 @@ def creatures_grouped_by_power(host_or_query: Any) -> dict[int, tuple[str, ...]]
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    shuffle = getattr(sink, "shuffle_library", None)
-    if callable(shuffle):
-        shuffle(player_id, reason=reason)
-        return True
-    state = _resolve_state(sink)
-    player = state.players.get(player_id)
-    if player is None:
-        return False
-    lib = list(player.zones.get("library", ()))
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        seed = getattr(getattr(state, "config", None), "seed", 0)
-        random.Random(f"{seed}:{player_id}:{reason}:{len(lib)}").shuffle(lib)
-    player.zones["library"] = lib
-    return True
+    return shared_shuffle_library_with_method(
+        sink,
+        player_id,
+        reason,
+        seed_fn=lambda _s, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{player_id}:{reason}:{len(lib)}",
+    )
 
 
 def _log_event(
@@ -253,23 +243,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=int(getattr(state, "turn_sequence", 0)),
-            )
-        )
+    shared_log_event_minimal(sink, actor, code, summary, details, cast_turn_sequence=True)
 
 
 # ---------------------------------------------------------------------------

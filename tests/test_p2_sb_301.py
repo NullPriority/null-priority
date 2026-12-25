@@ -34,6 +34,7 @@ from quorune.semantic_runtime.combat_triggers_18_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 TAINTED_INDULGENCE_OID = "6944092f-22c6-4b65-840d-8c1b70883127"
 TAKE_TO_THE_STREETS_OID = "b3606b80-8d1b-4417-8902-a7ccf6b97cbb"
@@ -129,14 +130,14 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=str(stack_id),
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=str(source_object_id),
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

@@ -12,6 +12,7 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_card_type_parts_49d1f2cf as _card_type_parts
 from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
 from .context import card_has_semantic_capability, SemanticNodeError
+from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 
 # === p2_b3_29_runtime ===
@@ -668,13 +669,7 @@ def is_commander_card(card: Any, state: Any = None) -> bool:
 
 
 def _card_by_ref(host_or_state: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    state = getattr(host_or_state, "state", host_or_state)
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref:
-            return card
-    return None
+    return shared_card_by_ref(host_or_state, ref, unwrap_state=True)
 
 
 def _card_by_object_id(host_or_state: Any, object_id: str | None) -> Any | None:

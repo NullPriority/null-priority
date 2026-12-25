@@ -43,6 +43,7 @@ from quorune.semantic_runtime.damage_removal_fire_necrotic_runtime import (
     should_exile_instead_of_dying_necrotic_wound,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_03.json"
 
@@ -126,14 +127,14 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=None,
-        context={"effects": [{"op": op, "player": controller}]},
+        op=op,
+        effect_fields={"player": controller},
     )
 
 

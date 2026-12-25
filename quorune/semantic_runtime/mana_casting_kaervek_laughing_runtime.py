@@ -112,36 +112,7 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    if card is None:
-        return frozenset()
-    raw_colors = getattr(card, "colors", None)
-    if isinstance(raw_colors, (list, tuple, set, frozenset)) and raw_colors:
-        return frozenset(str(c).upper() for c in raw_colors if c)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_colors = ann.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)) and ann_colors:
-            return frozenset(str(c).upper() for c in ann_colors if c)
-        mana_cost = ann.get("mana_cost")
-        if isinstance(mana_cost, str) and mana_cost:
-            found = {
-                ch for ch in ("W", "U", "B", "R", "G") if f"{{{ch}" in mana_cost.upper() or f"{ch}}}" in mana_cost.upper()
-            }
-            if found:
-                return frozenset(found)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-            return frozenset(str(c).upper() for c in rec_colors if c)
-        rec_mc = getattr(rec, "mana_cost", None)
-        if isinstance(rec_mc, str) and rec_mc:
-            found = {
-                ch for ch in ("W", "U", "B", "R", "G") if f"{{{ch}" in rec_mc.upper() or f"{ch}}}" in rec_mc.upper()
-            }
-            if found:
-                return frozenset(found)
-    return frozenset()
+    return shared_card_colors_extended(host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_card_record_for, check_mana_cost=True)
 
 
 def is_black_card(host_or_query: Any, card: Any) -> bool:
@@ -163,6 +134,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import shared_card_colors_extended
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:

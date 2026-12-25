@@ -45,6 +45,7 @@ from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     bind_p2_b6_39_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_39.json"
@@ -134,14 +135,14 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id="1",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=ref,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

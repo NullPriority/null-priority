@@ -42,6 +42,7 @@ from quorune.semantic_runtime.forced_block_lure_and_counter_scaled_burn import (
     plus_one_counter_count,
 )
 from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _FakeHost:
@@ -112,29 +113,15 @@ def _add_card(
     marked_damage: int = 0,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ann: dict[str, Any] = {
-        "type_line": type_line,
-        "keywords": list(keywords),
-        "colors": list(colors),
-    }
+    ann: dict[str, Any] = {"type_line": type_line, "keywords": list(keywords), "colors": list(colors)}
     if annotations:
         ann.update(annotations)
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=oracle_id or f"oid-{ref}",
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-        phased_out=phased_out,
-        counters=dict(counters or {}),
-        marked_damage=marked_damage,
-        annotations=ann,
+    return place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=oracle_id or f"oid-{ref}", printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        tapped=tapped, phased_out=phased_out, counters=dict(counters or {}),
+        marked_damage=marked_damage, key_by="ref", zone_storage="none",
     )
-    state.cards[ref] = card
-    return card
 
 
 def _make_stack_item(

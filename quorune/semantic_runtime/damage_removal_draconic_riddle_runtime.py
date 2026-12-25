@@ -97,19 +97,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    type_line = _card_type_line(host_or_query, card)
-    if type_line:
-        types, subtypes, _supertypes = type_parts(type_line)
-        return frozenset(types), frozenset(subtypes)
-    annotations = getattr(card, "annotations", None)
-    types_set: set[str] = set()
-    subtypes_set: set[str] = set()
-    if isinstance(annotations, Mapping):
-        for t in annotations.get("types") or ():
-            types_set.add(str(t).strip().lower())
-        for st in annotations.get("subtypes") or ():
-            subtypes_set.add(str(st).strip().lower())
-    return frozenset(types_set), frozenset(subtypes_set)
+    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("types",), ann_subtype_keys=("subtypes",), ann_only_if_no_tl=True, return_frozenset=True)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -169,6 +157,7 @@ def card_mana_value(host_or_query: Any, card: Any) -> int:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 
 
 def _deal_damage_to_permanent(

@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b2_33_runtime ===
@@ -883,31 +884,21 @@ def _move_card_to_zone(
                 exiling_controller=exiling_controller,
             )
             return True
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(card.object_id, destination, controller=target_controller)
-        return True
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "")
-    players = getattr(state, "players", None) or {}
-    old_owner = players.get(getattr(card, "controller", None)) or players.get(
-        getattr(card, "owner", None)
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
+            destination,
+            controller=target_controller,
+            dispatch_order="sink_only",
+            sink_controller_mode="always",
+            catch_dispatch=False,
+            remove_mode="old_ctrl_else_owner",
+            include_ref_on_remove=True,
+            set_controller=True,
+            return_bool=True,
+        )
     )
-    if old_owner is not None and old_zone:
-        old_list = (getattr(old_owner, "zones", None) or {}).get(old_zone)
-        if isinstance(old_list, list):
-            for ident in (card.object_id, card.ref):
-                if ident in old_list:
-                    old_list.remove(ident)
-                    break
-    dest_owner = players.get(target_controller)
-    if dest_owner is not None:
-        dest_list = getattr(dest_owner, "zones", {}).setdefault(destination, [])
-        if card.object_id not in dest_list:
-            dest_list.append(card.object_id)
-    card.zone = destination
-    card.controller = target_controller
-    return True
 
 
 def _next_token_object_id(state: Any, prefix: str, index: int) -> str:

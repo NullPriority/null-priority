@@ -19,6 +19,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 # === p2_b3_11_runtime ===
@@ -684,16 +685,16 @@ def _emit_event(
     changed_players: Sequence[str] = (),
     actor: str | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            changed_players=list(changed_players),
-            importance=2,
-        )
+    shared_emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_players=changed_players,
+        importance=2,
+        pass_changed_players=True,
+    )
 
 
 def _next_stack_id(state: Any) -> str:

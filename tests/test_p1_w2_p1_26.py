@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import registry_without_cap_transitive
 
 import json
 from pathlib import Path
@@ -155,19 +156,10 @@ def _staged_capability_entries() -> list[dict]:
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    reg = CapabilityRegistry(raw, _owns_document=True)
-    reg.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return reg
+    return registry_without_cap_transitive(
+        ROOT / "quorune" / "rules" / "capability-registry.json",
+        cap_id,
+    )
 
 
 def _augmented_registry() -> CapabilityRegistry:

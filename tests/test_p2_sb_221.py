@@ -52,6 +52,7 @@ from quorune.semantic_runtime.modal_spells_splinter_study_runtime import (
     bind_p2_b5_41_effect,
 )
 from runtime_assertion_support import make_history_state as _make_history_state
+from stack_item_support import make_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_41.json"
@@ -111,7 +112,7 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=f"stack:{stack_id}",
         stack_id=stack_id,
         label=label,
@@ -119,7 +120,8 @@ def _make_stack_item(
         controller=controller,
         source_object_id=source_object_id,
         card_object_id=None,
-        context={"effects": [{"op": op, "p2_b5_41_version": 1, "player": "$controller"}]},
+        op=op,
+        effect_fields={"p2_b5_41_version": 1, "player": "$controller"},
     )
 
 

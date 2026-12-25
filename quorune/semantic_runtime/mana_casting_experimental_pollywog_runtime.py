@@ -74,6 +74,7 @@ P2_B7_19_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -177,39 +178,30 @@ def _move_card_to_hand(sink: Any, controller: str, card_oid: str) -> bool:
 def _move_card_to_exile(sink: Any, controller: str, card_oid: str) -> bool:
     """Exile ``card_oid`` under ``controller``'s exiling action."""
     state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(card_oid)
+    card = (getattr(state, "cards", None) or {}).get(card_oid)
     if card is None:
         return False
     if card.zone == "exile":
         return True
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            card_oid,
+    owner_seat = str(getattr(card, "owner", controller) or controller)
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
             "exile",
+            owner_seat=owner_seat,
+            controller=None,
             exiling_controller=controller,
+            dispatch_order="zto_only",
+            zto_guard="active_seats",
+            zto_controller_mode="omit",
+            zto_include_exiling=True,
+            catch_dispatch=False,
+            remove_mode="all_players_all_zones",
+            set_controller=True,
+            return_bool=True,
         )
-        return True
-    # Unit-test fake fallback: remove from owner/controller zone and place in exile.
-    owner_seat = getattr(card, "owner", controller)
-    old_zone = getattr(card, "zone", "")
-    players = getattr(state, "players", None) or {}
-    for seat in (owner_seat, getattr(card, "controller", controller), controller):
-        pstate = players.get(seat)
-        if pstate is not None and old_zone:
-            zlist = pstate.zones.get(old_zone)
-            if isinstance(zlist, list) and card_oid in zlist:
-                zlist.remove(card_oid)
-    owner_pstate = players.get(owner_seat) or players.get(controller)
-    if owner_pstate is not None:
-        exile = owner_pstate.zones.setdefault("exile", [])
-        if card_oid not in exile:
-            exile.append(card_oid)
-    card.zone = "exile"
-    card.controller = owner_seat
-    return True
+    )
 
 
 def legal_hand_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_draw_one_card_dcb33937 as _draw_one_card,
     shared_logical_incarnation_613ac2d5 as _logical_incarnation,
 )
+from .semantic_runtime_helpers_09 import shared_card_name_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -217,15 +218,7 @@ def _card_zone(card: Any) -> str:
 
 
 def _card_name(state: Any, card: Any) -> str:
-    eff = getattr(state, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping) and data.get("name"):
-                return str(data["name"])
-        except Exception:
-            pass
-    return str(getattr(card, "name", "") or "")
+    return shared_card_name_query(state, card, sources=("eff", "name"))
 
 
 def _is_creature_card(state: Any, card: Any) -> bool:

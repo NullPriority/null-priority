@@ -84,36 +84,18 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
     shared_log_event_with_defaults,
 )
+from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_is_creature_predicate, shared_lookup_card_record
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    db = _resolve_card_db(host_or_query)
-    if db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(db, "by_oracle_id"):
-        rec = db.by_oracle_id(oracle_id)
-        if rec is not None:
-            return rec
-    name = getattr(card, "printed_name", None)
-    if name and hasattr(db, "lookup"):
-        try:
-            return db.lookup(name)
-        except Exception:
-            return None
-    return None
+    return shared_lookup_card_record(
+        host_or_query, card, resolve_db_fn=_resolve_card_db,
+        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("lookup", "printed_name")),
+    )
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    type_line = getattr(card, "type_line", None) or ""
-    if not type_line:
-        rec = _card_record(host_or_query, card)
-        if rec is not None:
-            type_line = getattr(rec, "type_line", None) or ""
-    if not type_line:
-        return False
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in types
+    return shared_is_creature_predicate(host_or_query, card, type_line_fn=lambda h, c: getattr(c, "type_line", None) or "", record_for_fn=_card_record)
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
@@ -126,27 +108,7 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 def _card_toughness(host_or_query: Any, card: Any) -> int:
     """Return effective toughness (Layer 7c) with graceful fallback."""
-    query_fn = getattr(host_or_query, "_public_object_query_result", None)
-    if callable(query_fn):
-        try:
-            row = query_fn(card, _maximum_layer=None)
-            eff_t = getattr(row, "effective_toughness", None)
-            if eff_t is not None:
-                return int(eff_t)
-        except Exception:
-            pass
-    raw = getattr(card, "toughness", None)
-    if raw is None:
-        rec = _card_record(host_or_query, card)
-        raw = getattr(rec, "toughness", None) if rec is not None else None
-    try:
-        base = int(raw) if raw not in (None, "", "*") else 0
-    except (TypeError, ValueError):
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return shared_card_toughness_query(host_or_query, card, record_for_fn=_card_record, use_public_query=True, add_counters=True)
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:

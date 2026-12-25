@@ -75,6 +75,7 @@ P2_B4_51_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -214,52 +215,17 @@ def _move_card(
     controller: str | None = None,
     tapped: bool | None = None,
 ) -> bool:
-    state = _resolve_state(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    dest_l = dest.lower()
-    engine = getattr(sink, "engine", None)
-    move_fn = getattr(engine, "move_card", None) if engine is not None else getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            kwargs: dict[str, Any] = {}
-            if controller is not None:
-                kwargs["controller"] = controller
-            if tapped is not None:
-                kwargs["tapped"] = tapped
-            move_fn(object_id, dest_l, **kwargs)
-            return str(getattr(card, "zone", "") or "").lower() == dest_l
-        except TypeError:
-            try:
-                if controller is not None:
-                    move_fn(object_id, dest_l, controller=controller)
-                else:
-                    move_fn(object_id, dest_l)
-                return str(getattr(card, "zone", "") or "").lower() == dest_l
-            except Exception:
-                pass
-    if prev_zone == dest_l:
-        return False
-    owner_seat = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    if owner_seat in players:
-        pstate = players[owner_seat]
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, Mapping):
-            prev_list = zones.get(prev_zone)
-            if isinstance(prev_list, list) and object_id in prev_list:
-                prev_list.remove(object_id)
-            dest_list = zones.get(dest_l)
-            if isinstance(dest_list, list) and object_id not in dest_list:
-                dest_list.append(object_id)
-    setattr(card, "zone", dest_l)
-    if controller is not None:
-        setattr(card, "controller", controller)
-    if tapped is not None:
-        setattr(card, "tapped", bool(tapped))
-    return True
+    return shared_move_card_by_oid_with_zones(
+        sink,
+        object_id,
+        dest,
+        controller=controller,
+        tapped=tapped,
+        engine_first=True,
+        check_old_zone_diff=True,
+        catch_all=False,
+        fallback_owner_only=True,
+    )
 
 
 def _move_cards_simultaneously_to_graveyard(sink: Any, object_ids: list[str]) -> list[str]:

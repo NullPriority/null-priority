@@ -40,6 +40,7 @@ from quorune.semantic_runtime.mana_casting_07_runtime import (
     ruinous_waterbending_additional_cost_was_paid,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 _WIRE_SPEC_PATH = (
     Path(__file__).resolve().parents[1]
@@ -122,15 +123,14 @@ def _make_card(
 
 
 def _make_stack_item(ref: str, op: str, controller: str = "p1", **extra: Any) -> StackItem:
-    effect: dict[str, Any] = {"op": op, "player": "$controller", **extra}
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id="1",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id="src_1",
-        context={"effects": [effect]},
+        op=op,
+        effect_fields={"player": "$controller", **extra},
     )
 
 

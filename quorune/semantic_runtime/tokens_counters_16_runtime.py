@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # === p2_b3_43_runtime ===
@@ -93,13 +94,7 @@ def _printed_type_line(host: Any, card: Any) -> str:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if getattr(card, "face_down", False):
-        return True
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line, check_face_down=True)
 
 
 def is_creature_row(row: Any) -> bool:

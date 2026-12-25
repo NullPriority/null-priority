@@ -36,6 +36,7 @@ from quorune.semantic_runtime.reanimate_graveyard_wizard_dread_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 WIZARD_MENTOR_OID = "a1fb1b77-a49f-4447-bbe0-156407f192e2"
 DREAD_SLAVER_OID = "8110f092-41b0-4e53-a7d7-f7e3cbc4a52a"
@@ -98,7 +99,6 @@ def _add_card(
     controller: str | None = None,
     type_line: str | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict = {}
     if type_line is not None:
         ann["type_line"] = type_line
@@ -106,20 +106,11 @@ def _add_card(
         rec = card_db.by_oracle_id(oracle_id)
         if rec is not None and rec.type_line:
             ann["type_line"] = rec.type_line
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref_{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=f"ref_{object_id}", oracle_id=oracle_id,
+        printed_name=printed_name, zone=zone, owner=owner, controller=controller,
+        annotations=ann, zone_owner_mode="controller",
     )
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 class TestP2Sb290(unittest.TestCase):

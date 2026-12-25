@@ -38,6 +38,7 @@ from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     has_scrap_welder_haste,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 SCRAP_WELDER_OID = "4ebce651-ef95-4a96-b720-a23757d641c8"
 SOUL_TRANSFER_OID = "1e46c709-5278-44f3-9f0e-f71bd9558339"
@@ -140,14 +141,15 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=f"stack:{stack_id}",
         stack_id=stack_id,
         label=label,
         kind=kind,
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "controller": controller}]},
+        op=op,
+        effect_fields={"controller": controller},
     )
 
 

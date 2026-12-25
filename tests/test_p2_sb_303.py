@@ -32,6 +32,7 @@ from quorune.semantic_runtime.damage_removal_consuming_burning_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 CONSUMING_TIDE_OID = "24cd8f54-c1d4-4040-93bf-a7b9b719ac30"
 BURNING_HANDS_OID = "51a0d1c2-ff29-4ac9-84a2-ad4f566fee8d"
@@ -121,14 +122,14 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=str(ref),
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "p2_b7_03_version": 1}]},
+        op=op,
+        effect_fields={"p2_b7_03_version": 1},
     )
 
 

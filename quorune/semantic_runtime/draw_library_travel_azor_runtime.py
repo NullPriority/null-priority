@@ -175,6 +175,7 @@ def distinct_exiled_mana_values(state: Any, card_db: Any, source_logical_object_
 
 
 from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
+from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method
 
 
 def _emit_event(
@@ -196,32 +197,31 @@ def _emit_event(
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    shuffle = getattr(sink, "shuffle_library", None)
-    if callable(shuffle):
-        shuffle(player_id, reason=reason)
-        return True
-    player = sink.state.players.get(player_id)
-    if player is None:
-        return False
-    lib = list(player.zones.get("library", ()))
-    rng = getattr(sink, "rng", None) or getattr(sink.state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        import random
-
-        seed = getattr(getattr(sink.state, "config", None), "seed", 0)
-        random.Random((seed, player_id, len(getattr(sink.state, "events", ())))).shuffle(lib)
-    player.zones["library"] = lib
-    _emit_event(
+    if callable(getattr(sink, "shuffle_library", None)):
+        return shared_shuffle_library_with_method(
+            sink,
+            player_id,
+            reason,
+            resolve_state=False,
+            seed_fn=lambda _s, st, _lib: (getattr(getattr(st, "config", None), "seed", 0), player_id, len(getattr(st, "events", ()))),
+        )
+    ok = shared_shuffle_library_with_method(
         sink,
-        "zone.shuffle",
-        f"{player_id} shuffled their library.",
-        {"player": player_id, "reason": reason},
-        importance=1,
-        changed_players=[player_id],
+        player_id,
+        reason,
+        resolve_state=False,
+        seed_fn=lambda _s, st, _lib: (getattr(getattr(st, "config", None), "seed", 0), player_id, len(getattr(st, "events", ()))),
     )
-    return True
+    if ok:
+        _emit_event(
+            sink,
+            "zone.shuffle",
+            f"{player_id} shuffled their library.",
+            {"player": player_id, "reason": reason},
+            importance=1,
+            changed_players=[player_id],
+        )
+    return ok
 
 
 def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:

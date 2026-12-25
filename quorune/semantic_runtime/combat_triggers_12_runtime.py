@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 # === p2_b2_07_runtime ===
@@ -747,29 +748,17 @@ def _next_card_ref(state: Any, prefix: str = "saproling") -> str:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=getattr(state, "revision", 0) or 0,
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "combat") or "combat"),
-                step=str(getattr(state, "step", "declare_attackers") or "declare_attackers"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        use_callable_check=True,
+        turn_sequence_fn=_current_turn_sequence,
+        default_phase="combat",
+        default_step="declare_attackers",
+    )
 
 
 def _move_card_to_zone(

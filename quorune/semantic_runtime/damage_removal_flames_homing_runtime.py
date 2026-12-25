@@ -76,44 +76,15 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        if annotations.get("face_down") is True:
-            return ""
-        ann_name = annotations.get("name")
-        if isinstance(ann_name, str):
-            return ann_name.strip()
-    printed = getattr(card, "printed_name", None)
-    if isinstance(printed, str) and printed.strip():
-        return printed.strip()
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                db_name = getattr(entry, "name", None)
-                if isinstance(db_name, str) and db_name.strip():
-                    return db_name.strip()
-            except Exception:
-                pass
-    return ""
+    return shared_card_name_query(host_or_query, card, sources=("ann_strict", "printed", "db"), check_face_down=True)
 
 
 def _normalized_card_name(host_or_query: Any, card: Any) -> str:

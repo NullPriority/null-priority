@@ -12,6 +12,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -110,35 +111,28 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 def _move_card_to_exile(sink: Any, card: Any, *, exiling_controller: str) -> None:
     """Exile ``card`` from its current zone, preserving ``exiling_controller``."""
-    oid = str(getattr(card, "object_id", ""))
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid,
-            "exile",
-            exiling_controller=exiling_controller,
-        )
-        return
-
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
     owner = str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    old_zone = str(getattr(card, "zone", "") or "")
-    owner_state = players.get(owner)
-    if owner_state is not None and old_zone:
-        src_zone = owner_state.zones.get(old_zone)
-        if isinstance(src_zone, list) and oid in src_zone:
-            src_zone.remove(oid)
-    exile_owner = players.get(owner) or players.get(exiling_controller)
-    if exile_owner is not None:
-        exile_zone = exile_owner.zones.setdefault("exile", [])
-        if oid not in exile_zone:
-            exile_zone.append(oid)
-    card.zone = "exile"
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        ann["exiled_by_controller"] = exiling_controller
+    shared_move_card_zone_dispatch(
+        sink,
+        card,
+        "exile",
+        owner_seat=owner,
+        controller=None,
+        exiling_controller=exiling_controller,
+        dispatch_order="zto_only",
+        zto_guard="active_seats",
+        zto_controller_mode="omit",
+        zto_include_exiling=True,
+        catch_dispatch=False,
+        remove_mode="owner_only",
+        set_controller=False,
+        fallback_owner_attr=False,
+        return_bool=False,
+    )
+    if not callable(getattr(sink, "active_seats", None)):
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict):
+            ann["exiled_by_controller"] = exiling_controller
 
 
 def _pay_generic_one_mana(pstate: Any) -> bool:

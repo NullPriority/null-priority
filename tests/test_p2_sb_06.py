@@ -37,7 +37,10 @@ import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from runtime_assertion_support import legal_refs as _legal_refs
-from session_fixture_support import add_engine_card
+from session_fixture_support import (
+    add_engine_card,
+    create_uniform_commander_session,
+)
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -145,12 +148,6 @@ def _target_ability_ids(oid: str) -> set[str]:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB06 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb06_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in P2_SB_06_ORACLE_IDS]
@@ -172,34 +169,13 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
                 closure["blockers"] = []
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    engine._p2_sb06_synth = {}  # type: ignore[attr-defined]
-    synth_map = engine._p2_sb06_synth  # type: ignore[attr-defined]
-
-    class _SynthCardDbProxy:
-        def __init__(self, inner: CardDatabase, extra: dict[str, CardRecord]) -> None:
-            self._inner = inner
-            self._extra = extra
-
-        def by_oracle_id(self, oracle_id: str) -> CardRecord:
-            rec = self._extra.get(oracle_id)
-            if rec is not None:
-                return rec
-            return self._inner.by_oracle_id(oracle_id)
-
-        def require_oracle_id(self, oracle_id: str) -> None:
-            if oracle_id in self._extra:
-                return None
-            return self._inner.require_oracle_id(oracle_id)
-
-        def __getattr__(self, name: str):
-            return getattr(self._inner, name)
-
-    engine.card_db = _SynthCardDbProxy(engine.card_db, synth_map)  # type: ignore[assignment]
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB06 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+    )
     return session, cap_reg
 
 

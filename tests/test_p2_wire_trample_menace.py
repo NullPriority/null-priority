@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import registry_without_caps
 
 import json
 import os
@@ -283,16 +284,7 @@ def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry.get("id") not in removed]
-    for entry in raw["capabilities"]:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return registry_without_caps(base, *cap_ids, registry_path=REGISTRY_PATH)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:

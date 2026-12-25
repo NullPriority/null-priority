@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_merged,
 )
 from .semantic_runtime_helpers_06 import shared_card_colors_query
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 # === p2_b3_36_runtime ===
@@ -159,12 +160,9 @@ def _find_battlefield_card_by_id(state: Any, object_id: str, logical_object_id: 
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    actor = details.get("actor")
-    actor_str = str(actor) if actor is not None else None
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor_str, code, summary, dict(details))
-        return
+    shared_emit_log_event(
+        sink, code, summary, details, actor_from_details_keys=("actor",), cast_actor_str=True
+    )
 
 
 # ---------------------------------------------------------------------------

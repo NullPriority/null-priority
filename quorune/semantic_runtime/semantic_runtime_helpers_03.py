@@ -1341,3 +1341,88 @@ def shared_extract_teamwork_context(item: Any, raw_effect: TypingMapping[str, An
         if "teamwork_already_paid" in src:
             already_paid = bool(src["teamwork_already_paid"])
     return used_teamwork, teamwork_refs, already_paid
+
+
+def shared_teamwork_declaration_from_cards(
+    cards: TypingSequence[Any],
+    *,
+    threshold: int,
+    declared: bool | None = None,
+) -> Any:
+    """Build a :class:`TeamworkDeclaration` from live permanent card objects."""
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
+    card_tuple = tuple(cards)
+    is_declared = bool(card_tuple) if declared is None else declared
+    if not is_declared:
+        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
+    identities = tuple(
+        FixedTapCostCandidate(
+            object_id=str(getattr(card, "object_id", "") or ""),
+            object_ref=str(getattr(card, "ref", "") or ""),
+            logical_object_id=str(getattr(card, "logical_object_id", "") or getattr(card, "object_id", "") or ""),
+        )
+        for card in card_tuple
+    )
+    return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
+
+
+def shared_build_teamwork_declaration_explicit(
+    host_or_query: Any,
+    selected_refs: TypingSequence[str],
+    *,
+    threshold: int,
+    declared: bool | None = None,
+    reject_duplicates: bool = False,
+    error_cls: type[Exception] = ValueError,
+    error_message: str = "Unknown teamwork creature: {ref}",
+    duplicate_message: str = "Duplicate teamwork creature ref: {ref}",
+    skip_empty: bool = False,
+) -> Any:
+    """Resolve creature refs into a :class:`TeamworkDeclaration` with explicit error/duplicate policy."""
+    refs = tuple(str(r) for r in selected_refs if r) if skip_empty else tuple(selected_refs)
+    is_declared = bool(refs) if declared is None else declared
+    if not is_declared:
+        return shared_teamwork_declaration_from_cards((), threshold=threshold, declared=False)
+    resolved: list[Any] = []
+    seen_ids: set[str] = set()
+    for ref in refs:
+        card = shared_card_by_object_id_or_ref_457fd0d8(host_or_query, str(ref))
+        if card is None:
+            raise error_cls(error_message.format(ref=ref))
+        if reject_duplicates:
+            oid = str(getattr(card, "object_id", "") or "")
+            if oid in seen_ids:
+                raise error_cls(duplicate_message.format(ref=ref))
+            seen_ids.add(oid)
+        resolved.append(card)
+    return shared_teamwork_declaration_from_cards(resolved, threshold=threshold, declared=True)
+
+
+def shared_pay_teamwork_if_needed(
+    sink: Any,
+    *,
+    actor: str,
+    source_card: Any,
+    threshold: int,
+    used_teamwork: bool,
+    teamwork_refs: TypingSequence[str],
+    teamwork_already_paid: bool,
+    validate_fn: Any,
+    require_refs: bool = False,
+    recheck_tapped: bool = False,
+) -> list[str]:
+    """Validate and tap declared Teamwork creatures when not already paid."""
+    if not used_teamwork or teamwork_already_paid or (require_refs and not teamwork_refs):
+        return []
+    declaration = shared_build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
+    selected = validate_fn(sink, actor, source_card, declaration)
+    tapped_refs: list[str] = []
+    for item in selected:
+        card = shared_card_by_object_id_or_ref_457fd0d8(sink, item.object_id) if recheck_tapped else item
+        if card is not None and (not recheck_tapped or not bool(getattr(card, "tapped", False))):
+            card.tapped = True
+            tapped_refs.append(str(card.ref))
+    return tapped_refs
+

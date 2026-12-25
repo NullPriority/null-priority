@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
+from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
 
 
 # === p2_b7_14_runtime ===
@@ -496,19 +497,7 @@ P2_B7_17_OPS: frozenset[str] = frozenset(
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types_found: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        types_found.update(t.lower() for t in types)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(str(t).strip().lower() for t in added_types if str(t).strip())
-    return "creature" in types_found
+    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_added_types=True)
 
 
 
@@ -904,15 +893,7 @@ P2_B7_31_OPS: frozenset[str] = frozenset(
 
 
 def _card_name(card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        override = ann.get("name_override") or ann.get("copied_name")
-        if isinstance(override, str) and override:
-            return override
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    return str(name) if name else ""
+    return shared_card_name_query(None, card, sources=("ann_override", "printed_or_name"))
 
 
 

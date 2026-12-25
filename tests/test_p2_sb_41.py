@@ -82,7 +82,10 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from native_database_fixture import native_database_teardown
-from session_fixture_support import add_engine_card
+from session_fixture_support import (
+    add_engine_card,
+    create_uniform_commander_session,
+)
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
 
@@ -103,12 +106,6 @@ def _is_sb41_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB41 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
@@ -133,22 +130,13 @@ def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        if program is not None and program.key == ELEVENTH_HOUR_HUMAN_COST_PROGRAM_KEY:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
-    p2_session.advance_to_a_precombat_main(engine, session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB41 Test",
+        seed=seed,
+        semantics=sem,
+        opening_mode="keep_and_advance_a_main",
+    )
     return session, trusted_reg
 
 

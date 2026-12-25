@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904
 from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 
 # === p2_b4_60_runtime ===
@@ -941,14 +942,7 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    types, _, _ = _card_types(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, types_fn=_card_types)
 
 
 

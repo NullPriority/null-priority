@@ -18,6 +18,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -125,36 +126,21 @@ from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) -> None:
     """Move ``card`` to ``dest_zone`` under ``controller`` using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..rules.zone_transitions import ZoneTransitionOwner
-
-        owner_helper = ZoneTransitionOwner(sink)
-        owner_helper.move_card(oid, dest_zone, controller=controller)
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(controller)
-    if dest_player is not None:
-        dest_player.zones.setdefault(dest_zone, []).append(oid)
-    card.zone = dest_zone
-    card.controller = controller
-    if dest_zone != "battlefield":
-        card.tapped = False
+    shared_move_card_zone_dispatch(
+        sink,
+        card,
+        dest_zone,
+        controller=controller,
+        dispatch_order="zto_only",
+        zto_guard="sink_move_card",
+        zto_controller_mode="always",
+        zto_include_exiling=False,
+        catch_dispatch=False,
+        remove_mode="old_ctrl_else_scan",
+        dedup_append=False,
+        reset_tapped=(dest_zone != "battlefield"),
+        return_bool=False,
+    )
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:

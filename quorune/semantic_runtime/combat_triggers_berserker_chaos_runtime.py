@@ -149,23 +149,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=int(getattr(state, "turn_sequence", 0)),
-            )
-        )
+    shared_log_event_minimal(sink, actor, code, summary, details, cast_turn_sequence=True)
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
@@ -196,6 +180,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_08 import shared_log_event_minimal
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

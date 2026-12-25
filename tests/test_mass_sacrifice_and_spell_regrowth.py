@@ -39,6 +39,7 @@ from quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth import (
 )
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -102,7 +103,7 @@ def _make_stack_item(
     ref: str,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=item_id,
         ref=ref,
         kind="ability",

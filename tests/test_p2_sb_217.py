@@ -44,6 +44,7 @@ from quorune.semantic_runtime.static_control_12_runtime import (
     MetamorphosePutIntent,
     bind_p2_b5_37_effect,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_37.json"
@@ -125,28 +126,13 @@ def _add_card(
     marked_damage: int = 0,
     position: str = "bottom",
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    annotations = {"type_line": type_line} if type_line else {}
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=annotations,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller,
+        annotations={"type_line": type_line} if type_line else {},
+        marked_damage=marked_damage, zone_owner_mode="bf_controller",
+        zone_storage="zones_if_present", insert_front=(position == "top"),
     )
-    state.cards[object_id] = card
-    zone_seat = ctrl if zone == "battlefield" else owner
-    if zone in state.players[zone_seat].zones:
-        target_list = state.players[zone_seat].zones[zone]
-        if position == "top":
-            target_list.insert(0, object_id)
-        else:
-            target_list.append(object_id)
-    return card
 
 
 def _add_library_cards(

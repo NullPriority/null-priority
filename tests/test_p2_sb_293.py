@@ -37,6 +37,7 @@ from quorune.semantic_runtime.bounce_exile_04_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_53.json"
@@ -102,14 +103,13 @@ def _make_stack_item(
     source_object_id: str,
     effects: list[dict],
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": effects},
+        effects=effects,
     )
 
 

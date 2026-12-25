@@ -44,6 +44,7 @@ from quorune.semantic_runtime.loyalty_zombie_graveyard import (
     pay_loyalty_cost,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
 
 LILIANA_NAME = "Liliana, Untouched by Death"
 LILIANA_ORACLE_ID = "4f66489c-5a19-40ad-9126-461fa8231f1b"
@@ -256,7 +257,7 @@ def _add_card(
 
 
 def _make_stack_item(controller: str, source_ref: str, targets: tuple[str, ...] = ()) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{source_ref}",
         ref=source_ref,
         kind="activated_ability",

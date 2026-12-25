@@ -26,6 +26,7 @@ from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     bind_p2_b7_39_effect,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 VIGOR_MORTIS_OID = "6de27cba-5500-4448-abef-68e69fe519dc"
 AGRUS_KOS_OID = "e758aecd-6ce1-42f6-9716-32871e3bfa41"
@@ -79,27 +80,12 @@ def _add_card(
     colors: tuple[str, ...] = (),
     attacking: str | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref-{object_id}",
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "colors": list(colors),
-        },
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        attacking=attacking,
+    return place_state_card(
+        state, object_id=object_id, ref=f"ref-{object_id}", oracle_id=oracle_id,
+        printed_name=name, zone=zone, owner=owner, controller=controller,
+        annotations={"type_line": type_line, "colors": list(colors)},
+        attacking=attacking, zone_owner_mode="bf_controller",
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(
-        object_id
-    )
-    return card
 
 
 class TestP2Sb339(unittest.TestCase):

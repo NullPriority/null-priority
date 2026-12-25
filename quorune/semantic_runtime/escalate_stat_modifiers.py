@@ -18,6 +18,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -408,27 +409,7 @@ def cleanup_escalate_stat_modifiers(state: Any, *, turn_sequence: int | None = N
 
 
 def _emit_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_emit_event_with_fallback(sink, actor, code, summary, details, full_event=True)
 
 
 # ---------------------------------------------------------------------------

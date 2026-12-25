@@ -39,6 +39,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 LOREHOLD_COMMAND_OID = "107becb1-f8a3-4777-b39f-a0456c2d580e"
 METEOR_SWARM_OID = "3e7bd846-7295-4590-a419-c97cd2526bc1"
@@ -91,27 +92,11 @@ def _add_card(
     counters: dict | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        is_token=is_token,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=annotations,
+        counters=counters, copy_counters_direct=counters is not None, is_token=is_token,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    else:
-        state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

@@ -35,6 +35,7 @@ from quorune.semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     P2_B5_15_OPS,
     bind_p2_b5_15_effect,
 )
+from tests.engine_card_fixture_support import make_namespace_card_sink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_15.json"
@@ -85,36 +86,13 @@ def _make_sink(
     p1_life: int = 40,
     p2_life: int = 40,
 ) -> SimpleNamespace:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True, life=p1_life)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True, life=p2_life)
-    card_map: dict[str, CardInstance] = {}
-    for card in cards or ():
-        card_map[card.object_id] = card
-        owner_state = p1 if card.owner == "p1" else p2
-        ctrl_state = p1 if card.controller == "p1" else p2
-        if card.zone == "battlefield":
-            ctrl_state.zones["battlefield"].append(card.object_id)
-        else:
-            owner_state.zones.setdefault(card.zone, []).append(card.object_id)
-
-    state = SimpleNamespace(
-        players={"p1": p1, "p2": p2},
-        cards=card_map,
-        stack=list(stack or ()),
-        events=[],
-        annotations=[],
-        turn_order=["p1", "p2"],
+    return make_namespace_card_sink(
+        cards,
         active_player=active_player,
         turn_sequence=turn_sequence,
-        turn_history=SimpleNamespace(schema_version=1, turn_sequence=turn_sequence),
-        revision=1,
-        phase="main1",
-        step="main1",
-    )
-    return SimpleNamespace(
-        state=state,
-        actor=active_player,
-        card_db=None,
+        stack=stack,
+        lives={"p1": p1_life, "p2": p2_life},
+        include_phase=True,
     )
 
 

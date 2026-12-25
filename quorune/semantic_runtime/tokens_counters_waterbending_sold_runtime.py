@@ -58,6 +58,7 @@ P2_B5_43_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -183,51 +184,29 @@ def _spend_generic_mana_from_pool(player: Any, amount: int) -> bool:
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
     """Move ``card`` to its owner's exile zone using ``ZoneTransitionOwner``."""
-    object_id = str(getattr(card, "object_id", "") or "")
     card_owner = _card_owner(card)
-    if not object_id or not card_owner:
+    if not card_owner:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
             "exile",
+            owner_seat=card_owner,
             controller=card_owner,
             exiling_controller=exiling_controller,
+            dispatch_order="zto_only",
+            zto_guard="always",
+            zto_controller_mode="always",
+            zto_include_exiling=True,
+            catch_dispatch=True,
+            remove_mode="old_ctrl_and_owner",
+            include_ref_on_remove=True,
+            reset_tapped=True,
+            require_oid=True,
+            return_bool=True,
         )
-        return True
-    except Exception:
-        pass
-
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-    dst_pstate = players.get(card_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            exile_list = zones.setdefault("exile", [])
-            if isinstance(exile_list, list) and object_id not in exile_list:
-                exile_list.append(object_id)
-    card.zone = "exile"
-    card.controller = card_owner
-    card.tapped = False
-    card.marked_damage = 0
-    return True
+    )
 
 
 def _create_clue_token(sink: Any, controller: str) -> str:

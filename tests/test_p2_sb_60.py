@@ -77,6 +77,7 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import create_uniform_commander_session
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_53.json"
@@ -119,12 +120,6 @@ def _build_session(
     db: CardDatabase,
     seed: int = 6001,
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB60 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     trusted_reg = _cloned_registry_with_sb60_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
@@ -155,10 +150,14 @@ def _build_session(
                 )
                 target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB60 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+        opening_mode="none",
+    )
     return session, trusted_reg
 
 

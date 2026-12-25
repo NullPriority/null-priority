@@ -66,6 +66,7 @@ P2_B4_49_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -157,39 +158,26 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 def _move_card_safe(sink: Any, card: Any, destination_zone: str) -> bool:
     """Move ``card`` to ``destination_zone`` via ZoneTransitionOwner.move_card."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, destination_zone)
-        return True
-    except Exception:
-        pass
-    # Fallback for minimal mock/test hosts without full ZoneTransitionOwner wiring.
-    old_zone = _zone_lower(card)
-    card_owner = _card_owner(card)
-    card_ref = getattr(card, "ref", None)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != card_ref
-                ]
-            dst_zone = zones.get(destination_zone)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination_zone
-    if destination_zone != "battlefield":
-        card.tapped = False
-    return True
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
+            destination_zone,
+            owner_seat=_card_owner(card),
+            controller=None,
+            dispatch_order="zto_only",
+            zto_guard="always",
+            zto_controller_mode="omit",
+            zto_include_exiling=False,
+            catch_dispatch=True,
+            remove_mode="owner_only",
+            include_ref_on_remove=True,
+            set_controller=False,
+            reset_tapped=(destination_zone != "battlefield"),
+            require_oid=True,
+            return_bool=True,
+        )
+    )
 
 
 def _deterministic_pick_index(

@@ -31,6 +31,7 @@ from quorune.semantic_runtime.reanimate_graveyard_thassa_growth_runtime import (
     bind_p2_b7_30_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
 
 THASSAS_INTERVENTION_OID = "f7c89d03-606e-4284-90dd-64b1fbebfb4d"
 GROWTH_CYCLE_OID = "ec714e79-10ec-43ea-a0ff-f8c9083fe015"
@@ -119,7 +120,7 @@ def _make_stack_item(
     kind: str = "spell",
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,

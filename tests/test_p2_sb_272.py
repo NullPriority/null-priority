@@ -45,6 +45,7 @@ from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     legal_opponent_creatures,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 NIMBLE_HOBBIT_OID = "547da0ef-f1e1-4b04-ba83-4845552b0dc4"
 PIPPINS_BRAVERY_OID = "c7ec52b1-295a-4daa-86fd-dcbe6fb412d7"
@@ -143,14 +144,15 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, source_oid: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
         kind="triggered_ability" if "nimble" in op else "spell",
         controller=controller,
         source_object_id=source_oid,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

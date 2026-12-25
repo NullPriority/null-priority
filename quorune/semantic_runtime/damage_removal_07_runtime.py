@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
+from .semantic_runtime_helpers_09 import shared_card_type_set_query, shared_card_types_and_subtypes_query
 
 
 # === p2_b3_26_runtime ===
@@ -64,52 +65,12 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a CardInstance."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query):
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return {str(t).casefold() for t in types if t}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        raw_types = chars.get("card_types") or chars.get("types")
-        if raw_types:
-            return {str(t).casefold() for t in raw_types if t}
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return {str(t).casefold() for t in types if t}
-    return set()
+    return shared_card_type_set_query(host, card, kind="types", chars_keys=("card_types", "types"), type_line_fn=_card_type_line)
 
 
 def _card_subtypes(host: Any, card: Any) -> set[str]:
     """Return casefolded subtypes for a CardInstance."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query):
-        try:
-            result = public_query(card)
-            subtypes = getattr(result, "subtypes", None)
-            if subtypes is not None:
-                return {str(s).casefold() for s in subtypes if s}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        raw_subtypes = chars.get("subtypes")
-        if raw_subtypes:
-            return {str(s).casefold() for s in raw_subtypes if s}
-    tl = _card_type_line(host, card)
-    if tl:
-        _, subs, _ = type_parts(tl)
-        return {str(s).casefold() for s in subs if s}
-    return set()
+    return shared_card_type_set_query(host, card, kind="subtypes", chars_keys=("subtypes",), type_line_fn=_card_type_line)
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
@@ -520,32 +481,7 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    types: set[str] = set()
-    subtypes: set[str] = set()
-
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for raw_t in ann.get("types", ()) or ():
-            if isinstance(raw_t, str) and raw_t.strip():
-                types.add(raw_t.strip().lower())
-        for raw_st in ann.get("subtypes", ()) or ():
-            if isinstance(raw_st, str) and raw_st.strip():
-                subtypes.add(raw_st.strip().lower())
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            parsed_t, parsed_st, _ = type_parts(tl)
-            types.update(parsed_t)
-            subtypes.update(parsed_st)
-
-    record = _card_record_for(host_or_query, card)
-    if record is not None:
-        tl = getattr(record, "type_line", None) or ""
-        if tl:
-            parsed_t, parsed_st, _ = type_parts(tl)
-            types.update(parsed_t)
-            subtypes.update(parsed_st)
-
-    return types, subtypes
+    return shared_card_types_and_subtypes_query(host_or_query, card, record_for_fn=_card_record_for, ann_type_keys=("types",), ann_subtype_keys=("subtypes",), ann_first=True)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

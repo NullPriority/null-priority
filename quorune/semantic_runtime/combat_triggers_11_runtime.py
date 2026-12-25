@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
 
@@ -774,36 +775,16 @@ def build_teamwork_declaration(
     threshold: int = TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` from candidate creature refs."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    refs = tuple(str(r) for r in teamwork_refs if r)
-    if declared is None:
-        declared = bool(refs)
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    seen_ids: set[str] = set()
-    for ref in refs:
-        card = _card_by_object_id_or_ref(host_or_query, ref)
-        if card is None:
-            raise SemanticNodeError(f"Unknown teamwork creature ref: {ref}")
-        oid = str(getattr(card, "object_id", "") or "")
-        if oid in seen_ids:
-            raise SemanticNodeError(f"Duplicate teamwork creature ref: {ref}")
-        seen_ids.add(oid)
-        logical_id = str(getattr(card, "logical_object_id", "") or oid)
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=oid,
-                object_ref=str(getattr(card, "ref", "") or ref),
-                logical_object_id=logical_id,
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        teamwork_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        reject_duplicates=True,
+        error_cls=SemanticNodeError,
+        error_message="Unknown teamwork creature ref: {ref}",
+        duplicate_message="Duplicate teamwork creature ref: {ref}",
+        skip_empty=True,
     )
 
 

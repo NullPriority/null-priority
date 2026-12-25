@@ -26,6 +26,7 @@ from quorune.semantic_runtime.trench_gorger import (
     legal_library_land_refs,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
 
 TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 
@@ -112,7 +113,7 @@ def _add_card(
 
 
 def _make_stack_item(source_ref: str, controller: str) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id="stack-1",
         ref=source_ref,
         kind="triggered_ability",

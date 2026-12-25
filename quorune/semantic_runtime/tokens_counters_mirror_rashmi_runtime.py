@@ -30,6 +30,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from ..rules.p2_common import non_empty_str
+from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -107,23 +108,10 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
 
 
 def _card_record(card_db: Any, card: Any) -> Any | None:
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "lookup_by_oracle_id"):
-        try:
-            rec = card_db.lookup_by_oracle_id(str(oid))
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and hasattr(card_db, "lookup"):
-        try:
-            return card_db.lookup(str(name))
-        except Exception:
-            return None
-    return None
+    return shared_lookup_card_record(
+        card_db, card, db_is_direct=True,
+        lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name")),
+    )
 
 
 def card_type_line(card: Any, card_db: Any = None, *, host: Any = None) -> str:

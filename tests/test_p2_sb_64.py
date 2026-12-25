@@ -61,6 +61,7 @@ from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -98,59 +99,25 @@ def _is_sb64_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 6401) -> tuple[CommanderSession, SemanticRegistry]:
-    deck = DeckDefinition(
-        "P2 SB64 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        promote_predicate=_is_sb64_program,
     )
 
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb64_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        principal = principals[0]
-        seat = principal.split(":", 1)[1] if ":" in principal else principal
-        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
-        if not actions:
-            break
-        session.act(principal, {"action_id": actions[0]["action_id"]})
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB64 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+        opening_mode="first_action",
+    )
     return session, sem
 
 

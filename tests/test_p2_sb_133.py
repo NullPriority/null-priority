@@ -66,6 +66,7 @@ from quorune.semantic_runtime.draw_library_danse_diviner_runtime import (
     legal_nontoken_creatures,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from stack_item_support import make_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -138,11 +139,10 @@ def _make_stack_item(
     ctx: dict[str, object] = {}
     if d20_override is not None:
         ctx["d20_roll_override"] = d20_override
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id=f"sid-{ref}",
         label=label,
-        kind="spell",
         controller=controller,
         x_value=x_value,
         context=ctx,

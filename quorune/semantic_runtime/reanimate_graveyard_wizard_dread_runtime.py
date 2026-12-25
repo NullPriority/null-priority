@@ -76,51 +76,15 @@ from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_typ
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    tl = _card_type_line(host_or_query, card)
-    result: list[str] = []
-    if tl:
-        _, subtypes, _ = type_parts(tl)
-        for st in subtypes:
-            if st and st not in result:
-                result.append(st)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for extra in ann.get("added_subtypes") or ():
-            val = str(extra).lower()
-            if val and val not in result:
-                result.append(val)
-    return tuple(result)
+    return shared_card_subtypes_with_annotations(host_or_query, card, type_line_fn=_card_type_line, ann_keys=("added_subtypes",), preserve_order=True)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    colors: list[str] = []
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if rec_colors:
-            for c in rec_colors:
-                val = str(c).upper()
-                if val and val not in colors:
-                    colors.append(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for base in ann.get("colors") or ():
-            val = str(base).upper()
-            if val and val not in colors:
-                colors.append(val)
-        for extra in ann.get("added_colors") or ():
-            val = str(extra).upper()
-            if val and val not in colors:
-                colors.append(val)
-    return tuple(colors)
+    return shared_card_colors_extended(host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record_for, include_added_colors=True, return_tuple=True)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if str(getattr(card, "zone", "")) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
@@ -220,6 +184,7 @@ from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
 )
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import shared_card_colors_extended, shared_card_subtypes_with_annotations, shared_is_battlefield_creature
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

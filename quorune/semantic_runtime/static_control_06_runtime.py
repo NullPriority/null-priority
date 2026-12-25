@@ -102,6 +102,7 @@ P2_B2_26_OPS: frozenset[str] = frozenset({
 
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 from .semantic_runtime_helpers_06 import (
     shared_draw_one_card_via_move,
     shared_move_card_to_zone_zto_fallback,
@@ -618,24 +619,13 @@ def build_teamwork_declaration(
     threshold: int = WE_SAY_THEE_NAY_TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` reusing the existing casting owner."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    for ref in tap_refs:
-        card = _card_by_object_id_or_ref(host_or_query, ref)
-        if card is None:
-            raise SemanticNodeError(f"Teamwork creature not found: {ref}")
-        oid = str(getattr(card, "object_id", "") or "")
-        cref = str(getattr(card, "ref", "") or ref)
-        loid = str(getattr(card, "logical_object_id", "") or oid)
-        identities.append(FixedTapCostCandidate(oid, cref, loid))
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        tap_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=SemanticNodeError,
+        error_message="Teamwork creature not found: {ref}",
     )
 
 

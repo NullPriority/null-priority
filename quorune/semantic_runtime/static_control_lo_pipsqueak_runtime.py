@@ -90,16 +90,9 @@ def _card_name(card: Any) -> str:
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    name = _card_name(card)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_lookup_card_record(
+        host_or_query, card, lookup_order=(("lookup", "name"),), name_fn=_card_name,
+    )
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -123,14 +116,7 @@ def _card_subtypes_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get("is_creature") is True:
-            return True
-    return False
+    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_ann_is_creature=True)
 
 
 def _is_lo_and_li_card(card: Any) -> bool:
@@ -169,6 +155,7 @@ def _move_card_to_zone(
 
 
 from .semantic_runtime_helpers_03 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate, shared_lookup_card_record
 
 
 # ---------------------------------------------------------------------------

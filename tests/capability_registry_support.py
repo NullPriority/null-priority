@@ -382,3 +382,83 @@ def extend_registry_with_templates(
         evidence_fingerprint if evidence_fingerprint is not None else load_default_capability_registry()._evidence_fingerprint
     )
     return registry
+
+
+def build_registry_with_cap_entries(
+    registry_path: Path | str,
+    cap_specs: Iterable[tuple[Any, ...]],
+    cap_entry_fn: Callable[..., dict[str, Any]],
+    *,
+    missing_cap: str | None = None,
+    owns_document: bool = True,
+) -> CapabilityRegistry:
+    """Build a verified registry adding cap_specs entries via cap_entry_fn, optionally omitting missing_cap."""
+    raw = read_capability_registry_document(Path(registry_path))
+    if missing_cap is not None:
+        caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
+    else:
+        caps = list(raw["capabilities"])
+    existing_ids = {entry["id"] for entry in caps}
+    for spec in cap_specs:
+        cap_id = spec[1]
+        if (missing_cap is not None and cap_id == missing_cap) or cap_id in existing_ids:
+            continue
+        caps.append(cap_entry_fn(*spec))
+        existing_ids.add(cap_id)
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=owns_document)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def registry_with_promoted_fragment_without_cap(
+    base: CapabilityRegistry,
+    raw: dict[str, Any],
+    fragment_path: Path | str,
+    excluded_cap_id: str,
+    *,
+    transitive: bool = False,
+    registry_type=CapabilityRegistry,
+) -> CapabilityRegistry:
+    """Promote non-existing fragment capabilities while excluding excluded_cap_id (optionally transitively)."""
+    frag = json.loads(Path(fragment_path).read_text(encoding="utf-8"))
+    caps = raw["capabilities"]
+    if isinstance(caps, list):
+        kept_caps = [entry for entry in caps if entry["id"] != excluded_cap_id]
+        raw["capabilities"] = kept_caps
+        existing_ids = {entry["id"] for entry in kept_caps}
+    else:
+        raw["capabilities"] = {k: v for k, v in caps.items() if k != excluded_cap_id}
+        kept_caps = raw["capabilities"]
+        existing_ids = set(kept_caps)
+    new_entries = [
+        entry
+        for entry in frag["capabilities"]
+        if entry["id"] != excluded_cap_id and entry["id"] not in existing_ids
+    ]
+    reg = promote_fragment_capabilities(
+        base,
+        raw,
+        {**frag, "capabilities": new_entries},
+        registry_type=registry_type,
+    )
+    if not transitive:
+        return reg
+    entries = raw["capabilities"]
+    entries_list = entries if isinstance(entries, list) else list(entries.values())
+    removed = {excluded_cap_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in entries_list:
+            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
+                removed.add(entry["id"])
+                changed = True
+    if isinstance(entries, list):
+        raw["capabilities"] = [entry for entry in entries if entry["id"] not in removed]
+    else:
+        raw["capabilities"] = {k: v for k, v in entries.items() if k not in removed}
+    out = registry_type(raw)
+    out.mark_evidence_verified(base.evidence_fingerprint)
+    return out
+

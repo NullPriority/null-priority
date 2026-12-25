@@ -23,6 +23,7 @@ from quorune.semantic_runtime.damage_removal_farideh_flunk_runtime import (
     bind_p2_b7_11_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 _FARIDEH_OID = "927d74c4-afe0-4856-9a02-c3fca9535c2f"
 _FLUNK_OID = "5cd99378-e8e2-43fe-80fc-13d680746a4a"
@@ -98,14 +99,14 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, op: str, source_object_id: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=ref,
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

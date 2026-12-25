@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
+from .semantic_runtime_helpers_09 import shared_card_type_line_query, shared_is_battlefield_creature
 
 
 # === p2_b4_47_runtime ===
@@ -144,31 +145,7 @@ def _record_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _card_type_line(card: Any, db: Any = None) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    card_record = getattr(card, "card", None)
-    if card_record is not None:
-        rtl = getattr(card_record, "type_line", None)
-        if isinstance(rtl, str) and rtl:
-            return rtl
-    if db is not None:
-        oid = getattr(card, "oracle_id", None)
-        name = getattr(card, "printed_name", None)
-        try:
-            rec = db.by_oracle_id(oid) if oid and hasattr(db, "by_oracle_id") else None
-            if rec is None and name and hasattr(db, "lookup"):
-                rec = db.lookup(name)
-            if rec is not None and isinstance(getattr(rec, "type_line", None), str):
-                return rec.type_line
-        except Exception:
-            pass
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        atl = anns.get("type_line")
-        if isinstance(atl, str) and atl:
-            return atl
-    return ""
+    return shared_card_type_line_query(db, card, sources=("card", "card_attr", "db", "ann"), db_is_direct=True, check_lookup=True)
 
 
 
@@ -873,12 +850,7 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_coward(host_or_query: Any, card: Any) -> bool:

@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -160,13 +161,7 @@ def _effective_card_name(host: Any, card: Any) -> str:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", "") != "battlefield":
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    return True
+    return shared_is_on_battlefield(card)
 
 
 def _battlefield_cards(state: Any) -> list[Any]:

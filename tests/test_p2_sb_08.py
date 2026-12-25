@@ -85,6 +85,7 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     add_engine_card,
     resolve_until_choice_or_clear as _resolve_all_stack,
+    create_uniform_commander_session,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -119,12 +120,6 @@ def _is_sb08_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB08 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb08_trusted()
     sem = SemanticRegistry()
@@ -150,21 +145,12 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
                 sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
                 target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and (
-            program.key in target_keys or program.key == PRYDWEN_KNIGHT_STATIC_SEMANTIC_KEY
-        ):
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB08 Test",
+        seed=seed,
+        semantics=sem,
+    )
     return session, trusted_reg
 
 

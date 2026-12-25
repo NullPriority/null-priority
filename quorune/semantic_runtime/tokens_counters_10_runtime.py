@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_04 import shared_card_colors
+from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
@@ -776,64 +777,19 @@ def _move_card(
     controller: str | None = None,
     reason: str = "",
 ) -> bool:
-    state = _resolve_state(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller, reason=reason)
-            else:
-                move_fn(object_id, dest, reason=reason)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except TypeError:
-            try:
-                if controller is not None:
-                    move_fn(object_id, dest, controller=controller)
-                else:
-                    move_fn(object_id, dest)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    engine = getattr(sink, "engine", None)
-    if engine is not None:
-        eng_move = getattr(engine, "move_card", None)
-        if callable(eng_move):
-            try:
-                eng_move(object_id, dest, controller=controller)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    if prev_zone == dest.lower():
-        return False
-    prev_owner = _card_owner(card)
-    prev_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for seat in {prev_ctrl, prev_owner}:
-        pstate = players.get(seat)
-        zones = getattr(pstate, "zones", None) if pstate is not None else None
-        if isinstance(zones, dict) and prev_zone in zones:
-            z = zones[prev_zone]
-            if isinstance(z, list) and object_id in z:
-                z.remove(object_id)
-            elif isinstance(z, set):
-                z.discard(object_id)
-    setattr(card, "zone", dest.lower())
-    new_ctrl = controller if controller is not None else prev_ctrl
-    setattr(card, "controller", new_ctrl)
-    target_seat = prev_owner if dest.lower() in {"graveyard", "hand", "library", "exile"} else new_ctrl
-    t_pstate = players.get(target_seat)
-    t_zones = getattr(t_pstate, "zones", None) if t_pstate is not None else None
-    if isinstance(t_zones, dict) and dest.lower() in t_zones:
-        tz = t_zones[dest.lower()]
-        if isinstance(tz, list) and object_id not in tz:
-            tz.append(object_id)
-        elif isinstance(tz, set):
-            tz.add(object_id)
-    return True
+    return shared_move_card_by_oid_with_zones(
+        sink,
+        object_id,
+        dest,
+        controller=controller,
+        reason=reason,
+        check_old_zone_diff=True,
+        catch_all=False,
+        fallback_owner_only=False,
+        fallback_dest_by_zone=True,
+        fallback_keep_prev_ctrl=True,
+        pass_controller_none_to_engine=True,
+    )
 
 
 def _create_creature_token(

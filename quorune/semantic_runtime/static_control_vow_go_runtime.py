@@ -193,6 +193,7 @@ def _attach_equipment(state: Any, equipment: Any, target: Any) -> None:
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
+from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 
 
 def build_teamwork_declaration(
@@ -203,30 +204,13 @@ def build_teamwork_declaration(
     threshold: int = GO_NUTS_TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` reusing the canonical casting owner."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    for ref in tap_refs:
-        card = _card_by_object_id_or_ref(host_or_query, str(ref))
-        if card is None:
-            raise ValueError(f"Teamwork tap object not found: {ref}")
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=str(getattr(card, "object_id", "")),
-                object_ref=str(getattr(card, "ref", "")),
-                logical_object_id=str(
-                    getattr(card, "logical_object_id", "")
-                    or getattr(card, "object_id", "")
-                ),
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        tap_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=ValueError,
+        error_message="Teamwork tap object not found: {ref}",
     )
 
 

@@ -33,6 +33,7 @@ from quorune.semantic_runtime.damage_removal_corporeal_covetous_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 
 class _DummySink:
@@ -106,14 +107,14 @@ def _add_creature(
 
 
 def _make_stack_item(ref: str, controller: str, op: str, **extra) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=ref.replace(":", "_"),
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=None,
-        context={"effects": [{"op": op, "controller": controller, **extra}]},
+        op=op,
+        effect_fields={"controller": controller, **extra},
     )
 
 

@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
 
 
 # === p2_b7_01_runtime ===
@@ -79,18 +80,7 @@ P2_B7_01_OPS: frozenset[str] = frozenset(
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        _, subtypes, _ = type_parts(tl)
-        found.update(st.lower() for st in subtypes)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("added_subtypes", "subtypes"):
-            extra = ann.get(key)
-            if isinstance(extra, (list, tuple, set, frozenset)):
-                found.update(str(st).strip().lower() for st in extra if str(st).strip())
-    return frozenset(found)
+    return shared_card_subtypes_with_annotations(host_or_query, card, type_line_fn=_card_type_line, ann_keys=("added_subtypes", "subtypes"))
 
 
 def _is_citizen(host_or_query: Any, card: Any) -> bool:

@@ -84,22 +84,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    types: set[str] = set()
-    subtypes: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        t, st, _ = type_parts(tl)
-        types.update(t)
-        subtypes.update(st)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_types = ann.get("types")
-        if isinstance(ann_types, (list, tuple, set, frozenset)):
-            types.update(str(v).lower() for v in ann_types)
-        ann_subtypes = ann.get("subtypes")
-        if isinstance(ann_subtypes, (list, tuple, set, frozenset)):
-            subtypes.update(str(v).lower() for v in ann_subtypes)
-    return types, subtypes
+    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("types",), ann_subtype_keys=("subtypes",))
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _ensure_stats_list
@@ -121,6 +106,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:

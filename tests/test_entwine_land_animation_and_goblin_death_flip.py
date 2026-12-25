@@ -51,6 +51,7 @@ from quorune.semantic_runtime.entwine_land_animation_and_goblin_death_flip impor
     is_land_animated_by_rude_awakening,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _FakeHost:
@@ -106,30 +107,14 @@ def _add_card(
     tapped: bool = False,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=f"oid-{ref}",
-        printed_name=name,
-        marked_damage=0,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        tapped=tapped,
-        annotations=ann,
+    return place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=f"oid-{ref}", printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=ann, tapped=tapped,
+        key_by="ref", zone_owner_mode="bf_controller",
+        zone_storage="attr_if_present" if zone in ("library", "graveyard", "battlefield") else "none",
     )
-    state.cards[ref] = card
-    pstate = state.players[owner]
-    if zone == "library" and hasattr(pstate, "library") and isinstance(pstate.library, list):
-        pstate.library.append(ref)
-    elif zone == "graveyard" and hasattr(pstate, "graveyard") and isinstance(pstate.graveyard, list):
-        pstate.graveyard.append(ref)
-    elif zone == "battlefield" and hasattr(state.players[ctrl], "battlefield") and isinstance(state.players[ctrl].battlefield, list):
-        state.players[ctrl].battlefield.append(ref)
-    return card
 
 
 def _stack_item(ref: str, name: str, controller: str, context: dict[str, Any] | None = None) -> StackItem:

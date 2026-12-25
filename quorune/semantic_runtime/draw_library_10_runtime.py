@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f a
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 
 
 # === p2_b7_05_runtime ===
@@ -588,33 +589,8 @@ P2_B7_34_OPS: frozenset[str] = frozenset(
 
 
 
-def _card_types_and_subtypes(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str]]:
-    types_found: set[str] = set()
-    subtypes_found: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        # Handle split type lines like "Instant // Sorcery" as well as single faces.
-        for segment in tl.split("//"):
-            seg = segment.strip()
-            if not seg:
-                continue
-            types, subtypes, _ = type_parts(seg)
-            types_found.update(t.lower() for t in types)
-            subtypes_found.update(s.lower() for s in subtypes)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(str(t).strip().lower() for t in added_types if str(t).strip())
-        added_subtypes = ann.get("added_subtypes")
-        if isinstance(added_subtypes, (list, tuple, set, frozenset)):
-            subtypes_found.update(
-                str(s).strip().lower() for s in added_subtypes if str(s).strip()
-            )
-    return frozenset(types_found), frozenset(subtypes_found)
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
+    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("added_types",), ann_subtype_keys=("added_subtypes",), split_faces=True, return_frozenset=True)
 
 
 

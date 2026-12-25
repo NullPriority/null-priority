@@ -53,6 +53,7 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     collect_obscura_return_targets,
     execute_p2_b3_49_intent,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _DummyContinuation:
@@ -88,39 +89,23 @@ def _add_card(
     engine: CommanderEngine,
     db: CardDatabase,
     *,
-    card_name: str,
+    oracle_id: str,
     owner: str,
-    zone: str,
-    ref: str,
+    controller: str | None = None,
+    zone: str = "battlefield",
     object_id: str | None = None,
+    ref: str | None = None,
     tapped: bool = False,
-    extra_annotations: dict | None = None,
 ) -> CardInstance:
-    rec = db.lookup(card_name)
-    assert rec is not None, f"Card not found in DB: {card_name}"
-    oid = object_id or ref
-    ann: dict = {
-        "type_line": rec.type_line,
-        "mana_value": rec.mana_value,
-        "colors": list(rec.colors),
-    }
-    if extra_annotations:
-        ann.update(extra_annotations)
-    inst = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        tapped=tapped,
-        marked_damage=0,
-        annotations=ann,
+    rec = db.by_oracle_id(oracle_id)
+    assert rec is not None, f"Missing oracle_id={oracle_id}"
+    oid = object_id or f"obj-{rec.name.lower().replace(' ', '-')}"
+    cref = ref or oid
+    return place_state_card(
+        engine.state, object_id=oid, ref=cref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        zone=zone, owner=owner, controller=controller, tapped=tapped,
+        zone_owner_mode="bf_controller", zone_storage="non_stack_strict",
     )
-    engine.state.cards[oid] = inst
-    engine.state.players[owner].zones.setdefault(zone, []).append(oid)
-    return inst
 
 
 class TestP2Sb109WireAndRegistry(unittest.TestCase):

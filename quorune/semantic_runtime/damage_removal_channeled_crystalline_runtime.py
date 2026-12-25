@@ -26,6 +26,7 @@ from ..continuous_effect_model import (
 )
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
     shared_card_type_line_ordered,
@@ -255,61 +256,34 @@ def _move_card_zone(
     owner_seat: str | None = None,
     controller_seat: str | None = None,
 ) -> None:
-    object_id = str(getattr(card, "object_id", ""))
     target_owner = owner_seat or str(getattr(card, "owner", "") or "")
     target_controller = controller_seat or target_owner
-
     engine = getattr(sink, "engine", None)
-    zone_owner_cls = None
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        zone_owner_cls = ZoneTransitionOwner
-    except Exception:
-        zone_owner_cls = None
-
-    if zone_owner_cls is not None and engine is not None:
+    if engine is not None:
         try:
-            owner = zone_owner_cls(engine)
-            owner.move_card(
-                object_id,
+            from ..zone_transitions import ZoneTransitionOwner
+
+            ZoneTransitionOwner(engine).move_card(
+                str(getattr(card, "object_id", "")),
                 destination,
                 controller=target_controller,
             )
             return
         except Exception:
             pass
-
-    move_fn = getattr(sink, "move_card", None) or (
-        getattr(engine, "move_card", None) if engine is not None else None
+    move_target = sink if callable(getattr(sink, "move_card", None)) else (engine if engine is not None else sink)
+    shared_move_card_zone_dispatch(
+        move_target,
+        card,
+        destination,
+        owner_seat=target_owner,
+        controller=target_controller,
+        dispatch_order="sink_only",
+        sink_controller_mode="always",
+        catch_dispatch=True,
+        remove_mode="owner_only",
+        return_bool=False,
     )
-    if callable(move_fn):
-        try:
-            move_fn(object_id, destination, controller=target_controller)
-            return
-        except TypeError:
-            try:
-                move_fn(object_id, destination)
-                return
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner = str(getattr(card, "owner", "") or target_owner)
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_owner in players:
-        src_list = players[old_owner].zones.get(old_zone)
-        if isinstance(src_list, list) and object_id in src_list:
-            src_list.remove(object_id)
-    if target_owner in players:
-        dst_list = players[target_owner].zones.setdefault(destination, [])
-        if isinstance(dst_list, list) and object_id not in dst_list:
-            dst_list.append(object_id)
-    card.zone = destination
-    card.controller = target_controller
 
 
 # ---------------------------------------------------------------------------

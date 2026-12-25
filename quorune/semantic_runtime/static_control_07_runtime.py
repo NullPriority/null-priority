@@ -15,6 +15,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 # === p2_b2_36_runtime ===
@@ -871,17 +872,19 @@ def _emit_event(
     changed_objects: list[str] | None = None,
     changed_players: list[str] | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        kwargs: dict[str, Any] = {}
-        if changed_objects is not None:
-            kwargs["changed_objects"] = changed_objects
-        if changed_players is not None:
-            kwargs["changed_players"] = changed_players
-        try:
-            log_fn(actor, code, summary, dict(details), **kwargs)
-        except TypeError:
-            log_fn(actor, code, summary, dict(details))
+    shared_emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        pass_changed_objects=True,
+        pass_changed_players=True,
+        omit_none_changed_kwargs=True,
+        fallback_on_type_error=True,
+    )
 
 
 def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> list[str]:

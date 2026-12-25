@@ -220,44 +220,12 @@ def _rider_deltas(
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
     """Compute effective power/toughness including counters and active pump riders."""
-    base: int | None = None
-    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        raw = getattr(card, stat, None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            base = raw
-        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-            base = int(raw)
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get(stat)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus + _rider_deltas(host_or_query, card, stat)
+    return shared_effective_int_stat_with_riders(
+        host_or_query, card, stat,
+        record_for_fn=_card_record_for,
+        rider_deltas_fn=_rider_deltas,
+        short_circuit_eff=False,
+    )
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -271,6 +239,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .semantic_runtime_helpers_09 import shared_effective_int_stat_with_riders
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
