@@ -803,23 +803,6 @@ def build_card_instance(
     return CardInstance(**card_kwargs)
 
 
-def make_engine_card_adder(
-    attach_card: Callable[..., CardInstance],
-) -> Callable[..., CardInstance]:
-    from tests.session_fixture_support import add_engine_card
-
-    def _add(
-        engine: CommanderEngine,
-        name_or_oid: str,
-        seat: str = "A",
-        zone: str = "battlefield",
-        **kwargs: object,
-    ) -> CardInstance:
-        return add_engine_card(engine, name_or_oid, seat, zone, attach_card=attach_card, **kwargs)
-
-    return _add
-
-
 def make_object_query_row(
     ref: str,
     *,

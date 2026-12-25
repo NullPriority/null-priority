@@ -85,7 +85,6 @@ from tests.capability_registry_support import integrated_registry as _integrated
 from runtime_assertion_support import refresh_priority as _refresh_priority
 from session_fixture_support import (
     build_registered_semantics,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -159,8 +158,15 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    ref: str | None = None,
+) -> CardInstance:
+    return _attach_card(engine, engine.card_db.lookup(name), seat, zone, ref=ref)
 
 
 def _clear_priority(engine: CommanderEngine) -> None:

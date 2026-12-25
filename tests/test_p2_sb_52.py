@@ -187,7 +187,7 @@ def _query_for(engine: CommanderEngine):
                 continue
             if controller is not None and card.controller != controller:
                 continue
-            rec = engine.card_db.get_by_oracle_id(card.oracle_id)
+            rec = engine.card_db.by_oracle_id(card.oracle_id)
             type_line = rec.type_line if rec is not None else ""
             keywords = rec.keywords if rec is not None else ()
             types = [t.strip() for t in type_line.split("—")[0].split() if t.strip()]

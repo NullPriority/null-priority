@@ -104,7 +104,6 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
     build_registered_semantics,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -148,10 +147,10 @@ def _build_session(
 
     # Register static runtime SemanticPrograms for Clara front:n1 and Ian front:n1
     # (which have no handler descriptor in the declarative wire spec).
-    for oid, key, zone, op, cap, deps in (
+    for oid, key_suffix, zone, op, cap, deps in (
         (
             CLARA_OSWALD_ORACLE_ID,
-            f"{CLARA_OSWALD_ORACLE_ID}:static:front:n1",
+            ":static:front:n1",
             "all",
             CLARA_OSWALD_OP,
             CLARA_OSWALD_CAPABILITY,
@@ -159,13 +158,14 @@ def _build_session(
         ),
         (
             IAN_CHESTERTON_ORACLE_ID,
-            f"{IAN_CHESTERTON_ORACLE_ID}:static:front:n1",
+            ":static:front:n1",
             "battlefield",
             IAN_CHESTERTON_OP,
             IAN_CHESTERTON_CAPABILITY,
             IAN_CHESTERTON_RUNTIME_DEPS,
         ),
     ):
+        key = f"{oid}{key_suffix}"
         if sem.get(key) is None:
             sibling = next(iter(sem.programs_for_oracle(oid)), None)
             prov = dict(sibling.provenance) if sibling is not None else {
@@ -240,8 +240,21 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name_or_oid: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    by_oid: bool = False,
+    ref: str | None = None,
+    is_commander: bool = False,
+    is_token: bool = False,
+) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(
+        engine, record, seat, zone, ref=ref, is_commander=is_commander, is_token=is_token,
+    )
 
 
 def _advance_to_next_turn(engine: CommanderEngine, next_player: str) -> None:

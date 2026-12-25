@@ -80,7 +80,6 @@ from quorune.token_creation import create_tokens
 from session_fixture_support import (
     build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -132,8 +131,17 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name_or_oid: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    owner: str | None = None,
+    by_oid: bool = False,
+) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone, owner=owner)
 
 
 def _add_synthetic(

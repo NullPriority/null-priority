@@ -84,7 +84,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.turn_history import record_creature_attack_history
 from native_database_fixture import native_database_teardown
-from session_fixture_support import add_engine_card, create_uniform_commander_session
+from session_fixture_support import create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -131,8 +131,29 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name_or_oid: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    by_oid: bool = False,
+    ref: str | None = None,
+    is_token: bool = False,
+    tapped: bool = False,
+    entered_this_turn: bool = False,
+) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(
+        engine,
+        record,
+        seat,
+        zone,
+        ref=ref,
+        is_token=is_token,
+        tapped=tapped,
+        entered_this_turn=entered_this_turn,
+    )
 
 
 def _trigger_saga_chapter(engine: CommanderEngine, saga: CardInstance, chapter: int, *, single: bool = True) -> None:

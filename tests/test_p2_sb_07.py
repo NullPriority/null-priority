@@ -85,7 +85,6 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
-    add_engine_card,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 
@@ -272,7 +271,8 @@ def _add_card(
     *,
     ref: str | None = None,
 ) -> CardInstance:
-    return add_engine_card(engine, oracle_id, seat, zone, attach_card=_attach_card, by_oid=True, ref=ref)
+    record = engine.card_db.by_oracle_id(oracle_id)
+    return _attach_card(engine, record, seat, zone, ref=ref)
 
 
 def _add_synthetic(

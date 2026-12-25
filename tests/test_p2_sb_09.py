@@ -71,7 +71,6 @@ from quorune.session import CommanderSession
 from runtime_assertion_support import legal_refs as _legal_refs
 from session_fixture_support import (
     build_promoted_uniform_session,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -150,8 +149,27 @@ def _restore_state(engine: CommanderEngine, saved_state: Any) -> None:
     engine.permissions = CapabilityManager(engine.state)
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name_or_oid: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    by_oid: bool = False,
+    ref: str | None = None,
+    face_down: bool = False,
+    face_down_method: str | None = None,
+) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(
+        engine,
+        record,
+        seat,
+        zone,
+        ref=ref,
+        face_down=face_down,
+        face_down_method=face_down_method,
+    )
 
 
 def _turn_face_up(engine: CommanderEngine, card: CardInstance, actor: str, *, flush: bool = True) -> None:

@@ -100,7 +100,7 @@ from quorune.trigger_processing import (
 from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
-from session_fixture_support import add_engine_card, build_promoted_uniform_session
+from session_fixture_support import build_promoted_uniform_session
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card
 
@@ -201,9 +201,8 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    return add_engine_card(
-        engine, name_or_oid, seat, zone, attach_card=_attach_card, by_oid=by_oid, ref=ref
-    )
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone, ref=ref)
 
 
 def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:

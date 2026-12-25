@@ -82,7 +82,7 @@ from quorune.semantic_runtime.damage_removal_01_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import add_engine_card, build_promoted_uniform_session
+from session_fixture_support import build_promoted_uniform_session
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -150,9 +150,8 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    return add_engine_card(
-        engine, name_or_oid, seat, zone, attach_card=_attach_card, by_oid=by_oid, ref=ref
-    )
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone, ref=ref)
 
 
 def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:

@@ -86,7 +86,6 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     build_promoted_uniform_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -152,8 +151,17 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, real_name: str, seat: str, zone: str, **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, real_name, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    real_name: str,
+    seat: str,
+    zone: str,
+    *,
+    ref: str | None = None,
+    is_token: bool = False,
+) -> CardInstance:
+    rec = engine.card_db.lookup(real_name)
+    return _attach_card(engine, rec, seat, zone, ref=ref, is_token=is_token)
 
 
 def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:

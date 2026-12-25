@@ -83,7 +83,6 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     resolve_until_choice_or_clear as _resolve_until_choice_or_clear,
-    add_engine_card,
     build_promoted_uniform_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -145,8 +144,19 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name_or_oid: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    by_oid: bool = False,
+    ref: str | None = None,
+    is_token: bool = False,
+    entered_turn: int | None = None,
+) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone, ref=ref, is_token=is_token, entered_turn=entered_turn)
 
 
 def _create_clue_token(engine: CommanderEngine, seat: str, count: int = 1) -> list[str]:
