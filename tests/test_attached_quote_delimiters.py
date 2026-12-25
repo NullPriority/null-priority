@@ -14,15 +14,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_job_select as controls
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 CANDIDATES = {"Thief's Knife", "Black Mage's Rod", "Sage's Nouliths",
@@ -88,10 +87,7 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/job-select-cards.json',
             ROOT / 'tests/fixtures/ascend-city-blessing-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Attached quotes', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Attached quotes')
 
     tearDownClass = native_database_teardown()
 
@@ -251,12 +247,12 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
             ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json',
             ROOT / 'tests/fixtures/granting-equipment-payment-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Granting Equipment payment', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Granting Equipment payment',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def equip_fixture(self, session, creature, equipment):
         attach_objects(session.state.cards, equipment, creature, source_timestamp=equipment.zone_timestamp,

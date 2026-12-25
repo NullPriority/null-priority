@@ -50,6 +50,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -520,9 +521,7 @@ class RiotRuntimeTests(unittest.TestCase):
                 for seat in ("A", "B", "D")
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.choose(
             session,
             "C",

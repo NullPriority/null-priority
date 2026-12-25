@@ -10,6 +10,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.fixed_effect_clause_shapes import fixed_optional_effect_node_capabilities
 from quorune.rules.fixed_homogeneous_target_set_capability_shapes import OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Sword of Light and Shadow"
@@ -111,9 +112,7 @@ class EquippedLifeAndOptionalGraveyardReturnTests(InheritedNativeFixture, unitte
                 self.assertEqual(43, game.state.players["A"].life)
                 self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
                 command = {"action_id": "choose", "choice": choice}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 game = self.replay(game, load=True)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))

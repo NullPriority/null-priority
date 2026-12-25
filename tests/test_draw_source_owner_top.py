@@ -10,14 +10,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.owner_library_position_shapes import DRAW_SOURCE_OWNER_TOP_CAPABILITY, DRAW_SOURCE_OWNER_TOP_FIELD, draw_source_owner_top_effects
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from top_order_fixture import TopOrderFixture
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Sensei's Divining Top"
@@ -38,11 +36,12 @@ class DrawSourceOwnerTopTests(TopOrderFixture, unittest.TestCase):
                          encoding='utf-8')
         database = directory / 'draw-source-top.sqlite3'
         build_fixture_database([fixtures / 'bound-effect-program-cards.json', fixtures / 'fixed-top-order-cards.json', extra], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Isamaru, Hound of Konda'
-        cls.deck = DeckDefinition('Draw and source order', [DeckEntry(commander, 1, 'commander'),
-                                                              DeckEntry('Generic Bound Plains', 30)], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Draw and source order',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def activate(self, game, source, ability):
         expected = f'activate:{source.ref}:{ability}'

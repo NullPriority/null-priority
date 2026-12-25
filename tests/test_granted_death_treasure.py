@@ -10,13 +10,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.granted_death_treasure import CAPABILITY, validate_granted_death_treasure_child
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 CARD = "Fake Your Own Death"
 PROFILE = "commander_review"
@@ -36,12 +34,7 @@ class GrantedDeathTreasureTests(InheritedNativeFixture, unittest.TestCase):
             "ability-source-counter-cards.json", "activated-self-transform-cards.json",
             "activation-public-state-cards.json", "graveyard-exile-replacement-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Granted death and Treasure", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Granted death and Treasure')
 
     def test_compiler_binds_the_exact_temporary_parent_and_independent_death_effects(self):
         record = replace(query_record(ORACLE), type_line="Instant", mana_cost="{1}{B}")

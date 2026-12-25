@@ -12,6 +12,7 @@ from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import clear_engine_priority
 
 
 class UpkeepStepRuleTests(unittest.TestCase):
@@ -276,10 +277,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
         self.assertTrue(delayed.active)
         self.assertEqual("A", engine.state.priority_player)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         self.enter_step(session, "upkeep")
 
         self.assertEqual(

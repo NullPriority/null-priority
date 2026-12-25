@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 """Focused conformance tests for CR 702.44 (Sunburst), CR 702.33 (Kicker), and CR 702.62 (Suspend)."""
 
 from dataclasses import replace
@@ -274,9 +275,7 @@ class B1F4SunburstRulesTests(unittest.TestCase):
                     pool[key] = 0
                 pool.update(pool_update)
                 prepare_fixture_main_phase(session, "C")
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 result = session.act("pilot:C", {"action_id": f"cast:{card.ref}", "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)
                 self.assertEqual(expected_colors, engine.state.stack[-1].mana_colors_spent)
@@ -518,9 +517,7 @@ class B1F4SuspendRulesTests(unittest.TestCase):
         engine = session.engine
         bloom = self._add_card(session, name="Lotus Bloom", ref="free-bloom", seat="A", zone="exile")
         self._add_card(session, name="Sphere of Resistance", ref="tax", seat="B", zone="battlefield")
-        engine.state.active_player = "B"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'B', 'beginning', 'upkeep')
         # Cannot pay the mandatory {1} tax yet.
         self.assertEqual(
             (),

@@ -11,10 +11,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_attached_player_attack_tokens as helpers
 from quorune.compiler.fixed_public_action_event_bindings import direct_player_attack_binding_spec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
@@ -76,9 +76,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
         for command in ({"action_id": "choose", "targets": [first.ref]},
                         {"action_id": "choose", "choice": "untap"}):
             self.assertEqual(["B"], list(game.state.pending_decision.actors))
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:A", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
             accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
             self.resolve(game)
         self.assertFalse(game.state.cards[first.object_id].tapped)

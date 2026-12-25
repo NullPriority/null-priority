@@ -5,7 +5,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from tests import test_static_step_skips as skips
 from quorune.compiler.scheduled_turn_skip_templates import resolving_skip_spell_effects
 from quorune.compiler.token_templates import static_token_quantity_replacement_handler
-from quorune.record import authoritative_state_hash
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.token_replacements import (
@@ -13,6 +12,7 @@ from quorune.semantic_runtime.token_replacements import (
     resolve_token_creation_replacements,
 )
 from quorune.turn_skip_model import decode_turn_skip_instruction
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OriginTests(unittest.TestCase):
@@ -108,9 +108,7 @@ class SkipTests(InheritedNativeFixture, unittest.TestCase):
                 options = session.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
                 rider, = [o["id"] for o in options if "then lose 3 life" in o["label"]]
                 command = {"action_id": "choose", "replacement": rider if rider_first else grant.grant_id}
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
                 result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.first_main(session, "C")
                 self.assertEqual(37 if rider_first else 40, session.state.players["B"].life)

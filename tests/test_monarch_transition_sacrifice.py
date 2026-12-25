@@ -10,9 +10,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.monarch_transition import MONARCH_BECAME_CAPABILITY, monarch_became_runtime_dependencies
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -37,9 +37,7 @@ class MonarchTransitionSacrificeTests(InheritedNativeFixture, unittest.TestCase)
         context = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
         self.assertIn(card.ref, context["options"])
         command = {"action_id": "choose", "cards": [card.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertIsNone(self.resolve(game))

@@ -32,6 +32,7 @@ import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from test_granted_skulk import record
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FIXTURE = ROOT/'tests/fixtures/escaped-entry-counter-cards.json'
@@ -310,9 +311,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         while session.state.pending_decision is not None and session.state.pending_decision.kind=='replacement.order':
             option = session.packet('pilot:A',full=True)['decision']['ctx']['options'][0]['id']
             if first is None:first=option
-            before = authoritative_state_hash(session.state)
-            self.assertFalse(session.act('pilot:B',{'action_id':'choose','replacement':option}).ok)
-            self.assertEqual(before,authoritative_state_hash(session.state))
+            assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', {'action_id':'choose','replacement':option})
             accepted = session.act('pilot:A',{'action_id':'choose','replacement':option})
             self.assertTrue(accepted.ok,accepted.summary)
         source = session.state.cards[source.object_id]
@@ -492,9 +491,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         escape, = [option for option in action["cost_options"] if option["id"] == "escape"]
         self.assertEqual({"G":2,"U":2},{key:value for key,value in escape["requirements"].items() if value})
         command={"action_id":action["id"],"cost_option":"escape","pay":"auto","exile_cards":[card.ref for card in fodder]}
-        before=authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A",{**command,"exile_cards":[current.ref,*command["exile_cards"][:4]]}).ok)
-        self.assertEqual(before,authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command,"exile_cards":[current.ref,*command["exile_cards"][:4]]})
         result = scenario.accepted_action(self, game.act, "pilot:A",command)
         self.assertTrue(all(game.state.cards[card.object_id].zone=="exile" for card in fodder))
         game=self.replay(game,load=True)

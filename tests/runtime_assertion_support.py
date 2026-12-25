@@ -763,3 +763,44 @@ def assert_targeted_program_capability_closed(
     test_case.assertEqual(1, len(programs))
     test_case.assertEqual("trusted", programs[0].trust_level)
     test_case.assertTrue(expected_capabilities.issubset(programs[0].capability_dependencies))
+
+
+def assert_rejected_action_preserves_state_hash(
+    test_case: Any,
+    session: Any,
+    actor: str,
+    command: Mapping[str, Any],
+    *,
+    state: Any = None,
+) -> Any:
+    """Assert session.act(actor, command) fails without changing authoritative_state_hash."""
+    from quorune.record import authoritative_state_hash
+
+    target_state = session.state if state is None else state
+    before = authoritative_state_hash(target_state)
+    result = session.act(actor, command)
+    test_case.assertFalse(result.ok)
+    test_case.assertEqual(before, authoritative_state_hash(target_state))
+    return result
+
+
+def assert_fixture_replay_matches_state_hash(
+    test_case: Any,
+    session: Any,
+    fixture_name: str,
+    *,
+    state: Any = None,
+) -> dict[str, Any]:
+    """Assert saved fixture replay matches the current authoritative_state_hash."""
+    from quorune.record import authoritative_state_hash
+
+    try:
+        from common import assert_saved_fixture_replay
+    except ImportError:
+        from tests.common import assert_saved_fixture_replay
+
+    target_state = session.state if state is None else state
+    expected_hash = authoritative_state_hash(target_state)
+    replay = assert_saved_fixture_replay(test_case, session, fixture_name)
+    test_case.assertEqual(expected_hash, replay["final_state_hash"])
+    return replay

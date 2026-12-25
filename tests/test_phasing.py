@@ -24,6 +24,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from scripts.build_test_database import build_fixture_database
 import test_assist_payment
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PhasingRuntimeTests(unittest.TestCase):
@@ -893,9 +894,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(session)
         offer = self.activation_offer(session, "A", haystack)
         command = {"action_id": offer["id"], "targets": [rival.ref], "pay": "auto"}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
         self.activate(session, "A", haystack, owned)
         self.assertIsNone(self.resolve(session))
         self.assert_phased(session, owned, return_seat="A")

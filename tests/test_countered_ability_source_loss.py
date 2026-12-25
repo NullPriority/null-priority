@@ -12,17 +12,15 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import ResolutionEffectSource, active_resolution_effects
 from quorune.control_effects import prepare_tracked_source_presence_duration
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.source_continuity import SourceContinuityHistory
 from quorune.stack_counter import COUNTERED_ABILITY_SOURCE_LOSS_FIELD
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CounteredAbilitySourceLossTests(InheritedNativeFixture, unittest.TestCase):
@@ -262,11 +260,7 @@ class TypedMixedCounterTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "mixed-counter.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original mixed stack counter", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original mixed stack counter')
 
     def test_exact_mixed_stack_shape_requires_existing_counter_authority(self):
         source = self.db.lookup(MIXED_STACK_NAME, fuzzy=False)

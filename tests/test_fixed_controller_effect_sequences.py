@@ -42,6 +42,7 @@ from quorune.rules.fixed_controller_effect_shapes import (
 )
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 SEQUENCE_CAPABILITY = "resolution.effect_sequence.fixed_controller"
@@ -356,10 +357,7 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'connive.sqlite3'
         build_fixture_database([root/'tests/fixtures/bound-effect-program-cards.json',
                                 root/'tests/fixtures/fixed-connive-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Connive Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Generic Connive Deck')
 
     tearDownClass = native_database_teardown()
 
@@ -1659,12 +1657,7 @@ class PaidConvokedConniveTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "paid-convoked-connive.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original paid Connive", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original paid Connive')
 
     def _cast(self, *, pay_with_creatures, four=False):
         from quorune.record import authoritative_state_hash

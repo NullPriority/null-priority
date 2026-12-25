@@ -13,13 +13,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 PROFILE = "commander_review"
@@ -95,14 +93,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
         build_fixture_database(
             [ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "Damage and charge counters",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+        attach_fixture_db_deck(cls, path, 'Damage and charge counters')
 
     def assert_rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)

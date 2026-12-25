@@ -10,8 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
@@ -28,6 +26,7 @@ from test_granted_skulk import record
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 CAP='untap.step.static_participation'
@@ -531,8 +530,6 @@ class OriginalFirstTapUntapTests(InheritedNativeFixture, unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
@@ -556,12 +553,7 @@ class OriginalFirstTapUntapTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "first-tap-history.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original first committed tap", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original first committed tap')
 
     def _tap(self, game, worker):
         self.priority(game, "A")

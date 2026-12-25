@@ -14,7 +14,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
 from quorune.card_programs import compile_card_program
 from copy import deepcopy
-from quorune.carddb import CardDatabase
 from scripts.build_test_database import build_fixture_database
 from quorune.compiler.combat_metadata_templates import (
     static_goad_prohibition_handler,
@@ -46,6 +45,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from test_granted_skulk import record
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AttachedGoadCompilerTests(unittest.TestCase):
@@ -121,10 +121,7 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "attached-exile-activation-cards.json",
             fixtures / "attached-goad-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attached goad", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Attached goad')
 
     def declaration(self, session, kind, seat):
         self.until(session, lambda s: s.state.pending_decision is not None
@@ -239,9 +236,7 @@ class FixedGoadInstructionRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'fixed-goad.sqlite3'
         build_fixture_database([root/'tests/fixtures/bound-effect-program-cards.json',
             root/'tests/fixtures/fixed-goad-instruction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Goad Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Generic Goad Deck')
 
     tearDownClass = native_database_teardown()
 
@@ -378,10 +373,7 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "next-turn-duration-cards.json",
             fixtures / "activated-self-transform-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Goad departure", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                                      DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Goad departure')
 
     def test_resolved_goad_lasts_through_other_regular_turns_only(self):
         # CR 701.15a. A's sorcery must last past cleanup and B's attack,
@@ -1403,12 +1395,13 @@ class SubtypeGoadAnthemTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import resolve_pinned_card_db
         from quorune.deck import DeckDefinition, DeckEntry
-        cls.db = CardDatabase(resolve_pinned_card_db())
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Subtype anthem", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            resolve_pinned_card_db(),
+            'Subtype anthem',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 

@@ -14,8 +14,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
@@ -41,6 +39,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DamageRedirectionTests(DamageReplacementPipelineBase):
@@ -349,8 +348,6 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -708,12 +705,13 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controller damage redirection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Controller damage redirection',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

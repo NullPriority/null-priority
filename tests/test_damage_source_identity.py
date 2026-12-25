@@ -5,11 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DamageSourceIdentityOwnerTests(unittest.TestCase):
@@ -107,9 +105,13 @@ class DamageSourceIdentityNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'damage-source-identity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/damage-source-identity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Damage source identity',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Damage source identity',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def test_actual_old_damage_does_not_trigger_a_returned_niv_and_keeps_created_triggers_and_control_changes(self):
         for mode in ('same','blink_before_damage','blink_after_trigger','control_before_damage'):

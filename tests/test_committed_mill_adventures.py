@@ -22,6 +22,7 @@ from quorune.rules.committed_mill_cards import (
 )
 from quorune.semantic_runtime.cast_costs import active_fixed_spell_cost_reductions
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 BELUNA = "Beluna Grandsquall // Seek Thrills"
@@ -65,9 +66,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "face": face, "pay": "auto"}
         if offer.get("cost_options"):
             command["cost_option"] = offer["cost_options"][0]["id"]
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D" if seat != "D" else "pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D" if seat != "D" else "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(face, game.state.stack[-1].chosen_face)
 
@@ -132,9 +131,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
                     break
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                 command = {"action_id": "choose", "replacement": options[0]["id"]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 pending = self.resolve(game)
         self.assertIsNone(pending)

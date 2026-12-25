@@ -24,6 +24,7 @@ from quorune.trigger_batches import (
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
 from stack_item_support import put_battlefield_creature_from_deck
+from engine_advance_support import clear_engine_priority
 
 
 class B1w11Rules608And120Tests(unittest.TestCase):
@@ -45,9 +46,7 @@ class B1w11Rules608And120Tests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         return session, engine
 
     def put_battlefield_creature(self, engine, owner: str, *, ref: str) -> CardInstance:

@@ -25,7 +25,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantic_runtime import MillCardsIntent
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import (
@@ -1038,7 +1038,6 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "all-player-mill.sqlite3"
@@ -1047,12 +1046,7 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/mill-cards.json",
             ROOT / "tests/fixtures/each-player-mill-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("All-player Mill", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 10),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'All-player Mill', land_count=10)
 
     tearDownClass = native_database_teardown()
 
@@ -1234,7 +1228,6 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "half-library-mill.sqlite3"
@@ -1243,12 +1236,7 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/mill-cards.json",
             ROOT / "tests/fixtures/half-library-mill-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Half-library Mill", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 20),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Half-library Mill', land_count=20)
 
     tearDownClass = native_database_teardown()
 
@@ -1387,7 +1375,6 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         fixture = ROOT / "tests/fixtures"
@@ -1395,11 +1382,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([
             fixture / "bound-effect-program-cards.json", fixture / "mill-amount-replacement-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mill quantities", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Mill quantities')
 
     def test_bruvac_expanded_single_mill_sums_only_current_public_arrivals(self):
         from quorune.rules.committed_mill_cards import MilledManaDamage, public_milled_mana_value

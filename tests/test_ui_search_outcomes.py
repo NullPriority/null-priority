@@ -7,11 +7,10 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune import CardDatabase, CommandEnvelope, GameService, PROTOCOL_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune import CommandEnvelope, GameService, PROTOCOL_VERSION
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 PRIVATE_BASIC = "private-search-basic"
@@ -27,11 +26,13 @@ class SearchOutcomeTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "library-search-dispatch-cards.json",
             "external-entry-tapped-cards.json", "counted-library-search-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Search outcomes", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 14),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Search outcomes',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def scene(self, *, quantity=False, empty=False):
         game = self.session(70123007)

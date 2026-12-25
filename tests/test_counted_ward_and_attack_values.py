@@ -11,17 +11,15 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import EXILED_MANA_VALUE_ENTRY_COUNTER_CAPABILITY
 from quorune.opponent_library_top_model import OPPONENT_HALF_TOP_EXILE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counter_scaled_annihilator import COUNTER_SCALED_ANNIHILATOR_CAPABILITY
 from quorune.trigger_participation import WardSacrificeScope, WardSpec
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 WARD_CAPABILITY = "trigger.keyword.ward.two_permanents"
@@ -58,11 +56,7 @@ class CountedWardAndAttackValuesTests(InheritedNativeFixture, unittest.TestCase)
             fixture / "counter-replacement-cards.json",
             fixture / "counted-ward-and-attack-values-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Counted public effects",
-            [DeckEntry(commander, 1, "commander"), DeckEntry(cls.basic, 30)], [commander])
+        attach_fixture_db_deck(cls, path, 'Counted public effects', land=cls.basic)
 
     def ready(self, game, *cards, mana=None):
         for card in cards:
@@ -354,11 +348,7 @@ class AttackPublicCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = folder / "attack-public-counter.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original attack counter quantity", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original attack counter quantity')
 
     def test_closed_grouped_attack_requires_its_own_public_counter_scope(self):
         source = self.db.lookup(COUNTER_ATTACK_NAME, fuzzy=False)

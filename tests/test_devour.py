@@ -10,6 +10,7 @@ from quorune.devour import DevourSpec,DevourQuality,DevourObject,DevourProposal
 from quorune.replacement.model import AffectedObject,EntryReplacementScope,ReplaceableEvent,ReplacementEffect,ReplacementClass,ReplacementEventBatch,ReplacementSelection
 from quorune.replacement.operations import DevourEntryOperation,operation_from_dict
 from quorune.replacement.ordering import next_batch_replacement_choice,apply_batch_replacement,resolve_replacement_batch,replacement_choice_payload
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DevourModelTests(unittest.TestCase):
@@ -279,14 +280,11 @@ class DevourRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();p=Path(cls.temp.name)/'devour.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/devour-cards.json'],p)
-        cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Devour witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, p, 'Devour witness')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

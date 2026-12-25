@@ -10,7 +10,7 @@ from unittest import mock
 
 from common import ROOT, keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler import cycling_nodes as cycling_nodes_module
 from quorune.cycling_abilities import (
     CyclingAbilityError,
@@ -38,6 +38,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 def cycling_record(
@@ -572,7 +573,6 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from scripts.build_test_database import build_fixture_database
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "hybrid-cycling.sqlite3"
@@ -582,11 +582,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "inherited-rule-composition-cards.json",
             fixtures / "bound-effect-program-cards.json",
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hybrid cycling", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(cls, database, 'Hybrid cycling', commander='Isamaru, Hound of Konda')
 
     def test_actual_life_cycling_requires_affordable_payment_and_discards_before_draw(self):
         from types import SimpleNamespace
@@ -671,18 +667,18 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
 class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "variable-cycling-shark.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/variable-cycling-shark-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        leader = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Variable Cycling", [
-            DeckEntry(leader, 1, "commander"), DeckEntry("Plains", 30),
-        ], [leader])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Variable Cycling',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def sharks(self, game):
         return tuple(card for card in game.state.cards.values()

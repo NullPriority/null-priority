@@ -11,16 +11,15 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.graveyard_aura_entry import GRAVEYARD_AURA_ENTRY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 AURAS = ("Dragon Fangs", "Dragon Scales", "Dragon Breath", "Dragon Wings", "Dragon Shadow")
@@ -29,11 +28,13 @@ AURAS = ("Dragon Fangs", "Dragon Scales", "Dragon Breath", "Dragon Wings", "Drag
 class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entrant attachment witnesses", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Entrant attachment witnesses',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     @classmethod
     def setUpClass(cls):

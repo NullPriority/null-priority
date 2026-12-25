@@ -51,6 +51,7 @@ from quorune.semantic_runtime.destruction_handlers import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 def row(
@@ -389,9 +390,7 @@ class MassDestructionRuntimeTests(unittest.TestCase):
         own = self.put(engine, self.card(engine, "A", "Sensei's Divining Top"))
         engine.move_card(blast.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool.update({"C": 4, "R": 1})
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(row for row in hints["actions"] if row.get("card") == blast.ref)
@@ -400,9 +399,7 @@ class MassDestructionRuntimeTests(unittest.TestCase):
             {option["id"] for option in action["cost_options"]},
         )
         engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = session.act(
             "pilot:A",

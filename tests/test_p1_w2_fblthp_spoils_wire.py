@@ -41,6 +41,7 @@ from quorune.semantic_runtime.action_permissions import (
 )
 from quorune.semantic_runtime.mana_spending import current_mana_spending_policy
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -292,9 +293,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(top.ref, json.dumps(game.packet(principal, full=True)))
         offer, = self.stage_actions(game, top)
         command = {"action_id": offer["id"], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -391,9 +390,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, actor, command):
         from quorune.record import authoritative_state_hash
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + actor, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def offers(self, game, seat):
         self.priority(game, seat)

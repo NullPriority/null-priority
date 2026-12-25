@@ -21,9 +21,9 @@ from quorune.live_battlefield_quantity_model import LIVE_QUALIFIED_CREATURE_COUN
 from quorune.object_query import ObjectQueryResult
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from test_bound_effect_programs import record
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class QualifiedLiveCreatureCountTests(unittest.TestCase):
@@ -262,9 +262,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         self.priority(session, 'B')
         action = self.action(session, 'B', shield)
         command = {'action_id': action['id'], 'modes': ['mode_2'], 'targets': ['B'], 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.resolve_top(session)
         self.assertEqual([40, 40, 40, 40], [session.state.players[seat].life for seat in 'ABCD'])

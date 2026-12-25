@@ -57,6 +57,11 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_precombat_main_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 ORDER = ("A", "B", "C", "D")
@@ -397,9 +402,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
                 trust_level="provisional",
             )
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         return session
 
     def session_without_replacements(self, *, players: int = 2):
@@ -413,9 +416,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         return session
 
     def install_real_result_doubler(self, engine):
@@ -586,11 +587,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
                 visibility=list(engine.seats),
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
 
     def test_specifically_drawn_card_actions_replay_exactly(self):
         session = self.session_without_replacements()
@@ -619,9 +616,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
                 trust_level="provisional",
             ),
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -685,9 +680,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
                 trust_level="provisional",
             ),
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         for principal in ("pilot:A", "pilot:B"):

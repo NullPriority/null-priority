@@ -9,6 +9,7 @@ from quorune.record import authoritative_state_hash
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
 from quorune.turn_skip_replacements import resume_turn_boundary_skip
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class SkipBoundaryTests(InheritedNativeFixture, unittest.TestCase):
@@ -33,9 +34,7 @@ class SkipBoundaryTests(InheritedNativeFixture, unittest.TestCase):
                 options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
                 self.assertCountEqual(ids, [row["id"] for row in options])
                 command = {"action_id": "choose", "replacement": ids[index]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:C", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
                 game = self.replay(game, load=True)
                 result = game.act("pilot:B", command)
                 self.assertTrue(result.ok, result.summary)

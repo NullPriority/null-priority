@@ -44,7 +44,7 @@ from quorune.semantic_choices.intent_replacement import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.intents import ZoneMoveIntent
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
 
@@ -830,17 +830,17 @@ if __name__ == "__main__":
 class CounterlessSelfDeathStunReturnTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "counterless-self-death-stun.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/counterless-self-death-stun-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Counterless death return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Counterless death return',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def source(self, game):
         card = self.add(game.engine, "Unstoppable Slasher", ref="counterless-source")

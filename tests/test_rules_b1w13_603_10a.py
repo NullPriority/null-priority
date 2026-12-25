@@ -35,6 +35,7 @@ from quorune.zone_transition_model import DepartureTriggerSnapshot, ZoneDepartur
 from tests.test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
@@ -522,17 +523,13 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
             ref="b1w13-rep-otawara",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine.state.players["A"].mana_pool.update({"U": 1, "C": 3})
         engine._grant_priority("A")
         engine.pump()
 
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         otawara_action = next(

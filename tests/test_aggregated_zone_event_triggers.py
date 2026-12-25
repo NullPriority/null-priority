@@ -13,8 +13,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
@@ -24,6 +22,7 @@ import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 import test_resolution_public_conditions as combat_witnesses
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
@@ -519,11 +518,12 @@ class NondeathGroupedDepartureNativeTests(InheritedNativeFixture, unittest.TestC
             subsets.append(piece)
         database = area / "grouped-nondeath-departure.sqlite3"
         build_fixture_database(subsets, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped nondeath departure", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Grouped nondeath departure',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_port_mage_requires_closed_group_destination_and_draw(self):
         from dataclasses import replace

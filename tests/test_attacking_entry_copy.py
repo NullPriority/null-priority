@@ -11,6 +11,7 @@ from quorune.model import CombatState, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.attacking_entry_copy import CAPABILITY, ENTRY_FACT
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -114,9 +115,7 @@ class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "attacking": {"attacking:0": "C"}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
         self.assertEqual(("C", True, "Grizzly Bears"), (token.attacking, token.tapped, game.engine.display_name(token.object_id)))

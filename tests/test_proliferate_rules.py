@@ -31,6 +31,10 @@ from quorune.semantics import SemanticProgram
 from quorune.rules.capabilities import load_default_capability_registry
 from tests.common import keep_all, load_assets, make_session
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 def generated_proliferate_trigger_record() -> CardRecord:
@@ -72,10 +76,7 @@ class ProliferateEngineTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.stack.clear()
         engine.semantics.put(
             SemanticProgram(
@@ -210,9 +211,7 @@ class ProliferateEngineTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"C":1,"U":1})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint=checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":f"cast:{card.ref}","pay":"auto"})
         self.assertEqual([],session.state.stack[-1].targets)
         for _ in range(20):
@@ -419,9 +418,7 @@ class ProliferateEngineTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.assertEqual(generated.key, engine.state.stack[-1].semantic_key)
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
         result = scenario.accepted_action(self, self.choose, session, "A", [target.ref])
         self.assertEqual(2, target.counters["charge"])
@@ -542,9 +539,7 @@ class ProliferateEngineTests(unittest.TestCase):
             ref="replay-add",
         )
         self.stack_proliferate(engine)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, self.choose, session, "A", ["A", target.ref])
         self.choose_replacement(session, "A")

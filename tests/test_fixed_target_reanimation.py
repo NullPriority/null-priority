@@ -17,7 +17,6 @@ from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommanderSession
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.reanimation_templates import (
     FIXED_TARGET_REANIMATION_CAPABILITY,
     FIXED_TARGET_REANIMATION_MECHANIC,
@@ -36,6 +35,7 @@ from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry
+from fixture_db_support import attach_fixture_db_deck
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -919,14 +919,11 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'plural-reanimation.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/plural-reanimation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Plural reanimation',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Plural reanimation')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
@@ -1103,7 +1100,6 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
 class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -1113,11 +1109,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
             "bound-effect-program-cards.json", "fixed-target-reanimation-cards.json",
             "graveyard-copy-cast-cards.json", "casualty-cards.json", "discover-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source-power reanimation", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, database, 'Source-power reanimation')
 
     def test_original_bruna_selects_angel_or_human_on_cast_and_offers_may_choice_on_resolution(self):
         for adopt in (False, True):
@@ -1420,11 +1412,13 @@ class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCas
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "original-end-step-life-gain-target.sqlite3"
         build_fixture_database([fixture, ROOT / "tests/fixtures/celestine-life-gained-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Independent life-bounded mana targets", [
-            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent life-bounded mana targets',
+            commander=commander,
+            land=basics,
+        )
 
     def test_exact_own_end_step_reanimation_requires_its_live_target_and_intervening_condition(self):
         from unittest.mock import patch

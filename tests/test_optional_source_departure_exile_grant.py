@@ -9,6 +9,7 @@ from native_database_fixture import native_database_setup
 from quorune.compiler.optional_effect_templates import _optional_source_departure_pair_is_closed
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Constricting Sliver"
@@ -80,9 +81,7 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         command = {"action_id": "choose", "choice": choice}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         if reload:
             game = self.replay(game, load=True)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)

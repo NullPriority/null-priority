@@ -29,7 +29,10 @@ from quorune.rules.node_capability_shapes import (
 )
 from quorune.semantics import SemanticProgram
 from tests.common import DB_PATH, keep_all, load_assets, make_session
-from engine_advance_support import keep_all_and_reset_priority
+from engine_advance_support import (
+    keep_all_and_reset_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -510,9 +513,7 @@ class BolsterRuntimeTests(unittest.TestCase):
             for object_id in engine.state.players[seat].zones["hand"]:
                 self.assertNotIn(engine.state.cards[object_id].ref, initial_packet)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, self.choose, session, "A", elf.ref)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertNotIn("+1/+1", elf.counters)

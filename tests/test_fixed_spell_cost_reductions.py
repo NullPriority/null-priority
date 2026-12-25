@@ -21,7 +21,6 @@ from quorune.compiler.cast_cost_modifier_templates import (
     self_spell_cost_reduction_handler,
     static_fixed_spell_cost_reduction_handler,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.life_state import (
     LifeChange,
@@ -66,6 +65,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 FIXTURE_PATH = (
@@ -94,7 +94,6 @@ PROFILE = "commander_review"
 class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "cavern-hoard-dragon.sqlite3"
@@ -2573,7 +2572,6 @@ class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -2598,11 +2596,7 @@ class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(part)
         database = folder / "historic-value-and-equip.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Historic Equipment", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Historic Equipment')
 
     def equip_offer(self, game, equipment):
         self.priority(game, "A")

@@ -41,6 +41,10 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+)
 
 
 def additional_token_descriptor(
@@ -672,10 +676,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         sources = [
             card
             for card in engine.state.cards.values()
@@ -742,14 +743,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -808,14 +802,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})

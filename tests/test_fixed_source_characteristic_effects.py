@@ -47,6 +47,7 @@ from quorune.rules.capabilities import (
 from quorune.semantic_runtime.mana_abilities import FixedActivatedManaAbilityHandler
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-source-characteristic-effects.json"
@@ -1902,11 +1903,11 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/chosen-creature-type-temporary-modifiers-cards.json",
             supplement_path,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Fixed subtype base", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Fixed subtype base',
+            commander='Isamaru, Hound of Konda',
         )
 
     def _activate_shepherd(self, session, source):
@@ -2450,11 +2451,7 @@ class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestC
             pieces.append(piece)
         database = folder / "controlled-artifact-set-animation.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Artifact set animation", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Artifact set animation')
 
     def types(self, game, card):
         return game.engine._effective_type_parts(game.state.cards[card.object_id])[:2]

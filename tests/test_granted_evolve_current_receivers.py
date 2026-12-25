@@ -11,13 +11,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.evolve import EVOLVE_EVENT_CONDITION_FIELD
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 PRIME = "Tyranid Prime"
@@ -40,11 +38,12 @@ class GrantedEvolveCurrentReceiversTests(InheritedNativeFixture, unittest.TestCa
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "granted-evolve.sqlite3"
         build_fixture_database([basic, FIXTURES / "granted-evolve-current-receivers-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Kindred Evolve grants", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Kindred Evolve grants',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def programs(self, name):
         record = self.db.lookup(name, fuzzy=False)

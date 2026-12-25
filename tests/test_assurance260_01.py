@@ -13,6 +13,7 @@ from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.intents import CounterStackIntent
 from quorune.semantic_runtime.stack_execution import execute_stack_counter
 from quorune.targets import TargetGroup
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OriginAndTriggerTests(InheritedNativeFixture, unittest.TestCase):
@@ -60,9 +61,7 @@ class OriginAndTriggerTests(InheritedNativeFixture, unittest.TestCase):
         choice = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (choice.kind, list(choice.actors)))
         command = {"action_id": "choose", "choice": "mad_mage:0"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         result = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertIsNone(self.resolve(game))
         for current in (game, self.replay(game, load=True)):

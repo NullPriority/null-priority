@@ -10,11 +10,11 @@ from unittest.mock import patch
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
-from quorune.record import authoritative_state_hash
 from quorune.rules.discarded_card_exile import (
     DISCARD_BATCH_TOKEN_CAPABILITY, discard_batch_token_effect, discarded_card_exile_runtime_dependencies,
 )
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Cryptcaller Chariot"
@@ -50,9 +50,7 @@ class DiscardBatchTokenCreationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["A"], decision.actors)
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
         command = {"action_id": "choose", "cards": [card.ref for card in cards[:2]]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         trigger, = [row for row in game.state.stack if row.context.get("event") == DISCARD_BATCH_EVENT]
         self.assertEqual((source.object_id, "A", 2),

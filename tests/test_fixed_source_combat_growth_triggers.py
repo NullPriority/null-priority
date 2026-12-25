@@ -34,6 +34,7 @@ from quorune.record import (
     replay_record,
 )
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -73,9 +74,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         program = self.register_typed_event_trigger(engine, source)
 
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
@@ -804,9 +803,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         )
         program = self.register_trigger(engine, source)
         engine._begin_combat_damage()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         source_logical_at_damage = source.logical_object_id
 
         result = scenario.accepted_action(self, session.act,

@@ -16,6 +16,7 @@ from quorune.cast_origin_replacement import MAIN_PHASE_CAST_ADDITIVE_VERSION
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCase):
@@ -272,9 +273,7 @@ class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCas
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         selected = next(row["id"] for row in options if row["source"] == evolution.ref)
         command = {"action_id": "choose", "replacement": selected}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[creature.object_id]

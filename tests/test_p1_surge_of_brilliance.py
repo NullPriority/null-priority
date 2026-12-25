@@ -20,6 +20,7 @@ from quorune.rules.nonhand_cast_draw import (
 )
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, put_named_card, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 _FIXTURE_CARDS = [
@@ -314,9 +315,7 @@ class NonhandSpellAdmissionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(spell.printed_name, json.dumps(game.packet(viewer, full=True)))
         self.priority(game, "A")
         command = {"action_id": "cast:" + spell.ref, "cost_option": "foretell", "from": "exile", "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         game = self.replay(game, load=True)
         self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
         self.priority(game, "A")

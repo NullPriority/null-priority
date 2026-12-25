@@ -26,6 +26,7 @@ from quorune.token_copy_recipes import TokenCopyRecipeSpec
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -71,9 +72,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         else:
             choice, = [row for row in options if not row.get("decline") and row["id"].endswith(":" + target.ref)]
         command = {"action_id": "choose", "replacement": choice["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return self.resolve(game)
 

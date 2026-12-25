@@ -38,7 +38,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 
 
@@ -778,7 +778,6 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "affected-player-hand-exile.sqlite3"
@@ -786,12 +785,7 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/affected-player-hand-exile-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hand-exile witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Hand-exile witnesses')
 
     tearDownClass = native_database_teardown()
 
@@ -946,19 +940,13 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
     prepare = InheritedNativeFixture.prepare
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "context-discard.sqlite3"
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-context-discard-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Context discard", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Context discard', land_count=99)
 
     tearDownClass = native_database_teardown()
 
@@ -1166,18 +1154,12 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
 class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "oppression.sqlite3"
         fixtures = ROOT / "tests" / "fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "oppression-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Casting-player discard", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Casting-player discard')
 
     def test_oppression_makes_both_its_controller_and_the_opposing_caster_choose_a_private_discard(self):
         game = self.session(65123120)

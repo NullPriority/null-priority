@@ -68,6 +68,10 @@ from quorune.spell_history_transform import (
     SPELL_HISTORY_TRANSFORM_COVERAGE,
 )
 from fixture_db_support import build_fixture_card_database
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "spell-history-transformations-cards.json"
@@ -138,10 +142,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         session.commands.clear()
@@ -207,10 +208,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         spell_actors: tuple[str, ...] = (),
     ) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         engine.state.current_turn = TurnEntry(
@@ -243,9 +241,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     @staticmethod
@@ -1508,9 +1504,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
 
         engine.pump()
         self.assertTrue(session.pending_principals())
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "spell-history-transform-record"
             session.save(directory)
@@ -1542,7 +1536,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         self.assertEqual(('Sunlit Adept','Sunlit Adept'),(first.active_face,second.active_face))
         self.assertEqual((0,0),(first.transform_count,second.transform_count))
         self.assertEqual(before,(first.zone_timestamp,second.zone_timestamp))
-        session.initial_checkpoint=checkpoint_envelope(engine.state);session.commands.clear();session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         packet=session.packet('pilot:A',full=True)
         action=packet['decision']['legal_actions'][0]
         self.assertTrue(action['form']['fields'][0]['ordered'])
@@ -1577,7 +1571,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         self.prepare_completed_turn(session,sequence=1,active='A');engine.state.day_night='day'
         self.begin_next_turn(session,'B')
         self.assertEqual(['C'],engine.state.pending_decision.actors)
-        session.initial_checkpoint=checkpoint_envelope(engine.state);session.commands.clear();session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.assertTrue(session.act('pilot:C',{'action_id':'order','cards':['order-C2','order-C1']}).ok)
         self.assertEqual(['A'],engine.state.pending_decision.actors)
         self.assertTrue(all(card.transform_count==0 for card in cards.values()))
@@ -1613,7 +1607,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         self.prepare_completed_turn(session,sequence=1,active='B');engine.state.day_night='night'
         self.assertTrue(engine._stabilize())
         self.assertEqual('stabilize',engine.state.pending_decision.continuation['transform_timestamp_order']['resume_kind'])
-        session.initial_checkpoint=checkpoint_envelope(engine.state);session.commands.clear();session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         with tempfile.TemporaryDirectory() as temporary:
             directory=Path(temporary)/'timestamp-sba';session.save(directory)
             loaded=CommanderSession.load(self.db,directory)

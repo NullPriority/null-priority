@@ -8,6 +8,7 @@ from quorune.token_copy_recipes import TokenCopyExceptionSpec,apply_copy_excepti
 from quorune.entry_copy import EntryCopySpec
 from quorune.compiler.entry_copy_templates import entry_copy_spec
 from engine_advance_support import reset_to_combat_step
+from fixture_db_support import attach_fixture_db_deck
 
 
 class EntryCopyValueModelTests(unittest.TestCase):
@@ -209,16 +210,13 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entry-copy-values.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/entry-copy-values-cards.json',
                                 ROOT/'tests/fixtures/spell-history-transformations-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Copy values',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Copy values')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

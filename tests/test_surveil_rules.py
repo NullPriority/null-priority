@@ -33,6 +33,7 @@ from quorune.semantic_runtime import SurveilLibraryIntent
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from common import assert_saved_fixture_replay
 from card_setup_support import register_fixture_card
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 SURVEIL_CAPABILITY = "library.surveil.fixed_controller"
@@ -385,9 +386,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                     if seat != "A":
                         for ref in refs[:4]:
                             self.assertNotIn(ref, pending)
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": "choose",
                     "cards": {"top": top, "graveyard": buried},
@@ -592,9 +591,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                 self.assertTrue(all(ref not in pending for ref in expected))
         top = (expected[2],)
         graveyard = (expected[0], expected[1])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

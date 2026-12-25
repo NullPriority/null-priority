@@ -36,6 +36,7 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
 from quorune.semantics import SemanticProgram
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -337,9 +338,7 @@ class GraveyardReturnRuleTests(unittest.TestCase):
         engine.move_card(opponent_target.object_id, "graveyard", log=False)
         engine.state.players["A"].mana_pool["C"] = 1
         engine.state.players["A"].mana_pool["G"] = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = ""
+        set_phase_step(engine, 'A', 'precombat_main', '')
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(
@@ -352,9 +351,7 @@ class GraveyardReturnRuleTests(unittest.TestCase):
             action["target_schema"]["legal_refs"],
         )
         engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,
@@ -434,9 +431,7 @@ class GraveyardReturnRuleTests(unittest.TestCase):
             engine.move_card(nonmatching.object_id, "graveyard", log=False)
             engine.state.players["A"].mana_pool["C"] = 1
             engine.state.players["A"].mana_pool["B"] = 1
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             engine.state.priority_player = "A"
             hints = engine._priority_action_hints("A")
             action = next(
@@ -466,9 +461,7 @@ class GraveyardReturnRuleTests(unittest.TestCase):
         self.assertEqual("hand", stale_source.zone)
 
         session, source, target, action = setup(703_011_002)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

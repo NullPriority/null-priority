@@ -28,6 +28,7 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority
 
 
 def descriptor(count: int = 3):
@@ -249,9 +250,7 @@ class DrawInstructionReplacementIntegrationTests(unittest.TestCase):
                 trust_level="provisional",
             )
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         with mock.patch.object(

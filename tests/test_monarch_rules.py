@@ -22,6 +22,7 @@ from quorune.record import (
 from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import set_phase_step
 
 
 class MonarchRuleTests(unittest.TestCase):
@@ -207,9 +208,7 @@ class MonarchRuleTests(unittest.TestCase):
         engine = session.engine
         attacker = self.creature(engine, "A", "Monarch attacker")
         engine.become_monarch("B", reason="test designation")
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         engine.state.combat = CombatState(
             attackers={attacker.object_id: "B"},
             attackers_declared=True,
@@ -235,9 +234,7 @@ class MonarchRuleTests(unittest.TestCase):
         engine = session.engine
         attacker = self.creature(engine, "A", "Nonqualifying attacker")
         engine.become_monarch("B", reason="test designation")
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         engine.state.combat = CombatState(
             attackers={attacker.object_id: "C"},
             attackers_declared=True,

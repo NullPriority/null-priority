@@ -39,6 +39,7 @@ from quorune.session import CommanderSession
 from quorune.zone_object_state import mark_library_card_exiled_face_down
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class RulesB8w10CR4006And607Tests(unittest.TestCase):
@@ -295,9 +296,7 @@ class RulesB8w10CR4006And607Tests(unittest.TestCase):
         self.assertEqual(before_prepare, authoritative_state_hash(engine.state))
 
         # Live mill-style move (library -> graveyard) redirects Darksteel Colossus to library and shuffles once.
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         before_shuffles = engine.state.players["A"].stats.get("shuffle_count", 0)
         moved = engine.move_card(card.object_id, "graveyard", reason="mill", log=True, semantic_events=True)
         self.assertEqual("library", moved.zone)
@@ -305,9 +304,7 @@ class RulesB8w10CR4006And607Tests(unittest.TestCase):
         self.assertEqual(before_shuffles + 1, engine.state.players["A"].stats.get("shuffle_count", 0))
 
         # Checkpoint & replay verification.
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         with tempfile.TemporaryDirectory() as directory:
             save_path = Path(directory) / "b8w10-400-6"
             session.save(save_path)

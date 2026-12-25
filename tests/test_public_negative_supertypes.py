@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.object_predicate import ObjectQuerySpec
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PublicNegativeSupertypeCompilerTests(unittest.TestCase):
@@ -89,9 +89,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, session, mana={'W':5,'U':5,'C':8})
         for card in (source,control,remove,keyword):
             self.assertTrue(self.binding(session,card)['strict_capability_ready'])
-        before=authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D',{'action_id':'cast:'+source.ref,'pay':'auto'}).ok)
-        self.assertEqual(before,authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', {'action_id':'cast:'+source.ref,'pay':'auto'})
         self.cast(session,'A',source)
         session=self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
@@ -142,9 +140,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         offered=next(row for row in actions if row['id'].startswith('activate:'+orb.ref+':'))
         command={'action_id':offered['id'],'cost_cards':[taiga.ref]}
-        before=authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B',command).ok)
-        self.assertEqual(before,authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         accepted = scenario.accepted_action(self, session.act, 'pilot:A',command)
         session=self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))

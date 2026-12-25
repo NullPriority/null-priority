@@ -68,6 +68,7 @@ from quorune.rules.capabilities import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from fixture_db_support import attach_fixture_db_deck
 
 
 def _mentor_card(text: str = "Mentor") -> CardRecord:
@@ -857,7 +858,6 @@ class FirebenderAscensionNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -871,12 +871,7 @@ class FirebenderAscensionNativeTests(InheritedNativeFixture, unittest.TestCase):
         focused.write_text(json.dumps(source), encoding="utf-8")
         path = folder / "attack-copy.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", focused], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Attack-trigger ordering", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Attack-trigger ordering')
 
     def _act(self, game, actor, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

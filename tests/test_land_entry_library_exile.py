@@ -15,6 +15,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.impulse_access_handlers import FixedImpulseAccessHandler
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -60,9 +61,7 @@ class LandEntryLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         offered = next(row for row in actions if row["id"].startswith("play-land:") and row["card"] == land.ref)
         command = {"action_id": offered["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.assertEqual("priority", game.state.pending_decision.kind)

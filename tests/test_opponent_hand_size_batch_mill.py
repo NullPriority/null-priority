@@ -14,8 +14,8 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.maximum_hand_size import NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import OPPONENT_HAND_MILL_CAPABILITY, OpponentHandMillCount
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Folio of Fancies"
@@ -115,9 +115,7 @@ class OpponentHandSizeBatchMillTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": action, "pay": "auto"}
         if x is not None:
             command["x"] = x
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         lands = [card.object_id for card in game.state.cards.values()
                  if card.controller == "A" and card.zone == "battlefield" and card.printed_name == "Island"]
         untapped = sum(not game.state.cards[identity].tapped for identity in lands)

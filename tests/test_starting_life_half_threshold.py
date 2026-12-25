@@ -11,17 +11,15 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicQuantityScope, CharacteristicQuantitySpec, characteristic_quantity_capabilities,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.live_modifier_quantities import current_half_starting_life_count
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 ANYA = "Anya, Merciless Angel"
@@ -45,11 +43,12 @@ class StartingLifeHalfThresholdTests(InheritedNativeFixture, unittest.TestCase):
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "starting-life-half.sqlite3"
         build_fixture_database([basic, FIXTURES / "starting-life-half-threshold-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Half starting life thresholds", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Half starting life thresholds',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def programs(self, name):
         record = self.db.lookup(name, fuzzy=False)

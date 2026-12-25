@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_soulbond as pairing
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ScalarMillWordingCompilerTests(unittest.TestCase):
@@ -204,9 +205,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered = next(row for row in actions if row['id'].startswith('activate:' + orb.ref + ':'))
         command = {'action_id':offered['id'], 'cost_cards':[island.ref]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('graveyard', session.state.cards[island.object_id].zone)
         session = self.replay(session, load=True)

@@ -63,6 +63,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -886,9 +887,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)
@@ -1077,9 +1076,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)
@@ -1475,9 +1472,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         )
         self.register_entry(engine, card)
         engine.state.players["A"].mana_pool.update({"C": 3, "G": 1})
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.pending_decision = None
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
@@ -1825,9 +1820,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)

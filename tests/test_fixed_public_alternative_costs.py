@@ -58,6 +58,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
 from stack_item_support import prepare_session_main_priority
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -832,9 +833,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                     packet = json.dumps(session.packet(f"pilot:{opponent}", full=True))
                     self.assertNotIn(spell.ref, packet)
                     self.assertNotIn(option, packet)
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 accepted = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": action["id"], "cost_option": option,
                     "pay": "manual", "payment": {color: 1},
@@ -1015,9 +1014,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         self.assertIn(second.ref, acting)
         self.assertNotIn(first.ref, opponent)
         self.assertNotIn(second.ref, opponent)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

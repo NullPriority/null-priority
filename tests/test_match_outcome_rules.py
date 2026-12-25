@@ -12,11 +12,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.match_outcome_restrictions import (
@@ -25,6 +23,7 @@ from quorune.rules.match_outcome_restrictions import (
 from quorune.rules.upkeep_game_win import PLAYER_WIN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 RESTRICTIONS = ("Platinum Angel", "Herald of Eternal Dawn", "Abyssal Persecutor", "Cloudsteel Kirin")
@@ -158,12 +157,13 @@ class TargetPlayerGameLossTests(InheritedNativeFixture, unittest.TestCase):
 class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Outcome witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Outcome witness',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     @classmethod
     def setUpClass(cls):

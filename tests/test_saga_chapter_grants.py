@@ -20,6 +20,7 @@ from quorune.rules.saga_chapter_grants import (
     saga_chapter_grant_runtime_dependencies,
 )
 from quorune.semantic_runtime.values import resolve_semantic_value
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SagaChapterGrantCompilerTests(unittest.TestCase):
@@ -178,8 +179,6 @@ class CreatureSagaCombatLossGrantTests(InheritedNativeFixture, unittest.TestCase
         from common import ROOT
         from pathlib import Path
         import tempfile
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -199,11 +198,7 @@ class CreatureSagaCombatLossGrantTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
         path = folder/'original-creature-saga-combat-grant.sqlite3'
         build_fixture_database([fixture],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Independent same-incarnation Saga combat grant',
-                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+        attach_fixture_db_deck(cls, path, 'Independent same-incarnation Saga combat grant')
 
     def test_combat_grant_has_independent_child_and_keeps_v2_activation_shape(self):
         from quorune.rules.saga_chapter_grants import SAGA_CHAPTER_COMBAT_LOSS_GRANT_VERSION
@@ -290,8 +285,6 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
         from common import ROOT
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -317,11 +310,13 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
         document.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "original-saga-lore-attack-counters.sqlite3"
         build_fixture_database([document], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Independent Saga reward", [
-            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent Saga reward',
+            commander=commander,
+            land=plains,
+        )
 
     def test_exact_lore_reward_recognizes_only_original_attack_and_its_committed_quantity(self):
         from _quorune_rules_native import native_saga_lore_reward_count

@@ -14,6 +14,7 @@ from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Soul Stair Expedition', 'Khalni Heart Expedition', 'Quest for the Gravelord',
          'Sunspring Expedition', 'Ior Ruin Expedition')
@@ -46,9 +47,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
 
     def activate(self, session, source, targets=()):
         command = {'action_id': self.activation(session, source)['id'], 'targets': list(targets), 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertTrue(session.state.stack)

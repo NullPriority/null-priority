@@ -36,6 +36,7 @@ from quorune.replacement import ReplaceableEvent
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
 from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
@@ -773,8 +774,6 @@ class CombatPreventionTokenNativeTests(InheritedNativeFixture, unittest.TestCase
     def setUpClass(cls):
         import json
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
@@ -800,12 +799,7 @@ class CombatPreventionTokenNativeTests(InheritedNativeFixture, unittest.TestCase
             pieces.append(piece)
         database = folder / "combat-prevention-tokens.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat prevention tokens", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, database, 'Combat prevention tokens')
 
     def _world(self, seed, mode):
         game = self.session(seed)

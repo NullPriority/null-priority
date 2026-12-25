@@ -45,6 +45,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -329,9 +330,7 @@ class FixedKickerRuntimeTests(unittest.TestCase):
                 for row in engine._priority_action_hints("A")["actions"]
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act(
             "pilot:B",
             {"action_id": action["id"], "cost_option": KICKER_CAST_OPTION_ID},

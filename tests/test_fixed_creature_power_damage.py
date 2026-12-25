@@ -57,6 +57,7 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry
 from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -509,9 +510,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         source = self.named_card(engine, name)
         engine.move_card(source.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool.update(mana)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(
@@ -607,9 +606,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         self.assertEqual(old_identity, snapshot["logical_object_id"])
         self.assertEqual(old_identity, item.context[SOURCE_DAMAGE_CONTEXT]['logical_object_id'])
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
@@ -797,9 +794,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             "Targeted Creature Bite",
             {"C": 1, "G": 1},
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         cast = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -830,9 +825,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         target.annotations["continuous_toughness"] = 20
         engine.state.players["A"].turns_begun = 1
         source.acquired_control_turn_count = 0
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(
@@ -842,9 +835,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             and str(row.get("id") or "").startswith("activate:")
         )
         engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -957,9 +948,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         engine.move_card(source.object_id, "battlefield", controller="A", log=False)
         engine.state.players["A"].turns_begun = 1
         source.acquired_control_turn_count = 0
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(
@@ -969,9 +958,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             and str(row.get("id") or "").startswith("activate:")
         )
         engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         life_before = engine.state.players["B"].life
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1000,9 +987,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             "Fixed Bite",
             {"C": 1, "R": 1},
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         life_before = engine.state.players["B"].life
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1108,9 +1093,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         engine.state.players["A"].turns_begun = 1
         source.acquired_control_turn_count = 0
         engine.state.config.semantic_policy = "trusted_only"
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine._grant_priority("A")
@@ -1147,9 +1130,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             "Fixed Bite",
             {"C": 1, "R": 1},
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         life_before = engine.state.players["B"].life
         cast = scenario.accepted_action(self, session.act,
             "pilot:A",

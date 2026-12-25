@@ -8,6 +8,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Sword of Wealth and Power"
@@ -137,9 +138,7 @@ class SpellTypeProtectionEquipmentTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(self.waiting(game))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         command = {"action_id": "choose", "targets": ["C"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         copy, = [row for row in game.state.stack if row.kind == "spell_copy"]

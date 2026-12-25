@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """Pinned CR 610.3 contracts, typed admission, and actual conditional exile actions."""
 
@@ -822,9 +823,7 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
             raise unittest.SkipTest('Conditional gameplay admission waits for complete parent-continuation evidence')
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'original-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic original conditional deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Generic original conditional deck')
 
     tearDownClass = native_database_teardown()
 

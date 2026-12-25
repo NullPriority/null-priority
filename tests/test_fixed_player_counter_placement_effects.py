@@ -44,6 +44,11 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -554,14 +559,7 @@ class FixedPlayerCounterPlacementRuntimeTests(unittest.TestCase):
                 visibility=list(engine.seats),
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
@@ -612,9 +610,7 @@ class FixedPlayerCounterPlacementRuntimeTests(unittest.TestCase):
                 context={"trigger_target_selection_pending": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self.assertTrue(engine._begin_pending_trigger_target_selection())
         projector = StateProjector(self.db, engine.state)
         decision = projector._decision("pilot:A")
@@ -629,9 +625,7 @@ class FixedPlayerCounterPlacementRuntimeTests(unittest.TestCase):
         }
         projected_values = _projected_string_values(decision)
         self.assertTrue(hidden_refs.isdisjoint(projected_values))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

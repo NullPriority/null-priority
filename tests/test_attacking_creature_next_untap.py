@@ -10,9 +10,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Tangle"
@@ -102,9 +102,7 @@ class AttackingCreatureNextUntapTests(InheritedNativeFixture, unittest.TestCase)
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith("activate:" + recon.ref + ":")]
         command = {"action_id": action, "targets": [removed.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertIn(kept.object_id, game.state.combat.attackers)

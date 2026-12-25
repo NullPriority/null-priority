@@ -40,6 +40,11 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -245,9 +250,7 @@ class RenownRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def deal(
@@ -441,9 +444,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.register_renown(engine, source, expected_instances=2)
         self.deal(engine, source, "B", combat=True, suffix="double")
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         refs = [item.ref for item in engine.state.pending_trigger_batches[0].items]
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
 
@@ -583,14 +584,7 @@ class RenownRuntimeTests(unittest.TestCase):
         )
         self.register_renown(engine, source)
         self.deal(engine, source, "B", combat=True, suffix="replay")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})

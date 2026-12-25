@@ -17,6 +17,7 @@ from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class ObjectReferenceResolutionTests(unittest.TestCase):
@@ -616,9 +617,7 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
             and row.get("ability") == "ab2"
         )
         engine._issue_priority("B", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

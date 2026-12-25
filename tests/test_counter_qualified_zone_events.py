@@ -38,6 +38,7 @@ import test_bound_effect_programs as bound_witnesses
 from test_qualified_zone_event_queries import query_record
 from test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 COUNTER_CAPABILITY = 'trigger.event.counter_qualified_zone_change'
@@ -271,9 +272,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
                 if counter == "-1/-1":
                     self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
                     command = {"action_id": "choose", "targets": [target.ref]}
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act("pilot:B", command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
                     session = self.replay(session, load=True)
                     result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))

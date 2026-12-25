@@ -69,6 +69,7 @@ from quorune.semantic_runtime.intents import (
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 def activated_characteristic_card(text: str) -> CardRecord:
@@ -2886,8 +2887,6 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         from os import environ
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -2895,11 +2894,12 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(cls.temporary.name) / "own-entry-death-shrink.sqlite3"
         target = Path(environ.get("QUORUNE_MASSACRE_GIRL_TEST_FIXTURE", fixtures / "massacre-girl-cards.json"))
         build_fixture_database([fixtures / "bound-effect-program-cards.json", target], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry and death shrink", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Entry and death shrink',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def scene(self, seed, *, mana=None):
         game = self.session(seed)

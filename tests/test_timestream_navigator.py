@@ -15,6 +15,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation_zone_change_costs import activation_zone_change_cost_reference
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Timestream Navigator"
@@ -93,9 +94,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
         self.assertGreater(len(owner_library), 1)
         controller_library = list(session.state.players["A"].zones["library"])
         command = {"action_id": action["id"], "pay": "auto"}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         moved = session.state.cards[source.object_id]
         self.assertEqual("library", moved.zone)
@@ -134,9 +133,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(self._offer(session, source))
                 ability, = session.engine._activated_abilities(session.state.cards[source.object_id])
                 command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"}
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
                 self.assertFalse(session.state.cards[source.object_id].tapped)
                 self.assertFalse(session.state.extra_turns)
                 self.replay(session, load=True)

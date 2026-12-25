@@ -38,7 +38,11 @@ from quorune.selection.targeting import TargetSelectionOwnerMixin
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import resolve_top_stack_item
+from engine_advance_support import (
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -409,9 +413,7 @@ class StormRuntimeTests(unittest.TestCase):
             ref=ref,
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         for symbol in ("C", "R", "G", "U", "B", "W"):
             engine.state.players["A"].mana_pool[symbol] = 20
@@ -552,9 +554,7 @@ class StormRuntimeTests(unittest.TestCase):
         )
         self.assertIsNone(engine.state.turn_history)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         expected_hash = authoritative_state_hash(engine.state)
         replay = assert_saved_fixture_replay(self, session, "legacy-storm-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
@@ -572,9 +572,7 @@ class StormRuntimeTests(unittest.TestCase):
             self.record_prior_spell(engine, seat, ordinal)
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, state, checkpoint_envelope)
         before_events = len(state.events)
         before_windows = len(state.action_opportunities)
 
@@ -787,15 +785,11 @@ class StormRuntimeTests(unittest.TestCase):
                 engine, seat="A", name=name, ref=f"copy-command-{index}", zone="hand"
             ) for index, name in enumerate(names)
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].mana_pool.update({"G": 20, "U": 20})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         def cast(card, targets=()):
             engine.pump()
@@ -1043,9 +1037,7 @@ class StormRuntimeTests(unittest.TestCase):
             self.assertIsNone(
                 StateProjector(self.db, engine.state)._decision(f"pilot:{seat}")
             )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

@@ -32,6 +32,7 @@ from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority
 
 
 CAP = "counter.lifecycle.fading"
@@ -156,10 +157,7 @@ class FadingRuntimeTests(unittest.TestCase):
 
     def upkeep(self, session, seat="A"):
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
         engine.state.active_player = seat
         engine.state.phase_index = TURN_STEPS.index(("beginning", "upkeep"))

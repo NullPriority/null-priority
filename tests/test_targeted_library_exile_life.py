@@ -11,30 +11,28 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.targeted_library_exile_templates import targeted_library_exile_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.targeted_library_exile import (
     TARGET_OPPONENT_EXILE_LIFE_CAPABILITY as CAPABILITY,
     targeted_library_exile_node_capabilities,
 )
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class TargetLibraryExileLifeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         path = os.environ.get("MTG_CARD_DB", ROOT / "data" / "scryfall-current.sqlite3")
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Targeted library exile",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Targeted library exile',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
         )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)

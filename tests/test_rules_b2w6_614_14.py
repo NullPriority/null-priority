@@ -9,19 +9,17 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from quorune.record import authoritative_state_hash
 from quorune.replacement import apply_replacement, replacement_choice
 from quorune.replacement_effects import ReplaceableEvent, ReplacementClass, ReplacementEffect
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_graveyard_play import EXILE_LINK_FIELD, PRIOR_CONTROL_FIELD, REPLACEMENT_HANDLER
 from quorune.rules.void_counter_play import PERMISSIONS_FIELD, eligible_exile_card_refs
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 VALGAVOTH = "Valgavoth, Terror Eater"
@@ -46,14 +44,7 @@ class Cr614_14Wave6LiveTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(cls.temporary.name) / "b2w6-614-14.sqlite3"
         fixtures = ROOT / "tests" / "fixtures"
         build_fixture_database([fixtures / name for name in FIXTURES], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "CR 614.14 linked replacement exile",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+        attach_fixture_db_deck(cls, path, 'CR 614.14 linked replacement exile')
 
     def _ready(self, game, *cards, mana=None, active="A"):
         for card in cards:

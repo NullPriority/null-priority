@@ -6,13 +6,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from fixture_db_support import attach_fixture_db_deck
 
 
 class BandingTokenTests(InheritedNativeFixture,unittest.TestCase):
@@ -27,9 +25,7 @@ class BandingTokenTests(InheritedNativeFixture,unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/banding-token-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Banding tokens',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Banding tokens', commander='Sliver Hivelord')
 
     def test_complete_original_requires_token_and_banding_dependencies_and_rejects_unknown_variants(self):
         s=self.session(1002100);source=self.add(s.engine,'Errand of Duty',zone='hand')

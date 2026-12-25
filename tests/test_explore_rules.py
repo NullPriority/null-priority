@@ -43,6 +43,10 @@ from quorune.model import CardInstance, StackItem
 from tests.common import keep_all, load_assets, make_session, register_current_fixture_programs
 from tests.engine_card_fixture_support import make_object_query_row
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 def _row(
@@ -341,9 +345,7 @@ class ExploreEngineTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.semantics.put(
             SemanticProgram(
@@ -498,9 +500,7 @@ class ExploreEngineTests(unittest.TestCase):
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual(["B"], engine.state.pending_decision.actors)
         self.assertNotIn("+1/+1", explorer.counters)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
@@ -657,9 +657,7 @@ class ExploreEngineTests(unittest.TestCase):
         self._stage_counter_replacements(engine)
         self._stack_explore(engine, explorer, "A")
         engine._prepare_stack_resolution()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self._select_replacement(session, "A")
         result = scenario.accepted_action(self, session.act,
@@ -698,9 +696,7 @@ class ExploreEngineTests(unittest.TestCase):
         self._stack_explore(engine, explorer, "A")
         engine._prepare_stack_resolution()
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

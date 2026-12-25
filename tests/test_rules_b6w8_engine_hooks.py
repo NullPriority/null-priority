@@ -29,6 +29,7 @@ from quorune.semantic_choices.master_warcraft import (
 )
 from native_database_fixture import native_database_teardown
 from stack_item_support import put_battlefield_creature_from_deck
+from engine_advance_support import clear_engine_priority
 
 
 class B6w8EngineHooksTests(unittest.TestCase):
@@ -51,10 +52,7 @@ class B6w8EngineHooksTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         if combat:
             engine.state.phase_index = 5
             engine.state.phase = "combat"

@@ -37,7 +37,7 @@ from quorune.rules.p2_sa_01 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
-from runtime_assertion_support import assert_p2_wire_all_cards_exact_with_caps, assert_p2_wire_fail_closed_without_caps
+from runtime_assertion_support import assert_p2_wire_all_cards_exact_with_caps, assert_p2_wire_fail_closed_without_caps, assert_rejected_action_preserves_state_hash
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -194,9 +194,7 @@ class RevealedMaximumDamageTests(InheritedNativeFixture, unittest.TestCase):
                 action, = [row for row in packet["decision"]["legal_actions"]
                            if row["id"].startswith("activate:" + source.ref + ":")]
                 command = {"action_id": action["id"], "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertFalse(game.state.stack[-1].targets)

@@ -20,6 +20,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_pinned_card_overlay_cls
+from engine_advance_support import clear_engine_priority
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -118,9 +119,7 @@ class FamTriggerEffectP1CharitableLevyTests(InheritedNativeFixture, unittest.Tes
             bind_ability_resolution_ordinals(engine, bad_item, list(prog.effects))
 
         def flush(seat: str = "A") -> None:
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._grant_priority(seat)
             engine.pump()
 

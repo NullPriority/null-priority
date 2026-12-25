@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 """Printed grants: CR 113.7a, 604.1, 611.3 and 613.1f establish expectations."""
 
@@ -546,9 +547,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
             keep_all_fn=keep_all,
         )
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         for seat in engine.seats:
@@ -616,9 +615,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
 
     @staticmethod
     def checkpoint(session):
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def assert_replay(self, session):
         expected = authoritative_state_hash(session.state)

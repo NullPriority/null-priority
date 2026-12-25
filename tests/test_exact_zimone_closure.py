@@ -19,6 +19,11 @@ from quorune.record import authoritative_state_hash
 from quorune.projection import StateProjector
 from quorune.semantic_runtime.player_target_protection import current_player_target_keywords
 from quorune.targets import TargetGroup
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class ExactZimoneClosureTests(unittest.TestCase):
@@ -43,9 +48,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         return session
 
     @staticmethod
@@ -58,17 +61,13 @@ class ExactZimoneClosureTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def prepare_main(self, engine, seat: str) -> None:
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_player = seat
 
@@ -473,9 +472,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_passes = []
         engine._issue_priority("B", engine._priority_action_hints("B"))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         while any(item.ref == "F1" for item in engine.state.stack):
             pass_current(session)
         self.assertEqual("graveyard", engine.state.cards[source.object_id].zone)
@@ -613,9 +610,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         remora = self.card(engine, "B", "Mystic Remora")
         spell = self.card(engine, "A", "Sol Ring")
         engine.move_card(remora.object_id, "battlefield", controller="B")
-        engine.state.active_player = "B"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'B', 'beginning', 'upkeep')
         engine.state.players["B"].mana_pool["C"] = 1
 
         engine._dispatch_semantic_event(
@@ -683,12 +678,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         self.resolve_top(engine)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.active_player = "B"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        clear_engine_priority(engine)
+        set_phase_step(engine, 'B', 'beginning', 'upkeep')
         advance_fixture_turn(engine)
         engine._dispatch_semantic_event(
             "step.begin",
@@ -726,9 +717,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         for program in SemanticRegistry().programs_for_oracle(sylvan.oracle_id):
             engine.semantics.put(program)
         engine.move_card(sylvan.object_id, "battlefield", controller="B")
-        engine.state.active_player = "B"
-        engine.state.phase = "beginning"
-        engine.state.step = "draw"
+        set_phase_step(engine, 'B', 'beginning', 'draw')
         set_fixture_turn(engine, 3)
         engine.draw("B", 1, reason="turn-based draw")
         before_life = engine.state.players["B"].life
@@ -1803,9 +1792,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         engine._enter_step()
         self.assertTrue(own_creature.tapped)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.move_card(
             entering.object_id,
             "battlefield",
@@ -1912,9 +1899,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             if field in moloid.annotations:
                 moloid.annotations[field]["oracle_text"] = ""
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.active_player = "B"
         engine.state.combat = CombatState()
         before_graveyard = len(engine.state.players["B"].zones["graveyard"])

@@ -54,6 +54,7 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -717,9 +718,7 @@ class StationRuntimeTests(unittest.TestCase):
             "pilot:A", {"action_id": action, "cost_cards": [opposing.ref]},
         )
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
@@ -1097,9 +1096,7 @@ class StationRuntimeTests(unittest.TestCase):
             ref="A-station-doc",
         )
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

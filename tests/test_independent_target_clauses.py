@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from quorune.oracle_ir import compile_oracle_card,generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
+from fixture_db_support import attach_fixture_db_deck
 
 
 _DRAW_AND_COUNTER_BODY = (
@@ -159,8 +160,6 @@ import json,tempfile
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 
@@ -170,8 +169,13 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'independent-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/independent-target-clause-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Independent target clauses',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent target clauses',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def reject(self,s,seat,command):
         before=authoritative_state_hash(s.state);result=s.act('pilot:'+seat,command)
@@ -361,12 +365,7 @@ class IndependentDrawCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         fixture.write_text(json.dumps({**template, 'cards': rows, 'rulings': []}), encoding='utf-8')
         database = folder / 'original-draw-counter.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original independent targets', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original independent targets')
 
     def test_independent_draw_counter_orders_effects_and_revalidates_only_the_illegal_target(self):
         for index, mode in enumerate(('declined', 'selected', 'departed')):

@@ -46,6 +46,10 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -351,9 +355,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         )
         if not triggers:
             raise AssertionError("Unearth delayed trigger was not available")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._start_trigger_batch(triggers, after="grant_priority")
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -434,9 +436,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         card = self.add_card(session, name="Dregscape Zombie", ref="UNE1")
         engine.state.players["B"].mana_pool["B"] = 1
         self.prepare_main(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         owner_actions = engine._priority_action_hints("B")["actions"]
         action = next(

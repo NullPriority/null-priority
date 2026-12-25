@@ -11,16 +11,14 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.phase_occurrence_model import PHASE_IN_CAPABILITY, PHASE_IN_EVENT, SPELL_TARGET_PHASE_OUT_CAPABILITY, observed_subtype
 from quorune.phasing_model import SPELL_TARGET_PHASE_OUT_SUBJECT, validate_phase_out_effect
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.phase_occurrence_shapes import phase_in_token_runtime_dependencies, spell_target_phase_out_runtime_dependencies
 from quorune.rules.target_announcements import TARGET_ANNOUNCEMENT_EVENT
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "King of the Oathbreakers"
@@ -57,10 +55,12 @@ class SpellTargetAndPhaseInTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "spell-target-and-phase-in.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Spell target and phase-in", [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Spell target and phase-in',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_whole_card_closes_both_original_triggers_and_rejects_forged_scope(self):
         card = self.db.lookup(CARD, fuzzy=False)

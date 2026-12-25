@@ -9,9 +9,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.compiler.fixed_public_multi_event_bindings import fixed_public_multi_event_binding_spec
 from quorune.counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
-from quorune.record import authoritative_state_hash
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Park Heights Maverick"
@@ -80,9 +80,7 @@ class SourceCombatDamageOrDeathProliferateTests(InheritedNativeFixture, unittest
         if private is not None:
             self.assertNotIn(private.ref, json.dumps(packet))
         command = {"action_id": "choose", "objects": [target.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game

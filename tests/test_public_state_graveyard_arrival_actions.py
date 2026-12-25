@@ -6,6 +6,7 @@ import unittest
 
 from public_state_action_support import PublicStateActionFixture
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unittest.TestCase):
@@ -213,9 +214,6 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database, read_card_fixture
 
         cls.temporary = TemporaryDirectory()
@@ -240,11 +238,7 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
             (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
         db = folder / "grouped-library-land-return.sqlite3"
         build_fixture_database([folder / name for name in support], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped library land returns", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, db, 'Grouped library land returns')
 
     def land_groups(self, game):
         from quorune.rules.library_creature_arrival import LAND_EVENT
@@ -462,9 +456,6 @@ class OwnedLandArrivalGroupNativeTests(InheritedNativeFixture, unittest.TestCase
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         from scripts.compact_ci_dependencies import read_card_fixture
 
@@ -490,10 +481,7 @@ class OwnedLandArrivalGroupNativeTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps({**contents, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "owned-land-arrival.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Physical land arrivals", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Physical land arrivals')
 
     def _batch_game(self, *, diverted=False):
         game = self.session(122031 + diverted)

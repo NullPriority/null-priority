@@ -12,6 +12,7 @@ from quorune.model import StackItem
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class ExactTargetingTests(unittest.TestCase):
@@ -149,9 +150,7 @@ class ExactTargetingTests(unittest.TestCase):
         )
 
         engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

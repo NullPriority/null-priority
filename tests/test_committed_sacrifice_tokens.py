@@ -11,14 +11,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counted_sacrifice_tokens import COUNTED_SACRIFICE_TOKEN_CAPABILITY, counted_sacrifice_token_parts
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 PROFILE = "commander_review"
@@ -167,9 +165,6 @@ class DepartingTokenAttackBranchTests(InheritedNativeFixture, unittest.TestCase)
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -191,12 +186,7 @@ class DepartingTokenAttackBranchTests(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "departing-token-attack-state.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original departing combat token", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original departing combat token')
 
     def _remove_runner(self, *, attacks):
         game = self.session(125100 + attacks)
@@ -269,9 +259,6 @@ class OpposingTokenArrivalCopyTests(InheritedNativeFixture, unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -293,12 +280,7 @@ class OpposingTokenArrivalCopyTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "opposing-token-copy.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original grouped token copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original grouped token copy')
 
     def _copy_group(self):
         from quorune.token_copy_references import COPY_REFERENCE_CONTEXT

@@ -28,6 +28,7 @@ from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import pass_session_until
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 DRAW_CAPABILITY = "zone.draw.library_to_hand"
@@ -533,9 +534,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         self.action(session, action_id)
         top = engine.state.players["A"].zones["library"][-1]
         hand_before = len(engine.state.players["A"].zones["hand"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
@@ -590,9 +589,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         target_top_ref = engine.state.cards[target_top].ref
         a_hand_before = len(engine.state.players["A"].zones["hand"])
         b_hand_before = len(engine.state.players["B"].zones["hand"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         state_before = authoritative_state_hash(engine.state)
 
         rejected = scenario.rejected_action_without_message(self, session.act,
@@ -646,9 +643,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         self.prepare_priority(session, source, mana=1)
         action_id = f"activate:{source.ref}:ab2"
         top = engine.state.players["A"].zones["library"][-1]
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(
@@ -695,9 +690,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:ab2"
         self.action(session, action_id)
         hand_before = len(engine.state.players["A"].zones["hand"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(session, lambda: not engine.state.stack)
@@ -727,9 +720,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         self.prepare_priority(session, source, mana=1)
         action_id = f"activate:{source.ref}:ab2"
         self.action(session, action_id)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(session, lambda: not engine.state.stack)
@@ -787,9 +778,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
             seat: len(engine.state.players[seat].zones["hand"])
             for seat in ("A", "B", "C", "D")
         }
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(session, lambda: not engine.state.stack)

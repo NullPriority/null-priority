@@ -47,7 +47,11 @@ from quorune.saga_lifecycle import (
     SagaLifecycleError,
 )
 from common import assert_saved_fixture_replay
-from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class StateBasedActionPrimitiveTests(unittest.TestCase):
@@ -1731,9 +1735,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
     def test_siege_defeated_casts_back_face_for_free_during_resolution(self):
         engine = self.make_engine(7064)
         siege = self.transforming_siege(engine)
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'B', 'combat', 'combat_damage')
         change_permanent_counter(engine, siege, "defense", -1)
         self.assertFalse(engine._stabilize())
 
@@ -2058,9 +2060,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             and candidate.owner == "A"
         )
         engine.move_card(card.object_id, "hand", reason="test setup")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
 
         with self.assertRaisesRegex(
@@ -2091,9 +2091,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
         change_permanent_counter(engine, siege, "defense", -1)
         self.assertFalse(engine._stabilize())
         engine._prepare_stack_resolution()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -2213,9 +2211,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
         siege = self.card(engine, siege_ref)
         engine.state.players["B"].in_game = False
         self.assertTrue(engine._stabilize())
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -2259,9 +2255,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 "toughness": "1",
             },
         )[0]
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine._complete_attackers(
             DecisionGroup(
                 decision_id="attack-siege",
@@ -2360,9 +2354,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 "defense": "3",
             },
         )[0]
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
 
         engine._issue_attackers()
         candidates = engine.state.pending_decision.payload_by_actor["A"][
@@ -2477,9 +2469,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 return siege_record
             return original_card_record(value)
 
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'A', 'beginning', 'upkeep')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["C"] = 1
         with patch.object(

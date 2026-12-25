@@ -15,8 +15,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION
 from quorune.linked_exile_activation_model import LINKED_ACTIVATION_BINDING, LINKED_EXILE_ACTIVATION_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
@@ -30,6 +28,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
@@ -57,12 +56,13 @@ class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
                 )],
                 path,
             )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Linked exile activation witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Linked exile activation witness',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def _board(self, seed):
         game = self.session(seed)
@@ -448,12 +448,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
                            encoding="utf-8")
         path = folder / "original-linked-self.sqlite3"
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original linked source witnesses", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original linked source witnesses')
 
     def _grants(self, game, source):
         card = game.state.cards[source.object_id]

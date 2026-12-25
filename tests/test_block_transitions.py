@@ -36,6 +36,7 @@ from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 def _spec(
@@ -622,9 +623,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(session, lambda s: s.state.pending_decision.kind == 'combat.blockers')
         assigned = [attacker.ref for attacker in attackers]
         command = {'action_id': 'block', 'blocks': {wall.ref: assigned}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         result = scenario.accepted_action(self, session.act, 'pilot:B', command)
 
     def add_control_response(self, session):

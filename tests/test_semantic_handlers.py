@@ -50,6 +50,10 @@ from quorune.semantic_runtime.tap_state_handlers import (
 from quorune.semantics import SemanticProgram, _is_supported_effect_operation
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    enter_precombat_main_priority,
+)
 
 
 class SemanticHandlerInventoryTests(unittest.TestCase):
@@ -665,14 +669,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         original_lower = DrawHandler.lower
@@ -722,11 +719,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
 
         first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         before = authoritative_state_hash(engine.state)
@@ -765,11 +758,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
 
         first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         before = authoritative_state_hash(engine.state)
@@ -811,14 +800,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -849,11 +831,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 visibility=["A", "B", "C"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         before = {
             seat: len(engine.state.players[seat].zones["hand"])
             for seat in engine.active_seats
@@ -921,11 +899,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("B")
-        engine._issue_priority("B")
+        enter_precombat_main_priority(engine, 'B')
 
         for principal in ("pilot:B", "pilot:A"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})

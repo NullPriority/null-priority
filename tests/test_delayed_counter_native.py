@@ -3,11 +3,9 @@ import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DelayedCounterNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -16,9 +14,13 @@ class DelayedCounterNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'delayed-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/delayed-counter-action-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Delayed counters',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Delayed counters',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def test_actual_clockwork_and_warcrawler_delay_counter_changes_and_skip_the_returned_beetle(self):
         s=self.session(603122001)

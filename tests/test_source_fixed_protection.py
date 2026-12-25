@@ -23,6 +23,7 @@ from quorune.rules.source_fixed_protection_shapes import source_fixed_protection
 from scripts.build_test_database import build_fixture_database
 import test_source_protection_choices as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAMES = ('Keeper of Kookus', 'Hell-Bent Raider')
@@ -73,9 +74,7 @@ class SourceFixedProtectionTests(unittest.TestCase):
         self.priority(session, 'A')
         action = self.activation(session, source)
         command = {'action_id': action['id'], 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(0, session.state.players['A'].mana_pool['R'])
         self.assertEqual(set(), self.protection(session, source))
@@ -110,9 +109,7 @@ class SourceFixedProtectionTests(unittest.TestCase):
         self.assertEqual(source.object_id, session.state.cards[aura.object_id].attached_to)
         hand = set(session.state.players['A'].zones['hand'])
         command = {'action_id': self.activation(session, source)['id'], 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         discarded = hand - set(session.state.players['A'].zones['hand'])
         self.assertEqual(1, len(discarded))

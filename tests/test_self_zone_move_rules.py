@@ -42,7 +42,7 @@ from quorune.semantic_runtime.self_zone_move import (
     SelfZoneMoveEffectHandler,
 )
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
@@ -710,16 +710,12 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
 class RestrictedSelfReturnRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
 
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'restricted-return.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/restricted-self-return-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Restricted return',[DeckEntry('Generic Bound Commander',1,'commander'),
-                               DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Restricted return', land_count=12)
 
     tearDownClass = native_database_teardown()
 

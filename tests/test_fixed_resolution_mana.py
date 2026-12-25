@@ -20,6 +20,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class FixedResolutionManaCompilerTests(unittest.TestCase):
@@ -100,7 +101,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'fixed-resolution-mana.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-resolution-mana-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Resolution mana',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Resolution mana')
     tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
@@ -396,11 +397,7 @@ class FirstMainSourceCounterManaTests(InheritedNativeFixture, unittest.TestCase)
         database = folder / "first-main-source-counter-mana.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "fixed-resolution-mana-cards.json",
                                 *helpers], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Source counter mana", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Source counter mana')
 
     def before_first_main(self, game):
         from quorune.turn_step_owner import TURN_STEPS
@@ -548,11 +545,13 @@ class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import resolve_pinned_card_db
 
-        cls.db = CardDatabase(resolve_pinned_card_db())
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Nonmana declarations", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            resolve_pinned_card_db(),
+            'Nonmana declarations',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -716,12 +715,7 @@ class PlayerAttackCombatManaTests(InheritedNativeFixture, unittest.TestCase):
             paths.append(path)
         path = work / "combat-mana.sqlite3"
         build_fixture_database(paths, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Player attack combat mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Player attack combat mana')
 
     def send(self, game, actor, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

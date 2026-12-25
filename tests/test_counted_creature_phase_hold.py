@@ -11,16 +11,14 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import CREATURE_SET_PHASE_HOLD_SUBJECT, PhasingRecord, validate_phase_out_effect
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counted_creature_phase_hold import COUNTED_CREATURE_PHASE_HOLD_CAPABILITY, counted_creature_phase_hold_runtime_dependencies
 from quorune.rules.phase_occurrence_model import PHASE_IN_EVENT
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Out of Time"
@@ -58,12 +56,12 @@ class CountedCreaturePhaseHoldTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "counted-creature-phase-hold.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Counted creature phase hold", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Counted creature phase hold',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_whole_card_closes_original_entry_and_two_ordinary_vanishing_triggers(self):
         card = self.db.lookup(CARD, fuzzy=False)

@@ -21,6 +21,7 @@ from quorune.rules.staged_cast_lifecycles import (
 )
 from quorune.state_based_execution import commit_game_win
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class StagingBoundaries(unittest.TestCase):
@@ -168,9 +169,7 @@ class StagingBoundaries(unittest.TestCase):
         self.prepare_main(session)
         stage = self.action(engine, card=card, action="stage_cast_lifecycle")
         prior = card.logical_object_id
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertFalse(engine.state.stack)

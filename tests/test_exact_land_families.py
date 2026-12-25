@@ -10,6 +10,7 @@ from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation import activation_condition_status
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 class ExactLandFamilyTests(unittest.TestCase):
@@ -39,9 +40,7 @@ class ExactLandFamilyTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_bounce_lands_require_controller_to_return_one_land(self):
@@ -58,9 +57,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 )
                 keep_all(session)
                 engine = session.engine
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
-                engine.state.priority_player = None
+                clear_engine_priority(engine)
                 bounce = self.card(engine, "B", name)
                 own_land = self.card(engine, "B", "Island")
                 opposing_land = self.card(engine, "A", "Island")
@@ -334,9 +331,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 controller="A",
                 log=False,
             )
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'A', 'beginning', 'upkeep')
         engine._dispatch_semantic_event(
             "step.begin",
             {"phase": "beginning", "step": "upkeep", "player": "A"},

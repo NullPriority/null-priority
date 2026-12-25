@@ -18,12 +18,12 @@ from quorune.entry_counter_model import (
 )
 from quorune.entry_counters import dynamic_entry_counter_amount
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.source_charge_life_totals import (
     SOURCE_CHARGE_LIFE_CAPABILITY, SOURCE_CHARGE_LIFE_CONTEXT,
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Eternity Vessel"
@@ -139,9 +139,7 @@ class CurrentLifeChargeEntryAndLandfallTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": "apply"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(39, game.state.players["A"].life)
         for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):

@@ -80,6 +80,7 @@ from quorune.semantic_runtime import (
 )
 from quorune.tap_state import tap_declared_attackers
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -2627,10 +2628,7 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'source-counter-anthems.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/source-counter-anthem-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source-counter anthem',[DeckEntry('Generic Bound Commander',1,'commander'),
-                               DeckEntry('Generic Bound Plains',18)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Source-counter anthem', land_count=18)
 
     tearDownClass = native_database_teardown()
 
@@ -2729,12 +2727,7 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "qualified-keyword-grant-cards.json",
             fixtures / "announced-x-activation-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified grants", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 18),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Qualified grants', land_count=18)
 
     def test_other_countered_creatures_receive_only_the_printed_keyword(self):
         for index, (name, mana, keyword) in enumerate((

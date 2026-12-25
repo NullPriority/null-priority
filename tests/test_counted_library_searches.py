@@ -24,6 +24,7 @@ from quorune.rules.library_search_capability_shapes import fixed_counted_library
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 CAPABILITY = "library.search.fixed_counted"
@@ -81,9 +82,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].mana_pool.update(C=12, W=12, U=12, B=12, R=12, G=12)
         return session, spell
 
@@ -94,9 +93,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action_id = f"cast:{spell.ref}"
         self.assertTrue(any(action["id"] == action_id for action in actions), actions)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
 
     def reach_search(self, session):
@@ -339,9 +336,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
                 option = next(row for row in action["cost_options"]
                               if row["id"].endswith("+gift:B") == promised and
                               (promised or "+gift:" not in row["id"]))
-                game.initial_checkpoint = checkpoint_envelope(game.state)
-                game.commands.clear()
-                game.decisions.clear()
+                reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
                 command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
                 invalid = [[expensive.ref], [foreign.ref]]
                 if not promised:
@@ -409,9 +404,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
                 option = next(row for row in action["cost_options"]
                               if row["id"].endswith("+gift:B") == promised and
                               (promised or "+gift:" not in row["id"]))
-                game.initial_checkpoint = checkpoint_envelope(game.state)
-                game.commands.clear()
-                game.decisions.clear()
+                reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
                 command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto", "targets": [model.ref]}
                 accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 hand = len(game.state.players["B"].zones["hand"])
@@ -481,9 +474,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
                       if row.get("card") == spell.ref)
         option = next(row for row in action["cost_options"]
                       if row["id"].endswith("+gift:B") == promised and (promised or "+gift:" not in row["id"]))
-        game.initial_checkpoint = checkpoint_envelope(game.state)
-        game.commands.clear()
-        game.decisions.clear()
+        reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
         done = game.act("pilot:A", {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"})
         self.assertTrue(done.ok, done.summary)
 
@@ -605,9 +596,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
                 option = next(row for row in action["cost_options"]
                               if row["id"].endswith("+gift:C") == promised and
                               (promised or "+gift:" not in row["id"]))
-                game.initial_checkpoint = checkpoint_envelope(game.state)
-                game.commands.clear()
-                game.decisions.clear()
+                reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
                 command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
                 bad = [["A", owned.ref], ["B", foreign.ref], ["B"]] if promised else [["A"], ["B", owned.ref]]
                 for refs in bad:
@@ -1059,9 +1048,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
                     session.engine.move_card(hawk_bf.object_id, "graveyard", reason="Welkin Hawk death witness", semantic_events=True)
                     session.engine._grant_priority("A")
                     session.engine.pump()
-                    session.initial_checkpoint = checkpoint_envelope(session.state)
-                    session.commands.clear()
-                    session.decisions.clear()
+                    reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
                     decision = self.reach_search(session)
                     schema = decision["legal_actions"][0]["choice_schema"]
                     self.assertIn(hawk_lib.ref, schema["legal_refs"])

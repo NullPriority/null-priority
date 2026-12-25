@@ -39,6 +39,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -416,9 +417,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
             session, clause, mana={"B": 1, "C": 1}
         )
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "cast", "card": spell.ref})
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual("stack", spell.zone)
@@ -521,9 +520,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         )
         option = self.cast_action(engine, spell)["cost_options"][0]
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

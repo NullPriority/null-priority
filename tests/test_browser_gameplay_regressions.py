@@ -9,6 +9,7 @@ from quorune import CommanderSession, GameConfig
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, StackItem
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 class CommanderDuelTurnStateTests(unittest.TestCase):
@@ -161,9 +162,7 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
             for card in session.state.cards.values()
             if card.printed_name == "Spire Garden"
         )
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "A"
 
         projected = session.projector._snapshot("pilot:A")
@@ -375,10 +374,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._prepare_stack_resolution()
 
     def test_active_player_must_explicitly_end_each_main_phase(self):
@@ -387,9 +383,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         engine.state.config.manual_active_main_phase = True
         engine.state.started = True
         set_fixture_turn(engine, 3)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine.state.players["A"].land_plays_remaining = 0
         for object_id in list(engine.state.players["A"].zones["hand"]):
@@ -436,9 +430,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         session = self.make_session(9105)
         engine = session.engine
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine._grant_priority("A")
         engine.pump()
         engine.state.annotations.append(
@@ -489,9 +481,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         desert = self.add_card(engine, "A", "Sunscorched Desert", "hand")
         engine.state.started = True
         set_fixture_turn(engine, 3)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine.state.players["A"].land_plays_remaining = 1
         engine._grant_priority("A")
@@ -566,9 +556,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
             engine, "A", "Orcish Bowmasters", "battlefield"
         )
         set_fixture_turn(engine, 20)
-        engine.state.active_player = "B"
-        engine.state.phase = "beginning"
-        engine.state.step = "draw"
+        set_phase_step(engine, 'B', 'beginning', 'draw')
 
         engine.draw("B", 1, reason="turn-based draw")
         self.assertEqual([], engine.state.pending_trigger_batches)

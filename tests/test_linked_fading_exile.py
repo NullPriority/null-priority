@@ -21,6 +21,7 @@ from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
@@ -247,9 +248,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         stale = self.add(game.engine, self.body, seat="D", ref="WAVE-STALE")
         self._start(game, source, blink_target, blink_source)
         command = self._activation(game, source, illegal.ref)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self.assertEqual(5, game.state.cards[source.object_id].counters.get("fade"))
         self._activate(game, source, first.ref)
         self.resolve_top(game)
@@ -278,9 +277,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
             owner.move_card(object_id, "library")
         self._start(game, source, blink)
         command = self._activation(game, source, "A")
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self._activate(game, source, "C")
         self.assertIsNone(self.resolve(game))
         self.assertEqual(4, game.state.cards[source.object_id].counters.get("fade"))

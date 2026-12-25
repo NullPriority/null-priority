@@ -25,6 +25,7 @@ from quorune.rules.phase_occurrence_model import PHASE_IN_EVENT
 from quorune.replacement.immutable import FrozenMap
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Oubliette"
@@ -60,12 +61,12 @@ class BattlefieldDeparturePhaseHoldTests(InheritedNativeFixture, unittest.TestCa
             pieces.append(piece)
         path = folder / "battlefield-departure-phase-hold.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Battlefield departure phase hold", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Battlefield departure phase hold',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_complete_entry_and_closed_phase_record_reject_changed_scope(self):
         card = self.db.lookup(CARD, fuzzy=False)

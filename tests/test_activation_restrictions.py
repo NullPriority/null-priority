@@ -26,6 +26,11 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 _RESTRICTION_TEXT = (
@@ -339,13 +344,8 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_main(session, seat: str) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, seat)
         engine.state.started = True
         engine._grant_priority(seat)
         engine.pump()
@@ -480,9 +480,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
         session = self.session(116_403_004)
         engine = session.engine
         needle = self.prepare_named_choice(session)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         result = session.act(
             "pilot:A",

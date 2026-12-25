@@ -14,6 +14,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.targeted_library_exile import (
     PRIVATE_TARGET_LIBRARY_PLAY_CAPABILITY, targeted_library_exile_node_capabilities,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 ORACLE = (
@@ -28,9 +29,6 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -54,12 +52,11 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
              fixtures / "target-opponent-private-library-play-cards.json"],
             database,
         )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Private targeted library play",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Private targeted library play',
+            commander='Isamaru, Hound of Konda',
         )
 
     def test_original_requires_exact_opponent_private_play_authority(self):

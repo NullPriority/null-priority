@@ -41,7 +41,10 @@ from quorune.rules import damage_capability_shapes
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import grant_priority_and_reset_checkpoint
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 class FixedDamageEffectTemplateTests(unittest.TestCase):
@@ -1245,9 +1248,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"activate:{source.ref}:ab1"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn("B", action["target_schema"]["legal_refs"])
@@ -1326,9 +1327,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"activate:{source.ref}:ab1"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         before_rejection = authoritative_state_hash(engine.state)
@@ -1418,9 +1417,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         self.assertEqual(previous_identity, item.context["card_object_identity"])
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
@@ -1462,9 +1459,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             if row["id"] == f"activate:{source.ref}:ab1"
         )
         source_ref = source.ref
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.assertIn(source_ref, action["target_schema"]["legal_refs"])
         result = scenario.accepted_action(self, session.act,

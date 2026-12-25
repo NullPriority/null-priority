@@ -71,6 +71,7 @@ from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
 from tests.engine_card_fixture_support import place_state_card
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -178,9 +179,7 @@ class P2Sb103Tests(unittest.TestCase):
 
     def test_contractual_safeguard_addendum_main_phase_and_spread_p2_sb_103(self) -> None:
         engine = _build_engine(self.db)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
 
         c1 = _add_card(engine, "A", "battlefield", "Isamaru, Hound of Konda", ref_suffix="c1", counters={"+1/+1": 1})
         c2 = _add_card(engine, "A", "battlefield", "Isamaru, Hound of Konda", ref_suffix="c2")

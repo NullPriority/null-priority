@@ -13,7 +13,6 @@ from common import ROOT, keep_all, make_session, pass_current, load_fixture_deck
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY
 from test_controller_creature_keyword_absence import register_card
 import test_greatest_artifact_upkeep as native_upkeep
@@ -44,7 +43,7 @@ from quorune.semantic_runtime import ImpulseAccessIntent
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from card_setup_support import (
     make_default_test_session,
     register_fixture_card,
@@ -1093,7 +1092,6 @@ class CurrentResultImpulseNativeTests(InheritedNativeFixture, unittest.TestCase)
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = TemporaryDirectory()
         directory = Path(cls.temporary.name)
@@ -1119,12 +1117,7 @@ class CurrentResultImpulseNativeTests(InheritedNativeFixture, unittest.TestCase)
         ]}), encoding="utf-8")
         database = directory / "next-turn-current-result-impulse.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original next-turn impulse", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original next-turn impulse')
 
     def test_current_result_is_the_exiled_pair_and_keeps_normal_costs_through_replay(self):
         from quorune.impulse_access import current_temporary_play_permission

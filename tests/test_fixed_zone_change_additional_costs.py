@@ -36,6 +36,7 @@ from quorune.rules.casting_additional_costs import (
 from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session
+from fixture_db_support import attach_fixture_db_deck
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -858,8 +859,6 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "nonland-sacrifice-flashback.sqlite3"
@@ -867,12 +866,7 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
             [ROOT / "tests/fixtures" / name for name in ("bound-effect-program-cards.json", "rite-of-oblivion-cards.json")],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Nonland sacrifice and Flashback", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Nonland sacrifice and Flashback')
 
     tearDownClass = native_database_teardown()
 

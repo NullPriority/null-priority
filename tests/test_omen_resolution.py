@@ -22,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OmenContractTests(unittest.TestCase):
@@ -214,9 +215,7 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row.get("card") == dragon.ref and row.get("face") == "Twinmaw Stormbrood")
         command = {"action_id": offer["id"], "face": "Twinmaw Stormbrood", "targets": [], "pay": "auto"}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertTrue(has_omen(session.state.cards[dragon.object_id], self.db.by_oracle_id))
@@ -387,9 +386,7 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
         self.assertEqual(["B"], session.state.pending_decision.actors)
         self.assertEqual(counts, self.shuffle_counts(session))
         command = {"action_id": "choose", "targets": [second.ref]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
         session = self.replay(session, load=True)
         result = scenario.accepted_action(self, session.act, "pilot:B", command)
         copied = session.state.stack[-1]

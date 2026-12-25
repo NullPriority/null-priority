@@ -11,6 +11,7 @@ from quorune.record import authoritative_state_hash
 from quorune.turn_priority_model import PriorityGrantPlan, PriorityPassPlan, PriorityWindowHolds
 from quorune.turn_step_owner import TURN_STEPS
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ContinuingTurnApnapTests(unittest.TestCase):
@@ -473,20 +474,12 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
         from pathlib import Path
         import tempfile
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "concession-priority.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Concession priority", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 10),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Concession priority', land_count=10)
 
     tearDownClass = native_database_teardown()
 
@@ -572,9 +565,6 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -597,12 +587,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf8")
         path = Path(cls.temporary.name) / "full-life-costs.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Life payment priority", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Life payment priority')
 
     tearDownClass = native_database_teardown()
 

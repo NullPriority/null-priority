@@ -48,6 +48,7 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 def descriptor(
@@ -480,9 +481,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
@@ -633,9 +632,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
             promote_exact_runtime_handlers=True,
         )
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = daretti.counters["loyalty"]
 
         result = scenario.accepted_action(self, session.act,

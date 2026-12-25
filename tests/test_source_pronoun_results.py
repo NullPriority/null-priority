@@ -16,6 +16,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import clear_engine_priority
 
 
 class SourcePronounCompilerTests(unittest.TestCase):
@@ -154,10 +155,7 @@ class SourcePronounRuntimeTests(unittest.TestCase):
     def start_source_combat(self, session, *, active='A'):
         from quorune.model import CombatState
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.active_player = active
         engine.state.started = True
         engine.state.phase = 'combat'

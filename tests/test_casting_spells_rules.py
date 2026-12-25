@@ -10,6 +10,7 @@ from quorune.engine import GameRuleError
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import set_phase_step
 
 
 class CastingSpellRuleTests(unittest.TestCase):
@@ -28,9 +29,7 @@ class CastingSpellRuleTests(unittest.TestCase):
             keep_all_fn=keep_all,
         )
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []

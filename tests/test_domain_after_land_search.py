@@ -9,9 +9,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
-from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import THREE_BASIC_LAND_TYPES_CONDITION
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Path to the Festival"
@@ -65,9 +65,7 @@ class DomainAfterLandSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(land.ref, schema["legal_refs"])
         self.assertNotIn(land.ref, json.dumps(game.packet("pilot:B", full=True)))
         command = {"action_id": "choose", "search_cards": [land.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
@@ -87,9 +85,7 @@ class DomainAfterLandSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(top.ref, ref)
         self.assertNotIn(ref, json.dumps(game.packet("pilot:B", full=True)))
         command = {"action_id": "choose", "cards": {"top": [], "bottom": [ref]}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))

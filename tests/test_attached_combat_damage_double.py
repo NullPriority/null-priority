@@ -7,10 +7,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.damage_replacements import (
     ATTACHED_COMBAT_DOUBLE_CAPABILITY, AttachedCombatDamageDoubleHandler,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
@@ -66,9 +66,7 @@ class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
                 selected, = (row["id"] for row in options
                              if row["label"].startswith((aura if drums_first else torbran).ref + ":"))
                 command = {"action_id": "choose", "replacement": selected}
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
                 session = self.replay(session, load=True)
                 result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.assertEqual(34 if drums_first else 32, session.state.players["B"].life)

@@ -13,14 +13,13 @@ import test_opponent_greater_metrics as searches
 import test_fixed_creature_power_damage as compiler_controls
 import bargain_fixture as bargain_controls
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.procedure_variants import literal_procedure_variant
 from quorune.declared_cost_conditions import DeclaredCastCostCondition
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, _reviewed_effect_template
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 PILGRIMAGE = 'Search your library for up to two basic Forest cards, reveal those cards, and put one onto the battlefield tapped and the rest into your hand. Then shuffle.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, search your library for up to three basic Forest cards instead of two.'
 FARSIGHT = 'Look at the top four cards of your library. If this spell was bargained, look at the top eight cards of your library instead. Put two of them into your hand and the rest on the bottom of your library in a random order.'
@@ -316,11 +315,7 @@ class PublicTakeOverrideNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "procedure-take-override.sqlite3"
         build_fixture_database([fixture, ROOT / "tests/fixtures/accumulate-wisdom-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original public take override", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original public take override')
 
     def test_controller_graveyard_selects_one_private_partition_with_replay(self):
         for upgraded in (False, True):

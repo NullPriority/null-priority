@@ -12,12 +12,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.paid_noncreature_counter_transform import CAPABILITY, paid_cast_transform_runtime_dependencies
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 FRONT = "The Emperor of Palamecia"
 BACK = "The Lord Master of Hell"
@@ -66,9 +66,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offer["id"], "mana_output": {color: 1}, "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.players["A"].mana_pool[color])
 
@@ -180,9 +178,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         self.priority(game, "A")
         self.assertFalse(any(row["id"] == "cast:" + creature.ref
                             for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "cast:" + creature.ref, "pay": "auto"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "cast:" + creature.ref, "pay": "auto"})
         self.replay(game, load=True)
 
     def test_dropping_the_original_paid_transform_is_killed(self):

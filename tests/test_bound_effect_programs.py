@@ -2,6 +2,10 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 """CR 115.3/608.2c: one target occurrence, reused reference, printed order.
 
@@ -556,10 +560,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
             first_player="A", seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         if not getattr(self, "register_fixture_cards_on_add", False):
             records = tuple(self.db.iter_cards())
             register_generated_programs(self.db, engine.semantics, records, trust_level="provisional",
@@ -614,9 +615,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         return next(r for r in actions if r.get("card")==source.ref or r["id"].startswith("activate:"+source.ref+":"))
 
     def checkpoint(self, session):
-        session.initial_checkpoint=checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def resolve(self, session):
         for _ in range(48):

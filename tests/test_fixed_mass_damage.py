@@ -48,6 +48,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from tests.engine_card_fixture_support import make_object_query_row
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import grant_priority_and_reset_checkpoint
 
 
 class _SnapshotQuery:
@@ -484,11 +485,7 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
         engine.state.started = True
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
     @staticmethod
     def pass_stack(session):

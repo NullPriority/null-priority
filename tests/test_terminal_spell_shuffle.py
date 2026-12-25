@@ -10,10 +10,10 @@ from unittest.mock import patch
 import inherited_composition_fixture as actions
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_self_exile import SELF_SHUFFLE
 from test_bound_effect_programs import record
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class TerminalSpellShuffleCompilerTests(unittest.TestCase):
@@ -96,9 +96,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual(counts, self.counts(session))
         command = {"action_id": "choose", "targets": ["D"]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
         session = self.replay(session, load=True)
         result = scenario.accepted_action(self, session.act, "pilot:B", command)
         copied = session.state.stack[-1]

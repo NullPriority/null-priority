@@ -20,6 +20,7 @@ from quorune.record import (
     replay_record,
 )
 from native_database_fixture import native_database_teardown
+from engine_advance_support import set_phase_step
 
 
 class CurrentTurnHistoryRuleTests(unittest.TestCase):
@@ -244,9 +245,7 @@ class CurrentTurnHistoryRuleTests(unittest.TestCase):
     def test_cast_writer_preserves_types_and_mixed_creature_is_not_noncreature(self):
         noncreature_session = self.make_session(608020103, players=2)
         engine = noncreature_session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         ring = self.deck_card(engine, "A", "Sol Ring")
         engine.move_card(ring.object_id, "hand", log=False)
@@ -257,9 +256,7 @@ class CurrentTurnHistoryRuleTests(unittest.TestCase):
 
         creature_session = self.make_session(608020104, players=2)
         engine = creature_session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         brudiclad = self.deck_card(engine, "A", "Brudiclad, Telchor Engineer")
         engine.move_card(brudiclad.object_id, "hand", log=False)

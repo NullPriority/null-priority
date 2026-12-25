@@ -12,13 +12,11 @@ from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune import zone_transitions
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_permanent_reveal import CAPABILITY, DEPENDENCIES
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 CARD = "Genesis Wave"
 PROFILE = "commander_review"
@@ -41,12 +39,7 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
             "graveyard-exile-replacement-cards.json", "mixed-permanent-target-cards.json",
             "qualified-attack-batch-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Announced permanent reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Announced permanent reveal')
 
     def test_compiler_binds_the_whole_public_prefix_and_both_results_to_announced_x(self):
         record = replace(query_record(ORACLE), type_line="Sorcery", mana_cost="{X}{G}{G}{G}")

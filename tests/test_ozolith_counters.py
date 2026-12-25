@@ -21,6 +21,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.departure_counter_copy import DEPARTURE_COUNTERS, DEPARTURE_COUNTER_COPY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 OZOLITH = "The Ozolith"
@@ -314,9 +315,7 @@ class SourceToCreatureCounterNativeTests(InheritedNativeFixture, unittest.TestCa
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
         command = {"action_id": offer["id"], "targets": [recipient.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
 
     def test_source_to_creature_move_pays_only_tap_and_replays(self):

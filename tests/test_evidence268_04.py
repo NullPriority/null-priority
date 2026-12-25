@@ -2,9 +2,9 @@
 
 import unittest
 
-from quorune.record import authoritative_state_hash
 from quorune.rules.casting.face_queries import printed_phyrexian_cast_options
 from quorune.util import mana_cost_to_vector, pay_mana_from_pool
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PrintedSymbolsTests(unittest.TestCase):
@@ -81,9 +81,7 @@ class PrintedSymbolsTests(unittest.TestCase):
                 self.assertEqual(sum(mana.values()) // 2, sum(game.state.players["A"].mana_pool.values()))
                 self.assertEqual(("unavailable", reason),
                                  game.engine._ability_availability("A", current, ability))
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
 
     def test_final_band_revokes_on_counter_loss_and_reappears(self):
         from tests import test_leveler_bands as levels

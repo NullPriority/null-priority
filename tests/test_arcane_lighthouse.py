@@ -8,9 +8,9 @@ from dataclasses import replace
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.temporary_keyword_removal import paired_prohibition, temporary_keyword_removal_instruction
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class BeaconTests(InheritedNativeFixture, unittest.TestCase):
@@ -70,9 +70,7 @@ class BeaconTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         ability, = [a for a in game.engine._activated_abilities(land) if not a.mana_ability]
         command = {'action_id': f'activate:{land.ref}:{ability.ability_id}', 'pay': 'auto'}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:B', command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:B', command)
         self.assertTrue(game.act('pilot:A', command).ok)
         self.assertTrue(game.state.cards[land.object_id].tapped)
         game = self.replay(game, load=True)

@@ -17,6 +17,7 @@ from quorune.record import (
     replay_record,
 )
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class ReplacementEventOrderingTests(DamageReplacementPipelineBase):
@@ -143,9 +144,7 @@ class ReplacementEventOrderingTests(DamageReplacementPipelineBase):
             created_turn_sequence=engine.state.turn_sequence,
         )
         engine.state.damage_prevention_shields.append(shield)
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
 
         waiting = engine._apply_combat_assignments(
             [
@@ -162,9 +161,7 @@ class ReplacementEventOrderingTests(DamageReplacementPipelineBase):
         self.assertEqual(2, len(event_ids))
         selected_event = event_ids[1]
         selected_effect = packet_b["decision"]["ctx"]["options"][0]["id"]
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = session.act(
             "pilot:B",

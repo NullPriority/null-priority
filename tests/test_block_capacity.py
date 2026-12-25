@@ -21,7 +21,11 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
-from engine_advance_support import reset_to_combat_step
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_to_combat_step,
+    set_phase_step,
+)
 
 
 class BlockCapacityCompilerTests(unittest.TestCase):
@@ -237,8 +241,8 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
             result=s.act('pilot:A',{'action_id':action['id'],'targets':[body.ref],'pay':'auto'});self.assertTrue(result.ok,result.summary);self.resolve(s)
         self.assertEqual(3,current_block_capacity(e,body,eligible_attackers=3))
         # Start a new replay checkpoint at a manually constructed combat boundary.
-        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.active_player='B';e.state.phase='combat';e.state.step='declare_blockers'
+        clear_engine_priority(e, clear_passes=True)
+        set_phase_step(e, 'B', 'combat', 'declare_blockers')
         e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
         for card in attackers:card.attacking='A'
         e.state.combat=CombatState(attackers_declared=True,attackers={c.object_id:'A' for c in attackers},defending_players=['A'])
@@ -398,14 +402,9 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
         attackers = [self.add(engine, 'Generic Bound Body', ref='capacity-attacker-' + str(index))
             for index in range(4)]
         private = self.add(engine, 'Generic Bound Body', seat='C', zone='hand', ref='capacity-private-hand')
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_attackers'
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_attackers'))
         engine.state.players['B'].mana_pool['W'] = 2
         for attacker in attackers:

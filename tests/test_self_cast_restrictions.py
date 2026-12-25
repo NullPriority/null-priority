@@ -31,6 +31,7 @@ from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 import test_temporary_keyword_removal as turn_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CREATURES = ('Illusory Angel', 'Hewed Stone Retainers', 'Skyshroud Condor')
@@ -108,9 +109,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         session, source, private = self.combat_game('Take the Bait', 'B', 'combat', defer_priority=True)
         session.state.players['A'].mana_pool.update({'R': 1, 'W': 1, 'C': 2})
         self.start_combat_priority(session)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'})
         self.assertTrue(self.offered(session, source))
         self.cast(session, 'A', source, [])
         session = self.replay(session, load=True)
@@ -144,9 +143,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         session, source, private = self.combat_game('Mandate of Peace', 'B', 'combat', defer_priority=True)
         session.state.players['A'].mana_pool.update({'W': 1, 'C': 1})
         self.start_combat_priority(session)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'})
         self.cast(session, 'A', source, [])
         self.assertFalse(active_temporary_cast_restrictions(session.engine, 'B'))
         session = self.replay(session, load=True)
@@ -246,9 +243,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 command = {"action_id": "cast:" + spell.ref, "pay": "auto", "targets": [target.ref]}
                 if multiple:
                     command.update(x=2, targets=[target.ref, second.ref])
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", {**command, "targets": [second.ref]}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {**command, "targets": [second.ref]})
                 result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session = self.replay(session, load=True)
                 choice = self.resolve(session)
@@ -301,10 +296,8 @@ class SelfCastRestrictionTests(unittest.TestCase):
 
     def test_combat_rollback_replay(self):
         session, source, private = self.combat_game('Other Combat', 'B', 'combat')
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', {'action_id': 'cast:' + source.ref,
-            'targets': ['B'], 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', {'action_id': 'cast:' + source.ref,
+            'targets': ['B'], 'pay': 'auto'})
         self.cast(session, 'A', source, ['B'])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -365,16 +358,12 @@ class SelfCastRestrictionTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, session, mana={'R': 2, 'U': 4, 'C': 8})
         self.assertFalse(self.offered(session, source))
         command = {'action_id': 'cast:' + source.ref, 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
         self.cast(session, 'A', bolt, ['B'])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(37, session.state.players['B'].life)
         self.assertTrue(self.offered(session, source))
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -436,9 +425,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 self.assertEqual('graveyard', session.state.cards[annex.object_id].zone)
                 if stale:
                     self.assertFalse(self.offered(session, source))
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act('pilot:A', command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
                     self.assertEqual('hand', session.state.cards[source.object_id].zone)
                 else:
                     self.assertEqual('battlefield', session.state.cards[source.object_id].zone)

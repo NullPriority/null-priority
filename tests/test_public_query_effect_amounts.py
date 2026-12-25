@@ -62,6 +62,10 @@ from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_ba
 from scripts.build_test_database import _card_payload, build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 class _NoRulingsDatabase:
@@ -1363,11 +1367,7 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
         engine.state.started = True
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for _ in range(20):
             if not engine.state.stack:
@@ -1583,9 +1583,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

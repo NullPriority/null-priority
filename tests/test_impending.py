@@ -19,13 +19,13 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.errors import StateInvariantError
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from quorune.model import CardInstance, StackItem
 from quorune.rules.impending import impending_entry_counters
 from quorune.selection.copy_targets import stack_copy_context
 from quorune.zone_object_state import mark_resolving_cast_facts, reset_card_after_zone_change
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedManaImpendingTests(unittest.TestCase):
@@ -342,9 +342,7 @@ class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": action["id"], "cost_option": price, "pay": "auto"}
         if reserve is not None:
             command["reserve"] = reserve
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         submitted = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(paid, PAID_IMPENDING_FIELD in item.context)

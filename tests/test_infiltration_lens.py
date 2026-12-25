@@ -12,8 +12,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 LENS = "Infiltration Lens"
@@ -77,9 +77,7 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("semantic.choice", self.resolve(game).kind)
             game = self.replay(game, load=True)
             command = {"action_id": "choose", "choice": choice}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:B", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
             for seat in "BCD":
                 self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
             result = scenario.accepted_action(self, game.act, "pilot:A", command)

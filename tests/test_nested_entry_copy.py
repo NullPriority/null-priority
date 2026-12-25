@@ -5,6 +5,7 @@ from pathlib import Path
 from common import ROOT
 import test_conditional_copy_values as controls
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CopyReplacementOccurrenceTests(unittest.TestCase):
@@ -69,13 +70,10 @@ class NestedEntryCopyRuntimeTests(unittest.TestCase):
     assert_closed=controls.ConditionalCopyRuntimeTests.assert_closed
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'nested-copy.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-copy-value-cards.json',ROOT/'tests/fixtures/copied-self-entry-counter-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Nested copy',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Nested copy')
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fixture(self,seed,*,token=False):

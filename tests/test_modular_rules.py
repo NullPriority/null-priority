@@ -45,6 +45,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -735,9 +736,7 @@ class ModularRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         projected = StateProjector(self.db, engine.state)
         self.assertIsNotNone(projected._decision("pilot:A"))

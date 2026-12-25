@@ -29,6 +29,7 @@ from quorune.untap_step import plan_untap_step
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import make_object_query_row
 from card_setup_support import make_default_test_session
+from engine_advance_support import clear_engine_priority
 
 
 class _NoRulingsDatabase:
@@ -392,10 +393,7 @@ class UntapStepParticipationRuntimeTests(unittest.TestCase):
     @staticmethod
     def _clear_window(session) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
 
     @staticmethod
     def card(engine, name: str):

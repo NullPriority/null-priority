@@ -16,6 +16,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def turn_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -164,10 +165,7 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "fixed-extra-turns.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-extra-turn-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Extra turns", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Extra turns', land_count=99)
 
     tearDownClass = native_database_teardown()
 
@@ -407,12 +405,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "static-step-skip-cards.json",
             fixtures / "scheduled-turn-skip-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Scheduled skips", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"],
-        )
+        attach_fixture_db_deck(cls, path, 'Scheduled skips', land_count=32)
 
     def start_yosei(self, seed, *, response=None):
         game = self.session(seed)

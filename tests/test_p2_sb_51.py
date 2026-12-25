@@ -88,6 +88,7 @@ from session_fixture_support import (
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -224,9 +225,7 @@ def _cast_from_graveyard(
     priority_window_holds: dict | None = None,
 ) -> None:
     eng = session.engine
-    eng.state.active_player = seat
-    eng.state.phase = "precombat_main"
-    eng.state.step = "main"
+    set_phase_step(eng, seat)
     _refresh_priority(session, seat)
     res = session.act(
         f"pilot:{seat}",
@@ -463,9 +462,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
             self.skipTest("No historic land fixture card in pinned catalog")
         session, _ = _build_session(self.db, seed=5111)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].land_plays_remaining = 2
 
         doctor = _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
@@ -518,9 +515,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
             self.skipTest("Missing Sol Ring or Grizzly Bears in pinned catalog")
         session, _ = _build_session(self.db, seed=5112)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
 
         doctor = _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
@@ -604,9 +599,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
             self.skipTest("Missing Sol Ring in pinned catalog")
         session, _ = _build_session(self.db, seed=5115)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
         secret_hand = _add_card(engine, "Plains", "A", "hand")

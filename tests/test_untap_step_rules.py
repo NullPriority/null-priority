@@ -18,6 +18,7 @@ from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import default_untap_step_component_registry
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class UntapStepRuleTests(unittest.TestCase):
@@ -773,18 +774,12 @@ class NextUntapOriginalNativeTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import ROOT
         from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'next-untap-native.sqlite3'
         build_fixture_database(ROOT / 'tests/fixtures/bound-effect-program-cards.json', path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Next untap originals', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Next untap originals')
 
     def reject(self, session, seat, command):
         from quorune.record import authoritative_state_hash

@@ -56,6 +56,11 @@ from quorune.trigger_processing import (
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -347,9 +352,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = active
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, active)
         engine.state.priority_player = seat
         engine.state.priority_passes = []
         engine._grant_priority(seat)
@@ -376,9 +379,7 @@ class SuspendRuntimeTests(unittest.TestCase):
 
     def place_upkeep_trigger(self, session, card: CardInstance):
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         items = suspend_upkeep_trigger_items(
             engine,
             active_player=card.owner,
@@ -468,9 +469,7 @@ class SuspendRuntimeTests(unittest.TestCase):
             packet = session.packet(f"pilot:{seat}", full=True)
             self.assertIsNone(packet["decision"])
             self.assertNotIn(restored.printed_name, json.dumps(packet))
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act, "pilot:A", response)
         current = session.state.cards[card.object_id]
         self.assertEqual(("exile", {"time": 1}), (current.zone, current.counters))
@@ -562,9 +561,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                 engine = session.engine
                 card = self.add_card(session, name="Suspend Creature Fixture", ref="OFF-TURN", zone="exile")
                 card.counters["time"] = 1
-                engine.state.active_player = "B"
-                engine.state.phase = "beginning"
-                engine.state.step = "upkeep"
+                set_phase_step(engine, 'B', 'beginning', 'upkeep')
                 removal = CounterRemoval(card.object_id, "time", 1, expected_zone="exile",
                                          expected_logical_object_id=card.logical_object_id)
                 commit_counter_removal_effect(engine, plan_counter_removal_effect(engine, removal))
@@ -694,9 +691,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                 self.assertEqual(["land"], [row["kind"] for row in options])
                 for seat in "ABCD":
                     self.assertNotIn(card.object_id, json.dumps(session.packet(f"pilot:{seat}", full=True)))
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 before = authoritative_state_hash(session.state)
                 rejected = session.act("pilot:B", {"action_id": "cast"})
                 self.assertFalse(rejected.ok)
@@ -871,9 +866,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                     continue
                 self.assertEqual("stack", card.zone)
                 spell = engine.state.stack[-1]
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
-                engine.state.priority_player = None
+                clear_engine_priority(engine)
                 engine._begin_resolve_item(
                     spell,
                     [],
@@ -908,9 +901,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         self.resolve_upkeep_to_cast_choice(session, card)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
         spell = engine.state.stack[-1]
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._begin_resolve_item(
             spell,
             [],
@@ -1062,9 +1053,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"U": 1})
         self.prepare_priority(session)
         action = self.suspend_action(session, card)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "pay": "auto"},

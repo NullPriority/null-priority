@@ -61,6 +61,11 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class _NoRulingsDatabase:
@@ -661,13 +666,8 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_main(session, seat: str) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, seat)
         engine.state.started = True
         engine._grant_priority(seat)
         engine.pump()
@@ -842,9 +842,7 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
         engine.move_card(land.object_id, "graveyard", log=False)
         engine.state.players["B"].land_plays_remaining = 1
         self.prepare_main(session, "B")
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         action = next(
             action
@@ -878,12 +876,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.state.pending_decision = None
-        session.state.priority_player = None
-        session.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
+        reset_rules_fixture_session(session)
         return session
 
     def add_card(
@@ -926,9 +919,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
 
     def prepare_main(self, session, seat: str) -> None:
         engine = session.engine
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.started = True
         engine.state.players[seat].mana_pool.update({"G": 2, "C": 4})
         engine._grant_priority(seat)
@@ -981,9 +972,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                 .get("actions", [])
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": cast["id"], "pay": "auto"},
@@ -1201,9 +1190,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             if action.get("kind") == "play_land"
             and action.get("card") == lands[1].ref
         )
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action_id})
         self.assertEqual(0, len(land_play_permission_options(engine, "B")))
         self.assertEqual(1, len(land_play_permission_options(engine, "A")))
@@ -1236,9 +1223,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                     for slot in range(allowance + 1)
                 ]
                 self.prepare_main(session, actor)
-                session.initial_checkpoint = checkpoint_envelope(session.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
                 self.assertEqual(allowance, len(land_play_permission_options(engine, actor)))
                 principal = "pilot:" + actor
                 for index, land in enumerate(lands[:-1]):
@@ -1584,9 +1569,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             log=False,
         )
         self.assertEqual(3, len(land_play_permission_options(engine, "B")))
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         for expected_remaining, land in zip((2, 1, 0), lands):
             action = next(

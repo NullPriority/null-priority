@@ -41,6 +41,7 @@ from quorune.rules.casting.proposal import (
     _combined_cast_timing_permissions,
     _paid_timing_sources,
 )
+from engine_advance_support import set_phase_step
 
 
 class RulesB8W2Tests(unittest.TestCase):
@@ -67,9 +68,7 @@ class RulesB8W2Tests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []

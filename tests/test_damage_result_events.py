@@ -64,6 +64,10 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
 from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 def result_effect(
@@ -1497,9 +1501,7 @@ class DamageResultEventTests(unittest.TestCase):
         )
         engine._begin_combat_damage()
         self.assertEqual("combat.damage", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1566,14 +1568,7 @@ class DamageResultEventTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})

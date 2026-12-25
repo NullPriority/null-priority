@@ -9,6 +9,7 @@ from quorune.model import StackItem
 from quorune.rules.activation import activation_condition_status
 from native_database_fixture import native_database_teardown
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 class ExactDeckInteractionFamilyTests(unittest.TestCase):
@@ -38,9 +39,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_bojuka_bog_targets_and_exiles_one_graveyard(self):
@@ -138,9 +137,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "battlefield",
                 controller="B",
             )
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine._issue_priority("B")
         packet = session.packet("pilot:B", full=True)
@@ -182,9 +179,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             )
         ]
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine._issue_priority("A")
         packet = session.packet("pilot:A", full=True)

@@ -142,6 +142,7 @@ from quorune.semantic_runtime.life_replacements import (
 from quorune.targets import PUBLIC_TARGET_ZONES, TargetGroup
 from quorune.zone_trigger_events import ZoneChangeOccurrence
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 class PatchTargetIntegrityTests(unittest.TestCase):
@@ -269,9 +270,7 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
             if card.owner == "B" and card.printed_name == "Endurance"
         )
         engine.move_card(endurance.object_id, "hand", log=False)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "B"
         engine.state.players["B"].mana_pool.update({"C": 1, "G": 2})
@@ -839,9 +838,7 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
             )
             player.zones["library"].remove(object_id)
             player.zones["library"].append(object_id)
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._begin_draw_sequence(
                 "A",
                 1,
@@ -2551,9 +2548,7 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
             engine = session.engine
             engine.permissions.invalidate_current()
             engine.state.pending_decision = None
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             engine.state.stack.clear()
             daretti = next(
                 card

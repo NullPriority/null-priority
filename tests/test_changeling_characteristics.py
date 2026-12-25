@@ -44,6 +44,7 @@ from scripts.build_test_database import _card_payload, build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import make_default_test_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 CAPABILITY_ID = "continuous.characteristics.changeling"
@@ -548,15 +549,11 @@ class ChangelingRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act(
             "pilot:D",
             {
@@ -642,15 +639,11 @@ class FixedCreatureSubtypeDefinitionTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act("pilot:D", {"action_id": "concede", "choices": {"confirm_concede": True}})
         self.assertTrue(result.ok, result.summary)
         with tempfile.TemporaryDirectory() as folder:

@@ -23,6 +23,7 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority
 
 
 def trigger_payload(
@@ -258,9 +259,7 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         engine.state.active_player = "A"
@@ -384,9 +383,7 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
             )
 
         def enter_boundary():
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine.state.stack.clear()
             engine.state.phase_index = TURN_STEPS.index(("beginning", "upkeep"))
             engine._enter_step()

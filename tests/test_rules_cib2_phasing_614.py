@@ -52,6 +52,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.station import STATION_CONTEXT_KEY, station_resolution_power
 from scripts.build_test_database import build_fixture_database
 from card_setup_support import place_source_on_battlefield
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class PhasingStationCib2Tests(unittest.TestCase):
@@ -157,9 +158,7 @@ class PhasingStationCib2Tests(unittest.TestCase):
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine._grant_priority("A")
         engine.pump()
@@ -177,9 +176,7 @@ class PhasingStationCib2Tests(unittest.TestCase):
         # Reset initial checkpoint and action history right after the programmatic
         # phase_out mutation so replay_record deterministically verifies the full
         # resolution path from the post-phase-out authoritative state.
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         steps = 0
         while engine.state.stack and steps < 30:
             decision = engine.state.pending_decision

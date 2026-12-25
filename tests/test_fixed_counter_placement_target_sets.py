@@ -47,6 +47,10 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from tests.engine_card_fixture_support import make_object_query_row
 from stack_item_support import make_rules_fixture_session, pass_session_until
+from engine_advance_support import (
+    enter_precombat_main_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -785,11 +789,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             refs=[target.ref],
             source=target,
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         hidden_refs = set()
         for seat in ("B", "C", "D"):
             for index, object_id in enumerate(
@@ -798,9 +798,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
                 hidden_ref = f"private-hand-ref:{seat}:{index}"
                 engine.state.cards[object_id].ref = hidden_ref
                 hidden_refs.add(hidden_ref)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
@@ -856,11 +854,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             name="Scute Swarm",
             ref="optional-counter-target",
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         action_id = f"activate:{source.ref}:ab1"
         action = next(
             value
@@ -876,9 +870,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             target.ref,
             action["target_schema"]["legal_refs"],
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

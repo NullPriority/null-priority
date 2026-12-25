@@ -13,9 +13,8 @@ from unittest.mock import patch
 
 from common import ROOT,packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase,CardRecord
+from quorune.carddb import CardRecord
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from quorune.rules.closed_effect_program_shapes import closed_effect_program_runtime_dependencies
@@ -26,6 +25,7 @@ from quorune.semantics import SemanticProgram
 from quorune.target_controller_information import target_owner_reference
 from scripts.build_test_database import build_fixture_database
 import test_singular_public_permanent_sets as actions
+from fixture_db_support import attach_fixture_db_deck
 
 CAP='resolution.effect_program.target_recipient_result'
 OWNER_CAP='resolution.target_owner_information'
@@ -192,9 +192,7 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
             basic, ROOT/'tests/fixtures/target-recipient-result-cards.json',
             ROOT/'tests/fixtures/fateful-absence-cards.json',
         ], path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Target recipient results',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Target recipient results', commander='Sliver Hivelord')
 
     def tokens(self,session,seat):
         return [card for card in session.state.cards.values() if not card.is_card_object

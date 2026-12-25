@@ -37,7 +37,10 @@ from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
 from native_database_fixture import finish_bound_native_database
-from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+)
 
 
 class PreventionTriggerStackTests(DamageReplacementPipelineBase):
@@ -486,10 +489,7 @@ class PreventionTriggerStackTests(DamageReplacementPipelineBase):
         )
         self.assertEqual(["A"], engine.state.stack[-1].targets)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._prepare_stack_resolution()
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual(40, engine.state.players["B"].life)

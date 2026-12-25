@@ -72,6 +72,7 @@ from runtime_assertion_support import find_program_key as _shared_find_program_k
 from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_promoted_uniform_session
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -363,9 +364,7 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
     def test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61(self) -> None:
         session, _ = _build_session(self.db, seed=6120)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         doc = _attach_card(
             engine, self.db.by_oracle_id(THE_SEVENTH_DOCTOR_ORACLE_ID), "A", "battlefield"
         )

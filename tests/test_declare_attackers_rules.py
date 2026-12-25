@@ -16,7 +16,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
-from engine_advance_support import reset_to_declare_attackers
+from engine_advance_support import clear_engine_priority, reset_to_declare_attackers
 
 
 class DeclareAttackersRuleTests(unittest.TestCase):
@@ -519,9 +519,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             "graveyard",
             reason="attacked planeswalker left combat",
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("combat", "declare_blockers")
         )
@@ -617,9 +615,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             "graveyard",
             reason="CR 508.8 departure witness",
         )
-        departed_engine.permissions.invalidate_current()
-        departed_engine.state.pending_decision = None
-        departed_engine.state.priority_player = None
+        clear_engine_priority(departed_engine)
         departed_engine._advance_step()
 
         self.assertEqual(

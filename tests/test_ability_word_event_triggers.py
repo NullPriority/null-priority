@@ -46,6 +46,11 @@ from quorune.storm import STORM_SEMANTIC_KEY
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 FIXTURE_PATH = (
@@ -336,9 +341,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(engine, seat: str = "A") -> None:
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.priority_player = seat
@@ -346,9 +349,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def order_pending_triggers(self, session, seat: str = "A") -> None:
@@ -763,9 +764,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
 
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.move_card(
             opponent.object_id,
             "battlefield",
@@ -778,9 +777,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(engine.state.pending_trigger_batches)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         self_source = self.add_card(
             engine,
             seat="A",
@@ -889,9 +886,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             for action in engine._priority_action_hints("A")["actions"]
             if action["id"] == f"cast:{spell.ref}"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

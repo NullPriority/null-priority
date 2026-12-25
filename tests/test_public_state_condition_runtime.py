@@ -23,7 +23,13 @@ from quorune.semantic_runtime import LifeChangeIntent, default_continuous_effect
 from quorune.turn_history import record_creature_attack_history
 from public_state_condition_support import focused_card_database, source_context
 from common import assert_saved_fixture_replay
-from engine_advance_support import grant_priority_and_reset_checkpoint, resolve_top_stack_item
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
@@ -62,14 +68,12 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         effective = engine._effective_card_data(source)
         self.assertEqual(('3', '3'), (str(effective['power']), str(effective['toughness'])))
         self.assertIn('Flying', effective['keywords'])
-        engine.permissions.invalidate_current(); engine.state.pending_decision = None
-        engine.state.priority_player = None; engine.state.priority_passes = []
-        engine.state.started = True; engine.state.active_player = 'A'
-        engine.state.phase = 'combat'; engine.state.step = 'declare_attackers'
+        clear_engine_priority(engine, clear_passes=True)
+        engine.state.started = True
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_attackers'))
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear(); session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = authoritative_state_hash(session.state)
         for principal, attackers in (('pilot:A', {}), ('pilot:C', {source.ref: 'B'})):
             denied = session.act(principal, {'action_id':'attack', 'attackers':attackers})
@@ -99,13 +103,11 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         self.assertNotIn('Flying', effective['keywords'])
         self.assertEqual('B', current.attacking)
         engine.state.combat.attackers.clear(); current.attacking = None; current.tapped = False
-        engine.permissions.invalidate_current(); engine.state.pending_decision = None
-        engine.state.priority_player = None; engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = 'combat'; engine.state.step = 'declare_attackers'
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_attackers'))
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear(); session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'attack', 'attackers':{}})
         self.assertIsNone(session.state.cards[source.object_id].attacking)
         with tempfile.TemporaryDirectory() as directory:
@@ -429,19 +431,12 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             engine._effective_card_data(artifact)["keywords"],
         )
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -626,15 +621,10 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         engine.move_card(multicolor.object_id, "graveyard", log=False)
         self.assertEqual((5, 5, set()), stats())
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -1053,15 +1043,10 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             self.assertNotIn(hidden.object_id, projected)
             self.assertNotIn(hidden.ref, projected)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -1320,9 +1305,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             zone="hand",
         )
         target = self.creature(engine, seat="A", name="Conditional Target")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool["C"] = 4
@@ -1412,9 +1395,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             name="Typed Aura Public-State Target",
             colors=("B",),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool.update({"B": 1, "C": 1})
@@ -1544,10 +1525,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("5", engine._effective_card_data(target)["power"])
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})

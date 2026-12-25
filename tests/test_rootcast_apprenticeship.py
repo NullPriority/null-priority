@@ -17,6 +17,7 @@ from quorune.pawprint_modes import FixedRepeatableModeChoices, REPEATABLE_MODE_F
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ROOTCAST = "Rootcast Apprenticeship"
@@ -99,9 +100,7 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(0, copy.counters.get("+1/+1", 0))
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": [artifact.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("graveyard", game.state.cards[artifact.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[spared.object_id].zone)

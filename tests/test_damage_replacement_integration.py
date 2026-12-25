@@ -39,6 +39,7 @@ from engine_advance_support import (
     enter_main_grant_and_reset_checkpoint,
     enter_precombat_main_priority,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 class RedOrArtifactBonusShapeTests(unittest.TestCase):
@@ -1024,7 +1025,6 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from test_damage_replacement_model import NamedSourceDamageModifierShapeTests
 
@@ -1044,11 +1044,7 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], *rows], 'rulings': []}), encoding='utf-8')
         path = folder / 'original-source-counter-damage.sqlite3'
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original source-held damage counters', [DeckEntry(commander, 1, 'commander'),
-                                  DeckEntry('Generic Bound Plains', 30)], [commander])
+        attach_fixture_db_deck(cls, path, 'Original source-held damage counters')
 
     def _ping(self, game, seat, dealer, target):
         self.priority(game, seat)
