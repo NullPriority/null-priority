@@ -811,3 +811,235 @@ def make_engine_card_adder(
         return add_engine_card(engine, name_or_oid, seat, zone, attach_card=attach_card, **kwargs)
 
     return _add
+
+
+def make_object_query_row(
+    ref: str,
+    *,
+    object_id: str | None = None,
+    logical_object_id: str | None = None,
+    printed_name: str | None = None,
+    owner: str = "A",
+    controller: str = "A",
+    zone: str = "battlefield",
+    types: Sequence[str] = (),
+    subtypes: Sequence[str] | None = None,
+    colors: Sequence[str] | None = None,
+    keywords: Sequence[str] | None = None,
+    token: bool | None = None,
+    phased_out: bool | None = None,
+    counters: dict[str, int] | None = None,
+    entered_this_turn: bool | None = None,
+    attached_to_ref: str | None = None,
+    include_attached_to_ref: bool = False,
+    include_logical_id: bool = True,
+) -> Any:
+    from quorune.object_query import ObjectQueryResult
+
+    kwargs: dict[str, Any] = {
+        "object_id": object_id if object_id is not None else f"object:{ref}",
+        "ref": ref,
+        "printed_name": printed_name if printed_name is not None else ref,
+        "owner": owner,
+        "controller": controller,
+        "zone": zone,
+        "types": tuple(types),
+    }
+    if include_logical_id:
+        kwargs["logical_object_id"] = logical_object_id if logical_object_id is not None else f"logical:{ref}"
+    if subtypes is not None:
+        kwargs["subtypes"] = tuple(subtypes)
+    if colors is not None:
+        kwargs["colors"] = tuple(colors)
+    if keywords is not None:
+        kwargs["keywords"] = tuple(keywords)
+    if token is not None:
+        kwargs["token"] = token
+    if phased_out is not None:
+        kwargs["phased_out"] = phased_out
+    if counters is not None:
+        kwargs["counters"] = dict(counters)
+    if entered_this_turn is not None:
+        kwargs["entered_this_turn"] = entered_this_turn
+    if include_attached_to_ref or attached_to_ref is not None:
+        kwargs["attached_to_ref"] = attached_to_ref
+    return ObjectQueryResult(**kwargs)
+
+
+def make_damage_replaceable_event(
+    *,
+    event_id: str,
+    affected_player: str,
+    target: str,
+    target_kind: str = "player",
+    source_controller: str = "A",
+    amount: int = 3,
+    combat: bool = False,
+    unpreventable: bool = False,
+    extra_payload: dict[str, Any] | None = None,
+) -> Any:
+    from quorune.replacement import ReplaceableEvent
+
+    payload: dict[str, Any] = {
+        "source_controller": source_controller,
+        "target": target,
+        "target_kind": target_kind,
+        "amount": amount,
+        "combat": combat,
+        "unpreventable": unpreventable,
+    }
+    if extra_payload:
+        payload.update(extra_payload)
+    return ReplaceableEvent(
+        event_id=event_id,
+        kind="damage",
+        affected_player=affected_player,
+        payload=payload,
+    )
+
+
+def make_event_log_host(
+    state: Any,
+    *,
+    revision_mode: Literal["state", "event_id", "zero"] = "state",
+    active_player_mode: Literal["state_or_actor", "actor"] = "state_or_actor",
+    phase: str | None = "main1",
+    step: str = "main1",
+    include_active_seats: bool = False,
+    include_card_db_none: bool = False,
+    include_turn_sequence: bool = False,
+    include_card_type_line: bool = False,
+) -> SimpleNamespace:
+    def _log(actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
+        event_id = len(state.events) + 1
+        if revision_mode == "event_id":
+            revision = event_id
+        elif revision_mode == "zero":
+            revision = 0
+        else:
+            revision = int(getattr(state, "revision", 0) or 0)
+        active = actor if active_player_mode == "actor" else str(getattr(state, "active_player", None) or actor)
+        ev_phase = str(getattr(state, "phase", "main1")) if phase is None else phase
+        ev_step = str(getattr(state, "step", "main1")) if step is None else step
+        state.events.append(
+            Event(
+                event_id=event_id,
+                revision=revision,
+                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
+                active_player=active,
+                phase=ev_phase,
+                step=ev_step,
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
+
+    kwargs: dict[str, Any] = {"state": state, "_log": _log}
+    if include_active_seats:
+        kwargs["active_seats"] = tuple(seat for seat, ps in state.players.items() if ps.in_game)
+    if include_card_db_none:
+        kwargs["card_db"] = None
+    if include_turn_sequence:
+        kwargs["turn_sequence"] = state.turn_sequence
+    if include_card_type_line:
+        kwargs["card_type_line"] = lambda card: (getattr(card, "annotations", None) or {}).get("type_line", "")
+    return SimpleNamespace(**kwargs)
+
+
+def make_simple_move_sink(
+    cards: Sequence[CardInstance],
+    active_seat: str = "p1",
+    *,
+    turn_sequence: int = 1,
+    include_annotations: bool = False,
+    libraries: dict[str, list[str]] | None = None,
+) -> SimpleNamespace:
+    players = {
+        "p1": PlayerState(seat="p1", name="P1", in_game=True, life=40, stats={}),
+        "p2": PlayerState(seat="p2", name="P2", in_game=True, life=40, stats={}),
+    }
+    if libraries:
+        for seat, oids in libraries.items():
+            if seat in players:
+                zones = getattr(players[seat], "zones", None)
+                if isinstance(zones, dict):
+                    zones["library"] = list(oids)
+                else:
+                    players[seat].zones = {"library": list(oids)}
+    state_kwargs: dict[str, Any] = {
+        "cards": {card.object_id: card for card in cards},
+        "players": players,
+        "events": [],
+        "turn_order": ("p1", "p2"),
+        "turn_number": turn_sequence,
+        "turn_sequence": turn_sequence,
+        "active_seat": active_seat,
+    }
+    if include_annotations:
+        state_kwargs["annotations"] = []
+    state = SimpleNamespace(**state_kwargs)
+
+    def move_card(object_id: str, dest: str, *, controller: str | None = None, reason: str = "") -> None:
+        card = state.cards[object_id]
+        card.zone = dest
+        if controller is not None:
+            card.controller = controller
+
+    def emit_event(kind: str, payload: dict[str, Any]) -> None:
+        state.events.append({"kind": kind, "payload": payload})
+
+    return SimpleNamespace(
+        state=state,
+        actor=active_seat,
+        move_card=move_card,
+        emit_event=emit_event,
+    )
+
+
+def make_namespace_card(
+    object_id: str,
+    *,
+    ref: str | None = None,
+    name: str,
+    type_line: str,
+    zone: str = "battlefield",
+    owner: str | None = None,
+    controller: str = "p1",
+    mana_value: int | None = None,
+    mana_cost: str | None = None,
+    logical_object_id: str | None = None,
+    zone_timestamp: int | None = None,
+    is_token: bool | None = None,
+    phased_out: bool | None = None,
+    face_down: bool | None = None,
+    include_annotations: bool = False,
+) -> SimpleNamespace:
+    kwargs: dict[str, Any] = {
+        "object_id": object_id,
+        "ref": ref if ref is not None else f"ref:{object_id}",
+        "name": name,
+        "type_line": type_line,
+        "zone": zone,
+        "controller": controller,
+    }
+    if owner is not None:
+        kwargs["owner"] = owner
+    if mana_value is not None:
+        kwargs["mana_value"] = mana_value
+    if mana_cost is not None:
+        kwargs["mana_cost"] = mana_cost
+    if logical_object_id is not None:
+        kwargs["logical_object_id"] = logical_object_id
+    if zone_timestamp is not None:
+        kwargs["zone_timestamp"] = zone_timestamp
+    if is_token is not None:
+        kwargs["is_token"] = is_token
+    if phased_out is not None:
+        kwargs["phased_out"] = phased_out
+    if face_down is not None:
+        kwargs["face_down"] = face_down
+    if include_annotations:
+        kwargs["annotations"] = {}
+    return SimpleNamespace(**kwargs)

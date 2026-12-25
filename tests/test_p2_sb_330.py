@@ -34,6 +34,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import FakeSeededLoggedSink
+from tests.engine_card_fixture_support import place_state_card
 
 THASSAS_INTERVENTION_OID = "f7c89d03-606e-4284-90dd-64b1fbebfb4d"
 GROWTH_CYCLE_OID = "ec714e79-10ec-43ea-a0ff-f8c9083fe015"
@@ -71,22 +72,21 @@ def _add_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    return place_state_card(
+        state,
         object_id=oid,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller if controller is not None else owner,
+        annotations=annotations,
+        zone_owner_mode="owner",
+        zone_storage="zones_setdefault"
+        if zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack")
+        else "none",
     )
-    state.cards[oid] = card
-    if zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-        state.players[owner].zones.setdefault(zone, []).append(oid)
-    return card
 
 
 def _make_stack_item(

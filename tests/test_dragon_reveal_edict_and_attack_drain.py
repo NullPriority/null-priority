@@ -35,6 +35,7 @@ from quorune.semantic_runtime.dragon_reveal_edict_and_attack_drain import (
 )
 from quorune.model import StackItem
 from stack_item_support import make_stack_item as _build_stack_item
+from fake_runtime_support import FakeDictLogSink
 
 
 @dataclass
@@ -67,13 +68,8 @@ class _FakeState:
     events: list[dict[str, Any]] = field(default_factory=list)
 
 
-class _FakeSink:
-    def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.events = state.events
-
-    def log(self, actor: str, kind: str, message: str, details: dict[str, Any] | None = None) -> None:
-        self.events.append({"actor": actor, "kind": kind, "message": message, "details": details or {}})
+class _FakeSink(FakeDictLogSink):
+    _copy_details = False
 
 
 def _make_stack_item(

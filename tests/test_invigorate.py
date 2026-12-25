@@ -42,10 +42,7 @@ from quorune.semantic_runtime.invigorate_alt_cost import (
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
 from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
-from stub_state_support import (
-    StubAnnotatedPlayer,
-    StubState as _StubState,
-)
+from stub_state_support import StubAnnotatedPlayer, StubCard, StubState as _StubState
 
 INVIGORATE_ORACLE_ID = "9264c198-76c7-4ac0-9334-37c691de1b54"
 
@@ -59,16 +56,7 @@ class _StubPlayer(StubAnnotatedPlayer):
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    name: str
-    type_line: str
-    controller: str
-    owner: str = ""
-    zone: str = "battlefield"
-    keywords: tuple[str, ...] = ()
-    annotations: dict[str, Any] = field(default_factory=dict)
-
+class _StubCard(StubCard):
     def __post_init__(self) -> None:
         if not self.owner:
             self.owner = self.controller

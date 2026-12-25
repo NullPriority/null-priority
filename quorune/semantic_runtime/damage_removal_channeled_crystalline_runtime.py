@@ -32,6 +32,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
 )
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
+from .semantic_runtime_helpers_10 import shared_ensure_annotations_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -199,12 +200,7 @@ from .semantic_runtime_helpers_08 import (
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    ann = getattr(state, "annotations", None)
-    if isinstance(ann, list):
-        return ann
-    new_ann: list[dict[str, Any]] = []
-    setattr(state, "annotations", new_ann)
-    return new_ann
+    return shared_ensure_annotations_list(state)
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:

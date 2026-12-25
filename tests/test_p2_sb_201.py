@@ -50,12 +50,15 @@ from quorune.semantic_runtime.damage_removal_hulk_jessica_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from quorune.tap_state import untap_permanent
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_21.json"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_inc"
+
     def __init__(self, *, turn_sequence: int = 1, active_player: str = "p1") -> None:
         self.players: dict[str, PlayerState] = {
             "p1": PlayerState(seat="p1", name="p1", in_game=True),
@@ -82,23 +85,6 @@ class _FakeSink:
 
     def semantic_program_is_current_trusted(self, _program) -> bool:
         return False
-
-    def _log(self, actor: str, code: str, summary: str, details: dict, **_kwargs) -> None:
-        self.state.revision += 1
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
     def _resolve_object(self, ref_or_id: str) -> CardInstance | None:
         if ref_or_id in self.state.cards:

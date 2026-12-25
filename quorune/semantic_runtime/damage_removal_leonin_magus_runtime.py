@@ -40,6 +40,7 @@ from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
+from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -206,29 +207,16 @@ def _deduct_generic_mana(pool: dict[str, Any], amount: int) -> dict[str, int]:
 
     Raises ``SemanticNodeError`` if the pool has insufficient mana.
     """
-    if amount <= 0:
-        return {}
-    if _total_available_mana(pool) < amount:
-        raise SemanticNodeError(
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_PAYMENT_ORDER,
+        error_cls=SemanticNodeError,
+        insufficient_message=(
             f"Insufficient mana to pay {{{amount}}} for {LEONIN_ARBITER_NAME} "
             f"(available={_total_available_mana(pool)})"
-        )
-    remaining = amount
-    spent: dict[str, int] = {}
-    keys_ordered = list(_MANA_PAYMENT_ORDER) + [
-        k for k in sorted(pool.keys()) if k not in _MANA_PAYMENT_ORDER
-    ]
-    for key in keys_ordered:
-        if remaining <= 0:
-            break
-        cur = pool.get(key, 0)
-        if not isinstance(cur, int) or isinstance(cur, bool) or cur <= 0:
-            continue
-        take = min(cur, remaining)
-        pool[key] = cur - take
-        spent[key] = take
-        remaining -= take
-    return spent
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

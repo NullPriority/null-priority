@@ -35,6 +35,10 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
 from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .semantic_runtime_helpers_11 import (
+    shared_find_resolving_item,
+    shared_parse_int,
+)
 
 
 # === p2_b2_47_runtime ===
@@ -84,12 +88,13 @@ P2_B2_47_OPS: frozenset[str] = frozenset({
 
 
 def _find_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if item.controller != actor or item.context.get("currently_resolving") is not True:
-                raise SemanticNodeError(f"{label} requires its current resolving stack item")
-            return item
-    raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack item",
+    )
 
 
 def _extract_types_and_subtypes(sink: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
@@ -618,19 +623,7 @@ def _append_card_annotation(card: Any, key: str, value: Any) -> None:
 
 
 def _parse_int(val: Any) -> int | None:
-    if isinstance(val, bool) or val is None:
-        return None
-    if isinstance(val, int):
-        return val
-    if isinstance(val, str):
-        text = val.strip()
-        if not text:
-            return None
-        try:
-            return int(text)
-        except ValueError:
-            return None
-    return None
+    return shared_parse_int(val)
 
 
 def _card_effective_pt(

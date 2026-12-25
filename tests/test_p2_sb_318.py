@@ -38,6 +38,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 TAVERN_SWINDLER_OID = "81674138-08d0-4126-9e6d-27f6e7dd2403"
 BACK_FOR_MORE_OID = "670df8be-21cd-49d8-92e3-d7cc38b256d6"
@@ -49,26 +50,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_18.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 1) or 1),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase=str(getattr(self.state, "phase", "main1") or "main1"),
-                step=str(getattr(self.state, "step", "main1") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_1"
+    _active_player_mode = "state_getattr_actor"
+    _phase_fallback = "main1"
+    _step_fallback = "main1"
+    _getattr_phase_step = True
 
 
 def _strip_reminder_text(oracle_text: str) -> str:

@@ -36,7 +36,7 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, PlayerState
-from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
+from tests.engine_card_fixture_support import build_card_instance, make_event_log_host, make_namespace_state
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -100,24 +100,14 @@ def _make_state(
 
 
 def _make_sink(state: SimpleNamespace) -> SimpleNamespace:
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        event_id = len(state.events) + 1
-        state.events.append(
-            Event(
-                event_id=event_id,
-                revision=event_id,
-                turn_sequence=state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(state=state, card_db=None, _log=_log)
+    return make_event_log_host(
+        state,
+        revision_mode="event_id",
+        active_player_mode="actor",
+        phase="main1",
+        step="main",
+        include_card_db_none=True,
+    )
 
 
 class TestP2SB188(unittest.TestCase):

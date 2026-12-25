@@ -36,6 +36,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import TupleLogHost
 
 GRAVEN_LORE_OID = "0d9df234-520c-40aa-a37d-070181cf695c"
 KARFELL_HARBINGER_OID = "0507a9d2-cbad-4a7b-b888-fbd5ac1ed02f"
@@ -49,14 +50,7 @@ _SPEC_PATH = (
 )
 
 
-class _DummyHost:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_DummyHost = TupleLogHost
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

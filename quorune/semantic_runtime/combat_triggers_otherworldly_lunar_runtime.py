@@ -30,6 +30,7 @@ from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -122,16 +123,15 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.kind not in allowed_kinds
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Effect requires its current resolving stack item")
-    return item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message="Effect requires its current resolving stack item",
+        top_only=True,
+        allowed_kinds=allowed_kinds,
+    )
 
 
 def _subtypes_of_type_line(type_line: str) -> tuple[str, ...]:

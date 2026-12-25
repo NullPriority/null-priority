@@ -36,11 +36,7 @@ from quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy imp
     execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent,
     spell_mana_value,
 )
-from stub_state_support import (
-    NameTypePartsLogHost,
-    StubTurnState,
-    StubPlayer as _StubPlayer,
-)
+from stub_state_support import NameTypePartsLogHost, StubKindFirstStackItem, StubPlayer as _StubPlayer, StubTurnState
 
 
 @dataclass
@@ -62,17 +58,9 @@ class _StubCard:
 
 
 @dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    kind: str
-    controller: str
-    label: str
+class _StubStackItem(StubKindFirstStackItem):
     card_object_id: str | None = None
     source_object_id: str | None = None
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
 
 
 @dataclass

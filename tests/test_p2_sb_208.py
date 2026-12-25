@@ -42,6 +42,7 @@ from quorune.semantic_runtime.reanimate_graveyard_01_runtime import (
     build_hulks_thunderclap_behold_cost,
     execute_p2_b5_28_intent,
 )
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_28.json"
@@ -77,7 +78,10 @@ class _FakeCardDB:
         return self._by_name.get(name)
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _phase = "combat"
+    _step = "declare_attackers"
+
     def __init__(self, state: SimpleNamespace) -> None:
         self.state = state
         self.card_db = getattr(state, "_fake_card_db", _FakeCardDB())
@@ -126,21 +130,6 @@ class _FakeSink:
             amount = int(getattr(ec, "amount", 1))
             if name:
                 card.counters[name] = int(card.counters.get(name, 0)) + amount
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase="combat",
-            step="declare_attackers",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
 
 
 def _make_card(

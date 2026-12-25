@@ -44,6 +44,7 @@ from quorune.semantic_runtime.for_the_ancestors import (
     execute_for_the_ancestors_intent_dispatch,
     look_at_top_cards,
 )
+from stub_state_support import StubState
 
 FOR_THE_ANCESTORS_ORACLE_ID = "4caa3c55-41b3-48a3-b6a8-4d23aff7d00d"
 
@@ -108,9 +109,7 @@ class _StubCard:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
+class _StubState(StubState):
     seed: int = 42
 
 

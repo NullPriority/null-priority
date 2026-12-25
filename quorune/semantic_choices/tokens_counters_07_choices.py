@@ -49,6 +49,7 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
 from .model import (
     ScalarChoice,
 )
+from .semantic_choice_helpers_02 import shared_row_mana_value_with_cmc
 from ..semantic_runtime.tokens_counters_08_runtime import (
     ANIMAL_ATTENDANT_CAPABILITY,
     ANIMAL_ATTENDANT_HANDLER_ID,
@@ -122,14 +123,7 @@ def _row_type_line(row: Any) -> str:
 
 
 def _row_mana_value(row: Any) -> int | None:
-    raw = getattr(row, "mana_value", None)
-    if raw is None:
-        raw = getattr(row, "cmc", None)
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, (int, float)):
-        return int(raw)
-    return None
+    return shared_row_mana_value_with_cmc(row)
 
 
 # ---------------------------------------------------------------------------

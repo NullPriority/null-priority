@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 from typing import Any
 import unittest
+from stub_state_support import StubTurnState
 
 TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
@@ -87,8 +88,7 @@ class _StubPlayer:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
+class _StubState(StubTurnState):
     cards: dict[str, Any] = field(default_factory=dict)
     turn_sequence: int = 3
     turn_history: Any = None

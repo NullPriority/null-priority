@@ -43,6 +43,7 @@ from quorune.semantic_runtime.dragon_reveal_counter_and_scorn import (
     execute_dragon_reveal_counter_and_scorn_intent,
 )
 from stack_item_support import make_stack_item as _build_stack_item
+from fake_runtime_support import FakeDictLogSink
 
 
 @dataclass
@@ -77,26 +78,8 @@ class _StubState:
     events: list[dict[str, Any]] = field(default_factory=list)
 
 
-class _StubSink:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.events = state.events
-
-    def log(
-        self,
-        actor: str,
-        kind: str,
-        message: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        self.events.append(
-            {
-                "actor": actor,
-                "kind": kind,
-                "message": message,
-                "details": dict(details or {}),
-            }
-        )
+class _StubSink(FakeDictLogSink):
+    pass
 
 
 def _canonical_stub_hash(state: _StubState) -> str:

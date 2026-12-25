@@ -42,33 +42,18 @@ from quorune.semantic_runtime.damage_removal_thunder_auditore_runtime import (
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 EZIO_ORACLE_ID = "2127a245-d664-45cb-8ed1-0024de1a10df"
 BEARS_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 GIANT_ORACLE_ID = "342199e0-15b6-4824-83da-25caef2592b3"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        eid = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=eid,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(seed: int = 262) -> GameState:

@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_typ
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
+from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
 
 
 # === p2_b3_43_runtime ===
@@ -600,23 +601,15 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return float(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    return None
+    return shared_card_mana_value_lookup(
+        host_or_query,
+        card,
+        record_for_fn=_card_record_for,
+        check_card_attrs=True,
+        keys=("mana_value", "cmc"),
+        return_float=True,
+        missing=None,
+    )
 
 
 def _move_card_zone(

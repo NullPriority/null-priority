@@ -22,6 +22,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_06 import shared_card_power_query
+from .semantic_runtime_helpers_11 import shared_parse_int
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,19 +97,7 @@ def _normalized_card_name(host_or_query: Any, card: Any) -> str:
 
 
 def _parse_int(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            return None
-        try:
-            return int(stripped)
-        except ValueError:
-            return None
-    return None
+    return shared_parse_int(value)
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:

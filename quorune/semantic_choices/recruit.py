@@ -14,6 +14,7 @@ from .model import (
     ObjectChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 
 def _next(effect, stage, **facts):
@@ -21,11 +22,8 @@ def _next(effect, stage, **facts):
 
 
 def _automatic(effect, reason, *, intents=(), next_effect=None):
-    return automatic_preparation(
-        continuation_effect=FrozenMap(effect),
-        intents=intents,
-        reason=reason,
-        prepend_effects=(next_effect,) if next_effect else (),
+    return shared_automatic_preparation(
+        effect, reason, intents=intents, prepend_effects=(next_effect,) if next_effect else (),
     )
 
 

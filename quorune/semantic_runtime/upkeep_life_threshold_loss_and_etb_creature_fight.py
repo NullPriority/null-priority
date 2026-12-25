@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
 )
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
+from .semantic_runtime_helpers_11 import shared_card_ref_of
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -144,11 +145,7 @@ def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 
 def _card_ref_of(card: Any, fallback_idx: int = 0) -> str:
-    for attr in ("ref", "object_id", "id", "logical_object_id"):
-        val = getattr(card, attr, None)
-        if val:
-            return str(val)
-    return f"card-{fallback_idx}"
+    return shared_card_ref_of(card, fallback_idx)
 
 
 def _card_type_parts(

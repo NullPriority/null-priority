@@ -38,6 +38,10 @@ from .semantic_runtime_helpers_10 import (
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
+from .semantic_runtime_helpers_11 import (
+    shared_deduct_generic_mana_pool,
+    shared_extract_target_ref_from_item,
+)
 
 
 # === p2_b3_21_runtime ===
@@ -178,17 +182,12 @@ def _card_power(host: Any, card: Any) -> int:
 
 
 def _extract_target_ref(item: Any, label: str) -> str:
-    targets = tuple(getattr(item, "targets", ()) or ())
-    if not targets:
-        raise ValueError(f"{label} requires a target")
-    raw = targets[0]
-    if isinstance(raw, Mapping):
-        ref = str(raw.get("ref") or raw.get("id") or raw.get("object_id") or "").strip()
-    else:
-        ref = str(raw).strip()
-    if not ref:
-        raise ValueError(f"{label} target reference is empty")
-    return ref
+    return shared_extract_target_ref_from_item(
+        item,
+        mapping_keys=("ref", "id", "object_id"),
+        missing_message=f"{label} requires a target",
+        empty_message=f"{label} target reference is empty",
+    )
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
@@ -890,17 +889,8 @@ def _deduct_generic_mana(pstate: Any, amount: int) -> int:
     pool = getattr(pstate, "mana_pool", None)
     if not isinstance(pool, dict):
         return amount
-    remaining = amount
-    order = ["C"] + sorted(k for k in pool.keys() if k != "C")
-    for key in order:
-        if remaining <= 0:
-            break
-        have = pool.get(key, 0)
-        if isinstance(have, int) and not isinstance(have, bool) and have > 0:
-            take = min(have, remaining)
-            pool[key] = have - take
-            remaining -= take
-    return amount - remaining
+    spent = shared_deduct_generic_mana_pool(pool, amount, allow_shortfall=True)
+    return sum(spent.values())
 
 
 # ---------------------------------------------------------------------------

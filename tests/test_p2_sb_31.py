@@ -16,6 +16,8 @@ Covers:
 
 from __future__ import annotations
 
+from stack_item_support import push_engine_spell
+
 from dataclasses import replace
 import unittest
 
@@ -155,25 +157,19 @@ def _push_spell(
     controller: str,
     currently_resolving: bool = False,
 ) -> StackItem:
-    ref = engine._next_ref("S")
     card.zone = "stack"
     for p in engine.state.players.values():
         for z in ("hand", "graveyard", "exile", "library", "battlefield"):
             if card.object_id in p.zones[z]:
                 p.zones[z].remove(card.object_id)
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind="spell",
+    return push_engine_spell(
+        engine,
         controller=controller,
         label=card.printed_name,
         card_object_id=card.object_id,
-        visibility=list(engine.seats),
         default_destination="graveyard",
         context={"currently_resolving": True} if currently_resolving else {},
     )
-    engine.state.stack.append(item)
-    return item
 
 
 class P2Sb31ReverseThePolarityTests(unittest.TestCase):

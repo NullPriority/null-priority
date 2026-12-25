@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import shared_shuffle_library
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 
 
 # === p2_b3_05_runtime ===
@@ -86,17 +87,12 @@ P2_B3_05_INTENT_TYPES: tuple[type[Any], ...] = ()
 # ---------------------------------------------------------------------------
 
 def is_historic_type_line(type_line: str | None) -> bool:
-    """Return True iff ``type_line`` describes a historic permanent (CR 700.6).
-
-    Artifacts, legendaries, and Sagas are historic.
-    """
-    if not isinstance(type_line, str) or not type_line.strip():
-        return False
-    types, subtypes, supertypes = type_parts(type_line)
-    return (
-        "artifact" in types
-        or "legendary" in supertypes
-        or "saga" in subtypes
+    """Return True iff ``type_line`` describes a historic permanent (CR 700.6)."""
+    return shared_is_historic_type_line(
+        type_line,
+        type_parts_fn=type_parts,
+        casefold=False,
+        require_strip=True,
     )
 
 

@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_re
 from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
 from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
 from .semantic_runtime_helpers_10 import shared_active_seats
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_37_runtime ===
@@ -123,15 +124,16 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.kind not in allowed_kinds
-    ):
-        raise SemanticNodeError(f"Expected resolving stack item {stack_ref!r} for actor {actor!r}")
-    return item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"Expected resolving stack item {stack_ref!r} for actor {actor!r}",
+        top_only=True,
+        require_currently_resolving=False,
+        allowed_kinds=allowed_kinds,
+    )
 
 
 def _resolve_defending_player(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> str:

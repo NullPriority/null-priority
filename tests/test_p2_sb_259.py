@@ -54,6 +54,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 _WIRE_SPEC_PATH = (
     Path(__file__).resolve().parent.parent
@@ -64,28 +65,11 @@ _WIRE_SPEC_PATH = (
 )
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_counter += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_counter,
-                revision=self._event_counter,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _DummySink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:

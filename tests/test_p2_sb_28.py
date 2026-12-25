@@ -179,28 +179,16 @@ def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> Non
 
 
 def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 32) -> None:
-    from quorune.trigger_processing import begin_pending_trigger_batch
+    from runtime_assertion_support import pass_priority_loop
 
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            return
-        if not engine.state.stack and not engine.state.pending_trigger_batches:
-            return
-        principals = session.pending_principals()
-        if not principals:
-            return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"Failed to pass priority: {res.summary}")
+    pass_priority_loop(
+        session,
+        max_steps=max_steps,
+        drain_triggers=True,
+        priority_method="grant",
+        check_trigger_batches_on_stop=True,
+        fail_prefix="Failed to pass priority",
+    )
 
 
 def _decision_payload(session: CommanderSession) -> tuple[str, dict]:

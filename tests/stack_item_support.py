@@ -27,6 +27,7 @@ def make_stack_item(
     modes: list[int] = _UNSET,
     x_value: int | None = _UNSET,
     visibility: list[str] = _UNSET,
+    default_destination: str | None = _UNSET,
     context: dict[str, Any] | None = _UNSET,
     mana_spent_counts: dict[str, int] | None = _UNSET,
 ) -> StackItem:
@@ -52,6 +53,8 @@ def make_stack_item(
         kwargs["x_value"] = x_value
     if visibility is not _UNSET:
         kwargs["visibility"] = visibility
+    if default_destination is not _UNSET:
+        kwargs["default_destination"] = default_destination
     if context is not _UNSET:
         kwargs["context"] = context if context is not None else {}
     if mana_spent_counts is not _UNSET:
@@ -133,6 +136,7 @@ def make_engine_stack_item(
     card_object_id: str | None = _UNSET,
     semantic_key: str | None = _UNSET,
     include_visibility: bool = True,
+    default_destination: str | None = _UNSET,
     context: dict[str, Any] | None = _UNSET,
     append_to_stack: bool = False,
 ) -> StackItem:
@@ -152,8 +156,120 @@ def make_engine_stack_item(
         targets=targets,
         source_object_id=resolved_source_oid,
         card_object_id=card_object_id,
+        default_destination=default_destination,
         context=context,
     )
     if append_to_stack:
         engine.state.stack.append(item)
     return item
+
+
+def push_resolving_stack_item(
+    engine: CommanderEngine,
+    *,
+    stack_id: str,
+    ref: str,
+    kind: str,
+    controller: str,
+    label: str,
+    card_object_id: str | None = _UNSET,
+    source_object_id: str | None = _UNSET,
+    targets: Iterable[str] = _UNSET,
+    context: Mapping[str, Any] | None = None,
+    extra_context: Mapping[str, Any] | None = None,
+) -> StackItem:
+    """Build a currently_resolving StackItem, append it to engine.state.stack, and return it."""
+    ctx: dict[str, Any] = {"currently_resolving": True}
+    if context:
+        ctx.update(context)
+    if extra_context:
+        ctx.update(extra_context)
+    item = make_stack_item(
+        stack_id=stack_id,
+        ref=ref,
+        kind=kind,
+        controller=controller,
+        label=label,
+        card_object_id=card_object_id,
+        source_object_id=source_object_id,
+        targets=targets,
+        context=ctx,
+    )
+    engine.state.stack.append(item)
+    return item
+
+
+def push_engine_spell(
+    engine: CommanderEngine,
+    *,
+    controller: str,
+    label: str,
+    card_object_id: str,
+    source_object_id: str | None = _UNSET,
+    semantic_key: str | None = _UNSET,
+    default_destination: str | None = _UNSET,
+    context: Mapping[str, Any] | None = None,
+    close_decision: bool = False,
+) -> StackItem:
+    """Build a spell StackItem with engine ref/visibility, optionally close decision, and append."""
+    stack_ref = engine._next_ref("S")
+    item = make_stack_item(
+        stack_id=engine._stable_runtime_id("stack", stack_ref),
+        ref=stack_ref,
+        kind="spell",
+        controller=controller,
+        label=label,
+        source_object_id=source_object_id,
+        card_object_id=card_object_id,
+        semantic_key=semantic_key,
+        visibility=list(engine.seats),
+        default_destination=default_destination,
+        context=dict(context or {}),
+    )
+    if close_decision:
+        engine.permissions.close_decision()
+    engine.state.stack.append(item)
+    return item
+
+
+def make_semantic_choice_continuation(
+    *,
+    handler_id: str,
+    stack_ref: str,
+    effect: Any,
+    semantic_frame: Any = None,
+    semantic_program_id: str | None = None,
+    controller: str | None = None,
+    handler_version: int = 1,
+    semantic_program_version: int = 1,
+    instruction_pointer: int = 0,
+    remaining: tuple[Any, ...] = (),
+    destination: str | None = None,
+    note: str = "",
+    freeze_effect: bool = False,
+) -> Any:
+    """Construct a SemanticChoiceContinuation (and optional frame) with exact defaults."""
+    from quorune.replacement.immutable import FrozenMap
+    from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame
+
+    frame = semantic_frame
+    if frame is None:
+        if semantic_program_id is None or controller is None:
+            raise ValueError("semantic_program_id and controller are required when semantic_frame is omitted")
+        frame = SemanticChoiceFrame(
+            semantic_program_id=semantic_program_id,
+            semantic_program_version=semantic_program_version,
+            stack_object=stack_ref,
+            instruction_pointer=instruction_pointer,
+            controller=controller,
+        )
+    return SemanticChoiceContinuation(
+        handler_id=handler_id,
+        handler_version=handler_version,
+        stack_ref=stack_ref,
+        effect=FrozenMap(effect) if freeze_effect else effect,
+        remaining=remaining,
+        destination=destination,
+        note=note,
+        semantic_frame=frame,
+    )

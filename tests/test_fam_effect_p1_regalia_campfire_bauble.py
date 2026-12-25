@@ -107,29 +107,9 @@ def _load_card_fixture(name: str) -> dict:
 
 
 def _advance(test_case, session, predicate):
-    for _ in range(120):
-        session.engine.pump()
-        if predicate(session) and session.state.pending_decision is not None:
-            return
-        decision = session.state.pending_decision
-        test_case.assertIsNotNone(decision)
-        principal = session.pending_principals()[0]
-        if decision.kind == "priority":
-            command = {"action_id": "pass"}
-        elif decision.kind == "combat.attackers":
-            command = {"action_id": "attack", "attacks": {}}
-        elif decision.kind == "combat.blockers":
-            command = {"action_id": "block", "blocks": {}}
-        elif decision.kind == "trigger.order":
-            command = {"action_id": "order", "triggers": [item.ref for item in session.state.pending_trigger_batches[0].items]}
-        elif decision.kind == "cleanup.discard":
-            ctx = session.packet(principal, full=True)["decision"]["ctx"]
-            command = {"a": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]}
-        else:
-            test_case.fail("Unexpected journey decision " + decision.kind)
-        result = session.act(principal, command)
-        test_case.assertTrue(result.ok, result.summary)
-    test_case.fail("Journey did not reach expected state")
+    from runtime_assertion_support import advance_journey_until
+
+    advance_journey_until(test_case, session, predicate, max_steps=120)
 
 
 class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):

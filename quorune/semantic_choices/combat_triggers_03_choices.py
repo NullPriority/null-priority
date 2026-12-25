@@ -85,6 +85,7 @@ from .model import legal_refs_choice_context
 from .semantic_choice_helpers_02 import (
     shared_extract_mapping_optional_ref,
     shared_extract_optional_str_recursive_tm,
+    shared_row_mana_value_with_cmc,
 )
 
 
@@ -164,14 +165,7 @@ def _row_has_type(row: Any, expected: str) -> bool:
 
 
 def _row_mana_value(row: Any) -> int:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(row, attr, None)
-        if val is not None:
-            try:
-                return int(val)
-            except (TypeError, ValueError):
-                pass
-    return 0
+    return int(shared_row_mana_value_with_cmc(row, coerce_fallback=True, default=0))
 
 
 def _other_battlefield_creatures(query: Any, source_object_id: str) -> FrozenMap:

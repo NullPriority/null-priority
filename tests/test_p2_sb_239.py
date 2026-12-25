@@ -42,33 +42,24 @@ from quorune.semantic_runtime.static_control_joraga_fiery_runtime import (
 from quorune.semantic_runtime.static_control_joraga_fiery_runtime import bind_p2_b5_59_effect
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_59.json"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _event_id_prefix = "ev-"
+    _turn_seq_mode = "self"
+    _active_player_mode = "actor"
+    _phase = "main"
+    _step = "precombat_main"
+
     def __init__(self, state: GameState, turn_sequence: int = 1) -> None:
         self.state = state
         self.turn_sequence = turn_sequence
         self.events: list[Event] = state.events
         self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_counter += 1
-        self.events.append(
-            Event(
-                event_id=f"ev-{self._event_counter}",
-                revision=self._event_counter,
-                turn_sequence=self.turn_sequence,
-                active_player=actor,
-                phase="main",
-                step="precombat_main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _make_state(turn_sequence: int = 1) -> tuple[GameState, _FakeSink]:

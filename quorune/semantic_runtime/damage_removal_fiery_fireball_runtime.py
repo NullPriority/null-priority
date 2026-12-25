@@ -20,6 +20,7 @@ from typing import Any, Iterable, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_type_line_query
+from .semantic_runtime_helpers_11 import shared_player_is_in_game
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -159,11 +160,7 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _player_is_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    return bool(getattr(pstate, "in_game", True))
+    return shared_player_is_in_game(state, seat)
 
 
 def legal_opponent_targets(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -32,6 +32,7 @@ from quorune.semantic_runtime.draw_library_roku_stand_runtime import (
     bind_p2_b5_46_effect,
 )
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 
 def _make_card(
@@ -52,30 +53,14 @@ def _make_card(
     )
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: Any = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.events.append((actor, code, summary, dict(details)))
-        self.state.events.append(
-            Event(
-                event_id=self._next_event_id,
-                revision=self._next_event_id,
-                turn_sequence=1,
-                active_player="p1",
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-        self._next_event_id += 1
+class _DummySink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _turn_seq_mode = "one"
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main1"
+    _also_log_attr = "events"
 
 
 def _make_state(cards: list[CardInstance], *, p1_library: list[str] = ()) -> GameState:

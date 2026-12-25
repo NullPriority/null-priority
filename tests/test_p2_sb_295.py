@@ -35,34 +35,20 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 CRY_OID = "1b9a5170-39c0-4cbf-a041-f3c15f1359ae"
 TEST_OID = "d808262d-43ca-46f8-ab8b-b584773f9c58"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_55.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase, *, seed: int = 42) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.rng = random.Random(seed)
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.turn_order[0],
-            phase="main",
-            step="main1",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _active_player_mode = "first_seat"
+    _phase = "main"
+    _step = "main1"
+    _seed_default = 42
 
 
 def _make_state(*seats: str, turn_sequence: int = 3) -> GameState:

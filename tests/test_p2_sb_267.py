@@ -57,6 +57,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 ELROND_OID = "099ae8f2-5c84-43ab-aaa1-ea69f2bba784"
 FEAR_FIRE_FOES_OID = "35a0e085-df04-454d-b4d3-42db387bbad0"
@@ -67,29 +68,12 @@ ISLAND_OID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 MOUNTAIN_OID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
 
 
-class _MockSink:
+class _MockSink(ConfigurableEventSink):
     """Lightweight host/sink wrapper around a real ``GameState``."""
 
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        idx = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=idx,
-                revision=idx,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

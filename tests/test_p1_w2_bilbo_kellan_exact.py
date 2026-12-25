@@ -62,6 +62,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 from stub_state_support import ZoneTrackingFakeHost
+from tests.engine_card_fixture_support import make_namespace_card
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -90,8 +91,8 @@ def _make_card(
     logical_object_id: str | None = None,
     zone_timestamp: int = 1,
 ) -> SimpleNamespace:
-    return SimpleNamespace(
-        object_id=object_id,
+    return make_namespace_card(
+        object_id,
         ref=ref,
         name=name,
         type_line=type_line,
@@ -104,7 +105,7 @@ def _make_card(
         zone_timestamp=zone_timestamp,
         phased_out=False,
         face_down=False,
-        annotations={},
+        include_annotations=True,
     )
 
 

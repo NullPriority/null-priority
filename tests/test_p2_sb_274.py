@@ -43,6 +43,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_34.json"
@@ -57,28 +58,11 @@ JACE_BELEREN_OID = "cc2b6e58-2d6f-495e-95f3-9496105c4cba"
 INVASION_AZGOL_OID = "1abcdddd-0022-4dfe-8c15-eb1fa86de614"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(seed: int = 1) -> GameState:

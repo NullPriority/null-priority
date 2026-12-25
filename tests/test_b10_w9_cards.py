@@ -44,23 +44,22 @@ from quorune.semantic_choices.captured_draw_keyword_grant import CapturedCounter
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import make_object_query_row
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE9_CARDS = ("Blastfire Bolt", "Turn to Slag", "Domri, City Smasher")
 
 
 def _row(ref: str, *, types=("creature",), subtypes=(), attached=None, seat="A"):
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
+    return make_object_query_row(
+        ref,
         printed_name=f"Synthetic {ref}",
         owner=seat,
         controller=seat,
-        zone="battlefield",
         types=types,
         subtypes=subtypes,
         attached_to_ref=attached,
+        include_attached_to_ref=True,
         phased_out=False,
     )
 

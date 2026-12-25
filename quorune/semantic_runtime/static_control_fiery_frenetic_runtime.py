@@ -27,6 +27,7 @@ from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
 from .semantic_runtime_helpers_11 import shared_emit_log_event
+from .semantic_runtime_helpers_11 import shared_move_card_safely
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -217,39 +218,15 @@ def _move_card_safely(
     reason: str = "",
 ) -> Any:
     """Move ``card`` using the canonical engine/owner API when available."""
-    move_fn = getattr(sink, "move_card", None)
-    if destination == "exile" and exiling_controller is not None:
-        zto = getattr(sink, "_zone_transition_owner", None)
-        if zto is not None and callable(getattr(zto, "move_card", None)):
-            return zto.move_card(
-                card.object_id,
-                destination,
-                controller=controller,
-                exiling_controller=exiling_controller,
-                reason=reason,
-            )
-    if callable(move_fn):
-        kwargs: dict[str, Any] = {"reason": reason}
-        if controller is not None:
-            kwargs["controller"] = controller
-        return move_fn(card.object_id, destination, **kwargs)
-
-    # Fallback for minimal stub sinks in unit tests.
-    old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
-    old_zone = getattr(card, "zone", None)
-    if old_ctrl in sink.state.players and old_zone in sink.state.players[old_ctrl].zones:
-        zlist = sink.state.players[old_ctrl].zones[old_zone]
-        if card.object_id in zlist:
-            zlist.remove(card.object_id)
-    new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
-    if destination == "battlefield":
-        card.controller = new_ctrl
-        target_player = new_ctrl
-    else:
-        target_player = getattr(card, "owner", new_ctrl)
-    card.zone = destination
-    sink.state.players[target_player].zones.setdefault(destination, []).append(card.object_id)
-    return card
+    return shared_move_card_safely(
+        sink,
+        card,
+        destination,
+        controller=controller,
+        exiling_controller=exiling_controller,
+        reason=reason,
+        non_battlefield_to_owner=True,
+    )
 
 
 def _deal_creature_damage(sink: Any, actor: str, source_ref: str, target: Any, amount: int) -> int:

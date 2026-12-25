@@ -458,6 +458,7 @@ def shared_extract_x_value(
     strict_int: bool = False,
     coerce_fn: Callable[[Any, int], int] | None = None,
     error_label: str | None = None,
+    clamp_negative: bool = False,
 ) -> int:
     """Extract a nonnegative integer X value from a stack item and/or effect."""
     ctx = getattr(item, "context", None)
@@ -499,8 +500,8 @@ def shared_extract_x_value(
         return raw
     if strict_int:
         for val in candidates:
-            if type(val) is int and val >= 0:
-                return val
+            if type(val) is int and (clamp_negative or val >= 0):
+                return max(0, val) if clamp_negative else val
     return 0
 
 
@@ -553,3 +554,508 @@ def shared_move_card_to_owner_zone(
         if hasattr(card, "phased_out"):
             card.phased_out = False
     return ref or oid
+
+
+def shared_parse_int(
+    value: Any,
+    *,
+    default: int | None = None,
+    allow_float: bool = False,
+    coerce_str: bool = False,
+    digit_check_only: bool = False,
+) -> int | None:
+    """Parse ``value`` as an ``int`` (rejecting ``bool``), returning ``default`` on failure."""
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    if allow_float and isinstance(value, float):
+        return int(value)
+    if coerce_str or isinstance(value, str):
+        text = (str(value) if coerce_str else value).strip()
+        if not text:
+            return default
+        if digit_check_only:
+            return int(text) if text.lstrip("-").isdigit() else default
+        try:
+            return int(text)
+        except ValueError:
+            return default
+    return default
+
+
+def shared_counter_toughness_delta(card: Any) -> int:
+    """Return net toughness delta from ``+1/+1`` and ``-1/-1`` counters on ``card``."""
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, Mapping):
+        return 0
+    plus = shared_parse_int(counters.get("+1/+1", 0), coerce_str=True) or 0
+    minus = shared_parse_int(counters.get("-1/-1", 0), coerce_str=True) or 0
+    return plus - minus
+
+
+def shared_is_tapped(card: Any) -> bool:
+    """Return True if ``card`` is tapped via attribute or ``annotations``."""
+    if card is None:
+        return False
+    if bool(getattr(card, "tapped", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and bool(ann.get("tapped", False))
+
+
+def shared_is_token_card(card: Any) -> bool:
+    """Return True if ``card`` is a token via attribute, definition, or ``annotations``."""
+    if bool(getattr(card, "is_token", False)):
+        return True
+    if getattr(card, "token_definition", None) is not None:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and bool(ann.get("is_token", False))
+
+
+def shared_card_ref_of(card: Any, fallback_idx: int = 0) -> str:
+    """Return the first truthy identifier on ``card``, else ``card-{fallback_idx}``."""
+    for attr in ("ref", "object_id", "id", "logical_object_id"):
+        val = getattr(card, attr, None)
+        if val:
+            return str(val)
+    return f"card-{fallback_idx}"
+
+
+def shared_card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
+    """Return ``host_or_query._effective_card_data(card)`` mapping or ``{}``."""
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def shared_ensure_card_annotations(card: Any) -> dict[str, Any]:
+    """Ensure ``card.annotations`` is a mutable dict and return it."""
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, dict):
+        ann = {}
+        setattr(card, "annotations", ann)
+    return ann
+
+
+def shared_ensure_counters(card: Any) -> dict[str, int]:
+    """Ensure ``card.counters`` is a mutable dict and return it."""
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        card.counters = counters
+    return counters
+
+
+def shared_player_is_in_game(state: Any, seat: str) -> bool:
+    """Return True if ``seat`` exists on ``state.players`` and is still in the game."""
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
+
+
+def shared_legal_opponent_seats(
+    active_seat_order: Sequence[str],
+    controller: str,
+) -> tuple[str, ...]:
+    """Return active seats other than ``controller`` in turn order."""
+    return tuple(seat for seat in active_seat_order if seat and seat != controller)
+
+
+def shared_is_historic_type_line(
+    type_line: str | None,
+    *,
+    type_parts_fn: Callable[[str], Any] | None = None,
+    casefold: bool = True,
+    require_strip: bool = False,
+) -> bool:
+    """Return True iff ``type_line`` is historic (CR 700.6: artifact, legendary, or Saga)."""
+    if require_strip:
+        if not isinstance(type_line, str) or not type_line.strip():
+            return False
+    elif not type_line:
+        return False
+    if type_parts_fn is None:
+        from ..characteristic_evaluation import type_parts
+
+        type_parts_fn = type_parts
+    card_types, subtypes, supertypes = type_parts_fn(str(type_line))
+    if casefold:
+        return (
+            "artifact" in {v.casefold() for v in card_types}
+            or "legendary" in {v.casefold() for v in supertypes}
+            or "saga" in {v.casefold() for v in subtypes}
+        )
+    return "artifact" in card_types or "legendary" in supertypes or "saga" in subtypes
+
+
+def shared_find_resolving_item(
+    sink: Any,
+    stack_ref: str,
+    actor: str,
+    *,
+    error_cls: type[Exception],
+    error_message: str | None = None,
+    top_only: bool = False,
+    require_currently_resolving: bool = True,
+    allowed_kinds: frozenset[str] | None = None,
+    per_field_errors: bool = False,
+) -> Any:
+    """Find and validate a resolving stack item on ``sink.state.stack``."""
+    stack = sink.state.stack
+    if top_only:
+        item = stack[-1] if stack else None
+        if (
+            item is None
+            or item.ref != stack_ref
+            or item.controller != actor
+            or (allowed_kinds is not None and item.kind not in allowed_kinds)
+            or (
+                require_currently_resolving
+                and item.context.get("currently_resolving") is not True
+            )
+        ):
+            raise error_cls(error_message or f"Expected resolving stack item {stack_ref!r}")
+        return item
+    for item in reversed(stack):
+        if item.ref == stack_ref:
+            if per_field_errors:
+                if item.controller != actor:
+                    raise error_cls("Stack item controller does not match actor")
+                if allowed_kinds is not None and item.kind not in allowed_kinds:
+                    raise error_cls(f"Unexpected stack item kind {item.kind!r}")
+                return item
+            if item.controller != actor or (
+                require_currently_resolving
+                and item.context.get("currently_resolving") is not True
+            ):
+                raise error_cls(error_message or f"Expected resolving stack item {stack_ref!r}")
+            return item
+    raise error_cls(
+        error_message
+        or (
+            f"Resolving stack item {stack_ref!r} not found"
+            if per_field_errors
+            else f"Expected resolving stack item {stack_ref!r}"
+        )
+    )
+
+
+def shared_deduct_generic_mana_pool(
+    pool: dict[str, Any],
+    amount: int,
+    *,
+    payment_order: Sequence[str] = ("C",),
+    strict_type_int: bool = False,
+    coerce_int: bool = False,
+    allow_shortfall: bool = False,
+    rollback_on_shortfall: bool = False,
+    error_cls: type[Exception] | None = None,
+    insufficient_message: str | None = None,
+    settle_message: str | None = None,
+) -> dict[str, int]:
+    """Deterministically deduct ``amount`` generic mana from ``pool``."""
+    if amount <= 0:
+        return {}
+    if not allow_shortfall and not rollback_on_shortfall:
+        if strict_type_int:
+            available = sum(v for v in pool.values() if type(v) is int and v > 0)
+        else:
+            available = sum(
+                v for v in pool.values() if isinstance(v, int) and not isinstance(v, bool) and v > 0
+            )
+        if available < amount:
+            raise (error_cls or ValueError)(
+                insufficient_message or f"Insufficient mana to pay {{{amount}}} (have {available})"
+            )
+    ordered_keys = [k for k in payment_order if (not rollback_on_shortfall or k in pool)] + sorted(
+        k for k in pool if k not in payment_order
+    )
+    remaining = amount
+    spent: dict[str, int] = {}
+    for key in ordered_keys:
+        if remaining <= 0:
+            break
+        raw = pool.get(key, 0)
+        if coerce_int:
+            try:
+                have = int(raw)
+            except (TypeError, ValueError):
+                have = 0
+        elif strict_type_int:
+            have = raw if type(raw) is int else 0
+        elif isinstance(raw, int) and not isinstance(raw, bool):
+            have = raw
+        else:
+            have = 0
+        if have <= 0:
+            continue
+        take = min(have, remaining)
+        pool[key] = have - take
+        spent[key] = spent.get(key, 0) + take
+        remaining -= take
+    if remaining > 0:
+        if rollback_on_shortfall:
+            for sym, taken in spent.items():
+                pool[sym] = int(pool.get(sym, 0)) + taken
+            raise (error_cls or ValueError)(
+                insufficient_message or f"Insufficient mana to pay {{{amount}}}"
+            )
+        if not allow_shortfall:
+            raise (error_cls or ValueError)(
+                settle_message or f"Failed to settle generic mana cost {{{amount}}}"
+            )
+    return spent
+
+
+def _first_target_ref_from_mapping(
+    mapping: Mapping[str, Any],
+    keys: Sequence[str],
+    *,
+    inspect_target_mapping: bool = True,
+) -> str:
+    for key in keys:
+        raw = mapping.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    targets = mapping.get("targets")
+    if isinstance(targets, (list, tuple)) and targets:
+        first = targets[0]
+        if isinstance(first, str) and first.strip():
+            return first.strip()
+        if inspect_target_mapping and isinstance(first, Mapping):
+            for key in ("ref", "target_ref", "object_id"):
+                val = first.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    return ""
+
+
+def shared_resolve_target_ref(
+    effect: Mapping[str, Any],
+    item: Any,
+    *,
+    keys: Sequence[str],
+    inspect_ctx_target_mapping: bool = True,
+) -> str:
+    """Resolve the first non-empty target reference from ``effect`` or ``item.context``."""
+    found = _first_target_ref_from_mapping(effect, keys, inspect_target_mapping=True)
+    if found:
+        return found
+    context = getattr(item, "context", None)
+    if isinstance(context, Mapping):
+        return _first_target_ref_from_mapping(
+            context,
+            keys,
+            inspect_target_mapping=inspect_ctx_target_mapping,
+        )
+    return ""
+
+
+def shared_extract_target_ref_from_item(
+    item: Any,
+    *,
+    mapping_keys: Sequence[str] = ("ref", "id", "object_id"),
+    missing_message: str,
+    empty_message: str,
+) -> str:
+    """Extract and validate the first target reference from ``item.targets``."""
+    targets = tuple(getattr(item, "targets", ()) or ())
+    if not targets:
+        raise ValueError(missing_message)
+    raw = targets[0]
+    if isinstance(raw, Mapping):
+        val = ""
+        for key in mapping_keys:
+            cand = raw.get(key)
+            if cand:
+                val = str(cand).strip()
+                break
+    else:
+        val = str(raw).strip()
+    if not val:
+        raise ValueError(empty_message)
+    return val
+
+
+def shared_apply_eot_pt_mod(
+    card: Any,
+    *,
+    power_delta: int,
+    toughness_delta: int,
+    source_ref: str,
+    turn_sequence: int,
+    mods_key: str = "temporary_modifiers",
+    source_tag: str | None = None,
+    update_pt_totals: bool = False,
+) -> dict[str, Any]:
+    """Append an until-end-of-turn P/T modifier entry to ``card.annotations``."""
+    anns = getattr(card, "annotations", None)
+    if not isinstance(anns, dict):
+        anns = dict(anns) if isinstance(anns, Mapping) else {}
+        setattr(card, "annotations", anns)
+    if update_pt_totals:
+        anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + power_delta
+        anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + toughness_delta
+    mods = anns.get(mods_key)
+    if not isinstance(mods, list):
+        mods = []
+        anns[mods_key] = mods
+    entry: dict[str, Any] = {
+        "power_delta": int(power_delta),
+        "toughness_delta": int(toughness_delta),
+        "duration": "until_end_of_turn",
+        "source_ref": source_ref,
+        "turn_sequence": int(turn_sequence),
+    }
+    if source_tag is not None:
+        entry["source_tag"] = source_tag
+    mods.append(entry)
+    return entry
+
+
+def shared_move_card_safely(
+    sink: Any,
+    card: Any,
+    destination: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str = "",
+    token_check_fn: Callable[[Any], bool] | None = None,
+    non_battlefield_to_owner: bool = False,
+) -> Any:
+    """Move ``card`` via ZTO/``sink.move_card`` with minimal stub-state fallback."""
+    if destination == "exile" and exiling_controller is not None:
+        zto = getattr(sink, "_zone_transition_owner", None)
+        if zto is not None and callable(getattr(zto, "move_card", None)):
+            return zto.move_card(
+                card.object_id,
+                destination,
+                controller=controller,
+                exiling_controller=exiling_controller,
+                reason=reason,
+            )
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        kwargs: dict[str, Any] = {"reason": reason}
+        if controller is not None:
+            kwargs["controller"] = controller
+        return move_fn(card.object_id, destination, **kwargs)
+    state = getattr(sink, "state", None)
+    if state is not None:
+        old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+        old_zone = getattr(card, "zone", None)
+        if old_ctrl in state.players and old_zone in state.players[old_ctrl].zones:
+            zlist = state.players[old_ctrl].zones[old_zone]
+            if card.object_id in zlist:
+                zlist.remove(card.object_id)
+        new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
+        if non_battlefield_to_owner:
+            target_player = new_ctrl if destination == "battlefield" else getattr(card, "owner", new_ctrl)
+            if destination == "battlefield":
+                card.controller = new_ctrl
+            card.zone = destination
+            state.players[target_player].zones.setdefault(destination, []).append(card.object_id)
+        else:
+            if new_ctrl in state.players and destination in state.players[new_ctrl].zones:
+                if not (destination == "hand" and token_check_fn is not None and token_check_fn(card)):
+                    state.players[new_ctrl].zones[destination].append(card.object_id)
+            card.zone = destination
+            if destination == "battlefield":
+                card.controller = new_ctrl
+    return card
+
+
+def shared_draw_cards_for_player(
+    sink: Any,
+    state: Any,
+    seat: str,
+    count: int,
+    *,
+    reason: str | None = None,
+    return_refs: bool = False,
+    set_controller: bool = False,
+    dedup_hand: bool = False,
+) -> int | list[str]:
+    """Draw ``count`` cards for ``seat`` via ``sink.draw_cards`` or library fallback."""
+    if count <= 0:
+        return [] if return_refs else 0
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        if reason is not None:
+            try:
+                result = draw_fn(seat, count, reason=reason)
+            except TypeError:
+                result = draw_fn(seat, count)
+            if isinstance(result, int):
+                return result
+            if isinstance(result, (list, tuple)):
+                return len(result)
+            return count
+        draw_fn(seat, count)
+        return [] if return_refs else count
+    player = state.players.get(seat)
+    if player is None:
+        return [] if return_refs else 0
+    lib = player.zones.setdefault("library", [])
+    hand = player.zones.setdefault("hand", [])
+    drawn_refs: list[str] = []
+    drawn_count = 0
+    for _ in range(count):
+        if not lib:
+            break
+        oid = lib.pop(0)
+        card = state.cards.get(oid)
+        if card is not None:
+            card.zone = "hand"
+            if set_controller:
+                card.controller = seat
+        if not dedup_hand or oid not in hand:
+            hand.append(oid)
+        if return_refs:
+            drawn_refs.append(str(getattr(card, "ref", oid) if card is not None else oid))
+        drawn_count += 1
+    return drawn_refs if return_refs else drawn_count
+
+
+def shared_card_mana_value_lookup(
+    host_or_query: Any,
+    card: Any,
+    *,
+    record_for_fn: Callable[[Any, Any], Any],
+    check_card_attrs: bool = False,
+    keys: Sequence[str] = ("mana_value",),
+    return_float: bool = False,
+    missing: int | float | None = 0,
+) -> int | float | None:
+    """Resolve mana value from card attrs (optional), annotations, and card record."""
+    if card is None:
+        return missing
+    if check_card_attrs:
+        for attr in keys:
+            val = getattr(card, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val) if return_float else int(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in keys:
+            val = ann.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val) if return_float else int(val)
+    rec = record_for_fn(host_or_query, card)
+    if rec is not None:
+        for attr in keys:
+            val = getattr(rec, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val) if return_float else int(val)
+    return missing

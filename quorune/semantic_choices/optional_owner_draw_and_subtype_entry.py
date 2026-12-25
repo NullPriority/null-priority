@@ -9,6 +9,7 @@ from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 OWNER_DRAW = "optional_creature_owner_draw_shuffle"
 SHUFFLE = "shuffle_draw_recipient_creature"
@@ -17,11 +18,7 @@ _MODULES = ("tests.test_optional_owner_draw_and_subtype_entry",)
 
 
 def _automatic(effect, reason, *steps):
-    return automatic_preparation(
-        continuation_effect=FrozenMap(effect),
-        reason=reason,
-        prepend_effects=steps,
-    )
+    return shared_automatic_preparation(effect, reason, prepend_effects=steps)
 
 
 @dataclass(frozen=True, slots=True)

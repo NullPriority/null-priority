@@ -58,6 +58,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
 from tests.engine_card_fixture_support import place_state_card
+from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -115,42 +116,17 @@ class _FakeQueryRow:
         )
 
 
-class _FakeQuery:
+class _FakeQuery(EngineQueryStub):
     def __init__(
         self,
         engine: CommanderEngine,
         type_lines: dict[str, str] | None = None,
     ) -> None:
-        self._engine = engine
         self._type_lines = type_lines or {}
+        super().__init__(engine, row_factory=self._make_row)
 
-    @property
-    def active_seats(self) -> tuple[str, ...]:
-        return tuple(
-            s for s in self._engine.state.turn_order if self._engine.state.players[s].in_game
-        )
-
-    @property
-    def apnap_order(self) -> tuple[str, ...]:
-        return tuple(self._engine.state.turn_order)
-
-    def objects(
-        self,
-        *,
-        zones: tuple[str, ...] = (),
-        controller: str | None = None,
-        owner: str | None = None,
-    ) -> list[_FakeQueryRow]:
-        out: list[_FakeQueryRow] = []
-        for card in self._engine.state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if controller is not None and card.controller != controller:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            out.append(_FakeQueryRow(card, self._type_lines.get(card.ref, "")))
-        return out
+    def _make_row(self, card: CardInstance) -> _FakeQueryRow:
+        return _FakeQueryRow(card, self._type_lines.get(card.ref, ""))
 
 
 class _FakeContext:

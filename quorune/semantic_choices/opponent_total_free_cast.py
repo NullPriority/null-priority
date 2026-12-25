@@ -12,14 +12,16 @@ from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .mana_value_exile import _append_actual_exile
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
 from .model import automatic_preparation
+from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 
 def _auto(effect, follow=None, intents=()):
-    return automatic_preparation(
-        continuation_effect=FrozenMap(effect),
+    return shared_automatic_preparation(
+        effect,
+        'Continue opponent total-mana exile.',
         intents=tuple(intents),
-        reason='Continue opponent total-mana exile.',
-        prepend_effects=(FrozenMap(follow),) if follow is not None else (),
+        prepend_effects=(follow,) if follow is not None else (),
+        freeze_prepend=True,
     )
 
 

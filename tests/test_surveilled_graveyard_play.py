@@ -32,6 +32,7 @@ from quorune.semantic_runtime.surveilled_graveyard_play import (
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
 from capability_registry_support import registry_appending_fragment
+from stub_state_support import StubPlayer, StubTurnState
 
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "eye_of_duskmantle.json"
 
@@ -53,19 +54,14 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    life: int = 20
-    in_game: bool = True
+class _StubPlayer(StubPlayer):
     land_plays_remaining: int = 1
-    zones: dict[str, list[str]] = field(default_factory=lambda: {"battlefield": [], "graveyard": [], "library": []})
-    stats: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
-class _StubState:
-    turn_sequence: int = 1
-    players: dict[str, _StubPlayer] = field(default_factory=dict)
-    cards: dict[str, _StubCard] = field(default_factory=dict)
+class _StubState(StubTurnState):
+    players: dict[str, Any] = field(default_factory=dict)
+    cards: dict[str, Any] = field(default_factory=dict)
 
 
 class _StubHost:

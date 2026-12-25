@@ -25,6 +25,8 @@ Covers 2 ``activation.loyalty`` planeswalkers:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 from tests import p2_session_fixture as p2_session
 
 import copy
@@ -191,7 +193,8 @@ def _push_resolving_stack_item(
     targets: list[str],
     stack_id: str,
 ) -> StackItem:
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=stack_id,
         ref=f"S-{stack_id}",
         kind="activated_ability",
@@ -200,13 +203,8 @@ def _push_resolving_stack_item(
         source_object_id=source_card.object_id,
         label=label,
         targets=list(targets),
-        context={
-            "currently_resolving": True,
-            "source_logical_object_id": source_card.logical_object_id,
-        },
+        context={"source_logical_object_id": source_card.logical_object_id},
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _make_handler_context(

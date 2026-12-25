@@ -21,6 +21,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_11 import shared_player_is_in_game
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -107,11 +108,7 @@ from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_own
 
 
 def _player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    return bool(getattr(pstate, "in_game", True))
+    return shared_player_is_in_game(state, seat)
 
 
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a as _lookup_card_record

@@ -27,6 +27,7 @@ from quorune.rules.attacking_card_entry import (
 from quorune.rules.influence import influence_at_turn_start
 from quorune.rules.team_combat import TeamCombat
 from tests.engine_card_fixture_support import make_combat_card_ns
+from tests.fake_query_host_support import build_combat_host
 
 
 def _card(
@@ -69,61 +70,18 @@ def _host(
     influence_snapshot=None,
 ):
     live = seats if active_seats is None else active_seats
-    types_by_id = types_by_id or {}
-    events: list[tuple[str, dict]] = []
-
-    def _type_parts(card_or_line):
-        if isinstance(card_or_line, str):
-            line = card_or_line.lower()
-            parts = {
-                t for t in ("creature", "planeswalker", "battle", "artifact", "enchantment", "land")
-                if t in line
-            }
-            return parts, set(), set()
-        return set(types_by_id.get(card_or_line.object_id, ("creature",))), set(), set()
-
-    def _effective_card_data(card):
-        card_types = types_by_id.get(card.object_id, ("creature",))
-        return {"type_line": " ".join(t.title() for t in card_types), "ability_fragments": ()}
-
-    state = SimpleNamespace(
-        phase="combat",
+    host = build_combat_host(
+        cards,
+        combat,
         step=step,
         active_player=active_player,
-        turn_sequence=1,
-        priority_epoch=1,
-        turn_order=list(seats),
-        players={
-            seat: SimpleNamespace(
-                in_game=(seat in live),
-                team=None,
-                zones={"battlefield": [oid for oid, c in cards.items() if c.zone == "battlefield" and c.controller == seat], "command": []},
-            )
-            for seat in seats
-        },
-        cards=cards,
-        combat=combat,
-        teams=None,
-        config=config or SimpleNamespace(format_name="commander", giant_teams=None, multiplayer=None),
-        influence_snapshot=influence_snapshot,
-    )
-
-    host = SimpleNamespace(
-        state=state,
-        active_seats=live,
         seats=seats,
-        _type_parts=_type_parts,
-        _effective_type_parts=_type_parts,
-        _effective_card_data=_effective_card_data,
-        _semantic_event_sources=lambda zones=None: (),
-        _dispatch_semantic_event=lambda name, ctx, **kw: (events.append((name, ctx)) or []),
-        _next_ref=lambda prefix: f"{prefix}:1",
-        _stable_runtime_id=lambda kind, ref: f"{kind}:{ref}",
-        _recorded_events=events,
-        transaction=lambda: nullcontext(),
-        _combat_damage_target_exists=lambda target, attacker_id=None: (
-            target in live or any(c.ref == target and c.zone == "battlefield" for c in cards.values())
-        ),
+        active_seats=live,
+        types_by_id=types_by_id,
+        state_extra={
+            "config": config or SimpleNamespace(format_name="commander", giant_teams=None, multiplayer=None),
+            "influence_snapshot": influence_snapshot,
+        },
     )
     host._attack_permanent = lambda value: CommanderEngine._attack_permanent(host, value)
     host._attack_target_details = lambda attacker, value: CommanderEngine._attack_target_details(host, attacker, value)

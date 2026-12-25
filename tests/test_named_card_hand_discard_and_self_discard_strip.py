@@ -28,30 +28,13 @@ from quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip imp
     exile_flashback_spell_on_leave_stack,
     execute_named_card_hand_discard_and_self_discard_strip_intent,
 )
-from stub_state_support import StubStackItem as _StubStackItem
+from stub_state_support import StubCardDB, StubCardRecord, StubStackItem as _StubStackItem
 
 
-@dataclass
-class _StubCardRecord:
-    name: str
-    type_line: str
-    oracle_id: str = ""
-    power: str | None = None
-    toughness: str | None = None
-    keywords: tuple[str, ...] = ()
-    colors: tuple[str, ...] = ()
+_StubCardRecord = StubCardRecord
 
 
-class _StubCardDB:
-    def __init__(self, records: dict[str, _StubCardRecord]) -> None:
-        self._by_name = {k.casefold(): v for k, v in records.items()}
-        self._by_oid = {v.oracle_id: v for v in records.values() if v.oracle_id}
-
-    def lookup(self, name: str) -> _StubCardRecord | None:
-        return self._by_name.get(name.strip().casefold())
-
-    def by_oracle_id(self, oracle_id: str) -> _StubCardRecord | None:
-        return self._by_oid.get(oracle_id)
+_StubCardDB = StubCardDB
 
 
 @dataclass

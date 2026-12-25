@@ -38,6 +38,7 @@ from quorune.semantic_runtime.combat_triggers_02_runtime import (
     is_other_mutant_entered_for_x23,
 )
 from tests.engine_card_fixture_support import make_gamestate, place_state_card
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_35.json"
@@ -100,11 +101,12 @@ def _add_card(
     return card
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.card_db = None
-        self._event_seq = 0
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _phase = "main"
+    _step = "main"
 
     def _effective_card_data(self, card: Any) -> dict[str, Any]:
         meta = _TEST_CARD_META.get(str(getattr(card, "object_id", "")))
@@ -118,23 +120,6 @@ class _FakeSink:
             "keywords": [],
             "colors": [],
         }
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase="main",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 class TestP2Sb215(unittest.TestCase):

@@ -67,6 +67,7 @@ from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
 from tests.engine_card_fixture_support import place_state_card
+from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -122,30 +123,22 @@ def _add_card(
     )
 
 
-class _FakeQuery:
+class _FakeQuery(EngineQueryStub):
     def __init__(self, engine: CommanderEngine) -> None:
-        self._engine = engine
+        super().__init__(engine, row_factory=self._make_row, default_zones=("battlefield",))
 
-    def objects(self, *, zones: tuple[str, ...] = ("battlefield",), controller: str | None = None):
-        rows = []
-        for card in self._engine.state.cards.values():
-            if card.zone not in zones:
-                continue
-            if controller is not None and card.controller != controller:
-                continue
-            ann = getattr(card, "annotations", {}) or {}
-            rows.append(
-                SimpleNamespace(
-                    object_id=card.object_id,
-                    ref=card.ref,
-                    controller=card.controller,
-                    owner=card.owner,
-                    zone=card.zone,
-                    type_line=ann.get("type_line", ""),
-                    annotations=ann,
-                )
-            )
-        return rows
+    @staticmethod
+    def _make_row(card: CardInstance) -> SimpleNamespace:
+        ann = getattr(card, "annotations", {}) or {}
+        return SimpleNamespace(
+            object_id=card.object_id,
+            ref=card.ref,
+            controller=card.controller,
+            owner=card.owner,
+            zone=card.zone,
+            type_line=ann.get("type_line", ""),
+            annotations=ann,
+        )
 
 
 class P2Sb111WireAndRegistryTests(unittest.TestCase):

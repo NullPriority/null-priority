@@ -39,68 +39,28 @@ from quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump 
     top_library_card_ref,
     validate_counter_removals,
 )
-from stub_state_support import StubTurnState
+from stub_state_support import StubCard, StubCardDB, StubCardRecord, StubPlayer, StubStackItem, StubTurnState
 
 
 @dataclass
-class _StubCardRecord:
-    name: str
-    type_line: str = "Creature"
-    oracle_id: str = ""
-    power: str = "1"
-    toughness: str = "1"
+class _StubCardRecord(StubCardRecord):
+    power: str | None = "1"
+    toughness: str | None = "1"
 
 
-class _StubCardDB:
-    def __init__(self, records: dict[str, _StubCardRecord] | None = None) -> None:
-        self._by_name = dict(records or {})
-
-    def lookup(self, name: str) -> _StubCardRecord | None:
-        return self._by_name.get(name)
-
-    def by_oracle_id(self, oracle_id: str) -> _StubCardRecord | None:
-        for rec in self._by_name.values():
-            if rec.oracle_id == oracle_id:
-                return rec
-        return None
+_StubCardDB = StubCardDB
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    printed_name: str
-    controller: str
-    owner: str
-    zone: str = "battlefield"
-    object_id: str = ""
-    oracle_id: str = ""
+class _StubCard(StubCard):
     type_line: str = "Creature"
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
-    tapped: bool = False
-    phased_out: bool = False
-    marked_damage: int = 0
-    entered_battlefield_turn_sequence: int = 1
 
     def __post_init__(self) -> None:
         if not self.object_id:
             self.object_id = self.ref
 
 
-@dataclass
-class _StubPlayerState:
-    life: int = 20
-    in_game: bool = True
-    eliminated: bool = False
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
+_StubPlayerState = StubPlayer
 
 
 @dataclass
@@ -109,17 +69,9 @@ class _StubState(StubTurnState):
 
 
 @dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
+class _StubStackItem(StubStackItem):
     label: str = ""
     kind: str = "ability"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
 
 
 class _StubHost:

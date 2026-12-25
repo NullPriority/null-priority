@@ -38,31 +38,17 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 WIZARD_MENTOR_OID = "a1fb1b77-a49f-4447-bbe0-156407f192e2"
 DREAD_SLAVER_OID = "8110f092-41b0-4e53-a7d7-f7e3cbc4a52a"
 GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player="p1",
-            phase="main1",
-            step="main1",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+class _FakeSink(ConfigurableEventSink):
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(card_db: CardDatabase, turn_sequence: int = 1) -> tuple[GameState, _FakeSink]:

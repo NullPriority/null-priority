@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_09 import (
     shared_is_creature_predicate,
 )
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
+from .semantic_runtime_helpers_11 import shared_is_token_card
 
 
 # === p2_b3_59_runtime ===
@@ -70,14 +71,7 @@ P2_B3_59_OPS: frozenset[str] = frozenset(
 
 
 def _is_token_card(card: Any) -> bool:
-    if bool(getattr(card, "is_token", False)):
-        return True
-    if getattr(card, "token_definition", None) is not None:
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("is_token", False)):
-        return True
-    return False
+    return shared_is_token_card(card)
 
 
 def _engine_seed(sink: Any) -> Any:

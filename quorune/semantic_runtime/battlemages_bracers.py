@@ -49,6 +49,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_10 import shared_active_seats
+from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -264,37 +265,20 @@ def spend_generic_mana(
     pstate: Any,
     amount: int = BATTLEMAGES_BRACERS_GENERIC_COST,
 ) -> dict[str, int]:
-    """Deterministically spend ``amount`` generic mana from ``pstate.mana_pool``.
-
-    Spends colorless mana first, then W, U, B, R, G (plus any other positive
-    key in sorted order). Raises ``SemanticNodeError`` if insufficient mana.
-    """
+    """Deterministically spend ``amount`` generic mana from ``pstate.mana_pool``."""
     if type(amount) is not int or amount < 0:
         raise SemanticNodeError(f"{BATTLEMAGES_BRACERS_NAME}: generic mana cost must be a nonnegative int")
     pool = _mana_pool(pstate)
-    available = sum(
-        v for v in pool.values() if type(v) is int and v > 0
+    available = sum(v for v in pool.values() if type(v) is int and v > 0)
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_SPEND_ORDER,
+        strict_type_int=True,
+        error_cls=SemanticNodeError,
+        insufficient_message=f"{BATTLEMAGES_BRACERS_NAME}: insufficient mana to pay {{{amount}}} (have {available})",
+        settle_message=f"{BATTLEMAGES_BRACERS_NAME}: failed to settle generic mana cost {{{amount}}}",
     )
-    if available < amount:
-        raise SemanticNodeError(
-            f"{BATTLEMAGES_BRACERS_NAME}: insufficient mana to pay {{{amount}}} (have {available})"
-        )
-    remaining = amount
-    spent: dict[str, int] = {}
-    ordered_keys = list(_MANA_SPEND_ORDER) + sorted(k for k in pool if k not in _MANA_SPEND_ORDER)
-    for key in ordered_keys:
-        if remaining <= 0:
-            break
-        have = pool.get(key, 0)
-        if type(have) is not int or have <= 0:
-            continue
-        take = min(have, remaining)
-        pool[key] = have - take
-        spent[key] = take
-        remaining -= take
-    if remaining != 0:
-        raise SemanticNodeError(f"{BATTLEMAGES_BRACERS_NAME}: failed to settle generic mana cost {{{amount}}}")
-    return spent
 
 
 def can_trigger_battlemages_bracers(

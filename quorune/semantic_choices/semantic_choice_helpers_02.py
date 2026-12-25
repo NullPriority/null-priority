@@ -880,3 +880,124 @@ def shared_normalize_ref_list(
             seen.add(item)
             result.append(item)
     return tuple(result)
+
+
+def shared_row_mana_value_with_cmc(
+    row: Any,
+    *,
+    require_int_float: bool = False,
+    require_nonnegative: bool = False,
+    coerce_fallback: bool = False,
+    default: int | None = None,
+) -> int | None:
+    if coerce_fallback:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(row, attr, None)
+            if val is not None:
+                try:
+                    return int(val)
+                except (TypeError, ValueError):
+                    pass
+        return default
+    raw = getattr(row, "mana_value", None)
+    if raw is None:
+        raw = getattr(row, "cmc", None)
+    if isinstance(raw, bool):
+        return default
+    if isinstance(raw, int):
+        return raw if (not require_nonnegative or raw >= 0) else default
+    if isinstance(raw, float) and (not require_int_float or raw.is_integer()):
+        val = int(raw)
+        return val if (not require_nonnegative or val >= 0) else default
+    return default
+
+
+def shared_resolve_mana_spent(
+    effect: TypingMapping[str, Any],
+    context: Any,
+    card_by_ref: Callable[[Any, str], Any],
+    *,
+    source_ref: str | None = None,
+    effect_keys: tuple[str, ...] = ("mana_spent_to_cast", "mana_spent", "total_mana_spent"),
+    annotation_keys: tuple[str, ...] = ("mana_spent_to_cast", "mana_spent", "total_mana_spent"),
+    x_base: int | None = None,
+) -> int:
+    for key in effect_keys:
+        raw = effect.get(key)
+        if raw is not None:
+            return max(0, int(raw))
+    if x_base is not None and "x_value" in effect and effect["x_value"] is not None:
+        return max(0, x_base + int(effect["x_value"]))
+    ref = str(effect.get("_source_ref") or "") if source_ref is None else source_ref
+    card = card_by_ref(context, ref)
+    if card is not None:
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, TypingMapping):
+            for key in annotation_keys:
+                if key in anns and anns[key] is not None:
+                    return max(0, int(anns[key]))
+    return 0
+
+
+def shared_automatic_preparation(
+    effect: TypingMapping[str, Any],
+    reason: str,
+    *,
+    intents: Sequence[Any] = (),
+    prepend_effects: Sequence[Any] = (),
+    freeze_prepend: bool = False,
+) -> Any:
+    from ..replacement.immutable import FrozenMap
+    from .model import automatic_preparation
+
+    prepended = tuple(FrozenMap(step) for step in prepend_effects) if freeze_prepend else prepend_effects
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason=reason,
+        prepend_effects=prepended,
+    )
+
+
+def shared_controlled_creature_rows(
+    query: Any,
+    controller: str,
+    *,
+    case_insensitive: bool = False,
+    exclude_phased_out: bool = False,
+    sort: bool = True,
+) -> tuple[Any, ...]:
+    rows = [
+        row
+        for row in query.objects(zones=("battlefield",), controller=controller)
+        if (not exclude_phased_out or not row.phased_out)
+        and (
+            "creature" in {str(t).casefold() for t in row.types}
+            if case_insensitive
+            else "creature" in row.types
+        )
+    ]
+    if sort:
+        rows.sort(key=lambda row: row.ref)
+    return tuple(rows)
+
+
+def shared_eligible_creature_logical_mv_map(
+    query: Any,
+    player: str,
+    *,
+    exclude_object_id: str | None = None,
+) -> Any:
+    from ..replacement.immutable import FrozenMap
+
+    rows = {}
+    for row in query.objects(zones=("battlefield",)):
+        if (
+            row.phased_out
+            or row.controller != player
+            or "creature" not in row.types
+            or (exclude_object_id is not None and row.object_id == exclude_object_id)
+        ):
+            continue
+        rows[row.ref] = (row.logical_object_id, row.mana_value if type(row.mana_value) is int else 0)
+    return FrozenMap(rows)

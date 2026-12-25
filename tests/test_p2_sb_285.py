@@ -40,6 +40,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 FOREST_OID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 SWAMP_OID = "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
@@ -48,28 +49,13 @@ GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 LLANOWAR_ELVES_OID = "68954295-54e3-4303-a6bc-fc4547a4e3a3"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = len(state.events) + 1
-        self.shuffle_calls: list[str] = []
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_from_events = True
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
+    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
+        super().__init__(state, card_db)
+        self.shuffle_calls: list[str] = []
 
 
 def _make_state(turn_sequence: int = 3, active_player: str = "p1", seed: int = 285) -> GameState:

@@ -20,6 +20,8 @@ Covers 2 cards:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 import copy
 import json
 from pathlib import Path
@@ -133,10 +135,8 @@ def _push_resolving_item(
     label: str,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"currently_resolving": True, "source_ref": source_object_id}
-    if extra_context:
-        ctx.update(extra_context)
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=stack_id,
         ref=stack_id,
         kind=kind,
@@ -144,10 +144,9 @@ def _push_resolving_item(
         label=label,
         card_object_id=None,
         source_object_id=source_object_id,
-        context=ctx,
+        context={"source_ref": source_object_id},
+        extra_context=extra_context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _make_query(engine):

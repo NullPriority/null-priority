@@ -38,6 +38,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import FakeLogsSink
+from tests.engine_card_fixture_support import place_state_card
 
 EXPERIMENTAL_OVERLOAD_OID = "7851e4c8-020c-4a3d-88ed-0c97609cdfed"
 POLLYWOG_SYMBIOTE_OID = "0a766368-c982-4cba-9638-c7a56978c240"
@@ -82,21 +83,19 @@ def _add_card(
     controller: str | None = None,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    return place_state_card(
+        state,
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations else {},
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller if controller is not None else owner,
+        annotations=annotations,
+        zone_storage="zones_strict",
+        zone_owner_mode="owner" if zone in ("library", "graveyard", "exile") else "controller",
     )
-    state.cards[object_id] = card
-    state.players[owner if zone in ("library", "graveyard", "exile") else ctrl].zones[zone].append(object_id)
-    return card
 
 
 def _make_stack_item(

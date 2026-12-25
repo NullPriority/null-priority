@@ -38,7 +38,7 @@ from quorune.semantic_runtime.nonartifact_destroy_mill_and_combat_bounce import 
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-from stub_state_support import StubFiveZonePlayer as _FakePlayer
+from stub_state_support import StubCard, StubFiveZonePlayer as _FakePlayer
 WIRE_SPEC_PATH = (
     REPO_ROOT
     / "quorune"
@@ -49,22 +49,10 @@ WIRE_SPEC_PATH = (
 
 
 @dataclass
-class _FakeCard:
-    ref: str
-    object_id: str
-    name: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
+class _FakeCard(StubCard):
     type_line: str = "Creature — Beast"
     power: int = 0
     toughness: int = 0
-    tapped: bool = False
-    marked_damage: int = 0
-    phased_out: bool = False
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
-    keywords: tuple[str, ...] = ()
 
 
 class _FakeState:

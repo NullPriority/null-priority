@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _d
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_11 import shared_parse_int
 
 
 # === p2_b5_42_runtime ===
@@ -764,17 +765,7 @@ def _is_attacking_or_blocking(host_or_query: Any, card: Any) -> bool:
 
 
 def _parse_int(val: Any) -> int | None:
-    if isinstance(val, bool) or val is None:
-        return None
-    if isinstance(val, int):
-        return val
-    if isinstance(val, float):
-        return int(val)
-    if isinstance(val, str):
-        stripped = val.strip()
-        if stripped.lstrip("-").isdigit():
-            return int(stripped)
-    return None
+    return shared_parse_int(val, allow_float=True, digit_check_only=True)
 
 
 def _creature_toughness(host_or_query: Any, card: Any) -> int:

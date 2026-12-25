@@ -22,6 +22,7 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_11 import shared_emit_log_event
+from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -157,26 +158,13 @@ def spend_generic_mana(state: Any, seat: str, amount: int) -> dict[str, int]:
     available = sum(
         int(v) for v in pool.values() if isinstance(v, int) and not isinstance(v, bool) and v > 0
     )
-    if available < amount:
-        raise SemanticNodeError(
-            f"Seat {seat!r} cannot pay {{{amount}}}: only {available} mana available"
-        )
-    remaining = amount
-    spent: dict[str, int] = {}
-    ordered_keys = list(_MANA_SPEND_ORDER) + sorted(
-        k for k in pool.keys() if k not in _MANA_SPEND_ORDER
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_SPEND_ORDER,
+        error_cls=SemanticNodeError,
+        insufficient_message=f"Seat {seat!r} cannot pay {{{amount}}}: only {available} mana available",
     )
-    for key in ordered_keys:
-        if remaining <= 0:
-            break
-        have = pool.get(key, 0)
-        if not (isinstance(have, int) and not isinstance(have, bool) and have > 0):
-            continue
-        take = min(have, remaining)
-        pool[key] = have - take
-        spent[key] = take
-        remaining -= take
-    return spent
 
 
 # ---------------------------------------------------------------------------

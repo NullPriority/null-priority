@@ -26,6 +26,7 @@ from quorune.replacement.operations import (
     TRACK_UNPREVENTABLE_AMOUNT_VERSION,
     UNPREVENTABLE_DAMAGE_ATTEMPTS,
 )
+from tests.engine_card_fixture_support import make_damage_replaceable_event
 from quorune.replacement.ordering import (
     advance_replacement_batch,
     replacement_choice_payload,
@@ -34,21 +35,18 @@ from quorune.replacement.ordering import (
 
 
 def _damage_event(event_id="dmg:1", target="B", amount=5, *, unpreventable=False, combat=False):
-    return ReplaceableEvent(
+    return make_damage_replaceable_event(
         event_id=event_id,
-        kind="damage",
         affected_player=target,
-        payload={
+        target=target,
+        amount=amount,
+        combat=combat,
+        unpreventable=unpreventable,
+        extra_payload={
             "source": "src:A",
-            "source_controller": "A",
             "source_logical_object_id": "src@1",
-            "target": target,
-            "target_kind": "player",
             "proposed_amount": amount,
-            "amount": amount,
             "prevented": 0,
-            "combat": combat,
-            "unpreventable": unpreventable,
         },
     )
 

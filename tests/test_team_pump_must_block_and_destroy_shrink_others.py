@@ -42,6 +42,7 @@ from stub_state_support import (
     StubPlayer as _StubPlayer,
     StubStackItem as _StubStackItem,
 )
+from fake_runtime_support import FakeStateDictEventSink
 
 
 # ---------------------------------------------------------------------------
@@ -81,20 +82,12 @@ class _StubState:
         return card
 
 
-class _StubSink:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-
+class _StubSink(FakeStateDictEventSink):
     def _effective_card_data(self, card: _StubCard) -> Any:
         return type("_Rec", (), {"type_line": card.type_line, "name": card.printed_name})()
 
     def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
         return type_parts(type_line)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append(
-            {"actor": actor, "code": code, "summary": summary, "details": dict(details)}
-        )
 
 
 def _registry() -> SemanticChoiceRegistry:

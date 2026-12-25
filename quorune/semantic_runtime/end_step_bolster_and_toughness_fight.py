@@ -21,6 +21,10 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_creature_toughness
+from .semantic_runtime_helpers_11 import (
+    shared_counter_toughness_delta,
+    shared_parse_int,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -179,17 +183,7 @@ def tapped_controlled_creature_count(host_or_query: Any, controller: str) -> int
 
 
 def _parse_int_or_none(raw: Any) -> int | None:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw
-    text = str(raw).strip()
-    if not text:
-        return None
-    try:
-        return int(text)
-    except ValueError:
-        return None
+    return shared_parse_int(raw, coerce_str=True)
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
@@ -197,12 +191,7 @@ def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -
 
 
 def _counter_toughness_delta(card: Any) -> int:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, Mapping):
-        return 0
-    plus = _parse_int_or_none(counters.get("+1/+1", 0)) or 0
-    minus = _parse_int_or_none(counters.get("-1/-1", 0)) or 0
-    return plus - minus
+    return shared_counter_toughness_delta(card)
 
 
 def creature_toughness(host_or_query: Any, card: Any) -> int:

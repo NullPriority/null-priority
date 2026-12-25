@@ -29,14 +29,11 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .semantic_choice_helpers_02 import shared_controlled_creature_rows
 
 
 def _controlled_creatures(query, seat: str) -> tuple[str, ...]:
-    refs: list[str] = []
-    for obj in query.objects(zones=("battlefield",), controller=seat):
-        if "creature" in {str(t).lower() for t in obj.types}:
-            refs.append(obj.ref)
-    return tuple(sorted(refs))
+    return tuple(obj.ref for obj in shared_controlled_creature_rows(query, seat, case_insensitive=True))
 
 
 @dataclass(frozen=True, slots=True)

@@ -65,7 +65,7 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 
 # === p2_b4_06_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list
+from .semantic_choice_helpers_02 import shared_normalize_ref_list, shared_resolve_mana_spent
 
 
 def _normalize_ref_list(raw: Any, field_label: str) -> tuple[str, ...]:
@@ -679,16 +679,14 @@ def _extract_bottom_order(response: Any) -> tuple[str, ...]:
 
 
 def _resolve_mana_spent(effect: Mapping[str, Any], context: Any, source_ref: str) -> int:
-    if "mana_spent" in effect and effect["mana_spent"] is not None:
-        return max(0, int(effect["mana_spent"]))
-    card = _card_by_ref(context, source_ref)
-    if card is not None:
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping):
-            for key in ("mana_spent_to_cast", "total_mana_spent", "mana_spent"):
-                if key in anns and anns[key] is not None:
-                    return max(0, int(anns[key]))
-    return 0
+    return shared_resolve_mana_spent(
+        effect,
+        context,
+        _card_by_ref,
+        source_ref=source_ref,
+        effect_keys=("mana_spent",),
+        annotation_keys=("mana_spent_to_cast", "total_mana_spent", "mana_spent"),
+    )
 
 
 # ---------------------------------------------------------------------------

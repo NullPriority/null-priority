@@ -52,6 +52,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_resolve_mana_spent
 from ..semantic_runtime.static_control_wall_gyrus_runtime import (
     GYRUS_ATTACK_CAPABILITY,
     GYRUS_ATTACK_HANDLER_ID,
@@ -611,21 +612,7 @@ from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first
 
 
 def _resolve_mana_spent(effect: Mapping[str, Any], context: Any) -> int:
-    for key in ("mana_spent_to_cast", "mana_spent", "total_mana_spent"):
-        raw = effect.get(key)
-        if raw is not None:
-            return max(0, int(raw))
-    if "x_value" in effect and effect["x_value"] is not None:
-        return max(0, 3 + int(effect["x_value"]))
-    source_ref = str(effect.get("_source_ref") or "")
-    card = _card_by_ref(context, source_ref)
-    if card is not None:
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping):
-            for key in ("mana_spent_to_cast", "mana_spent", "total_mana_spent"):
-                if key in anns and anns[key] is not None:
-                    return max(0, int(anns[key]))
-    return 0
+    return shared_resolve_mana_spent(effect, context, _card_by_ref, x_base=3)
 
 
 # ---------------------------------------------------------------------------

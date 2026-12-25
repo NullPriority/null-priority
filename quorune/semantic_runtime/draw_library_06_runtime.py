@@ -23,6 +23,10 @@ from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_11 import (
+    shared_apply_eot_pt_mod,
+    shared_resolve_target_ref,
+)
 
 
 # === p2_b1_13_runtime ===
@@ -732,32 +736,12 @@ def _battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "haunted_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "haunted_ref", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-    return ""
+    return shared_resolve_target_ref(
+        effect,
+        item,
+        keys=("target_ref", "haunted_ref", "target"),
+        inspect_ctx_target_mapping=False,
+    )
 
 
 def _resolve_spell_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -830,25 +814,14 @@ def _apply_eot_pt_mod(
     source_tag: str,
     turn_sequence: int,
 ) -> None:
-    anns = getattr(card, "annotations", None)
-    if not isinstance(anns, dict):
-        anns = dict(anns) if isinstance(anns, Mapping) else {}
-        card.annotations = anns
-    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + power_delta
-    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + toughness_delta
-    temp_mods = anns.get("temporary_modifiers")
-    if not isinstance(temp_mods, list):
-        temp_mods = []
-        anns["temporary_modifiers"] = temp_mods
-    temp_mods.append(
-        {
-            "source_ref": source_ref,
-            "power_delta": power_delta,
-            "toughness_delta": toughness_delta,
-            "duration": "until_end_of_turn",
-            "source_tag": source_tag,
-            "turn_sequence": turn_sequence,
-        }
+    shared_apply_eot_pt_mod(
+        card,
+        power_delta=power_delta,
+        toughness_delta=toughness_delta,
+        source_ref=source_ref,
+        turn_sequence=turn_sequence,
+        source_tag=source_tag,
+        update_pt_totals=True,
     )
 
 

@@ -48,6 +48,7 @@ from .semantic_runtime_helpers_06 import (
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_51_runtime ===
@@ -99,15 +100,14 @@ P2_B2_51_OPS: frozenset[str] = frozenset({
 
 def _require_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
     """Confirm the named resolving triggered ability is on top of the stack."""
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError(f"{label} requires its current resolving stack trigger")
-    return item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack trigger",
+        top_only=True,
+    )
 
 
 # ---------------------------------------------------------------------------

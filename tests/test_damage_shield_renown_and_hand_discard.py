@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, GameState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_event_log_host
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.damage_shield_renown_and_hand_discard import (
@@ -79,27 +79,7 @@ def _make_state(seats: tuple[str, ...] = ("P1", "P2", "P3")) -> GameState:
 
 
 def _make_host(state: GameState) -> SimpleNamespace:
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        state.events.append(
-            Event(
-                event_id=len(state.events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(
-        state=state,
-        _log=_log,
-        card_type_line=lambda card: (getattr(card, "annotations", None) or {}).get("type_line", ""),
-    )
+    return make_event_log_host(state, phase="main1", step="main1", include_card_type_line=True)
 
 
 def _make_stack_item(controller: str, ref: str, label: str) -> StackItem:

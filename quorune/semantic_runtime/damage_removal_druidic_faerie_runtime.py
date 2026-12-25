@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -147,13 +148,14 @@ def _move_card_zone(sink: Any, card: Any, dest_zone: str, actor: str) -> None:
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
     """Extract non-negative X value from effect or stack item context (CR 107.1b / 107.3)."""
-    for source in (effect, getattr(item, "context", None)):
-        if isinstance(source, Mapping):
-            for key in ("x_value", "x", "chosen_x"):
-                raw = source.get(key)
-                if isinstance(raw, int) and not isinstance(raw, bool):
-                    return max(0, raw)
-    return 0
+    return shared_extract_x_value(
+        item,
+        effect,
+        effect_keys=("x_value", "x", "chosen_x"),
+        context_keys=("x_value", "x", "chosen_x"),
+        strict_int=True,
+        clamp_negative=True,
+    )
 
 
 def controller_controls_faerie(host_or_query: Any, controller: str) -> bool:

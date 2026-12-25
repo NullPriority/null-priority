@@ -35,6 +35,7 @@ from quorune.semantic_runtime.tokens_counters_rooftop_afterlife_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import place_card_instance
+from fake_runtime_support import ConfigurableEventSink
 
 SPEC_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
@@ -45,28 +46,11 @@ SPEC_PATH = (
 )
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _DummySink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
 
 def _build_state(card_db: CardDatabase) -> GameState:

@@ -36,6 +36,7 @@ from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     validate_atlantis_attacks_teamwork,
 )
 from tests.engine_card_fixture_support import place_state_card
+from tests.fake_query_host_support import EventLogHost
 
 
 class _DummyState:
@@ -57,10 +58,9 @@ class _DummyState:
         self.annotations: list[dict] = []
 
 
-class _DummyHost:
+class _DummyHost(EventLogHost):
     def __init__(self) -> None:
-        self.state = _DummyState()
-        self.card_db = None
+        super().__init__(_DummyState())
 
     def _numeric_stat(self, object_id: str, stat: str) -> int:
         card = self.state.cards[object_id]
@@ -82,22 +82,6 @@ class _DummyHost:
         from quorune.characteristic_evaluation import type_parts
 
         return type_parts(type_line)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _add_card(

@@ -83,6 +83,7 @@ from quorune.semantic_runtime.tokens_counters_veronica_rose_runtime import (
     rose_attacked_opponent_seats,
     veronica_should_trigger_on_discard,
 )
+from tests.fake_query_host_support import RowsQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_49.json"
@@ -152,17 +153,9 @@ class _FakeRow:
     zone: str = "hand"
 
 
-class _FakeQuery:
+class _FakeQuery(RowsQueryStub):
     def __init__(self, rows: list[_FakeRow], active_seats: tuple[str, ...] = ("A", "B")) -> None:
-        self._rows = rows
-        self.active_seats = active_seats
-
-    def objects(self, *, zones=(), controller=None):
-        return [
-            r
-            for r in self._rows
-            if (not zones or r.zone in zones) and (controller is None or r.controller == controller)
-        ]
+        super().__init__(rows, active_seats=active_seats)
 
 
 class P2Sb58Tests(unittest.TestCase):

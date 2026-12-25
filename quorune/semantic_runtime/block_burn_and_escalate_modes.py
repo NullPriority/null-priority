@@ -42,6 +42,7 @@ from .semantic_runtime_helpers_07 import shared_move_card_to_graveyard_combat_re
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
 )
+from .semantic_runtime_helpers_11 import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants
@@ -126,12 +127,7 @@ def _is_attacking(card: Any) -> bool:
 
 
 def _is_tapped(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "tapped", False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    return isinstance(ann, Mapping) and bool(ann.get("tapped", False))
+    return shared_is_tapped(card)
 
 
 def _set_untapped(card: Any) -> None:

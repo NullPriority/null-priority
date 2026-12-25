@@ -38,7 +38,7 @@ from quorune.semantic_runtime.swamp_combat_discard_and_attacker_blocker_burn_fre
     should_trigger_slavering_nulls,
 )
 from tests.common import resolve_pinned_card_db
-from stub_state_support import StubPlayer as _FakePlayer
+from stub_state_support import StubCard, StubCardDB, StubPlayer as _FakePlayer, StubStackItem
 
 
 @dataclass
@@ -53,51 +53,16 @@ class _FakeCardRecord:
     oracle_text: str = ""
 
 
-class _FakeCardDB:
-    def __init__(self, records: dict[str, _FakeCardRecord]) -> None:
-        self._records = dict(records)
-
-    def lookup(self, name: str) -> _FakeCardRecord | None:
-        return self._records.get(name)
-
-    def by_oracle_id(self, oracle_id: str) -> _FakeCardRecord | None:
-        for rec in self._records.values():
-            if rec.oracle_id == oracle_id:
-                return rec
-        return None
+_FakeCardDB = StubCardDB
 
 
 @dataclass
-class _FakeCard:
-    object_id: str
-    ref: str
-    owner: str
-    controller: str
-    printed_name: str
-    zone: str = "battlefield"
-    type_line: str = ""
-    oracle_id: str = ""
-    tapped: bool = False
-    phased_out: bool = False
-    marked_damage: int = 0
+class _FakeCard(StubCard):
     attacking: bool = False
     blocking: bool = False
-    entered_battlefield_turn_sequence: int = 1
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass
-class _FakeStackItem:
-    stack_id: str
-    ref: str
-    kind: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
+_FakeStackItem = StubStackItem
 
 
 @dataclass

@@ -20,6 +20,8 @@ Covers 2 cards:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 from tests import p2_session_fixture as p2_session
 
 import copy
@@ -161,7 +163,8 @@ def _push_resolving_item(
     context: dict | None = None,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=ref,
         ref=ref,
         kind=kind,
@@ -169,10 +172,8 @@ def _push_resolving_item(
         label=ref,
         card_object_id=card_object_id,
         targets=list(targets),
-        context={"currently_resolving": True, **(context or {})},
+        context=context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 class TestP2Sb54(unittest.TestCase):

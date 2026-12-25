@@ -44,32 +44,16 @@ _FakeSink = FakeEventsLoggedSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), active: str = "p1") -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-            "stack": [],
-        }
-        players[seat] = p
-    state = GameState(
-        game_id="test-sb-303",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    from runtime_assertion_support import make_basic_state
+
+    return make_basic_state(
+        "test-sb-303",
+        seats=seats,
+        seed=None,
+        active_player=active,
+        turn_sequence=None,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"),
     )
-    state.active_player = active
-    return state
 
 
 def _add_card(

@@ -138,21 +138,9 @@ def _add_card(
 
 
 def _flush_triggers(engine: CommanderEngine) -> None:
-    guard = 0
-    while (engine.state.pending_trigger_batches or engine.state.pending_decision is not None) and guard < 20:
-        guard += 1
-        if engine.state.pending_decision is not None:
-            decision = engine.state.pending_decision
-            if decision.kind == "trigger.order":
-                actor = decision.actors[0]
-                refs = [opt["id"] for opt in decision.payload_by_actor[actor]["triggers"]]
-                decision.responses[actor] = {"triggers": refs}
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
-                complete_trigger_order_decision(engine, decision)
-                continue
-            break
-        begin_pending_trigger_batch(engine)
+    from runtime_assertion_support import flush_pending_triggers
+
+    flush_pending_triggers(engine, max_steps=20)
 
 
 def _resolve_top(engine: CommanderEngine) -> None:

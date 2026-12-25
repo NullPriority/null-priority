@@ -41,6 +41,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_30.json"
@@ -53,27 +54,8 @@ def _strip_reminder_text(text: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", text).strip()
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        eid = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=eid,
-                revision=eid,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=details,
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _copy_details = False
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

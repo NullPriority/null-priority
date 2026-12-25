@@ -166,18 +166,16 @@ def _pass_all_priority(
     *,
     stop_stack_len: int = 0,
 ) -> None:
-    for _ in range(max_steps):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            return
-        if len(session.state.stack) <= stop_stack_len and not session.state.pending_trigger_batches:
-            return
-        principals = session.pending_principals()
-        if not principals:
-            return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res}")
+    from runtime_assertion_support import pass_priority_loop
+
+    pass_priority_loop(
+        session,
+        max_steps=max_steps,
+        stop_stack_len=stop_stack_len,
+        check_trigger_batches_on_stop=True,
+        fail_mode="repr",
+        fail_prefix="pass failed for {principal}",
+    )
 
 
 def _flush_triggers_and_resolve(session: CommanderSession, max_steps: int = 40) -> None:

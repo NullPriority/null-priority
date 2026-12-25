@@ -4,6 +4,8 @@
 """
 
 from __future__ import annotations
+
+from stack_item_support import make_semantic_choice_continuation
 from quorune.rules.capabilities import read_capability_registry_document
 from capability_registry_support import registry_without_cap_transitive
 
@@ -194,22 +196,14 @@ def _make_choice_context(engine, *, actor: str, stack_ref: str, stack_controller
 
 
 def _make_continuation(stack_ref: str, controller: str, effect: dict, note: str = ""):
-    frame = SemanticChoiceFrame(
-        semantic_program_id="test:p1_26",
-        semantic_program_version=1,
-        stack_object=stack_ref,
-        instruction_pointer=0,
-        controller=controller,
-    )
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=f"handler:{effect['op']}",
-        handler_version=1,
         stack_ref=stack_ref,
-        effect=FrozenMap(effect),
-        remaining=(),
-        destination=None,
+        effect=effect,
+        semantic_program_id="test:p1_26",
+        controller=controller,
         note=note,
-        semantic_frame=frame,
+        freeze_effect=True,
     )
 
 

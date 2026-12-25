@@ -102,16 +102,11 @@ def _cont(handler, eff, actor="A"):
 
 
 def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceContext:
-    return SemanticChoiceContext(
-        actor=actor,
-        stack_ref="S:W12",
-        stack_controller=stack_controller,
-        stack_label="Wave 12 Spell",
-        source_ref="C:src",
-        card_ref=None,
-        semantic_program_id="prog:w12",
-        semantic_program_version=1,
-        query=query,
+    from runtime_assertion_support import make_semantic_choice_context
+
+    return make_semantic_choice_context(
+        actor, query, stack_ref="S:W12", stack_controller=stack_controller,
+        stack_label="Wave 12 Spell", semantic_program_id="prog:w12",
     )
 
 

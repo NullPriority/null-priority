@@ -7,6 +7,8 @@ Covers:
 
 from __future__ import annotations
 
+from stack_item_support import make_effect_stack_item
+
 import json
 import unittest
 from pathlib import Path
@@ -125,18 +127,7 @@ def _make_trigger_item(
     op: str,
     extra_context: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {
-        "effects": [
-            {
-                "op": op,
-                "p2_b7_27_version": 1,
-                "player": "$controller",
-            }
-        ]
-    }
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=str(stack_id),
         label=label,
@@ -144,7 +135,9 @@ def _make_trigger_item(
         controller=controller,
         source_object_id=str(source_object_id),
         card_object_id=None,
-        context=ctx,
+        op=op,
+        effect_fields={"p2_b7_27_version": 1, "player": "$controller"},
+        extra_context=extra_context,
     )
 
 

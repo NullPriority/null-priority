@@ -270,3 +270,49 @@ class StubCard:
     keywords: tuple[str, ...] = ()
     counters: dict[str, int] = field(default_factory=dict)
     annotations: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class StubKindFirstStackItem:
+    """Stack-item stub with ``(stack_id, ref, kind, controller, label, ...)`` order."""
+
+    stack_id: str
+    ref: str
+    kind: str
+    controller: str
+    label: str
+    card_object_id: str | None = ""
+    source_object_id: str | None = ""
+    targets: tuple[str, ...] = ()
+    context: dict[str, Any] = field(default_factory=dict)
+    mana_spent_counts: dict[str, int] | None = None
+
+
+@dataclass
+class StubCardRecord:
+    """Minimal card-record stub carrying core identity and stat fields."""
+
+    name: str
+    type_line: str = "Creature"
+    oracle_id: str = ""
+    power: str | None = None
+    toughness: str | None = None
+    keywords: tuple[str, ...] = ()
+    colors: tuple[str, ...] = ()
+
+
+class StubCardDB:
+    """In-memory card-record stub keyed by casefolded name and oracle ID."""
+
+    def __init__(self, records: dict[str, Any] | None = None) -> None:
+        items = records or {}
+        self._by_name = {k.strip().casefold(): v for k, v in items.items()}
+        self._by_oid = {
+            v.oracle_id: v for v in items.values() if getattr(v, "oracle_id", "")
+        }
+
+    def lookup(self, name: str) -> Any | None:
+        return self._by_name.get(name.strip().casefold())
+
+    def by_oracle_id(self, oracle_id: str) -> Any | None:
+        return self._by_oid.get(oracle_id)

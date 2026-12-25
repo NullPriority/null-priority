@@ -48,6 +48,7 @@ from quorune.semantics import SemanticProgram
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import make_object_query_row
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -58,16 +59,7 @@ def focused_card_database(directory: str) -> CardDatabase:
 
 
 def _row(ref: str, *, controller: str) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
-        printed_name=ref,
-        owner=controller,
-        controller=controller,
-        zone="battlefield",
-        types=("creature",),
-    )
+    return make_object_query_row(ref, owner=controller, controller=controller, types=("creature",))
 
 
 class _TargetQuery:

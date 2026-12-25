@@ -19,6 +19,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_17_runtime ===
@@ -126,15 +127,14 @@ _MUTANT_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 
 
 def _require_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError(f"{label} requires its current resolving stack trigger")
-    return item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack trigger",
+        top_only=True,
+    )
 
 
 

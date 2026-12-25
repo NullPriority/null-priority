@@ -48,6 +48,7 @@ from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from capability_registry_support import registry_appending_fragment
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -59,26 +60,12 @@ CREATURE_TYPE_LINE = "Creature — Wolf"
 SMALL_CREATURE_TYPE_LINE = "Creature — Human Soldier"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase="combat",
-                step="declare_blockers",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _phase = "combat"
+    _step = "declare_blockers"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), seed: int = 7) -> GameState:

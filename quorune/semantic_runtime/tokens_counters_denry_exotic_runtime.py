@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_11 import shared_is_token_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -104,14 +105,7 @@ from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_r
 
 
 def is_token_card(card: Any) -> bool:
-    if bool(getattr(card, "is_token", False)):
-        return True
-    if getattr(card, "token_definition", None) is not None:
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("is_token", False)):
-        return True
-    return False
+    return shared_is_token_card(card)
 
 
 def _positive_counters(card: Any) -> dict[str, int]:

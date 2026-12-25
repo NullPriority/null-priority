@@ -235,16 +235,9 @@ def _pass_until_semantic_choice(session: CommanderSession, *, max_steps: int = 2
 
 
 def _pass_all_priority(session: CommanderSession, *, max_steps: int = 24) -> None:
-    for _ in range(max_steps):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority" or not session.engine.state.stack:
-            return
-        principals = session.pending_principals()
-        if not principals:
-            return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed: {res}")
+    from runtime_assertion_support import pass_priority_loop
+
+    pass_priority_loop(session, max_steps=max_steps, fail_mode="repr", fail_prefix="pass failed")
 
 
 def _move_to_phase_step(engine: CommanderEngine, phase: str, step: str, active: str = "A") -> None:

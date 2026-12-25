@@ -27,6 +27,7 @@ from quorune.semantic_runtime.no_regen_burn_and_unblocked_draw import (
     is_regeneration_prohibited_this_turn,
     should_trigger_unblocked,
 )
+from stub_state_support import StubFiveZonePlayer
 
 
 @dataclass
@@ -49,10 +50,7 @@ class _FakeCard:
             self.logical_object_id = f"lid:{self.ref}"
 
 
-@dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
+_FakePlayer = StubFiveZonePlayer
 
 
 @dataclass

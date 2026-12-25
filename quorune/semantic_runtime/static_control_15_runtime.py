@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
+from .semantic_runtime_helpers_11 import shared_apply_eot_pt_mod
 
 
 # === p2_b7_14_runtime ===
@@ -512,23 +513,14 @@ def _apply_eot_pt_mod(
     source_ref: str,
     turn_sequence: int,
 ) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        setattr(card, "annotations", ann)
-    mods = ann.get(ROOKIE_MISTAKE_PT_MODS_KEY)
-    if not isinstance(mods, list):
-        mods = []
-        ann[ROOKIE_MISTAKE_PT_MODS_KEY] = mods
-    mod_entry = {
-        "power_delta": int(power_delta),
-        "toughness_delta": int(toughness_delta),
-        "duration": "until_end_of_turn",
-        "source_ref": source_ref,
-        "turn_sequence": int(turn_sequence),
-    }
-    mods.append(mod_entry)
-    return mod_entry
+    return shared_apply_eot_pt_mod(
+        card,
+        power_delta=power_delta,
+        toughness_delta=toughness_delta,
+        source_ref=source_ref,
+        turn_sequence=turn_sequence,
+        mods_key=ROOKIE_MISTAKE_PT_MODS_KEY,
+    )
 
 
 # ---------------------------------------------------------------------------

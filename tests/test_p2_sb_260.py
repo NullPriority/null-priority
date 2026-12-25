@@ -38,6 +38,7 @@ from quorune.semantic_runtime.damage_removal_witnesses_projektor_runtime import 
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_20.json"
@@ -55,30 +56,16 @@ _ISLAND_OID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 _ISLAND_NAME = "Island"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
     """Minimal state host implementing the sink surface used by p2_b6_20."""
+    _active_player_mode = "first_seat"
+    _phase = "main"
+    _step = "main_1"
 
     def __init__(self, state: GameState, card_db: CardDatabase) -> None:
         self.state = state
         self.card_db = card_db
         self._next_token_id = 1
-
-    def _log(
-        self, actor: str, code: str, summary: str, details: dict[str, Any]
-    ) -> None:
-        event = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.turn_order[0],
-            phase="main",
-            step="main_1",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(event)
 
     def _remove_from_zones(self, object_id: str) -> None:
         for pstate in self.state.players.values():
