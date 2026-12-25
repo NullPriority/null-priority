@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a
@@ -9,6 +10,13 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
 from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe
+from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
+from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
+from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+from .zone_move_intent import _is_zone_transition_host
+
+
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     eff = getattr(host_or_query, "_effective_card_data", None)
     if callable(eff):
@@ -26,10 +34,6 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     if isinstance(tl, str) and tl.strip():
         return tl
     return ""
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
-from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
 
 def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[str, Any]]:
     return shared_ensure_stats_list_789c30e6(player_state, key)
@@ -262,7 +266,7 @@ def shared_draw_one_card_dcb33937(sink: Any, controller: str) -> bool:
     if not library:
         return False
     top_oid = library[-1]
-    if callable(getattr(sink, "active_seats", None)):
+    if _is_zone_transition_host(sink):
         from ..zone_transitions import ZoneTransitionOwner
 
         ZoneTransitionOwner(sink).move_card(top_oid, "hand")
@@ -393,7 +397,7 @@ def shared_card_by_ref_a5850602(host_or_query: Any, ref: str) -> Any | None:
 
 def shared_move_card_to_zone_6f84c6d5(sink: Any, card: Any, dest_zone: str, *, owner_seat: str) -> None:
     oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
+    if _is_zone_transition_host(sink) and callable(getattr(sink, "move_card", None)):
         from ..zone_transitions import ZoneTransitionOwner
 
         ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner_seat)

@@ -293,10 +293,16 @@ def shared_log_event_70ad093b(
 
         events.append(
             Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(state),
+                active_player=str(getattr(state, "active_player", actor) or actor),
+                phase=str(getattr(state, "phase", "main1") or "main1"),
+                step=str(getattr(state, "step", "main1") or "main1"),
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=shared_current_turn_sequence_d6fcaa9f(state),
             )
         )
 
@@ -343,10 +349,16 @@ def shared_log_event_b0ad1a91(
 
         events.append(
             Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(state),
+                active_player=str(getattr(state, "active_player", actor) or actor),
+                phase=str(getattr(state, "phase", "main1") or "main1"),
+                step=str(getattr(state, "step", "main1") or "main1"),
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=shared_current_turn_sequence_d6fcaa9f(state),
             )
         )
 

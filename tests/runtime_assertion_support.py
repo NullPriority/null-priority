@@ -534,6 +534,7 @@ def setup_p2_wire_temp_registry_class(
     from pathlib import Path
 
     cls._tmp = tempfile.TemporaryDirectory()
+    cls.addClassCleanup(cls._tmp.cleanup)
     cls._tmp_path = Path(cls._tmp.name)
     cls.base_data = read_doc_fn(Path(registry_path))
     cls._evidence_fingerprint = load_default_fn()._evidence_fingerprint
@@ -546,7 +547,6 @@ def setup_p2_wire_temp_registry_class(
     )
     cls.db = db if db is not None else card_db_cls(pinned_db)
     cls.addClassCleanup(cls.db.close)
-    cls.addClassCleanup(cls._tmp.cleanup)
 
 
 def build_p2_wire_reg_without_cap(

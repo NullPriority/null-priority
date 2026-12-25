@@ -606,7 +606,7 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", default=r"F:\NullPriority-development\worktrees\consol-wave1")
+    ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
     ap.add_argument("--native-dir", required=True)
     ap.add_argument("--sizes", default="1,8,16,32,64,128,256")
     ap.add_argument("--warmup", type=int, default=200)
