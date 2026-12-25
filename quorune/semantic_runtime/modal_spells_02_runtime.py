@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
 )
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .semantic_runtime_helpers_11 import shared_top_library_refs
 
 
 # === p2_b4_36_runtime ===
@@ -112,21 +113,12 @@ def top_library_refs(
     count: int = MOONLIGHT_BARGAIN_LOOK_COUNT,
 ) -> tuple[str, ...]:
     """Return up to ``count`` refs from the top of ``player_seat``'s library, top-to-bottom."""
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player_seat)
-    if player_state is None:
-        return ()
-    library = player_state.zones.get("library", ())
-    if not library:
-        return ()
-    refs: list[str] = []
-    for oid in reversed(library[-count:]):
-        card = state.cards.get(oid)
-        if card is not None and card.zone == "library":
-            refs.append(card.ref)
-    return tuple(refs)
+    return shared_top_library_refs(
+        _resolve_state(host_or_query),
+        player_seat,
+        count,
+        require_library_zone=True,
+    )
 
 
 def player_life(host_or_query: Any, player_seat: str) -> int:

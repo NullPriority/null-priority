@@ -43,6 +43,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import FakeLoggedSink
 
 LIGHT_UP_OID = "4669926b-93f9-4d80-aee3-492fbf8e0a0a"
 SEARING_BLOOD_OID = "902b82fd-bb18-4833-b427-af8c9751f870"
@@ -60,14 +61,7 @@ WIRE_SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_host(

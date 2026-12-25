@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 
 # === p2_b3_17_runtime ===
@@ -122,26 +123,15 @@ def _card_mana_value(host: Any, card: Any) -> int:
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any]) -> int:
     """Extract nonnegative integer X from a resolving StackItem or effect."""
-    ctx = getattr(item, "context", None)
-    candidates: list[Any] = []
-    if isinstance(ctx, Mapping):
-        for key in ("x_value", "chosen_x", "x", "X"):
-            if key in ctx and ctx[key] is not None:
-                candidates.append(ctx[key])
-    for attr in ("x_value", "chosen_x"):
-        val = getattr(item, attr, None)
-        if val is not None:
-            candidates.append(val)
-    if "x_value" in raw_effect and raw_effect["x_value"] is not None:
-        candidates.append(raw_effect["x_value"])
-    if not candidates:
-        return 0
-    raw = candidates[0]
-    if isinstance(raw, bool) or not isinstance(raw, int):
-        raise ValueError(f"{SUMMONS_NAME} requires an integer X value, got {raw!r}")
-    if raw < 0:
-        raise ValueError(f"{SUMMONS_NAME} requires nonnegative X, got {raw}")
-    return raw
+    return shared_extract_x_value(
+        item,
+        raw_effect,
+        effect_keys=("x_value",),
+        context_keys=("x_value", "chosen_x", "x", "X"),
+        item_attrs=("x_value", "chosen_x"),
+        context_first=True,
+        error_label=SUMMONS_NAME,
+    )
 
 
 def _find_controlled_armies(host: Any, controller: str) -> list[Any]:

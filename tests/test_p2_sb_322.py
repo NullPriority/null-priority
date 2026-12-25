@@ -37,6 +37,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 WILDWOOD_TRACKER_OID = "4ca31946-72ef-4c45-a7bb-494a99dc2982"
 EXHUME_OID = "fbe61f74-1b3c-4e12-8758-7029872c9ff1"
@@ -50,18 +51,7 @@ SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(
-        self,
-        state: GameState,
-        card_db: CardDatabase | None = None,
-    ) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(

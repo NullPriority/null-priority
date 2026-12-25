@@ -23,6 +23,9 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
+from .semantic_runtime_helpers_09 import (
+    shared_legal_zone_card_refs,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -203,19 +206,9 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_basic_lands_in_library(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return ()
-    lib = (getattr(pstate, "zones", None) or {}).get("library", [])
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in lib:
-        card = cards.get(oid)
-        if card is not None and getattr(card, "ref", None) and _is_basic_land(host_or_query, card):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_zone_card_refs(
+        host_or_query, seat, "library", resolve_state_fn=_resolve_state, filter_fn=_is_basic_land,
+    )
 
 
 def legal_artifacts_or_creatures(host_or_query: Any) -> tuple[str, ...]:

@@ -34,21 +34,13 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import FakeEventsLoggedSink
 
 CONSUMING_TIDE_OID = "24cd8f54-c1d4-4040-93bf-a7b9b719ac30"
 BURNING_HANDS_OID = "51a0d1c2-ff29-4ac9-84a2-ad4f566fee8d"
 
 
-class _FakeSink:
-    """Lightweight engine/context stand-in for isolated unit tests."""
-
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events_logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.events_logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeEventsLoggedSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), active: str = "p1") -> GameState:

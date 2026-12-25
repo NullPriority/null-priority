@@ -23,6 +23,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
+from .semantic_runtime_helpers_11 import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -421,27 +422,7 @@ def top_library_refs(
     count: int = FIRST_CONTACT_MILL_COUNT,
 ) -> tuple[str, ...]:
     """Return the refs of the top ``count`` cards of ``actor``'s library."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or ()
-    if not library:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    # Library top is the end of the list in quorune convention; handle empty cleanly.
-    top_oids = list(library[-count:]) if count > 0 else []
-    top_oids.reverse()
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    return tuple(refs)
+    return shared_top_library_refs(_resolve_state(host_or_query), actor, count)
 
 
 def legal_first_contact_return_refs(

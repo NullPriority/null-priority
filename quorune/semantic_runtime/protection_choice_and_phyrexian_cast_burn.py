@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_10 import shared_effective_type_line
+from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -591,30 +592,17 @@ def _apply_damage_to_player(pstate: Any, amount: int) -> None:
 
 def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> dict[str, int]:
     """Apply noncombat damage to a creature, planeswalker, and/or battle."""
-    results: dict[str, int] = {}
     if amount <= 0 or card is None:
-        return results
+        return {}
     types, _, _ = _card_types(sink, card)
-    if "creature" in types and hasattr(card, "marked_damage"):
-        card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
-        results["marked_damage"] = int(card.marked_damage)
-    if "planeswalker" in types:
-        if hasattr(card, "loyalty") and isinstance(getattr(card, "loyalty", None), int):
-            card.loyalty = max(0, int(card.loyalty) - amount)
-            results["loyalty"] = int(card.loyalty)
-        elif hasattr(card, "counters") and isinstance(card.counters, dict):
-            cur = int(card.counters.get("loyalty", 0) or 0)
-            card.counters["loyalty"] = max(0, cur - amount)
-            results["loyalty"] = int(card.counters["loyalty"])
-    if "battle" in types:
-        if hasattr(card, "defense") and isinstance(getattr(card, "defense", None), int):
-            card.defense = max(0, int(card.defense) - amount)
-            results["defense"] = int(card.defense)
-        elif hasattr(card, "counters") and isinstance(card.counters, dict):
-            cur = int(card.counters.get("defense", 0) or 0)
-            card.counters["defense"] = max(0, cur - amount)
-            results["defense"] = int(card.counters["defense"])
-    return results
+    return shared_apply_damage_to_permanent(
+        card,
+        amount,
+        types,
+        check_attr=True,
+        create_dict=False,
+        result_mode="after",
+    )  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------

@@ -36,20 +36,14 @@ from quorune.semantic_runtime.static_control_10_runtime import (
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeEventsLoggedSink
 
 FIRES_OID = "27e27681-9221-4e64-8c78-e153a86bc6e0"
 CLOVER_OID = "370d67f6-8d43-46ca-ae6c-00799bb0bd0c"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_29.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events_logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.events_logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeEventsLoggedSink
 
 
 def _make_state(*, active_seat: str = "P1") -> GameState:

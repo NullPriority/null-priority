@@ -35,7 +35,10 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_iter_state_cards,
+)
 from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
 
 # ---------------------------------------------------------------------------
@@ -124,20 +127,7 @@ CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_INTENT_TYPES: tuple[type[Any]
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, Sequence):
-        return list(cards)
-    objects = getattr(state, "objects", None)
-    if isinstance(objects, Mapping):
-        return list(objects.values())
-    if isinstance(objects, Sequence):
-        return list(objects)
-    return []
+    return shared_iter_state_cards(host_or_query, resolve_state_fn=_resolve_state, include_objects=True)
 
 
 def _card_oid_of(card: Any) -> str:

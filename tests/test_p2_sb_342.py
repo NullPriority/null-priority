@@ -29,6 +29,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import FakeLoggedSink
 
 OID_DIMIR_CHARM = "4d99e786-585d-4026-9253-19741fb357de"
 OID_DROWN_IN_FILTH = "59af03ba-28d0-4f15-b877-2cf3c81d66e1"
@@ -43,14 +44,7 @@ OID_OPT = "713332c1-5bd8-400f-bfff-c1ca0697a043"
 DEFAULT_ZONES = ("library", "hand", "battlefield", "graveyard", "exile", "command", "stack")
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:

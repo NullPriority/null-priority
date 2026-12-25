@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
+from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
 
 
 # === p2_b3_43_runtime ===
@@ -634,8 +635,6 @@ def _move_card_zone(
 
 def _deterministic_shuffle(state: Any, library: list[str], actor: str) -> None:
     """Shuffle ``library`` deterministically using the state's seed & revision."""
-    if len(library) <= 1:
-        return
     config = getattr(state, "config", None)
     base_seed = getattr(config, "seed", 0)
     if not isinstance(base_seed, int):
@@ -643,8 +642,11 @@ def _deterministic_shuffle(state: Any, library: list[str], actor: str) -> None:
     revision = getattr(state, "revision", 0)
     if not isinstance(revision, int):
         revision = 0
-    rng = random.Random(f"{base_seed}:{revision}:{actor}:{len(library)}")
-    rng.shuffle(library)
+    shared_deterministic_shuffle(
+        library,
+        seed_str=f"{base_seed}:{revision}:{actor}:{len(library)}",
+        in_place=True,
+    )
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> str:

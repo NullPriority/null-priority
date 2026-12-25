@@ -39,6 +39,9 @@ from .semantic_runtime_helpers_01 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_07 import shared_move_card_to_graveyard_combat_reset
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+)
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants
@@ -107,13 +110,7 @@ BLOCK_BURN_AND_ESCALATE_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    type_line = _card_type_line(host, card)
-    if not type_line:
-        return False
-    card_types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in card_types
+    return shared_is_battlefield_creature(host, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)))
 
 
 def _is_attacking(card: Any) -> bool:

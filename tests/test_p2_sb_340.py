@@ -32,6 +32,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import FakeLogsSink
 
 INVOKE_OID = "2037659f-2efe-4321-afaf-961bbec35e9e"
 SAVRA_OID = "641db975-cf94-44c6-a391-f540a952e0d8"
@@ -40,14 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_40.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:

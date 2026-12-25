@@ -26,6 +26,7 @@ from quorune.rules.attacking_card_entry import (
 )
 from quorune.rules.influence import influence_at_turn_start
 from quorune.rules.team_combat import TeamCombat
+from tests.engine_card_fixture_support import make_combat_card_ns
 
 
 def _card(
@@ -40,19 +41,18 @@ def _card(
     phased_out: bool = False,
     battle_protector: str | None = None,
 ):
-    return SimpleNamespace(
-        object_id=object_id,
-        object_kind="card",
-        controller=controller,
-        owner=controller,
+    return make_combat_card_ns(
+        object_id,
+        controller,
         zone=zone,
-        ref=ref or f"C:{object_id}",
-        logical_object_id=logical_object_id or f"{object_id}@1",
+        ref=ref,
+        logical_object_id=logical_object_id,
         attacking=attacking,
         blocking=blocking,
         phased_out=phased_out,
+        include_face_down=True,
+        include_battle_protector=True,
         battle_protector=battle_protector,
-        face_down=False,
     )
 
 

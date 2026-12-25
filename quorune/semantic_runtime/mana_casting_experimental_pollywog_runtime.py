@@ -22,6 +22,9 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_09 import (
+    shared_card_types_and_subtypes_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,26 +99,11 @@ def _card_types_and_subtypes(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str]]:
-    types_found: set[str] = set()
-    subtypes_found: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, subtypes, _ = type_parts(tl)
-        types_found.update(t.lower() for t in types)
-        subtypes_found.update(s.lower() for s in subtypes)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(
-                str(t).strip().lower() for t in added_types if str(t).strip()
-            )
-        added_subtypes = ann.get("added_subtypes")
-        if isinstance(added_subtypes, (list, tuple, set, frozenset)):
-            subtypes_found.update(
-                str(s).strip().lower() for s in added_subtypes if str(s).strip()
-            )
-    return frozenset(types_found), frozenset(subtypes_found)
+    return shared_card_types_and_subtypes_query(
+        host_or_query, card, type_line_fn=_card_type_line,
+        ann_type_keys=("added_types",), ann_subtype_keys=("added_subtypes",),
+        return_frozenset=True,
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list

@@ -30,6 +30,9 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
 )
 from .semantic_runtime_helpers_10 import shared_card_mana_value
+from .semantic_runtime_helpers_09 import (
+    shared_card_keywords,
+)
 
 
 # === p2_b1_18_runtime ===
@@ -507,17 +510,9 @@ def _card_oracle_text(host_or_query: Any, card: Any) -> str:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    out: list[str] = []
-    data = _effective_data(host_or_query, card)
-    kws = data.get("keywords")
-    if isinstance(kws, (list, tuple, set, frozenset)):
-        out.extend(str(k) for k in kws if k)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_kws = ann.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            out.extend(str(k) for k in ann_kws if k)
-    return tuple(out)
+    return shared_card_keywords(
+        host_or_query, card, effective_data_fn=_effective_data, normalize=False, return_type="tuple",
+    )
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:

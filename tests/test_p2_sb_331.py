@@ -36,6 +36,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from stub_state_support import StateEventHost as _FakeHost
 
 PACK_MASTIFF_OID = "f62d4437-bac6-49c8-9aeb-07de78551df7"
 WAKEROOT_ELEMENTAL_OID = "edc6db57-3519-4649-9c4a-5cf264cce26f"
@@ -53,30 +54,6 @@ SPEC_PATH = (
 def _strip_reminder_text(text: str) -> str:
     stripped = re.sub(r"\s*\([^)]*\)", "", text)
     return re.sub(r"[ \t]+", " ", stripped).strip()
-
-
-class _FakeHost:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

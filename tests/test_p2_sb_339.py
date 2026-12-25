@@ -28,19 +28,13 @@ from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FakeLoggedSink
 
 VIGOR_MORTIS_OID = "6de27cba-5500-4448-abef-68e69fe519dc"
 AGRUS_KOS_OID = "e758aecd-6ce1-42f6-9716-32871e3bfa41"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_state() -> GameState:

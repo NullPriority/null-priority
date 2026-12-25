@@ -236,7 +236,10 @@ def phyrexian_died_under_control_this_turn(
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
+from .semantic_runtime_helpers_09 import (
+    shared_lookup_card_record,
+    shared_creature_effective_power,
+)
 
 
 def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:
@@ -248,19 +251,11 @@ def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:
 
 def _creature_effective_power(sink: Any, card: Any) -> int:
     """Compute a creature's current power including +1/+1 and -1/-1 counters."""
-    base_power = getattr(card, "power", None)
-    if base_power is None and getattr(sink, "card_db", None) is not None:
-        rec = _lookup_card_record(sink.card_db, card)
-        if rec is not None:
-            base_power = getattr(rec, "power", None)
-    try:
-        power = int(base_power) if base_power is not None else 0
-    except (TypeError, ValueError):
-        power = 0
-    counters = getattr(card, "counters", None) or {}
-    power += int(counters.get("+1/+1", 0))
-    power -= int(counters.get("-1/-1", 0))
-    return max(0, power)
+    return shared_creature_effective_power(
+        sink, card,
+        record_for_fn=lambda h, c: _lookup_card_record(h.card_db, c) if getattr(h, "card_db", None) is not None else None,
+        min_zero=True,
+    )
 
 
 def _apply_damage_to_creature(sink: Any, target: Any, amount: int) -> None:

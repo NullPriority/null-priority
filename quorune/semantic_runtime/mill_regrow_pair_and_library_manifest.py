@@ -26,6 +26,10 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_token
 from .semantic_runtime_helpers_10 import shared_zone_list
+from .semantic_runtime_helpers_11 import (
+    shared_move_card_to_owner_zone,
+    shared_top_library_refs,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -234,24 +238,13 @@ def top_library_refs(
     """Return refs for up to ``count`` cards from the top of ``seat``'s library
     (index ``-1`` is the top of the library). Order returned is top-first.
     """
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    pstate = _player_state(state, seat)
-    if pstate is None:
-        return ()
-    lib = _zone_list(pstate, "library")
-    if not lib:
-        return ()
-    refs: list[str] = []
-    for oid in reversed(lib[-count:]):
-        card = _card_by_oid_or_ref(state, str(oid))
-        if card is None:
-            continue
-        ref = _card_ref_token(card)
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_top_library_refs(
+        _resolve_state(host_or_query),
+        seat,
+        count,
+        card_lookup=_card_by_oid_or_ref,
+        ref_getter=_card_ref_token,
+    )
 
 
 def _move_card_to_zone(
@@ -262,15 +255,20 @@ def _move_card_to_zone(
     *,
     at_bottom: bool = False,
 ) -> None:
-    oid = _card_id_token(card)
-    if not oid:
-        return
-    _remove_from_all_zones(state, oid)
-    owner = _card_owner(card) or destination_seat
-    target_pstate = _player_state(state, owner)
-    if target_pstate is not None:
-        _append_to_zone(target_pstate, zone_name, oid, at_bottom=at_bottom)
-    card.zone = zone_name
+    shared_move_card_to_owner_zone(
+        state,
+        card,
+        zone_name,
+        remove_from_all_zones_fn=_remove_from_all_zones,
+        owner_fn=_card_owner,
+        player_state_fn=_player_state,
+        token_fn=_card_id_token,
+        append_fn=lambda pstate, zname, oid, bottom: _append_to_zone(
+            pstate, zname, oid, at_bottom=bottom
+        ),
+        destination_seat=destination_seat,
+        at_bottom=at_bottom,
+    )
 
 
 def _ensure_dict(state: Any, attr_name: str) -> dict[str, Any]:

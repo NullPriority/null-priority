@@ -84,8 +84,7 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     resolve_until_choice_or_clear as _resolve_until_choice_or_clear,
     add_engine_card,
-    build_registered_semantics,
-    create_uniform_commander_session,
+    build_promoted_uniform_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -105,21 +104,13 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, target_keys = build_registered_semantics(
+    session = build_promoted_uniform_session(
         db,
         records,
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
-        promote_predicate=lambda _prog: True,
-    )
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB14 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        promote_predicate=lambda _prog: True,
     )
     return session, trusted_reg
 

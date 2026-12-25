@@ -25,6 +25,9 @@ from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ensure_annotations_list
+from .semantic_runtime_helpers_09 import (
+    shared_card_keywords,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,19 +125,9 @@ def _card_stat(host_or_query: Any, card: Any, field: str) -> Any:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    if card is None:
-        return ()
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        kws = ann.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            return tuple(str(k) for k in kws)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        kws = getattr(rec, "keywords", None)
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            return tuple(str(k) for k in kws)
-    return ()
+    return shared_card_keywords(
+        host_or_query, card, record_for_fn=_card_record_for, normalize=False, return_type="tuple",
+    )
 
 
 def _is_land(host_or_query: Any, card: Any) -> bool:

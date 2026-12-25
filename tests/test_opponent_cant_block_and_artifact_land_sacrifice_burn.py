@@ -36,6 +36,11 @@ from quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_bu
     is_valid_sacrifice_selection,
     sacrifice_plan_for,
 )
+from stub_state_support import (
+    TupleLogHost,
+    StubPlayer as _StubPlayer,
+    StubTurnState as _StubState,
+)
 
 
 @dataclass
@@ -55,44 +60,7 @@ class _StubCard:
     keywords: tuple[str, ...] = ()
 
 
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    lost: bool = False
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-
+class _StubHost(TupleLogHost):
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
             "name": card.printed_name,

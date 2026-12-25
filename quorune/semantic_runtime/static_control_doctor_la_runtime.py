@@ -25,6 +25,10 @@ from .semantic_runtime_helpers_05 import (
     shared_is_targetable_by_keywords_and_protections,
     shared_sorted_oid_battlefield_target_refs,
 )
+from .semantic_runtime_helpers_09 import (
+    shared_creature_effective_power,
+    shared_total_controlled_creature_power,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -257,32 +261,10 @@ def _parse_int_stat(value: Any) -> int | None:
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective power from base power + counters + bonuses."""
-    base = _parse_int_stat(getattr(card, "power", None))
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            base = _parse_int_stat(ann.get("power"))
-    if base is None:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            base = _parse_int_stat(getattr(rec, "power", None))
-    if base is None:
-        base = 0
-
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1") or 0) if isinstance(counters, Mapping) else 0
-    minus = int(counters.get("-1/-1") or 0) if isinstance(counters, Mapping) else 0
-
-    ann = getattr(card, "annotations", None)
-    temp_bonus = 0
-    if isinstance(ann, Mapping):
-        temp_bonus += int(ann.get("temp_power_bonus") or 0)
-        temp_bonus += int(ann.get("power_bonus") or 0)
-        ueot = ann.get("until_end_of_turn")
-        if isinstance(ueot, Mapping):
-            temp_bonus += int(ueot.get("power_delta") or 0)
-
-    return base + plus - minus + temp_bonus
+    return shared_creature_effective_power(
+        host_or_query, card, record_for_fn=_lookup_card_record,
+        bonus_keys=("temp_power_bonus", "power_bonus"), include_ueot_delta=True,
+    )
 
 
 def _creature_effective_toughness(host_or_query: Any, card: Any) -> int:
@@ -350,19 +332,11 @@ def total_controlled_creature_power(
 ) -> int:
     """Return the total effective power of all creatures controlled by
     ``controller`` on the battlefield (negative powers subtract per CR 107.1b)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    total = 0
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        total += _creature_effective_power(host_or_query, card)
-    return total
+    return shared_total_controlled_creature_power(
+        host_or_query, controller, resolve_state_fn=_resolve_state,
+        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
+        is_creature_fn=_is_creature, power_fn=_creature_effective_power, sort_oids=True,
+    )
 
 
 def laan_trigger_condition_met(

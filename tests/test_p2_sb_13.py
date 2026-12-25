@@ -92,6 +92,7 @@ from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
+from tests.session_fixture_support import build_promoted_uniform_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,22 +104,14 @@ _TARGET_ORACLE_IDS = P2_B1_19_ORACLE_IDS
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, target_keys = build_registered_semantics(
+    session = build_promoted_uniform_session(
         db,
         records,
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
-        promote_predicate=lambda _prog: True,
-    )
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB13 Test",
         fillers=(("Swamp", 20), ("Island", 20)),
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=cap_reg,
+        promote_predicate=lambda _prog: True,
     )
     return session, cap_reg
 

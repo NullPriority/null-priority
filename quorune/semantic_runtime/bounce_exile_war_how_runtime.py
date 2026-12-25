@@ -40,7 +40,11 @@ from .context import card_has_semantic_capability, SemanticNodeError
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_09 import shared_card_by_ref
+from .semantic_runtime_helpers_09 import (
+    shared_card_by_ref,
+    shared_card_type_parts_query,
+    shared_is_targetable_by,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,11 +114,7 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _effective_types(host: Any, card: Any) -> set[str]:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return set()
-    types, _, _ = type_parts(tl)
-    return {str(t).casefold() for t in types}
+    return shared_card_type_parts_query(host, card, type_line_fn=_card_type_line, drop_supertypes=True)[0]
 
 
 def _effective_keywords(host: Any, card: Any) -> set[str]:
@@ -129,15 +129,9 @@ def is_legal_creature_target(host: Any, card: Any | None, *, actor: str) -> bool
     """Return True if ``card`` is a legal creature target on the battlefield."""
     if card is None or card.zone != "battlefield" or getattr(card, "phased_out", False):
         return False
-    types = _effective_types(host, card)
-    if "creature" not in types:
+    if "creature" not in _effective_types(host, card):
         return False
-    kws = _effective_keywords(host, card)
-    if "shroud" in kws:
-        return False
-    if "hexproof" in kws and card.controller != actor:
-        return False
-    return True
+    return shared_is_targetable_by(card, actor, keywords=_effective_keywords(host, card))
 
 
 def is_legal_any_target_permanent(host: Any, card: Any | None, *, actor: str) -> bool:

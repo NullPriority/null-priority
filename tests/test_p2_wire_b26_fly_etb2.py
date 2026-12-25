@@ -12,7 +12,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import build_filtered_spec_registry
+from capability_registry_support import build_filtered_spec_registry, build_trusted_spec_row
 # Constants migrated from retired quorune.compiler.p2_wire_b26_fly_etb2 to p2_wire_specs/sb_1.json.
 BLOODLORD_NAME = "Bloodlord of Vaasgoth"
 CELES_NAME = "Celes, Rune Knight"
@@ -225,42 +225,7 @@ ALL_NEW_CAP_IDS: tuple[str, ...] = tuple(str(spec["id"]) for spec in _NEW_CAP_SP
 
 
 def _trusted_row(spec: dict[str, object]) -> dict[str, object]:
-    cap_id = str(spec["id"])
-    tests = list(spec["tests"])  # type: ignore[arg-type]
-    return {
-        "applicability": {
-            "summary": f"Dedicated P2 b26_fly_etb2 capability {cap_id}.",
-            "inputs": ["pinned catalog oracle face IR and validated helper contract"],
-            "outputs": ["exact fail-closed OracleFaceIR lowering"],
-            "exclusions": ["unmatched oracle text or missing trusted dependencies"],
-        },
-        "blockers": [],
-        "dependencies": list(spec["dependencies"]),  # type: ignore[arg-type]
-        "dependency_fail_closed_rationale": f"Verified fail-closed gating in {tests[0]}.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": list(spec["implementation_components"]),  # type: ignore[arg-type]
-        "implementation_mutation_rationale": f"Verified ruling invariants in {tests[1]}.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": tests,
-        "multiplayer_tests": tests,
-        "negative_tests": [tests[0]],
-        "official_rules": list(spec["official_rules"]),  # type: ignore[arg-type]
-        "positive_tests": tests,
-        "privacy_tests": tests,
-        "replay_tests": tests,
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
+    return build_trusted_spec_row(spec, summary_label='b26_fly_etb2')
 
 
 def _build_temp_registry(

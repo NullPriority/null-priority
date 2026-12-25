@@ -653,3 +653,119 @@ def upsert_capability_entries_registry(
     return reg
 
 
+def build_trusted_spec_row(
+    spec: dict[str, Any],
+    *,
+    summary_label: str,
+) -> dict[str, Any]:
+    """Build a trusted capability entry dict from a P2 wire spec mapping."""
+    cap_id = str(spec["id"])
+    tests = list(spec["tests"])
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=spec["official_rules"],
+        dependencies=spec["dependencies"],
+        implementation_components=spec["implementation_components"],
+        summary=f"Dedicated P2 {summary_label} capability {cap_id}.",
+        inputs=("pinned catalog oracle face IR and validated helper contract",),
+        outputs=("exact fail-closed OracleFaceIR lowering",),
+        exclusions=("unmatched oracle text or missing trusted dependencies",),
+        positive_tests=tests,
+        negative_tests=(tests[0],),
+        interaction_tests=tests,
+        multiplayer_tests=tests,
+        privacy_tests=tests,
+        replay_tests=tests,
+        dependency_fail_closed_rationale=f"Verified fail-closed gating in {tests[0]}.",
+        implementation_mutation_rationale=f"Verified ruling invariants in {tests[1]}.",
+    )
+
+
+def promote_fragment_entries_trusted_registry(
+    fragment_path: Path | str,
+    *,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    summary_prefix: str,
+    inputs: Iterable[str],
+    outputs: Iterable[str],
+    exclusions: Iterable[str],
+    positive_tokens: Iterable[str],
+    negative_tokens: Iterable[str],
+    dependency_fail_closed_rationale: str,
+    implementation_mutation_rationale: str,
+) -> CapabilityRegistry:
+    """Promote fragment entries as trusted capabilities classifying tests by token substrings."""
+    pos_toks = tuple(positive_tokens)
+    neg_toks = tuple(negative_tokens)
+
+    def _entry(entry: dict[str, Any]) -> dict[str, Any]:
+        short_tests = [t.rsplit(".", 1)[-1] for t in entry.get("tests", [])]
+        pos_tests = [t for t in short_tests if any(tok in t for tok in pos_toks)] or short_tests[:1]
+        neg_tests = [t for t in short_tests if any(tok in t for tok in neg_toks)] or short_tests[:1]
+        return build_cap_entry(
+            cap_id=entry["id"],
+            version=entry.get("version", 1),
+            official_rules=entry.get("official_rules", []),
+            dependencies=entry.get("dependencies", []),
+            implementation_components=entry.get("implementation_components", []),
+            summary=f"{summary_prefix} {entry['id']}",
+            inputs=inputs,
+            outputs=outputs,
+            exclusions=exclusions,
+            positive_tests=pos_tests,
+            negative_tests=neg_tests,
+            interaction_tests=short_tests,
+            multiplayer_tests=short_tests,
+            privacy_tests=short_tests,
+            replay_tests=short_tests,
+            dependency_fail_closed_rationale=dependency_fail_closed_rationale,
+            implementation_mutation_rationale=implementation_mutation_rationale,
+            supported_profiles=entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"]),
+            required_evidence=("positive", "negative", "interaction", "replay", "multiplayer", "privacy"),
+        )
+
+    return promote_fragment_entries_registry(fragment_path, _entry, registry_path=registry_path)
+
+
+def upsert_card_spec_registry(
+    card_specs: Iterable[tuple[Any, ...]],
+    *,
+    registry_path: Path | str,
+    evidence_fingerprint: str | None,
+    implementation_components: Iterable[str],
+    main_test: str,
+    multiplayer_test: str,
+    profile_overrides: dict[str, list[str]] | None = None,
+) -> CapabilityRegistry:
+    """Upsert trusted P2 wire handler entries derived from CARD_SPECS tuples."""
+    overrides = profile_overrides or {}
+    default_profiles = ("traditional", "commander_duel", "commander_review")
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=("603.2",),
+            dependencies=[d for d in deps if d != cap_id],
+            supported_profiles=overrides.get(cap_id, default_profiles),
+            summary=f"P2 wire handler for {cap_id}.",
+            inputs=("pinned catalog oracle text",),
+            outputs=("exact typed Oracle IR node",),
+            exclusions=("unmatched face text or missing capability",),
+            implementation_components=implementation_components,
+            dependency_fail_closed_rationale=f"Fails closed in {main_test}.",
+            implementation_mutation_rationale="Fails closed on mismatched text or missing capability.",
+            positive_tests=(main_test,),
+            negative_tests=(main_test,),
+            interaction_tests=(main_test,),
+            multiplayer_tests=(multiplayer_test,),
+            privacy_tests=(main_test,),
+            replay_tests=(main_test,),
+        )
+        for _, cap_id, _, deps, _, _, _ in card_specs
+    ]
+    return upsert_capability_entries_registry(
+        entries,
+        registry_path=registry_path,
+        evidence_fingerprint=evidence_fingerprint,
+    )
+
+

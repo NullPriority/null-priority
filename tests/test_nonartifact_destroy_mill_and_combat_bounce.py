@@ -38,6 +38,7 @@ from quorune.semantic_runtime.nonartifact_destroy_mill_and_combat_bounce import 
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+from stub_state_support import StubFiveZonePlayer as _FakePlayer
 WIRE_SPEC_PATH = (
     REPO_ROOT
     / "quorune"
@@ -64,23 +65,6 @@ class _FakeCard:
     counters: dict[str, int] = field(default_factory=dict)
     annotations: dict[str, Any] = field(default_factory=dict)
     keywords: tuple[str, ...] = ()
-
-
-@dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-    eliminated: bool = False
 
 
 class _FakeState:

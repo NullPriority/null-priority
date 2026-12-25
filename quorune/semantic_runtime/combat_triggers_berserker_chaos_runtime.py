@@ -33,7 +33,10 @@ from ..continuous_effect_state import (
 from ..declaration_fragments import DeclarationRequirementTemplate
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_09 import shared_card_type_line_query
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_line_query,
+    shared_legal_battlefield_creatures,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -170,15 +173,10 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[Any, ...]:
     """Return all non-phased-out creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    result: list[Any] = []
-    for card in state.cards.values():
-        if card.zone != "battlefield" or getattr(card, "phased_out", False):
-            continue
-        if _is_creature(host_or_query, card):
-            result.append(card)
-    result.sort(key=lambda c: str(getattr(c, "ref", "")))
-    return tuple(result)
+    return shared_legal_battlefield_creatures(
+        host_or_query, resolve_state_fn=_resolve_state,
+        check_phased_out=True, is_creature_fn=_is_creature,
+    )
 
 
 def berserkers_frenzy_can_cast_now(host_or_query: Any) -> bool:

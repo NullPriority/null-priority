@@ -29,6 +29,10 @@ from quorune.semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill import
     bind_shuffle_top_free_cast_and_land_destroy_mill_effect,
     execute_shuffle_top_free_cast_and_land_destroy_mill_intent,
 )
+from stub_state_support import (
+    StubPlayer as _StubPlayer,
+    StubTurnState as _StubState,
+)
 
 
 @dataclass
@@ -57,21 +61,6 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-    life: int = 20
-
-
-@dataclass
 class _StubStackItem:
     stack_id: str
     ref: str
@@ -83,15 +72,6 @@ class _StubStackItem:
     targets: tuple[str, ...] = ()
     context: dict[str, Any] = field(default_factory=dict)
     mana_spent_counts: Any = None
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stack: list[_StubStackItem] = field(default_factory=list)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-    turn_sequence: int = 1
 
 
 class _StubCardDb:

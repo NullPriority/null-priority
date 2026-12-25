@@ -46,23 +46,14 @@ from quorune.semantic_runtime.mill_regrow_pair_and_library_manifest import (
     execute_write_into_being,
 )
 from stack_item_support import make_stack_item
+from stub_state_support import (
+    TupleLogHost,
+    StubCard as _StubCard,
+)
 
 PINNED_DB = pathlib.Path(
     r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
 )
-
-
-@dataclass
-class _StubCard:
-    object_id: str
-    ref: str
-    name: str
-    type_line: str
-    owner: str
-    controller: str
-    zone: str
-    face_down: bool = False
-    tapped: bool = False
 
 
 @dataclass
@@ -83,14 +74,7 @@ class _StubState:
     step: str = "main1"
 
 
-class _StubSink:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-
+class _StubSink(TupleLogHost):
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
             "name": card.name,

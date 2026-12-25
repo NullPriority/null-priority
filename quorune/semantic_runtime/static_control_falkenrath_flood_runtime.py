@@ -23,6 +23,9 @@ from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_host_card_record
+from .semantic_runtime_helpers_09 import (
+    shared_card_mana_cost,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -89,27 +92,7 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_mana_cost(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                mc = data.get("mana_cost")
-                if isinstance(mc, str):
-                    return mc
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        mc = ann.get("mana_cost")
-        if isinstance(mc, str):
-            return mc
-    rec = _card_record(host, card)
-    if rec is not None:
-        mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str):
-            return mc
-    return ""
+    return str(shared_card_mana_cost(host, card, sources=("eff", "ann", "rec"), record_for_fn=_card_record, default=""))
 
 
 def _card_is_token(card: Any) -> bool:

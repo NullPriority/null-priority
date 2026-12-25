@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_typ
 from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_11 import shared_source_identity_for_item
 
 
 # === p2_b1_14_runtime ===
@@ -302,25 +303,13 @@ def _apnap_seat_order(host: Any) -> tuple[str, ...]:
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     """Resolve (object_id, logical_object_id, card_ref) for a resolving trigger's source."""
-    source_oid = getattr(item, "source_object_id", None) or getattr(item, "card_object_id", None)
-    if type(source_oid) is not str or not source_oid:
-        source_ref = item.context.get("source") if isinstance(item.context, Mapping) else None
-        if isinstance(source_ref, str) and source_ref:
-            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
-            if found is not None:
-                source_oid = found.object_id
-    if type(source_oid) is not str or not source_oid:
-        raise ValueError("Foreboding Steamboat trigger requires source object identity")
-    card = host.state.cards.get(source_oid)
-    logical = (
-        getattr(item, "source_logical_object_id", None)
-        or (item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None)
-        or (card.logical_object_id if card is not None else None)
+    return shared_source_identity_for_item(
+        host,
+        item,
+        scan_by_ref=True,
+        context_ref_key="source",
+        require_label="Foreboding Steamboat trigger",
     )
-    ref = card.ref if card is not None else (item.context.get("source") or source_oid)
-    if type(logical) is not str or not logical:
-        raise ValueError("Foreboding Steamboat trigger requires source logical identity")
-    return source_oid, logical, str(ref)
 
 
 from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards

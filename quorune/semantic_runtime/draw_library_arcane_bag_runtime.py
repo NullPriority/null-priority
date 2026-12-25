@@ -29,6 +29,9 @@ from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
+from .semantic_runtime_helpers_09 import (
+    shared_is_creature_predicate,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -106,13 +109,7 @@ def _card_mana_value(host: Any, card: Any) -> int:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
 
 
 def is_instant_or_sorcery_card(host: Any, card: Any) -> bool:

@@ -42,30 +42,11 @@ from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_history_state as _make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+from stub_state_support import StateEventHost
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_20.json"
 
 
-class _FakeHost:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=self.state.active_player,
-                phase=str(self.state.phase or "main"),
-                step=str(self.state.step or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
+class _FakeHost(StateEventHost):
     def _effective_card_data(self, card: CardInstance) -> dict:
         ann = card.annotations if isinstance(card.annotations, dict) else {}
         return {

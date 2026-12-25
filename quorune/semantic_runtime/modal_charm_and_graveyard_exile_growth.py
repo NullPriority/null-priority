@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_11 import shared_add_counters
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -324,20 +325,13 @@ def has_mardu_charm_first_strike(
 
 
 def _add_plus_one_counters(card: Any, amount: int) -> int:
-    if card is None or amount <= 0:
-        return 0
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, dict):
-        counters[RAKSHASA_VIZIER_COUNTER_NAME] = (
-            int(counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
-        )
-        return counters[RAKSHASA_VIZIER_COUNTER_NAME]
-    new_counters = dict(counters) if isinstance(counters, Mapping) else {}
-    new_counters[RAKSHASA_VIZIER_COUNTER_NAME] = (
-        int(new_counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
+    return shared_add_counters(
+        card,
+        amount,
+        counter_name=RAKSHASA_VIZIER_COUNTER_NAME,
+        return_current_on_nonpositive=False,
+        copy_mapping=True,
     )
-    card.counters = new_counters
-    return new_counters[RAKSHASA_VIZIER_COUNTER_NAME]
 
 
 def plus_one_counter_count(card: Any) -> int:

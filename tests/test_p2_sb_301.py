@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
@@ -37,6 +36,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 TAINTED_INDULGENCE_OID = "6944092f-22c6-4b65-840d-8c1b70883127"
 TAKE_TO_THE_STREETS_OID = "b3606b80-8d1b-4417-8902-a7ccf6b97cbb"
@@ -55,15 +55,7 @@ CITIZEN_2_OID = "011da9c5-aa8a-4fa0-b1f2-62b9f3760476"  # Belladonna Took (Legen
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_01.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(

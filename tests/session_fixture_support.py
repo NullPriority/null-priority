@@ -22,6 +22,7 @@ _RECOVERY_FIXTURE_PATH = (
 )
 _RECOVERY_TMPDIR = None
 _RECOVERY_DB_PATH: Path | None = None
+_RECOVERY_DB_CACHE_BY_KEY: dict[tuple[Path, str], tuple[Any, Path, CardDatabase | None]] = {}
 
 
 def add_state_card(
@@ -242,7 +243,12 @@ def make_filler_deck(
     )
 
 
-def open_recovery_db() -> CardDatabase:
+def open_recovery_db(
+    *,
+    fixture_path: Path | None = None,
+    db_name: str = "functional02-recovery.sqlite3",
+    cache: bool = False,
+) -> CardDatabase:
     import atexit
     from tempfile import TemporaryDirectory
 
@@ -250,12 +256,27 @@ def open_recovery_db() -> CardDatabase:
     from scripts.build_test_database import build_fixture_database
 
     global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
+    resolved_fixture = (fixture_path or _RECOVERY_FIXTURE_PATH).resolve()
+    key = (resolved_fixture, db_name)
+    entry = _RECOVERY_DB_CACHE_BY_KEY.get(key)
+    if entry is None:
+        tmpdir = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(tmpdir.cleanup)
+        db_path = Path(tmpdir.name) / db_name
+        build_fixture_database([resolved_fixture], db_path)
+        entry = (tmpdir, db_path, None)
+        _RECOVERY_DB_CACHE_BY_KEY[key] = entry
+        if fixture_path is None and db_name == "functional02-recovery.sqlite3":
+            _RECOVERY_TMPDIR = tmpdir
+            _RECOVERY_DB_PATH = db_path
+    tmpdir, db_path, cached_db = entry
+    if cache:
+        if cached_db is None:
+            cached_db = CardDatabase(db_path)
+            atexit.register(cached_db.close)
+            _RECOVERY_DB_CACHE_BY_KEY[key] = (tmpdir, db_path, cached_db)
+        return cached_db
+    db = CardDatabase(db_path)
     atexit.register(db.close)
     return db
 

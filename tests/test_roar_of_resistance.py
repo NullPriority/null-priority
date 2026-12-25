@@ -3,7 +3,6 @@ declarative wire spec, and cap fragment.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
@@ -53,6 +52,7 @@ from capability_registry_support import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 
@@ -61,28 +61,6 @@ _WIRE_SPEC_PATH = (
     _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "roar_of_resistance.json"
 )
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "roar_of_resistance.json"
-
-
-class _FakeHost:
-    def __init__(
-        self,
-        state: GameState,
-        active_seats: tuple[str, ...] | None = None,
-    ) -> None:
-        self.state = state
-        self.active_seats = (
-            active_seats if active_seats is not None else tuple(state.turn_order)
-        )
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
 
 
 def _make_state(

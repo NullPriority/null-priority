@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
     shared_card_types_normalized,
+    shared_card_mana_cost,
 )
 
 # ---------------------------------------------------------------------------
@@ -129,18 +130,7 @@ def _card_name(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_cost(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    direct = getattr(card, "mana_cost", None)
-    if direct:
-        return str(direct)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None and getattr(rec, "mana_cost", None):
-        return str(rec.mana_cost)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_cost"):
-        return str(ann["mana_cost"])
-    return ""
+    return str(shared_card_mana_cost(host_or_query, card, sources=("card", "rec", "ann"), record_for_fn=_card_record_for, default=""))
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:

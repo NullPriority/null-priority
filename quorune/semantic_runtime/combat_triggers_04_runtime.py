@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
     shared_is_on_battlefield_in_state,
+    shared_creature_effective_power,
 )
 from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
@@ -695,33 +696,9 @@ def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:
 
 
 def _card_power(host_or_sink: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    state = getattr(host_or_sink, "state", host_or_sink)
-    eff_fn = getattr(host_or_sink, "effective_power", None)
-    if callable(eff_fn):
-        try:
-            val = eff_fn(card, _maximum_layer=None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return int(val)
-        except Exception:
-            pass
-    eff_attr = getattr(card, "effective_power", None)
-    if isinstance(eff_attr, (int, float)) and not isinstance(eff_attr, bool):
-        return int(eff_attr)
-    base = getattr(card, "power", None)
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            base = ann.get("power")
-    try:
-        base_int = int(base) if base is not None else 0
-    except (TypeError, ValueError):
-        base_int = 0
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        base_int += int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
-    return base_int
+    return shared_creature_effective_power(
+        host_or_sink, card, use_effective_power=True, check_eff_attr=True,
+    )
 
 
 def _is_attacking_card(state: Any, card: Any) -> bool:

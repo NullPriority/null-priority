@@ -35,6 +35,9 @@ from .semantic_runtime_helpers_10 import (
     shared_find_card_by_ref,
     shared_is_permanent_card,
 )
+from .semantic_runtime_helpers_09 import (
+    shared_creature_effective_power,
+)
 
 
 # === p2_b3_21_runtime ===
@@ -165,38 +168,13 @@ def _card_mana_value(host: Any, card: Any) -> int:
 
 def _card_power(host: Any, card: Any) -> int:
     """Return the current effective power of ``card`` (minimum 0 for top-X count)."""
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query):
-        try:
-            result = public_query(card)
-            power = getattr(result, "power", None)
-            if power is not None:
-                return max(0, int(power))
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None) or {}
-    base = 0
-    if isinstance(chars, Mapping) and chars.get("power") not in (None, ""):
-        try:
-            base = int(chars["power"])
-        except (TypeError, ValueError):
-            base = 0
-    else:
-        card_db = getattr(host, "card_db", None)
-        oracle_id = getattr(card, "oracle_id", None)
-        if card_db is not None and oracle_id and hasattr(card_db, "by_oracle_id"):
-            record = card_db.by_oracle_id(oracle_id)
-            if record is not None and getattr(record, "power", None) not in (None, ""):
-                try:
-                    base = int(record.power)
-                except (TypeError, ValueError):
-                    base = 0
-    counters = getattr(card, "counters", None) or {}
-    if isinstance(counters, Mapping):
-        base += int(counters.get("+1/+1", 0) or 0)
-        base -= int(counters.get("-1/-1", 0) or 0)
-    return max(0, base)
+    def _db_rec(h: Any, c: Any) -> Any:
+        db = getattr(h, "card_db", None)
+        oid = getattr(c, "oracle_id", None)
+        return db.by_oracle_id(oid) if (db is not None and oid and hasattr(db, "by_oracle_id")) else None
+    return shared_creature_effective_power(
+        host, card, record_for_fn=_db_rec, use_public_query=True, use_chars=True, min_zero=True,
+    )
 
 
 def _extract_target_ref(item: Any, label: str) -> str:

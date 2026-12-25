@@ -37,6 +37,7 @@ from quorune.semantic_runtime.tokens_counters_04_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import IndexedStateEventSink
 
 WIRE_SPEC_PATH = (
     Path(__file__).resolve().parent.parent
@@ -47,26 +48,7 @@ WIRE_SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+_FakeSink = IndexedStateEventSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

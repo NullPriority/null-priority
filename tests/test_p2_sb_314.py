@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
@@ -36,6 +35,7 @@ from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from fake_runtime_support import FallbackStateEventSink
 
 PRISMARI_APPRENTICE_OID = "0d60ffba-9904-442e-8d4a-a6b1b50a38eb"
 RESOLUTE_STRIKE_OID = "563e9574-3f60-4558-88cb-aaf97caa7515"
@@ -53,15 +53,7 @@ SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(

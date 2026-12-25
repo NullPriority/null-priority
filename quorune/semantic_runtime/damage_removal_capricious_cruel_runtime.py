@@ -23,6 +23,9 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
+from .semantic_runtime_helpers_09 import (
+    shared_opponent_seats_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -264,26 +267,9 @@ def legal_opponents(
     controller: str,
 ) -> tuple[str, ...]:
     """Return in-game opponent player IDs targetable by ``controller``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    turn_order = tuple(getattr(state, "turn_order", ()) or players.keys())
-    result: list[str] = []
-    seen: set[str] = set()
-    for pid in (*turn_order, *players.keys()):
-        if pid in seen or pid == controller:
-            continue
-        seen.add(pid)
-        pstate = players.get(pid)
-        if pstate is None:
-            continue
-        if not getattr(pstate, "in_game", True):
-            continue
-        stats = getattr(pstate, "stats", None)
-        if isinstance(stats, Mapping):
-            if stats.get("hexproof") is True or stats.get("shroud") is True:
-                continue
-        result.append(pid)
-    return tuple(result)
+    return shared_opponent_seats_query(
+        host_or_query, controller, resolve_state_fn=_resolve_state, order="turn", skip_hexproof_shroud=True,
+    )
 
 
 def _player_creatures_on_battlefield(

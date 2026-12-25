@@ -33,6 +33,10 @@ from .semantic_runtime_helpers_08 import (
     shared_draw_one_card_zto_top,
     shared_next_token_object_id_from_len,
 )
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_opponent_seats_query,
+)
 
 
 # === p2_b4_44_runtime ===
@@ -103,17 +107,10 @@ P2_B4_44_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if not _on_battlefield(card):
-        return False
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
-            return True
-    return False
+    return shared_is_battlefield_creature(
+        host_or_query, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)),
+        check_ann_is_creature=True,
+    )
 
 
 
@@ -900,15 +897,7 @@ def legal_spells_on_stack(host_or_query: Any, *, exclude_ref: str = "") -> tuple
 
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return seats of active opponents of ``actor``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    opponents: list[str] = []
-    for seat, pstate in players.items():
-        if seat == actor:
-            continue
-        if getattr(pstate, "in_game", True):
-            opponents.append(str(seat))
-    return tuple(opponents)
+    return shared_opponent_seats_query(host_or_query, actor, resolve_state_fn=_resolve_state, order="players")
 
 
 def legal_graveyard_cards_for_controller(host_or_query: Any, controller: str) -> tuple[str, ...]:

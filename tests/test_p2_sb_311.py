@@ -25,6 +25,7 @@ from quorune.semantic_runtime.damage_removal_farideh_flunk_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 _FARIDEH_OID = "927d74c4-afe0-4856-9a02-c3fca9535c2f"
 _FLUNK_OID = "5cd99378-e8e2-43fe-80fc-13d680746a4a"
@@ -34,14 +35,7 @@ _PLAINS_OID = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
 _ISLAND_OID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any], **_kw: Any) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seed: int = 1, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:

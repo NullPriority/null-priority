@@ -29,6 +29,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 SARKHANS_UNSEALING_OID = "c27c9514-7b5a-461a-a109-f8abafd83523"
 SETTLE_THE_SCORE_OID = "2f18bb2d-249f-4d7a-a0f7-8a285d365777"
@@ -38,14 +39,7 @@ GIGANTOSAURUS_OID = "00000000-0000-0000-0000-000000000003"
 PLANESWALKER_OID = "00000000-0000-0000-0000-000000000004"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:

@@ -24,6 +24,7 @@ from typing import Any, Mapping, Sequence
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from .semantic_runtime_helpers_11 import shared_top_library_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -488,22 +489,7 @@ def card_selective_adaptation_keywords(host: Any, card: Any) -> tuple[str, ...]:
 
 def top_library_cards(host: Any, actor: str, count: int = SELECTIVE_ADAPTATION_REVEAL_COUNT) -> tuple[Any, ...]:
     """Return up to the top ``count`` cards of ``actor``'s library in top-first order."""
-    state = _resolve_state(host)
-    player = (getattr(state, "players", None) or {}).get(actor)
-    if player is None:
-        return ()
-    lib_ids = list((getattr(player, "zones", None) or {}).get("library", ()) or ())
-    if not lib_ids:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    top_ids = lib_ids[-count:]
-    top_ids.reverse()
-    out: list[Any] = []
-    for oid in top_ids:
-        card = cards.get(str(oid))
-        if card is not None:
-            out.append(card)
-    return tuple(out)
+    return shared_top_library_cards(_resolve_state(host), actor, count)
 
 
 def validate_selective_adaptation_assignments(

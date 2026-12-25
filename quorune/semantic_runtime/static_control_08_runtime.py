@@ -25,6 +25,8 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_line_query,
     shared_is_battlefield_creature,
     shared_lookup_card_record,
+    shared_card_mana_cost,
+    shared_has_keyword_local,
 )
 
 
@@ -156,30 +158,7 @@ def _card_type_line(card: Any, db: Any = None) -> str:
 
 
 def _card_has_indestructible(card: Any, db: Any = None) -> bool:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get("indestructible") is True:
-            return True
-        kws = anns.get("keywords") or ()
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).strip().lower() == "indestructible" for k in kws):
-                return True
-    kws_attr = getattr(card, "keywords", None) or ()
-    if isinstance(kws_attr, (list, tuple, set, frozenset)):
-        if any(str(k).strip().lower() == "indestructible" for k in kws_attr):
-            return True
-    if db is not None:
-        name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-                if rec is not None:
-                    rkws = getattr(rec, "keywords", ()) or ()
-                    if any(str(k).strip().lower() == "indestructible" for k in rkws):
-                        return True
-            except Exception:
-                pass
-    return False
+    return shared_has_keyword_local(card, "indestructible", db=db, strip=True)
 
 
 def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
@@ -199,24 +178,7 @@ def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
 
 
 def _card_mana_cost(card: Any, db: Any = None) -> str:
-    mc = getattr(card, "mana_cost", None)
-    if isinstance(mc, str) and mc:
-        return mc
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        amc = anns.get("mana_cost")
-        if isinstance(amc, str) and amc:
-            return amc
-    if db is not None:
-        name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-                if rec is not None and isinstance(getattr(rec, "mana_cost", None), str):
-                    return rec.mana_cost
-            except Exception:
-                pass
-    return ""
+    return str(shared_card_mana_cost(None, card, sources=("card", "ann", "db"), db=db, default=""))
 
 
 def normalize_color(value: Any) -> str:

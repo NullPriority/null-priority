@@ -3,7 +3,6 @@ and dual-type spell regrowth with discard and self-exile (Shreds of Sanity).
 """
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
@@ -42,6 +41,7 @@ from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import FallbackStateEventSink
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -51,15 +51,7 @@ FRAGMENT_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(

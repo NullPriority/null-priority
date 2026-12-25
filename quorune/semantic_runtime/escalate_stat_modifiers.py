@@ -20,7 +20,10 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
+from .semantic_runtime_helpers_09 import (
+    shared_lookup_card_record,
+    shared_is_targetable_by,
+)
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -278,15 +281,9 @@ def _keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 def is_legal_creature_target(host_or_query: Any, card: Any, actor: str) -> bool:
     """Return True when ``card`` can legally be targeted by ``actor``."""
-    if not is_creature_permanent(host_or_query, card):
-        return False
-    kws = _keywords_lower(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
-    if "hexproof" in kws and controller != actor:
-        return False
-    return True
+    return is_creature_permanent(host_or_query, card) and shared_is_targetable_by(
+        card, actor, keywords=_keywords_lower(host_or_query, card), fallback_owner=True,
+    )
 
 
 def find_card_by_ref(host_or_query: Any, ref: str | None) -> Any | None:

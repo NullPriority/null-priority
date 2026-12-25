@@ -25,6 +25,9 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_or_id
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_10 import shared_effective_type_line
+from .semantic_runtime_helpers_09 import (
+    shared_iter_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -194,12 +197,7 @@ def _resolve_card_obj(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _iter_battlefield_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    iterable = cards.values() if isinstance(cards, Mapping) else (cards or ())
-    return [c for c in iterable if str(getattr(c, "zone", "") or "") == "battlefield"]
+    return shared_iter_state_cards(host_or_query, resolve_state_fn=_resolve_state, battlefield_only=True)
 
 
 # ---------------------------------------------------------------------------

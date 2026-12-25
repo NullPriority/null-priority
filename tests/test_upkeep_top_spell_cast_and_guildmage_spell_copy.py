@@ -36,6 +36,11 @@ from quorune.semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy imp
     execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent,
     spell_mana_value,
 )
+from stub_state_support import (
+    NameTypePartsLogHost,
+    StubTurnState,
+    StubPlayer as _StubPlayer,
+)
 
 
 @dataclass
@@ -71,32 +76,11 @@ class _StubStackItem:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {"hand": [], "graveyard": [], "exile": [], "library": []}
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stack: list[_StubStackItem] = field(default_factory=list)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _StubState(StubTurnState):
     next_stack_id: int = 1
 
 
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, details))
-
+class _StubHost(NameTypePartsLogHost):
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
             "name": card.printed_name,
@@ -104,9 +88,6 @@ class _StubHost:
             "mana_cost": card.mana_cost,
             "oracle_text": card.oracle_text,
         }
-
-    def _type_parts(self, type_line: str) -> tuple[Any, Any, Any]:
-        return type_parts(type_line)
 
 
 def _make_host(seats: tuple[str, ...] = ("p1", "p2")) -> _StubHost:

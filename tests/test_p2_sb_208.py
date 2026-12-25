@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.reanimate_graveyard_02_choices import (
@@ -162,33 +162,21 @@ def _make_card(
 
 
 def _make_state() -> tuple[SimpleNamespace, PlayerState, PlayerState]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for z in ("battlefield", "graveyard", "hand", "library", "exile", "stack"):
-            p.zones.setdefault(z, [])
-        if not isinstance(getattr(p, "mana_pool", None), dict):
-            p.mana_pool = {}
-        if not isinstance(getattr(p, "stats", None), dict):
-            p.stats = {}
-    combat = SimpleNamespace(
-        attackers=[],
-        attacker_defenders={},
-        defending_player="p2",
-    )
-    state = SimpleNamespace(
-        players={"p1": p1, "p2": p2},
-        cards={},
-        events=[],
-        annotations=[],
-        turn_order=("p1", "p2"),
+    combat = SimpleNamespace(attackers=[], attacker_defenders={}, defending_player="p2")
+    state = make_namespace_state(
+        seats=("p1", "p2"),
+        mana_pools={"p1": {}, "p2": {}},
+        zone_names=("battlefield", "graveyard", "hand", "library", "exile", "stack"),
+        init_stats=True,
         active_player="p1",
         turn_sequence=1,
-        turn_history={"schema_version": 1},
         combat=combat,
-        _fake_card_db=_FakeCardDB(),
+        include_combat=True,
+        turn_order_as_tuple=True,
+        turn_history={"schema_version": 1},
+        extra={"_fake_card_db": _FakeCardDB()},
     )
-    return state, p1, p2
+    return state, state.players["p1"], state.players["p2"]
 
 
 def _add_card(

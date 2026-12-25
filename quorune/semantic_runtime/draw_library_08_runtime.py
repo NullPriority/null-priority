@@ -24,6 +24,9 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from ..turn_history import current_turn_history_events
+from .semantic_runtime_helpers_09 import (
+    shared_legal_battlefield_creatures,
+)
 
 
 # === p2_b4_15_runtime ===
@@ -113,16 +116,10 @@ def _active_player_seat(state: Any) -> str:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures."""
-    state = _resolve_state(host_or_query)
-    refs: list[str] = []
-    for card in state.cards.values():
-        if card.zone != "battlefield":
-            continue
-        if getattr(card, "phased_out", False):
-            continue
-        if _is_creature(host_or_query, card):
-            refs.append(card.ref)
-    return tuple(sorted(refs))
+    return shared_legal_battlefield_creatures(
+        host_or_query, resolve_state_fn=_resolve_state,
+        check_phased_out=True, is_creature_fn=_is_creature, return_refs=True,
+    )
 
 
 def roll_netherese_d4(

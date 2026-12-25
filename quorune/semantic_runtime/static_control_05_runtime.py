@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
+from .semantic_runtime_helpers_11 import shared_add_counters
 
 
 # === p2_b2_02_runtime ===
@@ -913,15 +914,13 @@ def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
 
 
 def _add_plus_one_counters(card: Any, count: int) -> int:
-    if count <= 0:
-        return int((getattr(card, "counters", None) or {}).get("+1/+1", 0))
-    counters = getattr(card, "counters", None)
-    if counters is None or not isinstance(counters, dict):
-        counters = {}
-        setattr(card, "counters", counters)
-    new_total = int(counters.get("+1/+1", 0) or 0) + count
-    counters["+1/+1"] = new_total
-    return new_total
+    return shared_add_counters(
+        card,
+        count,
+        counter_name="+1/+1",
+        return_current_on_nonpositive=True,
+        copy_mapping=False,
+    )
 
 
 # ---------------------------------------------------------------------------

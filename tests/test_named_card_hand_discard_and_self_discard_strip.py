@@ -28,6 +28,7 @@ from quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip imp
     exile_flashback_spell_on_leave_stack,
     execute_named_card_hand_discard_and_self_discard_strip_intent,
 )
+from stub_state_support import StubStackItem as _StubStackItem
 
 
 @dataclass
@@ -86,20 +87,6 @@ class _StubGameState:
     turn_order: tuple[str, ...]
     active_seats: tuple[str, ...]
     annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    kind: str = "spell"
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
 
 
 class _StubHost:

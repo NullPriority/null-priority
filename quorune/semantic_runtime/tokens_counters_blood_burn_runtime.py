@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_card_mana_value
+from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -453,17 +454,14 @@ def _execute_blood_on_the_snow_return(sink: Any, intent: BloodOnTheSnowReturnInt
 
 
 def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> None:
-    if amount <= 0:
-        return
-    if _is_planeswalker(sink, card):
-        counters = getattr(card, "counters", None)
-        if isinstance(counters, dict):
-            cur = int(counters.get("loyalty", 0))
-            counters["loyalty"] = max(0, cur - amount)
-            return
-    if hasattr(card, "marked_damage"):
-        cur = getattr(card, "marked_damage", 0)
-        card.marked_damage = (cur if isinstance(cur, int) else 0) + amount
+    types = ("planeswalker",) if _is_planeswalker(sink, card) else ()
+    shared_apply_damage_to_permanent(
+        card,
+        amount,
+        types,
+        result_mode="none",
+        stop_after_planeswalker=True,
+    )
 
 
 def _execute_burn_down_the_house(sink: Any, intent: BurnDownTheHouseIntent) -> tuple[str, dict[str, Any]]:

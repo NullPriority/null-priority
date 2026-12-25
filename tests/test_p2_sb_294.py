@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
@@ -34,6 +33,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 TRISKAIDEKAPHOBIA_OID = "d5b131c7-29d4-4745-95e3-70bdf9bf54b3"
 TAWNOSS_TINKERING_OID = "bd101a9b-4c1e-44c8-b9ef-cd79c4d28f36"
@@ -41,15 +41,7 @@ TAWNOSS_TINKERING_OID = "bd101a9b-4c1e-44c8-b9ef-cd79c4d28f36"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_54.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(

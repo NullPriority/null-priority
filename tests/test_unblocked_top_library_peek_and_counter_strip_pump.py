@@ -39,6 +39,7 @@ from quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump 
     top_library_card_ref,
     validate_counter_removals,
 )
+from stub_state_support import StubTurnState
 
 
 @dataclass
@@ -103,12 +104,8 @@ class _StubPlayerState:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayerState]
-    cards: dict[str, _StubCard]
+class _StubState(StubTurnState):
     turn_order: tuple[str, ...] = ("p_alpha", "p_beta", "p_gamma")
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

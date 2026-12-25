@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.tokens_counters_06_choices import (
     TayamEtbVigilanceCounterChoiceHandler,
@@ -74,25 +74,15 @@ def _make_state(
     p2_life: int = 40,
     p2_in_game: bool = True,
 ) -> SimpleNamespace:
-    p1 = PlayerState(seat="p1", name="P1", life=p1_life, in_game=True)
-    p2 = PlayerState(seat="p2", name="P2", life=p2_life, in_game=p2_in_game)
-    for zone_name in ("library", "hand", "battlefield", "graveyard", "exile"):
-        p1.zones.setdefault(zone_name, [])
-        p2.zones.setdefault(zone_name, [])
-    card_map: dict[str, CardInstance] = {}
-    for card in cards:
-        card_map[card.object_id] = card
-        owner_state = p1 if card.owner == "p1" else p2
-        owner_state.zones.setdefault(card.zone, []).append(card.object_id)
-    state = SimpleNamespace(
-        players={"p1": p1, "p2": p2},
-        cards=card_map,
-        events=[],
-        annotations=[],
-        turn_order=["p1", "p2"],
+    return make_namespace_state(
+        seats=("p1", "p2"),
+        cards=cards,
+        lives={"p1": p1_life, "p2": p2_life},
+        in_game={"p1": True, "p2": p2_in_game},
+        player_names={"p1": "P1", "p2": "P2"},
+        zone_names=("library", "hand", "battlefield", "graveyard", "exile"),
         turn_sequence=1,
     )
-    return state
 
 
 def _make_host(state: SimpleNamespace) -> SimpleNamespace:

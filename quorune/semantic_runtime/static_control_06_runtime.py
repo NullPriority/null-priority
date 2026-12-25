@@ -35,6 +35,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from .semantic_runtime_helpers_11 import shared_spend_generic_mana
 
 
 # === p2_b2_26_runtime ===
@@ -588,26 +589,15 @@ def _total_mana_available(pstate: Any) -> int:
 
 
 def _spend_generic_mana(pstate: Any, amount: int) -> bool:
-    if amount <= 0:
-        return True
-    pool = getattr(pstate, "mana_pool", None)
-    if not isinstance(pool, dict):
-        return False
-    if _total_mana_available(pstate) < amount:
-        return False
-    remaining = amount
-    # Spend colorless/generic first, then colored mana.
-    order = ["C"] + [k for k in pool.keys() if k != "C"]
-    for key in order:
-        if remaining <= 0:
-            break
-        available = int(pool.get(key, 0) or 0)
-        if available <= 0:
-            continue
-        take = min(available, remaining)
-        pool[key] = available - take
-        remaining -= take
-    return remaining == 0
+    return bool(
+        shared_spend_generic_mana(
+            pstate,
+            amount,
+            total_fn=_total_mana_available,
+            strict_int=False,
+            return_mode="bool",
+        )
+    )
 
 
 def build_teamwork_declaration(

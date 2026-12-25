@@ -508,6 +508,201 @@ def make_gamestate_card_sink(
     return SimpleNamespace(**sink_kwargs)
 
 
+def make_namespace_state(
+    *,
+    seats: Sequence[str] = ("p1", "p2"),
+    cards: Sequence[CardInstance] | dict[str, CardInstance] | None = None,
+    lives: dict[str, int] | None = None,
+    in_game: dict[str, bool] | None = None,
+    player_names: dict[str, str] | None = None,
+    mana_pools: dict[str, dict[str, int]] | None = None,
+    zone_names: Sequence[str] = (),
+    replace_zones: bool = False,
+    init_stats: bool = False,
+    zone_owner_mode: ZoneOwnerMode = "owner",
+    active_player: str | None = None,
+    turn_sequence: int | None = None,
+    turn_number: int | None = None,
+    phase: str | None = None,
+    step: str | None = None,
+    revision: int | None = None,
+    include_stack: bool = False,
+    include_annotations: bool = True,
+    combat: Any = None,
+    include_combat: bool = False,
+    turn_order_as_tuple: bool = False,
+    turn_history: Any = None,
+    extra: dict[str, Any] | None = None,
+) -> SimpleNamespace:
+    players: dict[str, PlayerState] = {}
+    for seat in seats:
+        kwargs: dict[str, Any] = {
+            "seat": seat,
+            "name": (player_names or {}).get(seat, seat),
+            "in_game": (in_game or {}).get(seat, True),
+        }
+        if lives and seat in lives:
+            kwargs["life"] = lives[seat]
+        if mana_pools and seat in mana_pools:
+            kwargs["mana_pool"] = dict(mana_pools[seat])
+        player = PlayerState(**kwargs)
+        if replace_zones:
+            player.zones = {zone: [] for zone in zone_names}
+        else:
+            for zone in zone_names:
+                player.zones.setdefault(zone, [])
+        if init_stats or not isinstance(getattr(player, "stats", None), dict):
+            player.stats = {}
+        if mana_pools is not None and not isinstance(getattr(player, "mana_pool", None), dict):
+            player.mana_pool = {}
+        players[seat] = player
+
+    if isinstance(cards, dict):
+        card_map: dict[str, CardInstance] = dict(cards)
+    else:
+        card_map = {}
+        for card in cards or ():
+            card_map[card.object_id] = card
+            zone_seat = _resolve_zone_seat(card.owner, card.controller, card.zone, zone_owner_mode)
+            players[zone_seat].zones.setdefault(card.zone, []).append(card.object_id)
+
+    state_kwargs: dict[str, Any] = {
+        "players": players,
+        "cards": card_map,
+        "events": [],
+        "turn_order": tuple(seats) if turn_order_as_tuple else list(seats),
+    }
+    if include_annotations:
+        state_kwargs["annotations"] = []
+    if active_player is not None:
+        state_kwargs["active_player"] = active_player
+    if turn_sequence is not None:
+        state_kwargs["turn_sequence"] = turn_sequence
+    if turn_number is not None:
+        state_kwargs["turn_number"] = turn_number
+    if phase is not None:
+        state_kwargs["phase"] = phase
+    if step is not None:
+        state_kwargs["step"] = step
+    if revision is not None:
+        state_kwargs["revision"] = revision
+    if include_stack:
+        state_kwargs["stack"] = []
+    if include_combat:
+        state_kwargs["combat"] = combat
+    if turn_history is not None:
+        state_kwargs["turn_history"] = turn_history
+    if extra:
+        state_kwargs.update(extra)
+    return SimpleNamespace(**state_kwargs)
+
+
+def make_gamestate(
+    *,
+    game_id: str,
+    seats: Sequence[str] = ("p1", "p2"),
+    players: dict[str, PlayerState] | None = None,
+    player_names: dict[str, str] | None = None,
+    player_poison: dict[str, int] | None = None,
+    zone_names: Sequence[str] = (),
+    replace_zones: bool = False,
+    seed: int | None = None,
+    deck_prefix: str = "d",
+    deck_names: dict[str, str] | None = None,
+    commander_empty: type[list[Any]] | type[tuple[Any, ...]] = tuple,
+    turn_order_as_tuple: bool = False,
+    turn_sequence: int | None = None,
+    active_player: str | None = None,
+    init_stack: bool = False,
+    init_events: bool = False,
+) -> GameState:
+    if players is None:
+        players = {}
+        for seat in seats:
+            kwargs: dict[str, Any] = {
+                "seat": seat,
+                "name": (player_names or {}).get(seat, seat),
+                "in_game": True,
+            }
+            if player_poison and seat in player_poison:
+                kwargs["poison"] = player_poison[seat]
+            player = PlayerState(**kwargs)
+            if replace_zones:
+                player.zones = {zone: [] for zone in zone_names}
+            else:
+                for zone in zone_names:
+                    player.zones.setdefault(zone, [])
+            players[seat] = player
+    config = GameConfig() if seed is None else GameConfig(seed=seed)
+    names = deck_names if deck_names is not None else {seat: f"{deck_prefix}{idx + 1}" for idx, seat in enumerate(seats)}
+    state = GameState(
+        game_id=game_id,
+        config=config,
+        players=players,
+        turn_order=tuple(seats) if turn_order_as_tuple else list(seats),
+        cards={},
+        deck_names=names,
+        commander_oracle_ids={seat: commander_empty() for seat in seats},
+        current_turn=None,
+        last_normal_turn_player=None,
+    )
+    if turn_sequence is not None:
+        state.turn_sequence = turn_sequence
+    if active_player is not None:
+        state.active_player = active_player
+    if init_stack:
+        state.stack = []
+    if init_events:
+        state.events = []
+    return state
+
+
+def make_combat_card_ns(
+    object_id: str,
+    controller: str,
+    *,
+    zone: str = "battlefield",
+    ref: str | None = None,
+    logical_object_id: str | None = None,
+    attacking: str | None = None,
+    blocking: str | None = None,
+    phased_out: bool = False,
+    include_object_kind: bool = True,
+    include_owner: bool = True,
+    include_face_down: bool = False,
+    include_battle_protector: bool = False,
+    battle_protector: str | None = None,
+    include_annotations: bool = False,
+    type_line: str | None = None,
+    include_keywords: bool = False,
+) -> SimpleNamespace:
+    kwargs: dict[str, Any] = {
+        "object_id": object_id,
+        "controller": controller,
+        "zone": zone,
+        "ref": ref or f"C:{object_id}",
+        "logical_object_id": logical_object_id or f"{object_id}@1",
+        "attacking": attacking,
+        "blocking": blocking,
+        "phased_out": phased_out,
+    }
+    if include_object_kind:
+        kwargs["object_kind"] = "card"
+    if include_owner:
+        kwargs["owner"] = controller
+    if include_face_down:
+        kwargs["face_down"] = False
+    if include_battle_protector:
+        kwargs["battle_protector"] = battle_protector
+    if include_annotations:
+        kwargs["annotations"] = {}
+    if type_line is not None:
+        kwargs["type_line"] = type_line
+    if include_keywords:
+        kwargs["keywords"] = ()
+    return SimpleNamespace(**kwargs)
+
+
 def build_card_instance(
     object_id: str,
     ref: str,
@@ -532,6 +727,7 @@ def build_card_instance(
     revealed_to: Sequence[str] | None = None,
     counters: dict[str, int] | None = None,
     annotations: dict[str, Any] | None = None,
+    temporary_keywords: Sequence[str] | None = None,
     type_line: str | None = None,
     power: str | int | None = None,
     toughness: str | int | None = None,
@@ -595,6 +791,8 @@ def build_card_instance(
         card_kwargs["revealed_to"] = list(revealed_to)
     if counters is not None:
         card_kwargs["counters"] = dict(counters)
+    if temporary_keywords is not None:
+        card_kwargs["temporary_keywords"] = list(temporary_keywords)
     return CardInstance(**card_kwargs)
 
 

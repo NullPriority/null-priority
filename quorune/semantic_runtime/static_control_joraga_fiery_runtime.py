@@ -22,6 +22,9 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_09 import (
+    shared_has_keyword_local,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -179,26 +182,10 @@ def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
 
 
 def _card_has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    kw_lower = keyword.lower()
-    raw = getattr(card, "keywords", None)
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        if any(str(k).lower() == kw_lower for k in raw):
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_kw = ann.get("keywords")
-        if isinstance(ann_kw, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in ann_kw):
-                return True
-        if ann.get(kw_lower):
-            return True
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_kw = getattr(rec, "keywords", None)
-        if isinstance(rec_kw, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in rec_kw):
-                return True
-    return False
+    return shared_has_keyword_local(
+        card, keyword, host_or_query=host_or_query,
+        record_for_fn=_card_record_for, ann_first=False, ann_truthy=True,
+    )
 
 
 # ---------------------------------------------------------------------------

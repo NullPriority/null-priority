@@ -43,6 +43,7 @@ from quorune.semantic_runtime.mana_casting_07_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FakeLoggedSink
 
 _WIRE_SPEC_PATH = (
     Path(__file__).resolve().parents[1]
@@ -61,14 +62,7 @@ def _strip_reminder(text: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", text).strip()
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_state(

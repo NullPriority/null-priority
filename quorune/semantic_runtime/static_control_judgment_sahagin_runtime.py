@@ -22,6 +22,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
+from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -132,11 +133,7 @@ def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> bool:
         return False
     state = _resolve_state(sink)
     pstate = getattr(state, "players", {}).get(seat)
-    if pstate is None:
-        return False
-    life_before = int(getattr(pstate, "life", 0) or 0)
-    pstate.life = life_before - amount
-    return True
+    return bool(shared_deal_damage_to_player(pstate, amount, return_mode="bool"))
 
 
 def _extract_mana_spent(effect: Mapping[str, Any], item: Any | None = None) -> int:

@@ -30,7 +30,10 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from ..rules.p2_common import non_empty_str
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
+from .semantic_runtime_helpers_09 import (
+    shared_lookup_card_record,
+    shared_card_mana_value_query,
+)
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 # ---------------------------------------------------------------------------
@@ -225,17 +228,7 @@ def card_is_aura(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
 
 def card_mana_value(card: Any, card_db: Any = None) -> int:
     """Return the integer mana value of a card (0 if none/land)."""
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        mv = chars.get("mana_value")
-        if mv is not None:
-            return int(mv)
-    rec = _card_record(card_db, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if mv is not None:
-            return int(mv)
-    return 0
+    return int(shared_card_mana_value_query(card_db, card, record_for_fn=_card_record, check_chars=True, check_card_attr=False))
 
 
 def _attached_to_matches(attachment: Any, target: Any) -> bool:

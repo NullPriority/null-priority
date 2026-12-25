@@ -25,6 +25,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_card_power
+from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -221,27 +222,12 @@ def _deal_damage_to_permanent(
     card: Any,
     amount: int,
 ) -> dict[str, Any]:
-    types = _card_types(host_or_query, card)
-    ref = str(getattr(card, "ref", getattr(card, "object_id", "")))
-    record: dict[str, Any] = {"ref": ref, "damage": amount}
-    if "creature" in types:
-        card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
-        record["marked_damage"] = card.marked_damage
-    if "planeswalker" in types:
-        counters = _ensure_counters(card)
-        before = int(counters.get("loyalty", 0) or 0)
-        after = max(0, before - amount)
-        counters["loyalty"] = after
-        record["loyalty_before"] = before
-        record["loyalty_after"] = after
-    if "battle" in types:
-        counters = _ensure_counters(card)
-        before = int(counters.get("defense", 0) or 0)
-        after = max(0, before - amount)
-        counters["defense"] = after
-        record["defense_before"] = before
-        record["defense_after"] = after
-    return record
+    return shared_deal_damage_to_permanent_record(
+        card,
+        amount,
+        _card_types(host_or_query, card),
+        record_mode="summary",
+    )
 
 
 def _resolve_target_creature_ref(effect: Mapping[str, Any], item: Any) -> str:

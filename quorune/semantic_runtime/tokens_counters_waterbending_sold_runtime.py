@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_is_creature_predicate,
     shared_lookup_card_record,
+    shared_legal_zone_card_refs,
 )
 
 # ---------------------------------------------------------------------------
@@ -261,19 +262,7 @@ def legal_waterbend_candidates(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get("hand", ()):
-        card = cards.get(oid)
-        if card is not None:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_legal_zone_card_refs(host_or_query, seat, "hand", resolve_state_fn=_resolve_state)
 
 
 def legal_sold_out_targets(host_or_query: Any) -> tuple[str, ...]:

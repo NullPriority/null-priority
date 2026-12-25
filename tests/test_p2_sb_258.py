@@ -7,7 +7,6 @@ Covers:
 
 from __future__ import annotations
 
-from fixture_event_log import append_numbered_main_phase_event
 import json
 import unittest
 from pathlib import Path
@@ -38,6 +37,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import NumberedMainPhaseEventSink
 
 FAERIE_SLUMBER_PARTY_ORACLE_ID = "48ee9007-2d1c-446f-aee3-795d23028e06"
 ILL_TIMED_EXPLOSION_ORACLE_ID = "6e3b3a3f-e32f-4c72-a9fb-dd1e877876b6"
@@ -46,15 +46,7 @@ LAND_ORACLE_ID = "00000000-0000-0000-0000-000000000202"
 SPELL_ORACLE_ID = "00000000-0000-0000-0000-000000000203"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_numbered_main_phase_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = NumberedMainPhaseEventSink
 
 
 def _make_state(

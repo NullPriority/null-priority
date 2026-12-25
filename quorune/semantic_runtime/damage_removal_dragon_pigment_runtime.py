@@ -148,17 +148,7 @@ def _is_dragon_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int:
     """Return integer printed power for a card (e.g. a Dragon card in hand)."""
-    for source in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
-        if source is None:
-            continue
-        raw = source.get("power") if isinstance(source, Mapping) else getattr(source, "power", None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            stripped = raw.strip()
-            if stripped.lstrip("-").isdigit():
-                return int(stripped)
-    return 0
+    return int(shared_card_printed_power(host_or_query, card, record_for_fn=_card_record_for, missing_value=0) or 0)
 
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
@@ -361,7 +351,10 @@ P2_B6_04_INTENT_TYPES = (
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker
-from .semantic_runtime_helpers_09 import shared_effective_int_stat_with_riders
+from .semantic_runtime_helpers_09 import (
+    shared_effective_int_stat_with_riders,
+    shared_card_printed_power,
+)
 
 
 def _execute_dragons_fire(

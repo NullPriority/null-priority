@@ -42,7 +42,7 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_player_order,
     queue_kindred_charge_end_step_triggers,
 )
-from session_fixture_support import create_seeded_engine, place_card_instance
+from session_fixture_support import create_seeded_engine, place_card_instance, make_filler_deck
 
 # Real pinned DB oracle_ids
 OID_PLAINS = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
@@ -57,14 +57,7 @@ OID_KRENKO = "68418069-f615-40ef-ae0d-764192acae00"
 
 
 def _make_deck(name: str, commander: str, land: str) -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        entries=(
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(land, 99, "mainboard"),
-        ),
-        commanders=(commander,),
-    )
+    return make_filler_deck(name, commander, land, 99)
 
 
 from common import resolve_pinned_card_db

@@ -15,7 +15,7 @@ from quorune.compiler.p2_wire_b27_morph_disguise import (
     COMPONENT_POUCH_CAPABILITY,
     COMPONENT_POUCH_NAME,
 )
-from capability_registry_support import build_filtered_spec_registry
+from capability_registry_support import build_filtered_spec_registry, build_trusted_spec_row
 # Constants migrated from p2_wire_b27_morph_disguise to p2_wire_specs/sb_1.json (except Component Pouch).
 YEDORA_NAME = "Yedora, Grave Gardener"
 HOODED_HYDRA_NAME = "Hooded Hydra"
@@ -155,42 +155,7 @@ ALL_NEW_CAP_IDS: tuple[str, ...] = tuple(str(spec["id"]) for spec in _NEW_CAP_SP
 
 
 def _trusted_row(spec: dict[str, object]) -> dict[str, object]:
-    cap_id = str(spec["id"])
-    tests = list(spec["tests"])
-    return {
-        "applicability": {
-            "summary": f"Dedicated P2 b27_morph_disguise capability {cap_id}.",
-            "inputs": ["pinned catalog oracle face IR and validated helper contract"],
-            "outputs": ["exact fail-closed OracleFaceIR lowering"],
-            "exclusions": ["unmatched oracle text or missing trusted dependencies"],
-        },
-        "blockers": [],
-        "dependencies": list(spec["dependencies"]),
-        "dependency_fail_closed_rationale": f"Verified fail-closed gating in {tests[0]}.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": list(spec["implementation_components"]),
-        "implementation_mutation_rationale": f"Verified ruling invariants in {tests[1]}.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": tests,
-        "multiplayer_tests": tests,
-        "negative_tests": [tests[0]],
-        "official_rules": list(spec["official_rules"]),
-        "positive_tests": tests,
-        "privacy_tests": tests,
-        "replay_tests": tests,
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
+    return build_trusted_spec_row(spec, summary_label='b27_morph_disguise')
 
 
 def _build_temp_registry(

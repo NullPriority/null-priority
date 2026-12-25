@@ -41,14 +41,10 @@ from session_fixture_support import open_recovery_db as _open_recovery_db
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    in_game: bool = True
-    annotations: dict[str, Any] = field(default_factory=dict)
+from stub_state_support import (
+    StubAnnotatedPlayer as _StubPlayer,
+    StubState as _StubState,
+)
 
 
 @dataclass
@@ -71,14 +67,6 @@ class _StubCard:
     def __post_init__(self) -> None:
         if not self.owner:
             self.owner = self.controller
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stats: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 class _StubHost:

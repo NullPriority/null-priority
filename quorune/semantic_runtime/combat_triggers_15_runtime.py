@@ -22,6 +22,9 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
+from .semantic_runtime_helpers_09 import (
+    shared_card_has_type,
+)
 
 
 # === p2_b3_38_runtime ===
@@ -557,18 +560,10 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    if card is None:
-        return False
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    if type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        if card_type.lower() in types:
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get(f"is_{card_type.lower()}") is True:
-        return True
-    return False
+    return shared_card_has_type(
+        host_or_query, card, card_type, effective_data_fn=_effective_card_data,
+        check_is_flag=True,
+    )
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:

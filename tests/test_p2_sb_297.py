@@ -31,6 +31,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import IndexedStateEventSink
 
 VOLTAGE_SURGE_OID = "1779af8e-38fc-4043-b5fa-ee16a7ea840c"
 BANISHING_SLASH_OID = "2800830c-73c6-4097-be7b-d698c6813c38"
@@ -38,27 +39,7 @@ BANISHING_SLASH_OID = "2800830c-73c6-4097-be7b-d698c6813c38"
 SPEC_PATH = pathlib.Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_57.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        event_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=event_id,
-                revision=event_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+_FakeSink = IndexedStateEventSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:

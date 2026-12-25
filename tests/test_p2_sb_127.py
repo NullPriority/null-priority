@@ -52,17 +52,11 @@ from quorune.semantic_runtime.damage_removal_celebrate_celestial_runtime import 
     distinct_powers_controlled,
     execute_p2_b4_07_intent,
 )
-from session_fixture_support import create_deck_spec_engine, place_card_instance
+from session_fixture_support import create_deck_spec_engine, place_card_instance, make_deck
 
 
 def _make_deck(commander: str = "Kellan, the Fae-Blooded", name: str = "Test Deck") -> DeckDefinition:
-    entries = (
-        DeckEntry(commander, 1, "commander"),
-        DeckEntry("Forest", 20, "mainboard"),
-        DeckEntry("Plains", 20, "mainboard"),
-        DeckEntry("Mountain", 19, "mainboard"),
-    )
-    return DeckDefinition(name, entries, (commander,))
+    return make_deck(name, commander, [("Forest", 20), ("Plains", 20), ("Mountain", 19)])
 
 
 def _make_engine(seed: int = 127) -> tuple[CardDatabase, CommanderEngine]:

@@ -70,8 +70,7 @@ from quorune.session import CommanderSession
 from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     add_engine_card,
-    build_registered_semantics,
-    create_uniform_commander_session,
+    build_promoted_uniform_session,
 )
 from runtime_assertion_support import legal_refs as _legal_refs
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -104,20 +103,13 @@ def _cloned_registry_with_sb01_trusted() -> CapabilityRegistry:
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = _cloned_registry_with_sb01_trusted()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, target_keys = build_registered_semantics(
+    session = build_promoted_uniform_session(
         db,
         records,
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
-        promote_predicate=lambda prog: prog.ability_id == "trigger:front:n3",
-    )
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB01 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=cap_reg,
+        promote_predicate=lambda prog: prog.ability_id == "trigger:front:n3",
     )
     return session, cap_reg
 

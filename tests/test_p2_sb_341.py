@@ -44,20 +44,14 @@ from quorune.semantic_runtime.damage_removal_brightflame_cerebral_runtime import
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLoggedSink
 
 BRIGHTFLAME_OID = "6473eac1-6786-47dd-8124-9f1c4b790ddf"
 CEREBRAL_VORTEX_OID = "c68b4003-e539-4b88-acc9-e95c100173c0"
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

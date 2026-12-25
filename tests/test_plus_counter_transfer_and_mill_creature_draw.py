@@ -3,7 +3,6 @@ and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
@@ -58,6 +57,7 @@ from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from stack_item_support import make_stack_item
 from runtime_assertion_support import make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -74,22 +74,6 @@ def _open_card_db() -> CardDatabase:
     db = CardDatabase(_RECOVERY_DB_PATH)
     atexit.register(db.close)
     return db
-
-
-class _FakeHost:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.active_seats = tuple(state.turn_order)
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
 
 
 def _make_state(
