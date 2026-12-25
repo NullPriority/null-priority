@@ -12,6 +12,7 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
+from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by_host
 
 
 # === p2_b2_10_runtime ===
@@ -1021,15 +1022,6 @@ P2_B2_32_OPS: frozenset[str] = frozenset({
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
 
 
-
-
-def _is_targetable_by_host(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
 
 
 # ---------------------------------------------------------------------------

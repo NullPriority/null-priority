@@ -29,7 +29,9 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import non_empty_str
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
+    shared_card_controller_0e92d43a as _card_controller,
     shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list,
+    shared_is_in_game_player_22edccac as _is_player_in_game,
     shared_log_event_94dfe0c7 as _log_event,
     shared_resolve_state_87928090 as _resolve_state,
 )
@@ -77,10 +79,6 @@ ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 # Shared local helpers
 # ---------------------------------------------------------------------------
-
-
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
 
 
 def _card_zone(card: Any) -> str:
@@ -154,12 +152,6 @@ def _is_summoning_sick(card: Any) -> bool:
         return True
     ann = getattr(card, "annotations", None)
     return isinstance(ann, Mapping) and bool(ann.get("summoning_sick", False))
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
 
 
 def _player_has_target_protection(pstate: Any, spell_controller: str) -> bool:

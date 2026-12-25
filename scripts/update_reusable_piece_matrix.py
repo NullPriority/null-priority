@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -41,7 +40,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.util import stable_json
+from quorune.util import stable_json, stable_json_sha256 as _hash
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -90,10 +89,6 @@ def _canonical_gzip(payload: bytes) -> bytes:
 
 def _canonical_json_bytes(value: dict) -> bytes:
     return (stable_json(value) + "\n").encode("utf-8")
-
-
-def _hash(value: dict) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 def _capability_registry() -> dict:

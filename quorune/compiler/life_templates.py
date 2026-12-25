@@ -8,6 +8,7 @@ from ..native_rules import native
 from typing import Any, Mapping
 
 from .descriptor_template_common import descriptor_envelope, player_target_schema as _player_target_schema
+from .effect_template_result import SingleEffectTemplate
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -155,26 +156,8 @@ def _life_gain_multiplier_template(template_id, handler_id, capability):
 
 
 @dataclass(frozen=True, slots=True)
-class FixedLifeEffectTemplate:
-    template_id: str
-    effect: Mapping[str, Any]
-    target_schema: Mapping[str, Any] | None = None
+class FixedLifeEffectTemplate(SingleEffectTemplate):
     mechanic_ids: tuple[str, ...] = (LIFE_MECHANIC,)
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            (self.effect,),
-            self.target_schema,
-            self.mechanic_ids,
-        )
 
 def _public_actual_life_transfer_template(text,source_name):
     if source_name is None:return None

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .counter_program_closure import _node_capabilities_close_program
+
 from ..rules.artifact_sacrifice_return import is_closed_artifact_sacrifice_return_program
 from ..rules.airbend import is_closed_airbend_creature_set_program
 from ..rules.excess_damage_treasure import is_closed_excess_treasure_program
@@ -88,12 +90,10 @@ if TYPE_CHECKING:
 def is_closed_fixed_next_turn_draw_program(program: SemanticProgram) -> bool:
     """Recognize only the canonical single-use delayed controller draw."""
 
-    required = set(fixed_next_turn_draw_node_capabilities(
-        effects=program.effects,
-        target_schema=program.target_schema,
-        mechanic_ids=program.coverage,
-    ))
-    return bool(required) and required.issubset(program.capability_dependencies)
+    return _node_capabilities_close_program(
+        program,
+        fixed_next_turn_draw_node_capabilities,
+    )
 
 
 def is_closed_fixed_instruction_program(program):

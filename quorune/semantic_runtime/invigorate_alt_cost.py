@@ -28,6 +28,7 @@ from ..rules.p2_common import non_empty_str
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
     shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list,
+    shared_is_in_game_player_22edccac as _is_player_in_game,
     shared_log_event_94dfe0c7 as _log_event,
     shared_resolve_state_87928090 as _resolve_state,
 )
@@ -146,12 +147,6 @@ def _permanent_has_target_protection(card: CardInstance | Any, spell_controller:
         if "hexproof" in ann_kws and controller != spell_controller:
             return True
     return False
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
 
 
 def player_cant_gain_life(pstate: Any) -> bool:

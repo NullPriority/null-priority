@@ -37,6 +37,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _source_ids
 
 
 # === p2_b1_19_runtime ===
@@ -306,23 +307,6 @@ def validate_locker_escape_option(
 # ---------------------------------------------------------------------------
 # Stack-effect binding hook (called from stack_effect_binding.py)
 # ---------------------------------------------------------------------------
-
-
-def _source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
-    src_oid = item.source_object_id
-    src_lid = (
-        item.context.get("source_logical_object_id")
-        if isinstance(item.context, Mapping)
-        else None
-    )
-    if not src_lid and src_oid:
-        source_card = host.state.cards.get(src_oid)
-        if source_card is not None:
-            src_lid = source_card.logical_object_id
-    return (
-        src_oid if isinstance(src_oid, str) and src_oid else None,
-        src_lid if isinstance(src_lid, str) and src_lid else None,
-    )
 
 
 def _dispersal_opponent_order(host: Any, controller: str) -> list[str]:

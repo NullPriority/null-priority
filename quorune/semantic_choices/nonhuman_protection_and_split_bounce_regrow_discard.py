@@ -42,13 +42,8 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation
+from .semantic_choice_helpers_01 import shared_optional_int as _optional_int
 from .model import choice_source_binding
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 # ---------------------------------------------------------------------------

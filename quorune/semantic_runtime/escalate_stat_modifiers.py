@@ -16,6 +16,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import Event
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -221,10 +222,6 @@ def spell_mana_value(spec: EscalateTwoModeSpec) -> int:
 # ---------------------------------------------------------------------------
 # Battlefield / target / logging helpers
 # ---------------------------------------------------------------------------
-
-
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
 
 
 def _resolve_card_db(host_or_query: Any) -> Any | None:

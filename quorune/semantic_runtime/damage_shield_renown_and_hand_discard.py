@@ -33,6 +33,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
+    shared_ensure_annotations_1c056b46 as _ensure_annotations,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
@@ -262,14 +263,6 @@ def reveal_hand_snapshot(host_or_query: Any, seat: str) -> tuple[dict[str, Any],
             }
         )
     return tuple(entries)
-
-
-def _ensure_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        card.annotations = ann
-    return ann
 
 
 def _discard_card_by_ref(state: Any, seat: str, card: Any) -> bool:

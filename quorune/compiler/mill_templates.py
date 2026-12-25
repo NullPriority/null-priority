@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from ..fractional_quantity_model import HALF_MILL_MECHANIC, HalfQuantitySpec
 from ..query_effect_amount_model import OPPONENT_HAND_MILL_MECHANIC, OpponentHandMillCount
+from .effect_template_result import SingleEffectTemplate
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -41,26 +42,8 @@ _HALF_MILL = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedMillEffectTemplate:
-    template_id: str
-    effect: Mapping[str, Any]
-    target_schema: Mapping[str, Any] | None = None
+class FixedMillEffectTemplate(SingleEffectTemplate):
     mechanic_ids: tuple[str, ...] = (MILL_MECHANIC_ID,)
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            (self.effect,),
-            self.target_schema,
-            self.mechanic_ids,
-        )
 
 
 def _mill_count(value: str) -> int:

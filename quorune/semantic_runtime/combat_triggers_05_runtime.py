@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_current_resolving_stack_item
 
 
 # === p2_b2_35_runtime ===
@@ -79,22 +80,6 @@ P2_B2_35_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _require_current_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
 
 
 def _actor_can_pay_generic(host: Any, actor: str, amount: int) -> bool:

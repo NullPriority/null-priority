@@ -1102,6 +1102,74 @@ def shared_card_supertypes_types_subtypes(
 # These adapters retain declaration identity and precedence; payment remains separate.
 
 
+class SharedTeamworkReadHostAdapter:
+    """Minimal read-view adapter so :meth:`TeamworkDeclaration.payment` works
+    uniformly with both full engine hosts and lightweight test sinks."""
+
+    def __init__(
+        self,
+        host_or_query: Any,
+        *,
+        effective_card_data_fn: Any,
+        numeric_power_fn: Any,
+        numeric_toughness_fn: Any | None = None,
+    ) -> None:
+        self._inner = host_or_query
+        self.state = shared_resolve_state_87928090(host_or_query)
+        self.card_db = getattr(host_or_query, "card_db", None)
+        self._effective_card_data_fn = effective_card_data_fn
+        self._numeric_power_fn = numeric_power_fn
+        self._numeric_toughness_fn = numeric_toughness_fn
+
+    def _effective_card_data(self, card: Any) -> dict[str, Any]:
+        return self._effective_card_data_fn(self._inner, card)
+
+    def _type_parts(self, type_line: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+        types, subtypes, supertypes = type_parts(type_line)
+        return tuple(types), tuple(subtypes), tuple(supertypes)
+
+    def _numeric_stat(self, object_id: str, stat: str) -> int:
+        card = (getattr(self.state, "cards", None) or {}).get(object_id)
+        if card is None:
+            return 0
+        if stat == "power":
+            return self._numeric_power_fn(self._inner, card)
+        if stat == "toughness" and self._numeric_toughness_fn is not None:
+            return self._numeric_toughness_fn(self._inner, card)
+        return 0
+
+
+def shared_legal_teamwork_tap_candidates(
+    host_or_query: Any,
+    seat: str,
+    source_ref: str = "",
+    *,
+    is_creature_fn: Any,
+    controller_fn: Any | None = None,
+) -> tuple[str, ...]:
+    """Return sorted refs of untapped creatures controlled by ``seat`` excluding source."""
+    state = shared_resolve_state_87928090(host_or_query)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("battlefield", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        if source_ref and str(getattr(card, "ref", "")) == source_ref:
+            continue
+        if bool(getattr(card, "tapped", False)):
+            continue
+        ctrl = controller_fn(card) if controller_fn is not None else getattr(card, "controller", None)
+        if ctrl != seat:
+            continue
+        if is_creature_fn(host_or_query, card):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
+
+
 def shared_build_teamwork_declaration(
     host_or_query: Any,
     seat: str,

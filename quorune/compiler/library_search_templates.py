@@ -30,6 +30,7 @@ from ..library_search_model import (
     SEARCH_SUBTYPES,
 )
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .descriptor_template_common import player_target_schema
 
 
 FIXED_LIBRARY_SEARCH_MECHANIC_ID = "fixed-library-search-to-battlefield"
@@ -645,7 +646,7 @@ def target_player_basic_land_search_template(text: str):
     """Lower the complete activated target-player search result."""
     if not _TARGET_PLAYER_BASIC_LAND_SEARCH.fullmatch(" ".join(text.split())):
         return None
-    target = {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+    target = player_target_schema()
     return (
         "fixed-target-player-basic-land-search-v21",
         (target_player_basic_land_search_effect(),),

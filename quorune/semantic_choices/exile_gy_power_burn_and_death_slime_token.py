@@ -36,6 +36,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .semantic_choice_helpers_01 import shared_optional_int as _optional_int
 from .model import choice_source_binding
 
 
@@ -76,12 +77,6 @@ def _extract_single_ref(response: Any, field_name: str) -> str:
     raise SemanticChoiceError(
         f"Invalid object choice response for {field_name!r}: {response!r}"
     )
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 # ---------------------------------------------------------------------------

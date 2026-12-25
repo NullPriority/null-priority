@@ -30,6 +30,7 @@ from ..rules.attached_greatest_power_condition import (
 from ..scheduled_player import UPKEEP_HAND_COUNT_CAPABILITY, UpkeepParticipantHandCondition
 from .fixed_public_event_trigger_bindings import creature_graveyard_owner_spec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .descriptor_template_common import public_fact_condition
 from .public_state_queries import fixed_public_state_condition
 from .public_state_fact_queries import greatest_creature_power_control_condition
 from .trigger_event_vocabulary import FixedCounterTriggerEvent
@@ -527,10 +528,7 @@ def opponent_creature_threshold_condition(text):
     count = fixed_number(match["count"])
     if not 1 <= count <= 10:
         return None
-    return FixedPublicStateConditionSpec(
-        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=count, schema_version=4,
-        fact=FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM,
-    )
+    return public_fact_condition(FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM, amount=count)
 
 
 def _unpaid_creature_entry_binding(match, *, card_name):

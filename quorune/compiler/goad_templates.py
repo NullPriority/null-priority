@@ -6,11 +6,12 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from .direct_target import direct_permanent_target_spec
+from .descriptor_template_common import player_target_schema
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
 from .fixed_resolution_characteristic_queries import fixed_resolution_characteristic_query_is_closed
 from ..goad_instruction import GOAD_MECHANIC, GOAD_CAPABILITY, goad_block_prohibition_effect
 
-_PLAYER_SCHEMA={'zones':['player'],'categories':['player'],'player_relation':'any','count':1}
+_PLAYER_SCHEMA=player_target_schema()
 
 
 def fixed_goad_effect_template(text):

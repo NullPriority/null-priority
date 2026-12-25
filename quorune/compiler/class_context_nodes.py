@@ -111,13 +111,21 @@ def _is_static_declaration(node: OracleNode) -> bool:
 
 
 def _semantic_key(
-    *, oracle_id: str, face_id: str, node: OracleNode
+    *,
+    oracle_id: str,
+    face_id: str,
+    node: OracleNode,
+    static_declaration: bool | None = None,
 ) -> str | None:
     ability_id = generated_ability_id(
         kind=node.kind,
         face_id=face_id,
         line=node.span.line,
-        static_declaration=_is_static_declaration(node),
+        static_declaration=(
+            _is_static_declaration(node)
+            if static_declaration is None
+            else static_declaration
+        ),
         node_id=node.node_id,
     )
     return f"{oracle_id}:{ability_id}" if ability_id is not None else None
@@ -133,26 +141,32 @@ def _uses_cycle_sensitive_fragment(node: OracleNode) -> bool:
 
 
 def _unsupported_dynamic_child(
-    node: OracleNode, residuals: list[OracleResidual]
+    node: OracleNode,
+    residuals: list[OracleResidual],
+    *,
+    mechanic_id: str = CLASS_MECHANIC_ID,
+    kind: str = "unsupported_class_dynamic_child",
+    reason: str = (
+        "Class-level dynamic characteristics require a cycle-safe "
+        "applicability boundary"
+    ),
+    blocker: str = "cycle-safe Class-level dynamic characteristic",
 ) -> OracleNode:
     return replace(
         node,
         exact=False,
         handlers=(),
         runtime_coverage=(),
-        mechanics=tuple(dict.fromkeys((*node.mechanics, CLASS_MECHANIC_ID))),
+        mechanics=tuple(dict.fromkeys((*node.mechanics, mechanic_id))),
         residual_ids=(
             *node.residual_ids,
             append_residual(
                 residuals,
-                kind="unsupported_class_dynamic_child",
+                kind=kind,
                 text=node.text,
                 span=node.span,
-                reason=(
-                    "Class-level dynamic characteristics require a cycle-safe "
-                    "applicability boundary"
-                ),
-                blockers=("cycle-safe Class-level dynamic characteristic",),
+                reason=reason,
+                blockers=(blocker,),
             ),
         ),
     )

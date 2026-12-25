@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .counter_program_closure import (
+    _node_capabilities_close_program,
     _is_closed_fixed_counter_placement_program,
     _is_closed_fixed_counter_removal_program,
     _is_closed_all_counter_removal_program,
@@ -346,15 +347,9 @@ def _is_closed_fixed_draw_program(program: SemanticProgram) -> bool:
 def _is_closed_fixed_mill_program(program: SemanticProgram) -> bool:
     """Recognize only mandatory fixed-count single-player Mill effects."""
 
-    required = set(
-        fixed_mill_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_mill_node_capabilities,
     )
 
 
@@ -363,15 +358,9 @@ def _is_closed_fixed_library_search_program(
 ) -> bool:
     """Recognize one restrictive fixed library search to the battlefield."""
 
-    required = set(
-        fixed_library_search_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_library_search_node_capabilities,
     )
 
 
@@ -380,31 +369,9 @@ def _is_closed_fixed_type_to_hand_search_program(
 ) -> bool:
     """Recognize only the closed fixed Typecycling search instruction."""
 
-    required = set(
-        fixed_type_to_hand_search_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
-
-
-def _node_capabilities_close_program(
-    program: SemanticProgram,
-    resolver: Any,
-) -> bool:
-    required = set(
-        resolver(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_type_to_hand_search_node_capabilities,
     )
 
 
@@ -538,19 +505,10 @@ def _is_closed_fixed_counter_controller_effect_sequence_program(
 def _is_closed_single_explore_program(program: SemanticProgram) -> bool:
     """Recognize only one source or controlled target exploring once."""
 
-    required = set(
-        single_explore_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"explore", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        single_explore_node_capabilities,
+        allowed_mechanics={"explore", "cr-115-targets"},
     )
 
 
@@ -601,19 +559,10 @@ def _is_closed_targeted_counter_program(
 ) -> bool:
     """Recognize only the reviewed direct stack-counter effect family."""
 
-    required = set(
-        targeted_counter_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"counter", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        targeted_counter_node_capabilities,
+        allowed_mechanics={"counter", "cr-115-targets"},
     )
 
 
@@ -722,19 +671,10 @@ def _is_closed_fixed_player_counter_placement_program(
 ) -> bool:
     """Recognize only the reviewed fixed player-counter effect family."""
 
-    required = set(
-        fixed_player_counter_placement_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"cr-122-counters", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_player_counter_placement_node_capabilities,
+        allowed_mechanics={"cr-122-counters", "cr-115-targets"},
     )
 
 
@@ -873,17 +813,10 @@ def _is_closed_self_regeneration_program(
 ) -> bool:
     """Recognize only the reviewed fixed regeneration effect family."""
 
-    required = set(
-        self_regeneration_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value for value in program.coverage if value in {"regenerate", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        self_regeneration_node_capabilities,
+        allowed_mechanics={"regenerate", "cr-115-targets"},
     )
 
 
@@ -939,19 +872,10 @@ def _is_closed_targeted_return_to_hand_program(
 ) -> bool:
     """Recognize only the reviewed direct battlefield return family."""
 
-    required = set(
-        targeted_return_to_hand_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"return-to-owner-hand", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        targeted_return_to_hand_node_capabilities,
+        allowed_mechanics={"return-to-owner-hand", "cr-115-targets"},
     )
 
 

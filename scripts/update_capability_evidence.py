@@ -26,7 +26,7 @@ from quorune.rules.evidence import (
     capability_evidence_fingerprint,
     validate_capability_evidence_index,
 )
-from quorune.util import stable_json
+from quorune.util import stable_json_sha256 as _hash
 from quorune.rules.evidence_storage import (
     read_evidence_document,
     render_evidence_shards,
@@ -405,10 +405,6 @@ EXTRA_EVIDENCE_TESTS["casting.payment.convoke"] = (
 
 class EvidenceGenerationError(ValueError):
     pass
-
-
-def _hash(value: Any) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 _TEST_ID_CACHE_LIMIT = 16384

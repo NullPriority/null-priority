@@ -24,7 +24,9 @@ from ..rules.p2_common import non_empty_str
 from ..util import mana_cost_to_vector
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
+    shared_card_controller_0e92d43a as _card_controller,
     shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list,
+    shared_is_in_game_player_22edccac as _is_player_in_game,
     shared_log_event_94dfe0c7 as _log_event,
 )
 from .semantic_runtime_helpers_02 import (
@@ -142,10 +144,6 @@ def _set_untapped(card: Any) -> None:
         ann["tapped"] = False
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
-
-
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
     owner = str(getattr(card, "owner", "") or _card_controller(card))
     _remove_from_all_zones(state, card)
@@ -162,12 +160,6 @@ def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
         gy = getattr(pstate, "graveyard", None)
         if isinstance(gy, list) and card.ref not in gy:
             gy.append(card.ref)
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
 
 
 def attacking_creatures_controlled_by(host: Any, seat: str) -> tuple[str, ...]:

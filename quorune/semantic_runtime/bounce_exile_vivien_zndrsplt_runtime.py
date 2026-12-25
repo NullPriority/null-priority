@@ -77,7 +77,10 @@ P2_B3_51_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .semantic_runtime_helpers_01 import (
+    shared_card_by_ref_974c62ad as _card_by_ref,
+    shared_ensure_annotations_list_4cc3399d as _ensure_state_annotations,
+)
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
@@ -137,14 +140,6 @@ def is_creature_row(row: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
-
-
-def _ensure_state_annotations(state: Any) -> list[dict[str, Any]]:
-    anns = getattr(state, "annotations", None)
-    if not isinstance(anns, list):
-        anns = []
-        state.annotations = anns
-    return anns
 
 
 def melee_pump_amount(opponents_attacked_this_combat: int) -> int:

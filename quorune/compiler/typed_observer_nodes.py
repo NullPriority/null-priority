@@ -26,13 +26,55 @@ from .hit_counter_combat_exile import hit_counter_combat_exile_node
 from .end_step_total_toughness import end_step_total_toughness_node
 from .sacrifice_reveal_creature_demon import sacrifice_reveal_creature_demon_node
 from .attack_exile_until_nonland import attack_exile_until_nonland_node
-from .end_step_sacrifice_reveal_lesser import end_step_sacrifice_reveal_lesser_node
-from .industrial_advancement import industrial_advancement_node
+from ..rules import (
+    end_step_sacrifice_reveal_lesser as _end_step_sacrifice_reveal_lesser_rules,
+    industrial_advancement as _industrial_advancement_rules,
+    mysterious_stranger as _mysterious_stranger_rules,
+    sycorax_commander as _sycorax_commander_rules,
+)
 from .boonweaver_giant import boonweaver_giant_node
-from .sycorax_commander import sycorax_commander_node
 from .cait_sith_fortune_teller import cait_sith_fortune_teller_node
-from .mysterious_stranger import mysterious_stranger_node
 from .etb_mana_spent_return import etb_mana_spent_return_node
+from .gated_node import build_gated_triggered_node
+
+
+_RULES_TRIGGERED_NODE_SPECS = {
+    "end_step_sacrifice_reveal_lesser": (
+        _end_step_sacrifice_reveal_lesser_rules,
+        "End-step sacrifice reveal lesser requires optional choice, sacrifice, and reveal-until",
+        "reveal-until-library-selection",
+    ),
+    "industrial_advancement": (
+        _industrial_advancement_rules,
+        "Industrial Advancement requires optional choice, sacrifice, and library selection",
+        "cr-701-17-sacrifice",
+    ),
+    "sycorax_commander": (
+        _sycorax_commander_rules,
+        "Sycorax Commander requires damage, draw, discard, and choice capabilities",
+        "cr-701-55-villainous-choice",
+    ),
+    "mysterious_stranger": (
+        _mysterious_stranger_rules,
+        "Mysterious Stranger requires graveyard exile, random selection, and copy-cast capabilities",
+        "cr-707-12-casting-card-copies",
+    ),
+}
+
+
+def _build_rules_triggered_node(
+    spec_key, *, node_id, line, material_line, span, capability_registry, capability_profile, residuals,
+):
+    rules_module, reason, second_mechanic = _RULES_TRIGGERED_NODE_SPECS[spec_key]
+    if not rules_module.matches_clause(material_line):
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=rules_module.DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=rules_module.EVENT, event_condition=rules_module.EVENT_CONDITION,
+        reason=reason, template_id=rules_module.TEMPLATE, effects=(rules_module.instruction(),),
+        mechanics=("cr-603-handling-triggered-abilities", second_mechanic),
+    )
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -211,12 +253,12 @@ def typed_observer_node(*, card_name, **source):
             or end_step_total_toughness_node(**source)
             or sacrifice_reveal_creature_demon_node(card_name=card_name, **source)
             or attack_exile_until_nonland_node(card_name=card_name, **source)
-            or end_step_sacrifice_reveal_lesser_node(**source)
-            or industrial_advancement_node(**source)
+            or _build_rules_triggered_node("end_step_sacrifice_reveal_lesser", **source)
+            or _build_rules_triggered_node("industrial_advancement", **source)
             or boonweaver_giant_node(**source)
-            or sycorax_commander_node(**source)
+            or _build_rules_triggered_node("sycorax_commander", **source)
             or cait_sith_fortune_teller_node(**source)
-            or mysterious_stranger_node(**source)
+            or _build_rules_triggered_node("mysterious_stranger", **source)
             or etb_mana_spent_return_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)

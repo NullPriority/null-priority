@@ -18,6 +18,7 @@ from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacter
 from ..rules.general_object_qualities import outlaw_permanent_query
 from ..rules.source_references import SourceReferenceSpec
 from .boolean_public_conditions import compose_public_conditions,public_condition_parts_result
+from .descriptor_template_common import public_fact_condition
 from ..creature_subtypes import (
     canonical_creature_subtype,
     canonical_creature_subtype_surface,
@@ -1429,12 +1430,7 @@ def _fixed_public_state_condition(
     if normalized.casefold().replace("’", "'") == "you don't control a ring-bearer":
         from ..continuous_conditions import FixedPublicStateFact
 
-        return FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-            amount=1,
-            schema_version=4,
-            fact=FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER,
-        )
+        return public_fact_condition(FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER)
     total = re.fullmatch(
         rf"there are (?P<amount>{_NUM_WORDS_1}) or more counters among creatures you control",
         normalized,

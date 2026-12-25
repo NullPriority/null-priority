@@ -46,6 +46,7 @@ from ..manifest import MANIFEST_MARKER, library_face_down_annotations
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
+    shared_ensure_annotations_1c056b46 as _ensure_annotations,
     shared_log_event_94dfe0c7 as _log_event,
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
@@ -129,14 +130,6 @@ def _iter_state_cards(host_or_query: Any) -> list[Any]:
     if isinstance(cards, Mapping):
         return list(cards.values())
     return []
-
-
-def _ensure_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        card.annotations = ann
-    return ann
 
 
 def is_legal_creature_target(

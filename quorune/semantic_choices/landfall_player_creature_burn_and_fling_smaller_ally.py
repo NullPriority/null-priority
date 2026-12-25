@@ -39,14 +39,9 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
+    shared_optional_int as _optional_turn_sequence,
 )
 from .model import choice_source_binding
-
-
-def _optional_turn_sequence(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 def _extract_single_value(response: Any, field_name: str) -> str:
