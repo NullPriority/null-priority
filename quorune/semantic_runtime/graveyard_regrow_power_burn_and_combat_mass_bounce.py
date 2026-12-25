@@ -135,7 +135,7 @@ def is_battle_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    from collections.abc import Sequence as _Sequence
+    from typing import Sequence as _Sequence
     state = getattr(host_or_query, "state", host_or_query)
     if state is None:
         return []
