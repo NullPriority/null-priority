@@ -258,7 +258,7 @@ def _attach_card(
         zone,
         object_id=uuid.uuid4().hex,
         ref_suffix_mode="id_prefix6",
-        require_zone=True,
+        require_zone=False,
         ref=ref,
         is_token=is_token,
     )

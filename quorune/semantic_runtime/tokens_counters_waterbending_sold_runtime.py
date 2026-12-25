@@ -176,7 +176,7 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
     card_owner = _card_owner(card)
     if not card_owner:
         return False
-    return bool(
+    moved = bool(
         shared_move_card_zone_dispatch(
             sink,
             card,
@@ -196,6 +196,9 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
             return_bool=True,
         )
     )
+    if moved:
+        card.marked_damage = 0
+    return moved
 
 
 def _create_clue_token(sink: Any, controller: str) -> str:

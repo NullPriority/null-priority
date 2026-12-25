@@ -143,6 +143,8 @@ def _move_card_to_zone(
         dispatch_order="zto_only", zto_guard="sink_move_card",
         remove_mode="old_ctrl_else_scan", catch_dispatch=False,
     )
+    if destination_zone == "hand":
+        card.marked_damage = 0
 
 
 def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> None:

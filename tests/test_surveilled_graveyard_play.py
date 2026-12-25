@@ -58,6 +58,7 @@ class _StubCard:
 @dataclass
 class _StubPlayer(StubPlayer):
     land_plays_remaining: int = 1
+    zones: dict[str, list[str]] = field(default_factory=lambda: {"battlefield": [], "graveyard": [], "library": []})
 
 
 @dataclass

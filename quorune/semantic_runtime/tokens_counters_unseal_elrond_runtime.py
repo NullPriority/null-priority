@@ -230,7 +230,8 @@ def legal_graveyard_creature_cards(
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     return shared_legal_battlefield_creatures(
         host_or_query, resolve_state_fn=_resolve_state,
-        check_phased_out=True, is_creature_fn=_is_creature_card,
+        check_phased_out=True,
+        is_creature_fn=lambda h, c: (not _is_phased_out(c)) and _is_creature_card(h, c),
         return_refs=True, dedupe=True,
     )
 
