@@ -5,7 +5,6 @@ from capability_registry_support import registry_with_fragment_caps_from_path, r
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 

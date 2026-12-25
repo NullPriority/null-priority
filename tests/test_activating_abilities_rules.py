@@ -12,7 +12,7 @@ from quorune.abilities import (
 from quorune.activation_usage import ActivationLimit
 
 from common import keep_all, load_assets, make_session, find_fixture_card
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import make_default_test_session

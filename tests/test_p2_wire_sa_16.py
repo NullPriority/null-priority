@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -22,7 +21,7 @@ PSYCHIC_BATTLE_CAPS: tuple[str, ...] = ('stack.retarget.mana_value_life_loss', '
 SHARED_FATE_CAPABILITY = 'replacement.draw.exile_opponent_top_face_down_linked_play'
 SHARED_FATE_CAPS: tuple[str, ...] = ('replacement.draw.exile_opponent_top_face_down_linked_play', 'zone.draw.replacement.linked_exile_turn_play', 'zone.exile.linked_library_face_down')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_16 import (
     FAMILY_CARDS,
     apply_player_leave_cleanup,

@@ -4,8 +4,6 @@ from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import mock
 import unittest
 
@@ -13,9 +11,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.summon_brynhildr import (
@@ -27,8 +22,6 @@ from quorune.rules.summon_brynhildr import (
     brynhildr_ch23_effect,
     brynhildr_lore_play_permission,
 )
-from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
     make_extended_session,

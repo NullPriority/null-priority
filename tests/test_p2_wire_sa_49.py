@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -30,7 +29,7 @@ SHIKO_NARSET_FLURRY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-shiko
 SHIKO_NARSET_FLURRY_DEPS = ('stack.copy.cast_event_spell', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_49 import (
     CAPABILITY_NECROPOLIS_FIEND_ACTIVATED,
     CAPABILITY_NERIV_ATTACK_EXILE,

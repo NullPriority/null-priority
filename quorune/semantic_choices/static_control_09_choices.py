@@ -24,6 +24,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.static_control_02_runtime import (
     GhostOfRamirezReturnIntent,
     RAMIREZ_DEPS,
@@ -58,7 +59,6 @@ from ..semantic_runtime.static_control_14_runtime import (
     RECKLESS_ENDEAVOR_OP,
     REVIVIFY_CAPABILITY,
     REVIVIFY_HANDLER_ID,
-    REVIVIFY_NAME,
     REVIVIFY_OP,
     RecklessEndeavorIntent,
     RevivifyIntent,
@@ -735,7 +735,6 @@ P2_B4_16_CHOICE_HANDLERS = (
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
 from .semantic_choice_helpers_02 import (
     shared_extract_mapping_str_tuple,
-    reject_auto_continue_response,
 )
 
 

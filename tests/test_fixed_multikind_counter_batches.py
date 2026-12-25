@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,7 +23,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement_effects import (
     ReplacementContinuation,

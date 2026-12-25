@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile

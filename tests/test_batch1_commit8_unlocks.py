@@ -1,6 +1,5 @@
 """Commit #8 Rust unlocks: Oath of Gideon, Blood Curdle, and Hexavus."""
 
-import os
 from types import SimpleNamespace
 import unittest
 

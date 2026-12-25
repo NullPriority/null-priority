@@ -16,10 +16,7 @@ from quorune.continuous_effects import (
 )
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
-from quorune.record import checkpoint_envelope, replay_record
-from quorune.rules.capabilities import (
-    load_default_capability_registry,
-)
+from quorune.record import checkpoint_envelope
 from quorune.semantic_runtime import (
     AddBasicLandTypeHandler,
     ContinuousEffectSourceContext,

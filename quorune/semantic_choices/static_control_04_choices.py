@@ -37,6 +37,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     FIERY_GAMBIT_CAPABILITY,
     FIERY_GAMBIT_DECISIONS,
@@ -776,7 +777,6 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import legal_refs_choice_context
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:

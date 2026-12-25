@@ -17,15 +17,11 @@ from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.cast_lifecycles import (
     FixedCastLifecycleKind,
-    FixedCastLifecycleSpec,
     FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
     FIXED_CAST_LIFECYCLE_HANDLER_ID,
     FIXED_CAST_LIFECYCLE_HANDLER_CAPABILITIES,
     FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
-)
-from quorune.compiler.cast_cost_modifier_templates import (
-    static_fixed_spell_cost_reduction_handler,
 )
 from quorune.continuous_effect_model import (
     ContinuousEffect,

@@ -9,8 +9,9 @@ from ..rules.end_step_sacrifice_reveal_lesser import (
     DEPENDENCIES, OPERATION, REVEAL_FIELD, instruction,
 )
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 from .semantic_choice_helpers_01 import shared_validate_frozen_instruction_optional_single_card

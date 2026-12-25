@@ -2,30 +2,22 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.compiler.fixed_resolution_characteristics import (
     fixed_resolution_characteristics_effect_template,
 )
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.regeneration import create_regeneration_shield
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_permanent_recipients import (
     damaged_creature_destroy_effect,
     damaged_creature_destroy_node_capabilities,
 )
 from quorune.rules.modal_capability_shapes import FIXED_MODAL_WRAPPER_MECHANICS
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card, setup_inline_card_suite_cls
 

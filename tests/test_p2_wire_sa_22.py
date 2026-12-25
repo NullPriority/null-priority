@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -21,7 +20,7 @@ HERCULES_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'permanent.in
 HUMAN_TORCH_CAPABILITY = 'trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage'
 HUMAN_TORCH_CAPS: tuple[str, ...] = ('combat.attack.haste', 'combat.block.flying', 'trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_22 import (
     FAMILY_CARDS,
     RESIDUAL_CARDS,

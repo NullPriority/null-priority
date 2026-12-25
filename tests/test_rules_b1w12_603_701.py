@@ -11,7 +11,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import find_fixture_card, load_assets
+from common import load_assets
 from quorune.model import CardInstance
 from quorune.oracle_ir import register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record

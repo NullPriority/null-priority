@@ -70,7 +70,6 @@ from ..semantic_runtime.tokens_counters_12_runtime import (
     BILL_FERNY_OPPONENT_OP,
     FAIRGROUNDS_TRUMPETER_CAPABILITY,
     FAIRGROUNDS_TRUMPETER_HANDLER_ID,
-    FAIRGROUNDS_TRUMPETER_NAME,
     FAIRGROUNDS_TRUMPETER_OP,
     BillFernyIntent,
     FairgroundsTrumpeterIntent,
@@ -99,7 +98,6 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
     legal_controlled_planeswalkers_with_loyalty,
     legal_light_up_the_night_targets,
     legal_searing_blood_targets,
-    total_available_loyalty_counters,
 )
 from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
 

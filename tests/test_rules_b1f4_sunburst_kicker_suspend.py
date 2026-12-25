@@ -22,11 +22,11 @@ from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import KickerReceipt, KickerSource
 from quorune.errors import GameRuleError
 from quorune.kicker import compile_fixed_mana_kicker
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance
 from quorune.multikicker_model import FixedManaMultikickerSpec
 from quorune.oracle_ir import generated_programs
 from quorune.paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid, PairedManaKickerSpec
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.sunburst import (
     SUNBURST_CREATURE_COUNTER,

@@ -2,17 +2,15 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from quorune.deck import CommanderColorDeclaration, DeckDefinition, DeckEntry
-from quorune.designated_construction import IdentitySnapshot
-from quorune.draft import Build, CommanderBuild, Instruction, Product
+from quorune.draft import Build, Instruction
 from quorune.hidden_agenda import SecretNameCommitment
 from quorune.rules.variant_setup import DraftProgram, prepare_draft
-from quorune.session import CommanderSession, GameRuleError, SemanticRegistry
+from quorune.session import CommanderSession, GameRuleError
 from quorune.variant_setup import Profile
 from tests import test_repair278_host as fixtures
 from fake_runtime_support import make_prismatic_piper_fixture_host
 from tests import test_impl255_02 as sealed
-from tests.test_draft import SEATS, finish
+from tests.test_draft import SEATS
 
 
 class Registration(unittest.TestCase):

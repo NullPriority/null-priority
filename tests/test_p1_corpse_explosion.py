@@ -2,17 +2,14 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
+from common import pass_current
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.paid_exile_creature_power import (
@@ -21,7 +18,6 @@ from quorune.rules.paid_exile_creature_power import (
     corpse_explosion_effect,
     paid_exile_power_damage_capabilities,
 )
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 

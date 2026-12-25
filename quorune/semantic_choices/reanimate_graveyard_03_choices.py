@@ -56,13 +56,11 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from ..semantic_runtime.reanimate_graveyard_thassa_growth_runtime import (
     GROWTH_CYCLE_CAPABILITY,
     GROWTH_CYCLE_HANDLER_ID,
-    GROWTH_CYCLE_NAME,
     GROWTH_CYCLE_OP,
     THASSAS_INTERVENTION_CAPABILITY,
     THASSAS_INTERVENTION_HANDLER_ID,
     THASSAS_INTERVENTION_MAX_TO_HAND,
     THASSAS_INTERVENTION_MODE_COUNTER,
-    THASSAS_INTERVENTION_MODE_LOOK,
     THASSAS_INTERVENTION_NAME,
     THASSAS_INTERVENTION_OP,
     GrowthCyclePumpIntent,

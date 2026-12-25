@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -25,7 +24,7 @@ KAALIA_OF_THE_VAST_CAPS = ('trigger.attack_opponent.optional_angel_demon_dragon_
 KEEN_DUELIST_CAPABILITY = 'trigger.upkeep.mutual_reveal_top_cross_mana_value_life_loss_hand'
 KEEN_DUELIST_CAPS = ('library.reveal.top_mana_value_opponent_life', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.mutual_reveal_top_cross_mana_value_life_loss_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b35 import (
     FAMILY_CARDS,
     apply_ixidron_entry,

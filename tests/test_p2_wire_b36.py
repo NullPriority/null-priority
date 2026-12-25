@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -26,7 +25,7 @@ LOAMING_SHAMAN_CAPS = ('library.shuffle.target_player_selected_graveyard_cards',
 LOAMING_SHAMAN_DEPS = ('library.shuffle.target_player_selected_graveyard_cards', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b36 import (
     CAPABILITY_KEFKA_END_STEP_GRAVEYARD_CAST,
     CAPABILITY_KIRRI_PLANT_TREEFOLK_LORD_AND_REGROW,

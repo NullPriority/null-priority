@@ -24,7 +24,6 @@ from quorune.object_query import ObjectQuerySpec
 from quorune.record import (
     checkpoint_envelope,
     deck_list_fingerprints,
-    replay_record,
 )
 from quorune.targets import TargetGroup
 from quorune.util import stable_json

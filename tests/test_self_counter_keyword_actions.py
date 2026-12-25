@@ -33,7 +33,6 @@ from quorune.record import (
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    capability_dependencies_for_node,
     load_default_capability_registry,
 )
 from quorune.rules.node_capability_shapes import (

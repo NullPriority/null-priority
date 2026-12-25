@@ -10,7 +10,6 @@ from unittest import mock
 
 from common import keep_all, load_assets, make_session
 
-from quorune.cast_timing import type_line_has_card_type
 from quorune.drawing import (
     DrawError,
     RevealDrawnCardBySource,

@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import random
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -21,7 +20,6 @@ from quorune.ability_fragments import (
     ProtectionSpec,
     ability_fragment_to_dict,
 )
-from quorune.carddb import CardRecord
 from quorune.damage import (
     DamageError,
     apply_damage_results_to_permanent,
@@ -32,7 +30,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement_effects import ReplacementChoiceRequired
 from quorune.semantics import SemanticProgram

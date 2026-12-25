@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -25,7 +24,7 @@ THEORETICAL_DUPLICATION_CAPS = ('spell.turn_watcher.opponent_nontoken_creature_e
 THE_WARRING_TRIAD_CAPABILITY = 'static_activated.graveyard_threshold_not_creature_and_mill_mana_stack'
 THE_WARRING_TRIAD_CAPS = ('mana.activated.fixed_output', 'static_activated.graveyard_threshold_not_creature_and_mill_mana_stack', 'zone.mill.fixed')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b45 import (
     FAMILY_CARDS,
     activate_warring_triad,

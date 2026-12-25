@@ -17,7 +17,6 @@ from ..semantic_runtime.draw_library_03_runtime import (
     IMPOSING_GRANDEUR_HANDLER_ID,
     IMPOSING_GRANDEUR_NAME,
     IMPOSING_GRANDEUR_OP,
-    HauntingImitationIntent,
     ImposingGrandeurIntent,
     _active_seats_in_apnap_order,
     greatest_owned_commander_mv,
@@ -31,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.draw_library_play_stolen_runtime import (
     PLAY_WITH_FIRE_CAPABILITY,
     PLAY_WITH_FIRE_DAMAGE,
@@ -789,7 +789,6 @@ P2_B6_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 from .semantic_choice_helpers_02 import (
     shared_extract_mapping_str_tuple,
-    reject_auto_continue_response,
 )
 from .model import capability_choice_context
 from .model import choice_source_binding

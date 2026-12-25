@@ -1,18 +1,10 @@
 import unittest
 from dataclasses import replace
-from unittest.mock import patch
 
 from quorune.command_sources import Ability
 from quorune.commander_pairing import CommanderPairingKind
-from quorune.deck import CommanderColorDeclaration, DeckDefinition, DeckEntry
-from quorune.designated_construction import IdentitySnapshot
-from quorune.draft import CommanderBuild, Product
-from quorune.rules.variant_setup import prepare_draft
-from quorune.session import CommanderSession, SemanticRegistry
-from quorune.variant_setup import Profile
 from tests import test_repair278_host as fixtures
 from fake_runtime_support import make_prismatic_piper_fixture_host
-from tests.test_draft import SEATS, finish
 from tests import test_closure273_added_hidden as hidden
 
 

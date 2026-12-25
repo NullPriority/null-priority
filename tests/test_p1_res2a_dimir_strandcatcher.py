@@ -6,9 +6,6 @@ from capability_registry_support import extend_registry_with_templates
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -17,7 +14,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attack_history_quantity import BEING_ATTACKED_CAPABILITY, OpponentsBeingAttacked
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.public_history_query_model import (
     NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
@@ -35,7 +31,6 @@ from quorune.query_effect_amount_model import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.opponents_attacked import opponents_being_attacked
 from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
-from scripts.build_test_database import build_fixture_database
 from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()

@@ -12,7 +12,7 @@ from quorune.counter_removal import (
     plan_counter_removals,
 )
 from quorune.model import CardInstance, StackItem
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.semantics import SemanticProgram
 from quorune.state_based_actions import StateBasedActionBatch
 from quorune.state_based_execution import (

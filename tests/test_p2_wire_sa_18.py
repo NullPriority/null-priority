@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -22,7 +21,7 @@ PHYREXIAN_PROCESSOR_CAPS: tuple[str, ...] = ('artifact.etb_pay_any_life_linked_t
 SONG_OF_FREYALISE_CAPABILITY = 'saga.song_of_freyalise.mana_grant_and_chapter_iii_buff'
 SONG_OF_FREYALISE_CAPS: tuple[str, ...] = ('combat.attack.vigilance', 'combat.damage.assignment.trample', 'counter.producer.saga_lore', 'permanent.indestructible.ordinary', 'saga.song_of_freyalise.mana_grant_and_chapter_iii_buff', 'state_based.saga_final_chapter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_18 import (
     FAMILY_CARDS,
     create_phyrexian_processor_token,

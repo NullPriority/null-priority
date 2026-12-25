@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 from common import load_assets, find_fixture_card, register_current_fixture_programs
-from quorune.carddb import CardRecord
 from quorune.engine import GameRuleError, TURN_STEPS
 from quorune.model import CardInstance, StackItem
 from quorune.record import checkpoint_envelope, replay_record

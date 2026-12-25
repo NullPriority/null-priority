@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -32,7 +31,7 @@ BEARS_CH3_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-the-bears-of-li
 BEARS_CH3_DEPS = ('counter.producer.saga_lore', 'damage.creature_power.fixed_multiple', 'damage.result.creature_mark', 'damage.result.planeswalker_loyalty', 'state_based.saga_final_chapter', 'trigger.placement.apnap')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_46 import (
     ALREADY_EXACT_CARDS,
     BALDIN_CANONICAL_ALIAS,

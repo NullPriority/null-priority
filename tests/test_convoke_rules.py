@@ -8,7 +8,6 @@ from unittest import mock
 
 from common import keep_all, load_assets, make_session
 from common import minimal_card_record
-from quorune.carddb import CardRecord
 from quorune.card_programs import compile_card_program
 from quorune.compiler import keyword_nodes as keyword_nodes_module
 from quorune.convoke import (
@@ -28,7 +27,6 @@ from quorune.oracle_ir import (
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.commit import commit_cast

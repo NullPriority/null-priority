@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY

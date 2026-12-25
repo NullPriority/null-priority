@@ -1,6 +1,5 @@
 """Commit #17 unlocks: Silkwrap and Hidden Dragonslayer via direct_target qualifier-order fix."""
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

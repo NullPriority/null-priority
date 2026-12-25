@@ -19,8 +19,6 @@ Covers 2 ``activation.tap_untap_cost`` cards (WHO):
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -30,7 +28,6 @@ from tests.common import register_current_fixture_programs, resolve_pinned_card_
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -42,20 +39,15 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.static_control_06_runtime import (
-    BEAST_CAPABILITY,
     BEAST_NAME,
     BEAST_ORACLE_ID,
-    BEAST_RUNTIME_DEPS,
     BEAST_TEMPLATE_ID,
     BEAST_UNTAP_OP,
-    DALEK_CAPABILITY,
     DALEK_CHOICE_OP,
     DALEK_NAME,
     DALEK_ORACLE_ID,
-    DALEK_RUNTIME_DEPS,
     DALEK_SACRIFICE_OP,
     DALEK_TEMPLATE_ID,
     P2_B2_26_CAPABILITIES,

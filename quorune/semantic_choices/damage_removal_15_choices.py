@@ -15,7 +15,6 @@ from ..semantic_runtime.damage_removal_goblin_runtime import (
     GOBLIN_ARCHAEOLOGIST_OP,
     GOBLIN_KABOOMIST_CAPABILITY,
     GOBLIN_KABOOMIST_HANDLER_ID,
-    GOBLIN_KABOOMIST_NAME,
     GOBLIN_KABOOMIST_OP,
     GoblinArchaeologistIntent,
     GoblinKaboomistUpkeepIntent,

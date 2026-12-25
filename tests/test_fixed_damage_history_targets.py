@@ -17,9 +17,6 @@ from quorune.compiler.direct_target import (
     DirectPermanentTargetSpec,
     direct_permanent_target_spec,
 )
-from quorune.compiler.destruction_templates import (
-    targeted_destruction_effect_template,
-)
 from quorune.model import GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
@@ -30,10 +27,6 @@ from quorune.record import (
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
-from quorune.target_history import (
-    TargetDamageHistoryKind,
-    TargetDamageHistorySpec,
-)
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay

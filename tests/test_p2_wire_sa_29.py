@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -57,7 +56,7 @@ ULTIMATE_NULLIFICATION_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_29 import (
     ALREADY_EXACT_CARDS,
     CAPABILITY_SPEAR_OF_BASHENGA,
@@ -73,7 +72,6 @@ from quorune.rules.p2_sa_29 import (
     resolve_vision_spell_cast_trigger,
     spear_of_bashenga_etb,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_p2_wire_handlers_discovered

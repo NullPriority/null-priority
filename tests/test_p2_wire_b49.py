@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -27,7 +26,7 @@ ACOLYTE_HYBRID_CAPS = ('permanent.destroy.effect', 'trigger.attack.destroy_artif
 ACORN_CATAPULT_CAPABILITY = 'activation.damage.any_target_squirrel_token'
 ACORN_CATAPULT_CAPS = ('activation.damage.any_target_squirrel_token', 'token.creation.fixed_definition')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b49 import (
     FAMILY_CARDS,
     abstract_performance_public_view,

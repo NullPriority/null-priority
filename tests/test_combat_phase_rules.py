@@ -14,12 +14,9 @@ from declaration_support import compiled_declaration_fragments
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.aura import SimpleEnchantSpec
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import GameRuleError, TURN_STEPS
 from quorune.model import CombatState, DecisionGroup
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session

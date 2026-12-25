@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -39,7 +38,6 @@ from quorune.station import (
 )
 from quorune.storm import STORM_SEMANTIC_KEY
 from quorune.trigger_participation import (
-    WARD_EXPERIENCE_CAPABILITY,
     WardSpec,
 )
 from scripts.build_test_database import build_fixture_database

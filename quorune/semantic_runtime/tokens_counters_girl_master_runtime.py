@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import thaw_value
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan

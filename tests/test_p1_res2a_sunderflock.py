@@ -6,16 +6,12 @@ from capability_registry_support import extend_registry_with_templates
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.public_characteristic_aggregate_model import (
@@ -26,7 +22,6 @@ from quorune.public_characteristic_aggregate_model import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.self_cost_numeric_counts import self_cost_numeric_count_dependencies
 from quorune.self_cast_reductions import CastReductionMetric, CastReductionMetricKind
-from scripts.build_test_database import build_fixture_database
 from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()

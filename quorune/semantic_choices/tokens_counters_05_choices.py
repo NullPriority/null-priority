@@ -48,7 +48,6 @@ from ..semantic_runtime.tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH3_HANDLER_ID,
     CURSE_OF_FENRIC_CH3_OP,
     CURSE_OF_FENRIC_CH3_RUNTIME_DEPS,
-    CURSE_OF_FENRIC_NAME,
     CurseOfFenricCh1Intent,
     CurseOfFenricCh2Intent,
     CurseOfFenricCh3Intent,

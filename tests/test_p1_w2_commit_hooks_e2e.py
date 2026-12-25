@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -30,7 +28,7 @@ from quorune.drawing.transaction import commit_prepared_draw_result
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState
 from quorune.record import authoritative_state_hash
-from quorune.rules.action_proposals import freeze_json, thaw_json
+from quorune.rules.action_proposals import freeze_json
 from quorune.rules.casting.commit import (
     PROCESS_DRAW_HOLD_ANNOTATION,
     _AdditionalCostCommit,

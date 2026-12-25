@@ -13,7 +13,7 @@ from quorune.compiler.activation_restriction_templates import (
     static_activation_restriction_handler,
 )
 from quorune.errors import GameRuleError
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.activation_restrictions import (
     ACTIVATION_PERMISSION_EVENT,

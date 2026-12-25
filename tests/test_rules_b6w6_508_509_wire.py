@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT, load_assets
+from common import load_assets
 from declaration_support import compiled_declaration_fragments
 import test_bound_effect_programs as witnesses
 from quorune import engine as engine_module

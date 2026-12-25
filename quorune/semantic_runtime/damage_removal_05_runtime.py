@@ -7,17 +7,13 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 from typing import Any, Mapping
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_0c1c29a2 as _is_creature_card
 from .semantic_runtime_helpers_01 import shared_emit_event_cc2a4e4c as _emit_event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
 from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power

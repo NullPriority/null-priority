@@ -1,5 +1,4 @@
 from __future__ import annotations
-from pathlib import Path
 import tempfile
 import unittest
 from common import ROOT, keep_all, make_session, load_fixture_decks

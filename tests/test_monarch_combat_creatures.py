@@ -7,7 +7,6 @@ from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
 

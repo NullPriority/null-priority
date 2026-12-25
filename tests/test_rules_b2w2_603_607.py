@@ -16,11 +16,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, find_fixture_card, keep_all, load_assets, make_session, resolve_pinned_card_db
+from common import find_fixture_card, keep_all, load_assets, make_session, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import GrantedTriggeredAbilitySpec
 from quorune.carddb import CardDatabase

@@ -8,7 +8,6 @@ from unittest import mock
 from common import load_assets, find_fixture_card
 from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardRecord
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import generated_programs
 from quorune.rules.capabilities import load_default_capability_registry

@@ -17,7 +17,6 @@ from ..semantic_runtime.draw_library_arcane_bag_runtime import (
     ARCANE_ENDEAVOR_OP,
     BAG_OF_TRICKS_CAPABILITY,
     BAG_OF_TRICKS_HANDLER_ID,
-    BAG_OF_TRICKS_NAME,
     BAG_OF_TRICKS_OP,
     ArcaneEndeavorCastIntent,
     ArcaneEndeavorDrawIntent,

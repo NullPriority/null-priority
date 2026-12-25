@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
@@ -17,7 +16,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list

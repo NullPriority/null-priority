@@ -1,6 +1,5 @@
 """Commit #6 Rust unlocks: Curator Beastie, Raphael the Muscle, and 'this Class' damage source."""
 
-import os
 from types import SimpleNamespace
 import unittest
 

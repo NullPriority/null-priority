@@ -32,7 +32,6 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database

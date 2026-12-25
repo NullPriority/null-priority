@@ -6,17 +6,13 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.card_programs import bind_card_program_runtime
-from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -36,7 +32,6 @@ from quorune.rules.laezels_acrobatics import (
     effect_spec as la_effect_spec,
 )
 from quorune.rules.spreading_plague import CAPABILITY as SP_CAP, DEPENDENCIES as SP_DEPS
-from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from session_fixture_support import register_exact_card_programs

@@ -3,12 +3,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
+from common import pass_current
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.hand_entry_queries import (
     CAST_X_PERMANENT_HAND_KIND,
     cast_x_permanent_hand_query,
@@ -16,10 +14,8 @@ from quorune.hand_entry_queries import (
     hand_entry_query_capabilities,
 )
 from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import make_card_suite_game, put_named_card, setup_inline_card_suite_cls
 

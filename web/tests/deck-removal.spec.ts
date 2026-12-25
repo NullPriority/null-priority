@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { abortDeckEditorMedia } from "./support/deckEditorMocks.ts";
 
 test("@browser-lifecycle removes the current saved deck from its editor", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved deck removal reviewer");
   await page.getByTestId("create-guest").click();

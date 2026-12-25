@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 from dataclasses import replace
 import json
 import unittest
@@ -19,7 +18,6 @@ from quorune.fixed_damage_set import (
 )
 from quorune import fixed_damage_set as fixed_damage_set_module
 from quorune.fixed_damage_set_model import (
-    FixedDamageSetError,
     FixedDamageSetSpec,
     PermanentControllerRelation,
     PermanentDamageGroup,
@@ -27,14 +25,12 @@ from quorune.fixed_damage_set_model import (
     PlayerDamageRelation,
 )
 from quorune.model import StackItem
-from quorune.object_query import ObjectQueryResult
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,

@@ -44,7 +44,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement_effects import (
     ReplaceableEvent,
@@ -54,7 +53,6 @@ from quorune.replacement_effects import (
     resolve_replacements,
 )
 from quorune.semantic_runtime.damage_results import (
-    DamageResultReplacementSourceContext,
     collect_damage_result_replacement_effects,
 )
 from quorune.semantic_runtime.life_replacements import (

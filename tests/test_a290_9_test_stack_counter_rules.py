@@ -1,11 +1,10 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import copy
-from pathlib import Path
 import tempfile
 import unittest
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import StackItem
 from quorune.record import authoritative_state_hash

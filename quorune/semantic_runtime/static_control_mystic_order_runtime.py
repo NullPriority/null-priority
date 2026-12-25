@@ -96,7 +96,6 @@ def _next_timestamp(state: Any) -> int:
     return shared_next_state_seq(state, "_p2_b4_53_ts")
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -108,7 +107,6 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a as _lookup_card_record
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line

@@ -1,6 +1,5 @@
 """Commit #7 Rust unlocks: Entrancing Melody and Deepfire Elemental."""
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

@@ -3,20 +3,17 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
-import random
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, make_session
+from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase
 from quorune.damage import (
     commit_prepared_damage_batch,
     damage_proposal,
-    DamageEvent,
     DamageError,
-    DamageRecipientSnapshot,
     prepare_damage_batch,
 )
 from quorune.mana_mode_effects import apply_mana_mode_effects
@@ -27,16 +24,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
-from quorune.replacement_effects import (
-    ReplacementChoiceRequired,
-    resolve_replacements,
-)
 from quorune.semantic_runtime import (
-    DamageQuantityReplacementHandler,
-    DamageReplacementSourceContext,
-    FixedDamagePreventionHandler,
     SemanticNodeError,
-    default_damage_replacement_registry,
 )
 from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
@@ -44,9 +33,6 @@ from quorune.session import CommanderSession
 
 from damage_replacement_support import (
     DamageReplacementPipelineBase,
-    damage_condition,
-    prevention_descriptor,
-    quantity_descriptor,
 )
 from common import assert_saved_fixture_replay
 from engine_advance_support import (

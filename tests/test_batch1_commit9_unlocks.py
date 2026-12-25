@@ -1,6 +1,5 @@
 """Commit #9: Ion Storm unlock and batched IdentitySnapshot checkpoint parity."""
 
-import os
 from types import SimpleNamespace
 import unittest
 

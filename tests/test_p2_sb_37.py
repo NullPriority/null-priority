@@ -20,7 +20,6 @@ Covers 3 ``format.commander`` (``Doctor's companion``) cards from WHO:
 
 from __future__ import annotations
 
-import copy
 from dataclasses import replace
 import importlib
 import json
@@ -48,29 +47,19 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.casting.costs import _compiled_payment_mechanics
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.draw_library_03_runtime import (
     HISTORIC_CAST_COUNT_FIELD,
     HISTORIC_CAST_TURN_FIELD,
-    LEELA_CAPABILITY,
     LEELA_NAME,
-    LEELA_OP,
     LEELA_ORACLE_ID,
-    LEELA_RUNTIME_DEPS,
-    LEELA_TEMPLATE_ID,
-    NYSSA_CAPABILITY,
     NYSSA_CHOOSE_TARGETS_HANDLER_ID,
     NYSSA_CHOOSE_TARGETS_OP,
     NYSSA_NAME,
     NYSSA_ORACLE_ID,
     NYSSA_REFLEXIVE_HANDLER_ID,
-    NYSSA_REFLEXIVE_OP,
-    NYSSA_RUNTIME_DEPS,
-    NYSSA_SACRIFICED_COUNT_CONTEXT,
     NYSSA_SACRIFICE_HANDLER_ID,
     NYSSA_SACRIFICE_OP,
-    NYSSA_TEMPLATE_ID,
     P2_B2_21_CAPABILITIES,
     P2_B2_21_OPS,
     PERI_BROWN_CAPABILITY,
@@ -78,7 +67,6 @@ from quorune.semantic_runtime.draw_library_03_runtime import (
     PERI_BROWN_OP,
     PERI_BROWN_ORACLE_ID,
     PERI_BROWN_RUNTIME_DEPS,
-    PERI_BROWN_TEMPLATE_ID,
     historic_spells_cast_this_turn,
     is_historic_type_line,
     peri_brown_grants_convoke,

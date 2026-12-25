@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT, load_assets
+from common import load_assets
 from declaration_support import compiled_declaration_fragments
 from quorune.abilities import parse_activated_abilities
 from quorune.ability_fragments import ability_fragment_to_dict
@@ -24,7 +24,6 @@ from quorune.fixed_mana_abilities import fixed_mana_modes_from_effect
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.protected_attack_payments import LockedDeclarationPayment
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown
 

@@ -35,7 +35,6 @@ from quorune.rules.captured_counter_keyword_grant import (
     captured_counter_keyword_instruction,
     decode_captured_counter_keyword_instruction,
 )
-from quorune.rules.captured_draw_keyword_grant import retained_keyword_grant_effect
 from quorune.semantic_choices.captured_draw_keyword_grant import CapturedCounterKeywordGrantHandler
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown

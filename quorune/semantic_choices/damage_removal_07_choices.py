@@ -76,7 +76,6 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     KAMIS_FLARE_OP,
     OLD_RUTSTEIN_CAPABILITY,
     OLD_RUTSTEIN_HANDLER_ID,
-    OLD_RUTSTEIN_NAME,
     OLD_RUTSTEIN_OP,
     KamisFlareResolveIntent,
     OldRutsteinMillIntent,

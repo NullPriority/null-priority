@@ -3,11 +3,8 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
 import random
-import tempfile
 import unittest
 
 from quorune.carddb import CardDatabase

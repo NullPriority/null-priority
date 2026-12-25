@@ -7,7 +7,6 @@ import unittest
 from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from fixture_db_support import assert_b10_compiles_exact_strict, setup_bound_effect_program_cls
-from quorune.ability_fragments import ProtectionSpec, ability_fragment_to_dict
 from quorune.compiler.source_fixed_protection import source_fixed_protection_template
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.effect_runtime.temporary_ability_bundle import apply_temporary_ability_bundle

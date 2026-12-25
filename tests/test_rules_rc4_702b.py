@@ -14,7 +14,6 @@ from quorune.ability_fragments import (
 from quorune.attack_counter_triggers import (
     TRAINING_PLACED_COUNTERS_FIELD,
     TRAINING_RESOLVED_EVENT,
-    AttackCounterTriggerOccurrence,
 )
 from quorune.beam_me_up import (
     BEAM_ME_UP_OPTION_ID,
@@ -41,9 +40,8 @@ from quorune.commander_pairing import (
     effective_partner_effect_matches,
     partner_effect_matches,
 )
-from quorune.errors import GameRuleError
 from quorune.face_up_effect_model import TURN_FACE_UP_EVENT
-from quorune.mentor import MENTOR_RESOLVED_EVENT, MentorTriggerOccurrence
+from quorune.mentor import MENTOR_RESOLVED_EVENT
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.morph import (
     DISGUISE_CAST_METHOD,

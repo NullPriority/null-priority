@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -33,7 +32,7 @@ LIER_FLASHBACK_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-lier-disci
 LIER_FLASHBACK_DEPS = ('casting.flashback.target_printed_mana_until_cleanup', 'stack.counter.prohibition.fixed_query_static', 'zone.change.destination_replacement')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_48 import (
     ALREADY_EXACT_CARDS,
     CAPABILITY_HAMMERHEAD_BOUNCE,

@@ -20,7 +20,7 @@ from quorune.milling import MillRequest, commit_mill, mill_cards, prepare_mill
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime import MillCardsIntent
 from quorune.semantics import SemanticRegistry

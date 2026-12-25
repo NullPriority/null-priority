@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { abortCardImages } from "./support/deckEditorMocks.ts";
 
 test("@browser-lifecycle keeps the printing language opt-in on its card", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const scopes = new Map<string, boolean>();
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortCardImages(page);
   await page.route("**/api/v1/me/deck-editor/printings?*", async (route) => {
     const query = new URL(route.request().url()).searchParams;
     const name = query.get("name")!;
@@ -177,7 +178,7 @@ test("@browser-lifecycle scrolls printings on a phone and pages by keyboard", as
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.fulfill({ json: {
     name: "Command Tower", cid: "e8065e1d", mana_cost: "", mana_value: 0, type_line: "Land", has_more: false, printings,
   } }));
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortCardImages(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Printing gallery layout");
   await page.getByTestId("create-guest").click();

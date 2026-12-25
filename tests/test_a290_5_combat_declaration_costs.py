@@ -1,16 +1,13 @@
 """Recovered regression cases from test_combat_declaration_costs."""
 import scenario_protocol_fixture as scenario
 from tests.test_combat_declaration_costs import (
-    CombatState,
     Path,
     _TAP_COLORLESS_ABILITY,
     authoritative_state_hash,
     checkpoint_envelope,
     compiled_declaration_fragments,
-    keep_all,
     load_assets,
     load_default_capability_registry,
-    make_session,
     replay_record,
     tempfile,
     unittest,

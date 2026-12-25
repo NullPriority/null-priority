@@ -31,13 +31,12 @@ from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.replacement.immutable import FrozenMap
 from quorune.rules import etb_mana_spent_return as astelli_rules
 from quorune.rules import player_draw_mana_tax as tyranny_rules
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.etb_mana_spent_return import EtbManaSpentReturnChoiceHandler
-from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoiceHandler
 from quorune.semantics import VALID_EFFECT_OPERATIONS, SemanticProgram
 from scripts.build_test_database import build_fixture_database

@@ -15,7 +15,6 @@ from quorune.damage_recipient_model import DAMAGE_PERMANENT_OBJECT
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.damage_permanent_recipients import (
-    DAMAGED_CREATURE_DESTROY_TEMPLATE,
     damage_permanent_runtime_dependencies,
     damaged_creature_destroy_effect,
     damaged_creature_destroy_node_capabilities,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import unittest
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.engine import TURN_STEPS

@@ -1,21 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { clickMove, projectedPacket } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
-
-async function enter(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
-}
-
-async function practiceGame(page: Page, gameId: string) {
-  return page.evaluate(async (id) => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    return (await api.game(id)).game;
-  }, gameId);
-}
+import { enter as enterGuest, practiceGame } from "./support/tableAuth.ts";
 
 async function openingHand(page: Page) {
   const packet = await projectedPacket(page);
@@ -41,7 +27,7 @@ test("@browser-lifecycle solo practice reopens one saved run and can repeat its 
       await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     }
     const [owner, outsider] = await Promise.all([ownerContext.newPage(), outsiderContext.newPage()]);
-    await Promise.all([enter(owner, "Practice owner"), enter(outsider, "Practice outsider")]);
+    await Promise.all([enterGuest(owner, "Practice owner", { exact: true }), enterGuest(outsider, "Practice outsider", { exact: true })]);
     await owner.evaluate(async () => {
       const module = "/src/api.ts";
       const { api } = await import(module);
