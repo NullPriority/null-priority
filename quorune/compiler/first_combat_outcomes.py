@@ -2,7 +2,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..rules import first_combat_outcomes as rules
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def first_combat_outcome_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):

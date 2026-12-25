@@ -6,7 +6,7 @@ from ..rules.level_up_granted_attack import (
     QUEST_DEPENDENCIES, QUEST_MECHANIC, QUEST_TEMPLATE, quest_condition, quest_effects,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def level_up_granted_attack_node(*,node_id,line,material_line,span,card_name,capability_registry,capability_profile,residuals):

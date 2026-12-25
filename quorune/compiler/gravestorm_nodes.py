@@ -18,7 +18,7 @@ def gravestorm_keyword_node(*, node_id, line, material_line, span, capability_re
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.gravestorm import GRAVESTORM_DEPENDENCIES, gravestorm_instruction, gravestorm_condition
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
     if mechanics != ('gravestorm',) or not is_gravestorm_line(line) or not is_gravestorm_line(material_line):
         return None
     gate = explicit_capabilities_gate(GRAVESTORM_DEPENDENCIES,

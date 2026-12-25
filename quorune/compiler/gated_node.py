@@ -7,7 +7,7 @@ from typing import Any
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 def build_gated_triggered_node(

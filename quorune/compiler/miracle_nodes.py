@@ -14,7 +14,7 @@ from ..semantic_runtime.intrinsic_draw_reveals import (
     miracle_reveal_descriptor, miracle_trigger_descriptor,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _FIXED_MIRACLE = re.compile(

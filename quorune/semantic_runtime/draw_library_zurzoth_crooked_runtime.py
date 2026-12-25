@@ -115,16 +115,7 @@ def is_devil_card(host: Any, card: Any) -> bool:
     return "devil" in subtypes
 
 
-def is_creature_row(row: Any) -> bool:
-    tl = getattr(row, "type_line", None)
-    if not isinstance(tl, str) or not tl.strip():
-        ann = getattr(row, "annotations", None)
-        if isinstance(ann, Mapping):
-            tl = ann.get("type_line")
-    if not isinstance(tl, str) or not tl.strip():
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_row
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:

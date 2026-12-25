@@ -6,7 +6,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.spreading_plague import CAPABILITY, DEPENDENCIES, MECHANIC, effect_spec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _PATTERN = re.compile(

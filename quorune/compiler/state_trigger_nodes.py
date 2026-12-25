@@ -19,7 +19,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec
 from .public_state_queries import fixed_public_state_condition
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 from .upkeep_game_win_nodes import upkeep_game_win_node
 
 

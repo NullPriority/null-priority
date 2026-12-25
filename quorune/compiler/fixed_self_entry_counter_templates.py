@@ -51,7 +51,7 @@ def other_subtype_entry_counter_node(*, node_id, line, material_line, span, capa
         OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE, other_subtype_entry_counter_dependencies, other_subtype_entry_counter_effect,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     gate = explicit_capabilities_gate(other_subtype_entry_counter_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)

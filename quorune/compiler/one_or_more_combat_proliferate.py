@@ -3,24 +3,18 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..rules.one_or_more_combat_proliferate import DEPENDENCIES, TEMPLATE, condition, effect
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 def one_or_more_combat_proliferate_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
     if not native.matches_one_or_more_combat_proliferate(" ".join(material_line.casefold().split())):
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="damage.dealt",
         reason="Grouped combat damage requires the exact damage step and ordinary Proliferate",
-    )
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="damage.dealt", event_condition=condition(), effects=(effect(),),
-        exact=not blocked, lowerable=True, residual_ids=blocked, template_id=TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),
+        template_id=TEMPLATE, effects=(effect(),), event_condition=condition(),
         mechanics=("cr-603-handling-triggered-abilities", "proliferate"),
-        **gate.node_capabilities(),)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),
+    )

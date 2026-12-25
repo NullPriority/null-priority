@@ -87,7 +87,7 @@ def compile_amass_then_hexproof_face(*, face_id, face_name, oracle_text, materia
         AMASS_HEXPROOF_MECHANICS, AMASS_THEN_HEXPROOF_TEMPLATE, amass_then_hexproof_dependencies,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+    from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
     effects = (*amass.effects, *controller_and_permanents_turn_hexproof_effects())
     gate = explicit_capabilities_gate(amass_then_hexproof_dependencies(effects, None),

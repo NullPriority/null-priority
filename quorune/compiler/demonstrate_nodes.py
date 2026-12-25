@@ -19,7 +19,7 @@ def demonstrate_keyword_node(*,node_id,line,material_line,span,capability_regist
         DEMONSTRATE_DEPENDENCIES,demonstrate_instruction,demonstrate_condition,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode,append_residual
+    from .ir_model import OracleNode
     if mechanics!=('demonstrate',) or not is_demonstrate_line(material_line) or not is_demonstrate_line(line):
         return None
     gate=explicit_capabilities_gate(DEMONSTRATE_DEPENDENCIES,

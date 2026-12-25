@@ -19,7 +19,7 @@ from ..rules.p2_sa_29 import (
     CAPABILITY_VISION_SYNTHEZOID_AVENGER,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .p2_face_registry import P2FaceHandler
 from .p2_wire_helpers import normalize_line
 

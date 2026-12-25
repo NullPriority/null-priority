@@ -3,7 +3,7 @@ from ..native_rules import native
 from ..rules import opposing_token_copy as rules
 from ..rules.trigger_limits import TriggerLimitSpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def opposing_token_copy_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):

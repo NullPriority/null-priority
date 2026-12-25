@@ -7,7 +7,7 @@ from ..semantic_runtime.activated_abilities import activated_ability_catalog_des
 from .activated_ability_catalog import specialize_compiled_activation_costs
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities, parse_compiled_activated_abilities
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def is_closed_nonmana_equip_program(program):

@@ -5,7 +5,7 @@ from ..rules.source_references import SourceReferenceSpec
 from ..rules.death_or_exile import (OTHER_DEPENDENCIES,OTHER_TEMPLATE,SELF_DEPENDENCIES,SELF_TEMPLATE,
                                     other_condition,other_effects,self_condition,self_effects,self_target)
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def death_or_exile_node(*,node_id,line,material_line,span,card_name,capability_registry,capability_profile,residuals):

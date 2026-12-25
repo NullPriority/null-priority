@@ -7,7 +7,7 @@ from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_numbers import fixed_number
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 _COMBAT_TARGET_LAND_PREFIX = re.compile(
     r"^Whenever (?P<subject>.+?) deals combat damage to a player, that player reveals cards from the top "

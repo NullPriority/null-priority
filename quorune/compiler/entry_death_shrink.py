@@ -5,7 +5,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.entry_death_shrink import CAPABILITY, DEPENDS_ON, MECHANICS, EntryDeathShrink
 from ..rules.source_references import SourceReferenceSpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _BODY = re.compile(

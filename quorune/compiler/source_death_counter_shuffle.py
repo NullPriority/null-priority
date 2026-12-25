@@ -9,7 +9,7 @@ from ..rules.death_counter_shuffle import (
 )
 from ..rules.source_references import SourceReferenceSpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from . import regex_working_set as re
 
 

@@ -15,7 +15,7 @@ def _compile_controlled_combat_monarch_face(*, face_id, face_name, oracle_text, 
         TEMPLATE, controlled_combat_monarch_dependencies, controlled_combat_monarch_instruction, token_effect,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+    from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
     text_rows = [" ".join(row[1].split()) for row in material_rows]
     if len(text_rows) != 2 or not native.DamageEventBindings.native_controlled_combat_monarch_spell_text(*text_rows):

@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..rules.laezels_acrobatics import DEPENDENCIES, MECHANIC, effect_spec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 _ROWS = (

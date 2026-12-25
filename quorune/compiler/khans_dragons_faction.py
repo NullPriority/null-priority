@@ -10,7 +10,7 @@ from ..rules.frontier_siege import (
     frontier_siege_branch,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _ENTRY = "as this enchantment enters, choose khans or dragons."

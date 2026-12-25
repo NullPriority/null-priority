@@ -2,6 +2,7 @@
 from _quorune_rules_native import native_mythos_controller_chooses
 from ..replacement.immutable import FrozenMap
 from .keep_permanents_by_type import KeepPermanentsByType
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 CAPABILITY='choice.affected_player.mythos_paid_colors_keep_by_type'
 FIELD='paid_br_keep_chooser_v1'
@@ -18,10 +19,9 @@ def effect():return {**KeepPermanentsByType('nonland_self_choice').effect(),FIEL
 def runtime_dependencies(program):
     marked=CAPABILITY in getattr(program,'capability_dependencies',()) or any(FIELD in e for e in program.effects)
     if not marked:return ()
-    if ((program.event,program.active_zone)!=('resolve','stack') or not program.ability_id.startswith('spell:')
+    if (not is_unconditional_direct_spell_program(program)
             or len(program.effects)!=1 or FrozenMap(program.effects[0])!=FrozenMap(effect())
             or type(program.effects[0].get(FIELD)) is not int or program.target_schema is not None
-            or program.cost_schema is not None or program.event_condition is not None or program.handlers
             or program.trigger_limit is not None):
         raise ValueError('Paid-color chooser requires the complete original nonland keep-and-sacrifice spell')
     return DEPENDENCIES

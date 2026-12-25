@@ -15,7 +15,7 @@ from ..rules.thousand_moons_smithy import (
 )
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 _ETB_RE = re.compile(

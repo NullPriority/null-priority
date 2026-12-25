@@ -10,7 +10,7 @@ from ..rules.end_step_total_toughness import (
     CAPABILITIES, EVENT, TEMPLATE, event_condition, instruction,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _CLAUSE = re.compile(

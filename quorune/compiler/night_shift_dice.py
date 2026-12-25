@@ -6,7 +6,7 @@ from ..rules.night_shift_dice import (
     adjustment_descriptor, final_six_token_effect, final_six_trigger_condition,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .static_runtime_nodes import runtime_handler_node
 from .token_templates import fixed_token_creation_effect_template
 

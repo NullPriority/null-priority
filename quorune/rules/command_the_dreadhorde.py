@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "zone.return.mass_graveyard_targets_with_self_damage"
@@ -44,9 +45,7 @@ def mass_return_dependencies(program):
     if (CAPABILITY not in program.capability_dependencies
             and not contains_nested_key((program.effects, program.handlers, program.target_schema), MARKER_FIELD)):
         return ()
-    if ((program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.event_condition is not None or program.handlers or MECHANIC not in program.coverage
+    if (not is_unconditional_direct_spell_program(program) or MECHANIC not in program.coverage
             or thaw_value(program.target_schema) != target_schema()
             or type(program.target_schema["count_parameter"]["schema_version"]) is not int
             or thaw_value(program.effects) != [effect_spec()]

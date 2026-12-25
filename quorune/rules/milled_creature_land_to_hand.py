@@ -12,6 +12,7 @@ from .committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
 from .milled_permanent_battlefield import MilledPermanent
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 MILL_HAND_CAPABILITY = "zone.mill.committed_creature_land_hand_choice"
@@ -250,10 +251,8 @@ def mill_hand_program_dependencies(program):
             raise ValueError("Committed Mill land selection requires its original source attack trigger")
         return dependencies
     if dependencies == REQUIRED_CREATURE_DEPENDENCIES:
-        if (tuple(program.effects) != marked or program.target_schema is not None or program.cost_schema is not None
-                or program.handlers or program.event_condition is not None or program.trigger_limit is not None
-                or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:")):
+        if (tuple(program.effects) != marked or program.target_schema is not None
+                or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None):
             raise ValueError("Required creature return needs its complete untargeted resolving spell")
         return dependencies
     if (dependencies != DEPENDENCIES or declared.intersection({

@@ -9,7 +9,7 @@ from .activated_costs import activated_ability_cost, activated_ability_cost_capa
 from .activation_mana_costs import fixed_complex_activation_mana_cost
 from .attached_granted_ability_nodes import attached_granted_ability_plan
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, SourceSpan, append_residual
+from .ir_model import OracleNode, SourceSpan
 
 
 _SCOUT = re.compile(

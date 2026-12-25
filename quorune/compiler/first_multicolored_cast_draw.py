@@ -3,7 +3,7 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.first_multicolored_cast_draw import DEPENDENCIES, ORDINAL, TEMPLATE, first_multicolored_draw_effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def first_multicolored_cast_draw_node(*, node_id, line, material_line, span, capability_registry,

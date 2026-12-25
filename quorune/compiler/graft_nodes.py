@@ -9,7 +9,7 @@ from ..continuous_conditions import (
 )
 from ..semantic_choices.graft import GRAFT_CAPABILITY, GRAFT_COVERAGE
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def graft_lifecycle_node(*, node_id, line, span, capability_registry, capability_profile, residuals):

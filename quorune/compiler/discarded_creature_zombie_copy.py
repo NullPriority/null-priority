@@ -3,7 +3,7 @@ from _quorune_rules_native import native_discard_creature_paid_zombie
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.discarded_creature_zombie_copy import DEPENDENCIES,TEMPLATE,condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 def node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
     if not native_discard_creature_paid_zombie(' '.join(material_line.split())):return None

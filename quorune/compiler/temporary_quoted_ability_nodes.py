@@ -20,7 +20,7 @@ from .activated_costs import (
 )
 from .dependency_gate import explicit_capabilities_gate
 from .direct_target import direct_permanent_target_spec
-from .ir_model import OracleNode, SourceSpan, append_residual
+from .ir_model import OracleNode, SourceSpan
 from .oracle_source_text import without_ability_word_label
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
 from .fixed_resolution_characteristic_queries import fixed_resolution_characteristic_query_is_closed

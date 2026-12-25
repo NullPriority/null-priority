@@ -1,9 +1,7 @@
 """Compile the complete normalized attack-ability observation."""
 
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from .gated_node import build_gated_triggered_node
 from ..rules.attack_trigger_copy import DEPENDENCIES, EVENT, TEMPLATE, condition, effects
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
 
@@ -22,16 +20,12 @@ def attack_trigger_copy_node(*, node_id, line, material_line, span,
         material_line, re.IGNORECASE,
     ):
         return None
-    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Attack-trigger copying needs its declared occurrence, quest counter and stack-copy owners.",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=EVENT, event_condition=condition(), effects=effects(), lowerable=True, exact=not blocked,
-        template_id=TEMPLATE, residual_ids=blocked, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=EVENT,
+        reason="Attack-trigger copying needs its declared occurrence, quest counter and stack-copy owners.",
+        template_id=TEMPLATE, effects=effects(), event_condition=condition(),
         mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-public-action",
                    "cr-122-counters", "cr-707-copying-objects"),
-        **gate.node_capabilities(),
     )

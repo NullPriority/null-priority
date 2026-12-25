@@ -179,18 +179,15 @@ def legal_graveyard_creature_refs(
     return tuple(refs)
 
 
+from .semantic_runtime_helpers_04 import (
+    shared_legal_battlefield_creature_refs as _shared_legal_bf_creature_refs,
+)
+
+
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if is_creature_on_battlefield(host_or_query, card):
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return _shared_legal_bf_creature_refs(
+        host_or_query, iter_state_cards_fn=_iter_state_cards, is_creature_on_bf_fn=is_creature_on_battlefield,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -1,9 +1,7 @@
 """Lower source-spanned second-action triggers over the normalized draw and cast events."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.active_turn_second_action import ActiveTurnSecondAction, MECHANIC
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 from .token_templates import fixed_token_creation_effect_template
 
 
@@ -27,19 +25,11 @@ def active_turn_second_action_node(*, node_id, line, material_line, span,
     if (matched := _second_action(material_line)) is None:
         return None
     action, result_mechanics = matched
-    gate = explicit_capabilities_gate(
-        action.dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=action.dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=action.value,
         reason="The active player's exact second action requires its committed event and stock result",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=action.value, event_condition=action.condition, effects=(action.effect,),
-        lowerable=True, exact=not blocked, template_id=action.template,
+        template_id=action.template, effects=(action.effect,), event_condition=action.condition,
         mechanics=(MECHANIC, "cr-603-handling-triggered-abilities", *result_mechanics),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
-        **gate.node_capabilities(),
     )

@@ -1,7 +1,7 @@
 """Complete untargeted spell binding."""
 from ..rules.exile_count_reveal import DEPS, EFFECT, TEMPLATE, TEXT
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 def compile_face(*, face_id, face_name, oracle_text, material_rows, capability_registry, capability_profile,

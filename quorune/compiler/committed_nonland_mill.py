@@ -56,29 +56,20 @@ def source_enters_attacks_rad_result(binding, body):
 
 
 def creature_mill_token_node(*, node_id, line, span, material_line, capability_registry, capability_profile, residuals):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..native_rules import native
     from ..rules.committed_nonland_mill import (
         CREATURE_MILL_EVENT, CREATURE_MILL_REQUIREMENTS, CREATURE_MILL_TEMPLATE, creature_mill_token_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
     if not native.OutcomeTemplates.creature_mill_token_text(" ".join(material_line.split())):
         return None
-    gate = explicit_capabilities_gate(CREATURE_MILL_REQUIREMENTS, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=CREATURE_MILL_REQUIREMENTS,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=CREATURE_MILL_EVENT,
         reason="The token requires a creature in this player's public committed mill result",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=CREATURE_MILL_EVENT, lowerable=True, exact=not blocked, effects=(creature_mill_token_effect(),),
-        template_id=CREATURE_MILL_TEMPLATE, residual_ids=blocked,
+        template_id=CREATURE_MILL_TEMPLATE, effects=(creature_mill_token_effect(),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "fixed-token-production",
                    "trigger-event-normalized-public-action"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),
     )

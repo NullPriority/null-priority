@@ -20,7 +20,7 @@ from ..ability_fragments import (
 from ..rules.capabilities import CapabilityRegistry
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .dependency_gate import dependency_gate, explicit_capability_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .oracle_source_text import is_standalone_parenthetical_reminder
 from .descriptor_template_common import descriptor_envelope
 

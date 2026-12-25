@@ -13,7 +13,8 @@ from ..rules.ashling_the_limitless import (
 )
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 _GRANT_RE = re.compile(
@@ -55,11 +56,6 @@ def compile_ashling_the_limitless_faces(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        trigger_gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
 
         span0 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
         text0 = face.oracle_text[span0.start:span0.end]
@@ -98,33 +94,26 @@ def compile_ashling_the_limitless_faces(
 
         span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         text1 = face.oracle_text[span1.start:span1.end]
-        blocked1 = trigger_gate.blocked_residuals(
-            residuals,
-            text=text1,
-            span=span1,
-            reason="Ashling, the Limitless requires nontoken Elemental sacrifice token-copy with haste and delayed {W}{U}{B}{R}{G} sacrifice-unless-pay.",
-        )
-        closure1 = trigger_gate.closure
-        trigger_node = OracleNode(
+        trigger_node = build_gated_triggered_node(
             node_id=f"{face.face_id}:n2",
-            kind="triggered_ability",
-            text=text1,
+            line=text1,
             span=span1,
-            active_zone="battlefield",
+            dependencies=DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
             event="permanent.sacrificed",
-            event_condition=trigger_event_condition(),
-            lowerable=True,
-            exact=not blocked1,
+            reason="Ashling, the Limitless requires nontoken Elemental sacrifice token-copy with haste and delayed {W}{U}{B}{R}{G} sacrifice-unless-pay.",
             template_id="ashling-the-limitless-sacrifice-copy-v1",
             effects=(trigger_effect_spec(),),
+            event_condition=trigger_event_condition(),
             mechanics=(
                 MECHANIC,
                 "cr-603-handling-triggered-abilities",
                 "cr-603-7-delayed-triggered-abilities",
                 "cr-707-2-copyable-values",
             ),
-            residual_ids=blocked1,
-            **trigger_gate.node_capabilities(),
+            runtime_coverage=(),
         )
 
         updated.append(

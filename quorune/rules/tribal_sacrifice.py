@@ -3,6 +3,7 @@
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 ATTACK = "attack_sacrifice_draw_subtype_bonus"
@@ -39,10 +40,8 @@ def _return_instruction(player):
 def dependencies(program):
     if (RETURN_CAPABILITY in getattr(program, "capability_dependencies", ())
             or any(row.get("action") == RETURN for row in program.effects)):
-        if (len(program.effects) != 1 or program.handlers or program.trigger_limit is not None
-                or program.cost_schema is not None or program.target_schema is not None
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or (program.event, program.active_zone) != ("resolve", "stack")
+        if (len(program.effects) != 1 or program.trigger_limit is not None
+                or program.target_schema is not None or not is_unconditional_direct_spell_program(program)
                 or type(program.effects[0].get("schema_version")) is not int
                 or FrozenMap(program.effects[0]) != FrozenMap(_return_instruction("$controller"))):
             raise ValueError("The optional subtype sacrifice needs its complete untargeted spell")

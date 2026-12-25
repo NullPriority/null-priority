@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..stack_target_change_model import power_adjusted_retarget_roll, power_adjusted_retarget_target_schema
 from . import regex_working_set as re
 from .dependency_gate import dependency_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 
 
 _POWER_RETARGET_TABLE = (

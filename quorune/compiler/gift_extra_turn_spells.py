@@ -8,7 +8,7 @@ from ..rules.gift_extra_turn_spells import (
 )
 from ..rules.spell_self_exile import SELF_EXILE
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .spell_self_exile import terminal_self_exile_body
 from .token_templates import fixed_token_creation_effect_template
 

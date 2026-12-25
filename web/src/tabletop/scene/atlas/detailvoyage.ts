@@ -1,6 +1,7 @@
 import { Group } from "three";
 import { Sculpt, brass, enamel, gold, metal, point, shine, sides, tau, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
+import { ease } from "./ease";
 
 const flat: V = [Math.PI/2,0,0];
 const teal = metal("#22646a"), iron = metal("#354754"), light = shine("#ffe293");
@@ -94,11 +95,6 @@ function mast(port:Sculpt,x:number,z:number,h:number){
   port.gem(gold,[x,h+21,z],[1.8,3,1.8]);
 }
 
-
-function ease(t:number){
-  const x=Math.min(1,Math.max(0,t));
-  return x*x*(3-2*x);
-}
 
 // The platform and telescoping bridge share the same plank spacing.
 function landing(deck:Sculpt, from:number,to:number){

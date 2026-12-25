@@ -6,7 +6,7 @@ from ..rules.graveyard_aura_entry import (
     graveyard_aura_entry_condition, optional_graveyard_aura_entry,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _AURA_ENTRY = re.compile(

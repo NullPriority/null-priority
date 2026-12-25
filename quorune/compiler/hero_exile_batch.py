@@ -10,7 +10,7 @@ from ..rules.hero_exile_batch import (
     event_condition,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _TEXT = (

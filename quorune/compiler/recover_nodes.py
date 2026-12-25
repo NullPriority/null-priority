@@ -38,7 +38,7 @@ def recover_keyword_node(*, node_id, line, material_line, span, capability_regis
     from ..rules.recover import recover_payment_effect, recover_node_dependencies
     from .fixed_public_event_trigger_bindings import creature_graveyard_owner_spec
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
     spec = recover_spec_from_line(material_line)
     if spec is None or recover_spec_from_line(line) != spec:
         return None

@@ -2,7 +2,7 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.controlled_connive_trigger import CAPABILITY,DEPENDENCIES,TEMPLATE,condition,payment_template,native_controlled_creature_connive_payment
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def controlled_connive_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):

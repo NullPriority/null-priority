@@ -10,7 +10,7 @@ from ..rules.source_blocked_combat import (
 from ..rules.source_references import SourceReferenceSpec
 from .activated_costs import activated_ability_cost
 from .dependency_gate import DependencyGate, explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def blocked_extra_combat_node(*, node_id, line, material_line, span, card_name, capability_registry,

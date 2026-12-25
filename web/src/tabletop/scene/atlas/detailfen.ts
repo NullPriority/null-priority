@@ -1,13 +1,9 @@
 import {InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry} from "three";
 import {Sculpt, enamel, gold, ink, joint, metal, shine, sides, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
+import {easeRange as ease} from "./ease";
 
 const {sin, cos, PI} = Math;
-function ease(t:number, a:number, b:number) {
-  const u=Math.max(0,Math.min(1,(t-a)/(b-a)));
-  return u*u*(3-2*u);
-}
-
 function puffballs(set:LivingSet){
   const sockets=[[26,-280,7],[31,-236,8],[27,-201,10],[30,-169,6]];
   const bed=new Sculpt(joint(set.root,"Spore bed"),enamel(),"small");

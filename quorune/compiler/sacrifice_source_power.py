@@ -5,7 +5,7 @@ from ..native_rules import native
 from ..rules import sacrifice_source_power as rules
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def sacrifice_source_power_node(*, node_id, line, material_line, span, card_name,

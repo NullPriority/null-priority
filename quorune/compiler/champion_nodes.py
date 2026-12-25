@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..champion_model import CHAMPION_CAPABILITY, CHAMPION_CHOICE_OPERATION
 from .champion_templates import champion_spec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def champion_keyword_nodes(*, record, face_id, node_id, line, material_line, span,

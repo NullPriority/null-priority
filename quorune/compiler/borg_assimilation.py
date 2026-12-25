@@ -3,7 +3,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from _quorune_rules_native import native_borg_assimilation_line
 from ..rules.borg_assimilation import CAPABILITY,DEPENDENCIES,TEMPLATE,pair,condition,effect,target_schema
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 def node(*,node_id,line,material_line,span,oracle_id,face_id,capability_registry,capability_profile,residuals):
     if not native_borg_assimilation_line(' '.join(material_line.split())):return None

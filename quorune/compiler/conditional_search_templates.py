@@ -59,7 +59,7 @@ def repeat_plains_search_entry_node(*, node_id, line, material_line, span, card_
     )
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
     from .dependency_gate import dependency_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
     from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
 
     match = re.fullmatch(

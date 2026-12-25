@@ -7,7 +7,7 @@ from ..rules.named_artifact_echo import (
 )
 from ..source_entry_cast_information import source_entry_cast_condition, source_entry_cast_runtime_coverage
 from . import regex_working_set as re
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .dependency_gate import explicit_capabilities_gate
 
 _ENTRY = "when this artifact enters, if it was cast, target opponent creates a token that's a copy of it."

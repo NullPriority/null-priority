@@ -3,7 +3,7 @@ from _quorune_rules_native import native_first_cast_reveal
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.first_cast_reveal import DEPENDENCIES,TEMPLATE,condition,effect
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def first_cast_reveal_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):

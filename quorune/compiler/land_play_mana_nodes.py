@@ -10,7 +10,7 @@ from . import regex_working_set as re
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _PRINTED = re.compile(

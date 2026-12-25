@@ -160,17 +160,13 @@ def legal_own_creatures(
     return tuple(sorted(set(refs)))
 
 
+from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+
+
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return _shared_legal_opponent_creatures(
+        host_or_query, controller, is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 # ---------------------------------------------------------------------------

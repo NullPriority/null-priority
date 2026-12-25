@@ -128,7 +128,7 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
         controlled_death_delayed_return_condition, controlled_death_delayed_return_effect,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     from ..rules.source_death_delayed_hand_return import (
         MULTICOLOR_DEATH_HAND_DEPENDENCIES, MULTICOLOR_DEATH_HAND_TEMPLATE, multicolor_death_hand_condition,

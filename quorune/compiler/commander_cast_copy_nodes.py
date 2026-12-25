@@ -225,7 +225,7 @@ def _cast_copy_trigger_node(*, node_id, line, span, condition, effect, active_zo
     from ..fixed_token_production import FIXED_TOKEN_PRODUCTION_MECHANIC_ID
     from ..semantics import SemanticProgram
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     program = SemanticProgram(
         key=node_id, label=line, effects=[effect], active_zone=active_zone,

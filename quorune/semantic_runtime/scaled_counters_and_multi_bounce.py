@@ -93,18 +93,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-def _has_targeting_block(card: Any, controller: str) -> bool:
-    """Best-effort check for shroud / hexproof / illegal_target annotation."""
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, Mapping):
-        return False
-    if ann.get("shroud") is True or ann.get("illegal_target") is True:
-        return True
-    if ann.get("hexproof") is True:
-        card_ctrl = str(getattr(card, "controller", "") or "")
-        if card_ctrl and controller and card_ctrl != controller:
-            return True
-    return False
+from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targeting_block
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
@@ -115,25 +104,18 @@ def _iter_state_cards(host_or_query: Any) -> list[Any]:
     return []
 
 
+from .semantic_runtime_helpers_04 import (
+    shared_is_legal_creature_target as _shared_is_legal_creature_target,
+)
+
+
 def is_legal_creature_target(
-    host_or_query: Any,
-    card: Any,
-    *,
-    controller: str = "",
-    source_ref: str = "",
+    host_or_query: Any, card: Any, *, controller: str = "", source_ref: str = "",
 ) -> bool:
-    if card is None:
-        return False
-    ref = str(getattr(card, "ref", "") or "")
-    if not ref or (source_ref and ref == source_ref):
-        return False
-    if str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    if not _is_creature_card(host_or_query, card):
-        return False
-    if _has_targeting_block(card, controller):
-        return False
-    return True
+    return _shared_is_legal_creature_target(
+        host_or_query, card, controller=controller, source_ref=source_ref,
+        is_creature_card_fn=_is_creature_card,
+    )
 
 
 def is_legal_opponent_creature_target(

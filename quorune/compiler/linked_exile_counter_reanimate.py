@@ -20,7 +20,6 @@ from ..rules.linked_exile_counter_reanimate import (
     reanimate_instruction,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import append_residual
 
 
 _EXILE_CLAUSE = re.compile(

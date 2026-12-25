@@ -14,7 +14,7 @@ from ..rules.persistent_self_copy_trigger import (
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
 
 

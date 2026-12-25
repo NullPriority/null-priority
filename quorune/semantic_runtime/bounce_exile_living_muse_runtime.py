@@ -169,15 +169,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 
 
-def _player_stats(state: Any, seat: str) -> dict[str, Any]:
-    player_state = state.players.get(seat)
-    if player_state is None:
-        raise SemanticNodeError(f"Unknown player seat: {seat}")
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats or {})
-        player_state.stats = stats
-    return stats
+from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
 
 
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed

@@ -30,7 +30,7 @@ def target_announcing_player_damage_node(*, node_id, line, material_line, span, 
         target_announcing_player_damage_effect,
     )
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     gate = explicit_capabilities_gate(TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
         capability_registry=capability_registry, capability_profile=capability_profile)
