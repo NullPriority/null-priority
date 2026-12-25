@@ -812,7 +812,8 @@ class PreparationRuntimeTests(unittest.TestCase):
                     other = self.add(engine, target, ref="other")
                     # Capture only the copiable values in setup. A temporary copy
                     # would expire at cleanup before the untap being exercised.
-                    with patch.object(effects, "_record_temporary_copy") as capture:
+                    from quorune.effect_runtime import temporary_characteristic_effects as temp_effects
+                    with patch.object(temp_effects, "_record_temporary_copy") as capture:
                         effects._apply_copy_until_end_of_turn(
                             engine, {"op":"copy_until_end_of_turn", "source":card.ref, "target":other.ref},
                             actor="A", operation="copy_until_end_of_turn", reason="fixture")

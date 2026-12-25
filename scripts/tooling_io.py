@@ -61,9 +61,15 @@ def run_git(
     if max_stdout_bytes is not None:
         try:
             with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+                run_input = (
+                    input_bytes.encode(encoding)
+                    if isinstance(input_bytes, str)
+                    else input_bytes
+                )
                 result = subprocess.run(
                     command,
                     cwd=cwd,
+                    input=run_input,
                     stdout=output,
                     stderr=errors,
                     timeout=timeout,
@@ -85,10 +91,19 @@ def run_git(
                     raise ValueError(message)
                 output.seek(0)
                 data = output.read()
+                errors.seek(0)
+                err_data = errors.read()
         except OSError as exc:
             if error_factory is not None:
                 raise error_factory(str(exc)) from exc
             raise
+        if return_result:
+            return subprocess.CompletedProcess(
+                command,
+                result.returncode,
+                data.decode(encoding) if text else data,
+                err_data.decode(encoding, errors="replace") if text else err_data,
+            )
         if text:
             decoded = data.decode(encoding)
             return decoded.strip() if strip else decoded
