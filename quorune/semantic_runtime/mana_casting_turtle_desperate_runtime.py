@@ -19,10 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_10 import shared_numeric_power
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,7 +107,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
@@ -132,7 +131,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_effective_card_data_query,
     shared_is_creature_predicate,
@@ -141,14 +140,22 @@ from .semantic_runtime_helpers_09 import (
 
 def _move_card(sink: Any, card: Any, zone: str, *, controller: str | None = None) -> bool:
     """Move ``card`` to ``zone`` (lazily using ``ZoneTransitionOwner``)."""
-    dest_seat = controller or _card_owner(card)
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, zone, owner_seat=_card_owner(card), controller=dest_seat,
-        dispatch_order="zto_then_sink", zto_guard="always",
-        zto_controller_mode="battlefield_only", sink_controller_mode="battlefield_only",
-        remove_mode="all_players_all_zones", dedup_append=False,
-        only_set_controller_on_battlefield=True, require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    bf_controller = controller if zone == "battlefield" else None
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=zone,
+            controller=bf_controller or None,
+            tapped=False if zone != "battlefield" else None,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------

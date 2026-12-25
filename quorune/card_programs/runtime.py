@@ -31,7 +31,7 @@ from ..as_unblocked import CONDITIONAL_AS_UNBLOCKED_HANDLER
 from ..continuous_effects import Layer
 from ..characteristic_fragments import CharacteristicQuantitySpec
 from ..drawing.restrictions import drawn_this_turn
-from ..object_query import ObjectQueryResult, ObjectQuerySpec, object_matches_query
+from ..object_query import ObjectQueryResult, ObjectQuerySpec, count_objects, object_matches_query
 from ..permanent_designations import current_class_level, permanent_numeric_designations
 from ..rules.player_speed_model import player_speed
 from ..replacement.immutable import FrozenMap
@@ -297,7 +297,7 @@ class _FixedPublicStateSnapshotResolver:
                 return None
             predicate = (replace(condition.predicate, exclude_ref=source.ref)
                 if condition.predicate.exclude_ref == '$source.zone_object' else condition.predicate)
-            return sum(object_matches_query(row, predicate) for row in rows if row is not None)
+            return count_objects(tuple(row for row in rows if row is not None), predicate)
         if condition.kind is FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST:
             return self._public_fact_quantity(source, condition)
         if self.quantity_resolver is None or condition.quantity is None:

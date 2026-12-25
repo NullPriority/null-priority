@@ -19,9 +19,9 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_can_pay_generic_mana
-from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
+from .context import shared_plus_minus_counter_delta
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -295,9 +295,9 @@ def compute_flame_spill_split(
     source_card = _card_by_object_id_or_ref(host_or_query, source_ref)
     source_has_dt = "deathtouch" in _card_keywords_lower(host_or_query, source_card)
 
-    from _quorune_rules_native import committed_lethal_excess
+    from ..native_rules import native
 
-    raw_excess = committed_lethal_excess(
+    raw_excess = native.committed_lethal_excess(
         total_damage,
         (toughness, marked_before, dt_before),
         None,
@@ -523,4 +523,4 @@ def execute_p2_b6_11_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_11_effect = make_p2_effect_binder(P2_B6_11_OPS, _bind_source_fields)
+bind_p2_b6_11_effect = make_op_guarded_effect_binder(P2_B6_11_OPS, _bind_source_fields)

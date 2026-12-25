@@ -1792,3 +1792,15 @@ PAYMENT_CHOICE_HANDLERS = (
         default_cost=FrozenMap(),
     ),
 )
+
+
+def shared_extract_teamwork_fields_30ac214a(
+    effect: Mapping[str, Any],
+    default_threshold: int,
+) -> tuple[int, bool, tuple[str, ...], bool]:
+    threshold = int(effect.get("threshold", default_threshold))
+    used_teamwork = bool(effect.get("used_teamwork", False))
+    raw_refs = effect.get("teamwork_refs") or ()
+    teamwork_refs = tuple(str(r) for r in raw_refs if r)
+    already_paid = bool(effect.get("teamwork_already_paid", False))
+    return threshold, used_teamwork, teamwork_refs, already_paid

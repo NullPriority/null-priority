@@ -27,9 +27,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.combat_triggers_08_runtime import (
     COMMON_GOAL_CAPABILITY,
@@ -59,7 +62,6 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
     legal_nontoken_artifacts_or_enchantments,
     legal_opponent_creatures,
 )
-from .semantic_choice_helpers_03 import shared_selected_max_one
 
 
 # === p2_b2_07_choices ===
@@ -459,11 +461,8 @@ P2_B3_25_CHOICE_HANDLERS: tuple[Any, ...] = ()
 
 
 # === p2_b5_06_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_coerced_ref_tuple_for_keys,
-    shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
-    shared_extract_scalar_for_keys,
-)
+from .response_extraction import shared_extract_optional_ref_with_card_alias as _extract_optional_ref, shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 from .model import legal_refs_choice_context
 
 

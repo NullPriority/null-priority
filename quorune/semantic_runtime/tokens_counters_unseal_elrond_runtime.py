@@ -21,13 +21,9 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_controller_source,
-    shared_resolve_state_cards,
 )
 
 # ---------------------------------------------------------------------------
@@ -107,7 +103,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -123,37 +119,25 @@ def _is_phased_out(card: Any) -> bool:
     return False
 
 
-def _remove_from_all_zones(state: Any, oid: str) -> None:
-    players = getattr(state, "players", {}) or {}
-    for pstate in players.values():
-        zones = getattr(pstate, "zones", None) or {}
-        for zone_list in zones.values():
-            while oid in zone_list:
-                zone_list.remove(oid)
-
-
 def _move_card_to_zone(
     host_or_sink: Any,
     card: Any,
     destination_zone: str,
     destination_player: str,
 ) -> None:
-    reset_non_bf = destination_zone in ("hand", "graveyard", "library", "exile")
-    shared_move_card_state_only(
-        _resolve_state(host_or_sink),
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        host_or_sink,
         card,
-        destination_zone,
-        seat=destination_player,
-        token=card.object_id,
-        remove_from_all_fn=_remove_from_all_zones,
-        set_controller=True,
-        reset_tapped=reset_non_bf,
-        require_tapped_attr=True,
-        reset_marked_damage=reset_non_bf,
-        append_player_zones=True,
-        setdefault_player_zone=True,
-        dedup=False,
-        require_token=False,
+        ZoneMoveRequest(
+            oid,
+            destination_zone,
+            controller=destination_player or None,
+        ),
     )
 
 

@@ -447,7 +447,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .draw_library_06_runtime import P2_B1_13_HANDLERS
     from .tokens_counters_08_runtime import P2_B1_15_HANDLERS
     from .bounce_exile_03_runtime import CybershipCybermanHandler, PrydwenKnightTokenHandler
-    from .mana_casting_02_runtime import P2_B1_25_HANDLERS
+    from .mana_casting_02_runtime import P2_B1_25_HANDLERS, P2_B2_34_HANDLERS
     from .tokens_counters_04_runtime import P2_B2_03_HANDLERS
     from .mana_casting_obscuring_panoptic_runtime import P2_B2_06_HANDLERS
     from .combat_triggers_02_runtime import P2_B2_04_HANDLERS
@@ -476,12 +476,11 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .combat_triggers_03_runtime import P2_B2_27_HANDLERS
     from .draw_library_03_runtime import P2_B2_21_HANDLERS
     from .tokens_counters_06_runtime import P2_B2_28_HANDLERS
-    from .mana_casting_02_runtime import P2_B2_34_HANDLERS
     from .static_control_06_runtime import P2_B2_26_HANDLERS
     from .combat_triggers_04_runtime import P2_B2_31_HANDLERS
     from .combat_triggers_05_runtime import P2_B2_35_HANDLERS
     from .tokens_counters_05_runtime import P2_B2_29_HANDLERS
-    from .draw_library_05_runtime import P2_B2_37_HANDLERS
+    from .draw_library_05_runtime import P2_B2_37_HANDLERS, P2_B3_14_HANDLERS
     from .mana_casting_bygone_adipose_runtime import P2_B2_43_HANDLERS
     from .static_control_09_runtime import P2_B2_22_HANDLERS
     from .tokens_counters_veronica_rose_runtime import P2_B2_49_HANDLERS
@@ -494,7 +493,6 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .bounce_exile_02_runtime import P2_B2_33_HANDLERS
     from .mana_casting_hatchery_repeated_runtime import P2_B3_10_HANDLERS
     from .bounce_exile_journey_psionic_runtime import P2_B3_41_HANDLERS
-    from .draw_library_05_runtime import P2_B3_14_HANDLERS
     from .combat_triggers_17_runtime import P2_B3_11_HANDLERS
     from .mana_casting_08_runtime import P2_B3_17_HANDLERS
     from .tokens_counters_mirror_rashmi_runtime import P2_B3_22_HANDLERS

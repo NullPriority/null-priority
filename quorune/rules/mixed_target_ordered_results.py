@@ -1,9 +1,10 @@
 """Ordered life, draw, opposing discard, damage and counter target roles."""
 from collections.abc import Mapping
-from _quorune_rules_native import (
-    native_fixed_activation_profile, native_mixed_target_pizza_result, native_nonzero_mana_profile,
-    native_turn_result_fields,
-)
+from ..native_rules import native
+native_fixed_activation_profile = native.native_fixed_activation_profile
+native_mixed_target_pizza_result = native.native_mixed_target_pizza_result
+native_nonzero_mana_profile = native.native_nonzero_mana_profile
+native_turn_result_fields = native.native_turn_result_fields
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap,thaw_value
 from .dependency_validators import activation_matches_program, require_original_battlefield_activation

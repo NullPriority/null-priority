@@ -1,9 +1,9 @@
 //! Plan an ordinary priority window from the current native rules read.
 
+use crate::checkpoint_io::sha256_hex;
 use crate::fingerprint::write_value;
 use crate::priority_submission_contract as contract;
 use crate::{DecisionError, PriorityControl, PriorityDecisions, PriorityIssue};
-use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -420,11 +420,7 @@ fn canonical(value: &impl Serialize) -> Result<String, PriorityWindowPlanError> 
 }
 
 fn hash(bytes: &[u8]) -> String {
-    digest(&SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha256_hex(bytes)
 }
 
 fn increase(counts: &mut BTreeMap<String, u64>, name: &str) -> Result<(), PriorityWindowPlanError> {

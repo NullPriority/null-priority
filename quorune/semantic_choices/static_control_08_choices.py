@@ -27,8 +27,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.static_control_03_runtime import (
     GRELL_PHILOSOPHER_CAPABILITY,
     GRELL_PHILOSOPHER_HANDLER_ID,
@@ -45,20 +51,7 @@ from ..semantic_runtime.static_control_03_runtime import (
     HauntedOneUndyingReturnIntent,
     is_artifact_card,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_resolve_mana_spent
-from .semantic_choice_helpers_03 import (
-    shared_bind_continuation_source,
-    shared_require_version_actor_source,
-    shared_require_version_actor_source_turn_seq,
-)
+from .resolution_mana import shared_resolve_mana_spent
 from ..semantic_runtime.static_control_wall_gyrus_runtime import (
     GYRUS_ATTACK_CAPABILITY,
     GYRUS_ATTACK_HANDLER_ID,
@@ -602,7 +595,7 @@ P2_B3_40_CHOICE_HANDLERS = (
 
 
 # === p2_b4_35_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
 def _resolve_mana_spent(effect: Mapping[str, Any], context: Any) -> int:
@@ -1023,10 +1016,8 @@ P2_B4_35_CHOICE_HANDLERS = (
 
 
 # === p2_b7_17_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
-from .semantic_choice_helpers_02 import (
-    shared_extract_str_pair_for_keys,
-)
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
+from .response_ref_lists import shared_extract_str_pair_for_keys
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 

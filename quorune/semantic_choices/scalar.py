@@ -6,7 +6,7 @@ from typing import Any, Mapping
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
-from ..object_query import query_objects
+from ..object_query import count_objects
 from ..all_colors import ALL_COLORS
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..resolution_color_model import is_targeted_color_choice, targeted_color_response
@@ -485,12 +485,12 @@ def _creature_type_result_effect(scope, subtype, *, actor, query, stack_ref):
         return scope.modifier_effect(subtype)
     predicate = scope.battlefield_query(subtype, actor=actor)
     if scope is ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW:
-        count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+        count = count_objects(query.objects(zones=("battlefield",), controller=actor), predicate)
         return {"op": "draw", "player": actor, "count": count, "private": True}
     if scope is ChosenCreatureTypeResult.CONTROLLED_CREATURE_TREASURE:
         from ..fixed_token_production import treasure_token_effect
 
-        count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+        count = count_objects(query.objects(zones=("battlefield",), controller=actor), predicate)
         return {**treasure_token_effect(count), "controller": actor} if count else None
     if scope is ChosenCreatureTypeResult.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
         return {
@@ -517,12 +517,12 @@ def _complete_creature_type_result(continuation, response, query):
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
     if scope is ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
-        from _quorune_rules_native import native_target_player_chosen_type_results
+        from ..native_rules import native
 
         player = effect["target_player"]
         _require_creature_type_target(query, continuation.stack_ref, player)
         predicate = scope.battlefield_query(subtype, actor=player)
-        results = native_target_player_chosen_type_results(query, predicate, player)
+        results = native.native_target_player_chosen_type_results(query, predicate, player)
         return intent_completion(intent=chosen, prepend_effects=tuple(FrozenMap(row) for row in results))
     if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
         from .chosen_type_protection import complete_chosen_type_protection
@@ -542,7 +542,7 @@ def _complete_creature_type_result(continuation, response, query):
             count = 1
             if scope is ChosenCreatureTypeResult.CONTROLLED_COUNT_REVEAL_ENTRY:
                 predicate = scope.battlefield_query(subtype, actor=actor)
-                count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+                count = count_objects(query.objects(zones=("battlefield",), controller=actor), predicate)
             intents = chosen_type_library_entry_intents(query, actor=actor, subtype=subtype,
                                                        stop_count=count,
                                                        stack_ref=continuation.stack_ref, reason="Chosen-type entry")

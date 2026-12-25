@@ -20,15 +20,15 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
-from .semantic_runtime_helpers_11 import shared_top_library_refs
-from .semantic_runtime_helpers_12 import (
+from .context import (
+    SemanticNodeError,
     shared_bind_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
+from .semantic_runtime_helpers_11 import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,7 +130,7 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card(
@@ -144,11 +144,12 @@ def _move_card(
     card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return None
-    shared_move_card_zone_dispatch(
-        sink, card, destination, controller=controller,
-        dispatch_order="zto_then_sink", zto_guard="always",
-        remove_mode="all_players_all_zones",
-    )
+    if object_id:
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(object_id, destination, controller=controller or None),
+        )
     return card
 
 

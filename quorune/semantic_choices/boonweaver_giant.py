@@ -16,9 +16,10 @@ from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
+    automatic_preparation,
+    requested_preparation,
+    shared_validate_frozen_instruction_optional_single_card,
 )
-from .model import automatic_preparation, requested_preparation
-from .semantic_choice_helpers_01 import shared_validate_frozen_instruction_optional_single_card
 
 
 def _eligible_auras(query, player: str):

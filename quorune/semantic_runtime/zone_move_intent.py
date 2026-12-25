@@ -3,6 +3,7 @@ from __future__ import annotations
 """Immutable zone-movement intents and replacement selection values."""
 
 from dataclasses import dataclass, field
+import inspect
 from typing import Any, Literal, Mapping, TYPE_CHECKING
 
 from ..entry_counter_model import EffectEntryCounter
@@ -550,3 +551,256 @@ def simultaneous_move_intent_identity(
                else {"spawn_receipt":thaw_value(intent.spawn_receipt)}),
             "orders":intent.orders.to_dict() if intent.orders is not None else None}
     return "move_objects_simultaneously", identity
+
+
+ZoneMoveBackend = Literal["zone_transition_owner", "sink_move_card", "minimal_state"]
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneMoveRequest:
+    """Typed single-object zone-move request for semantic runtime dispatch."""
+
+    object_id: str
+    destination: str
+    controller: str | None = None
+    exiling_controller: str | None = None
+    reason: str = ""
+    tapped: bool | None = None
+    position: str | int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.object_id) is not str or not self.object_id:
+            raise ValueError("ZoneMoveRequest.object_id must be a nonempty string")
+        if type(self.destination) is not str or not self.destination:
+            raise ValueError("ZoneMoveRequest.destination must be a nonempty string")
+        if self.controller is not None and (
+            type(self.controller) is not str or not self.controller
+        ):
+            raise ValueError("ZoneMoveRequest.controller must be a nonempty string or None")
+        if self.exiling_controller is not None and (
+            type(self.exiling_controller) is not str or not self.exiling_controller
+        ):
+            raise ValueError(
+                "ZoneMoveRequest.exiling_controller must be a nonempty string or None"
+            )
+        if type(self.reason) is not str:
+            raise ValueError("ZoneMoveRequest.reason must be a string")
+        if self.tapped is not None and type(self.tapped) is not bool:
+            raise ValueError("ZoneMoveRequest.tapped must be a bool or None")
+        if self.position is not None:
+            if isinstance(self.position, bool) or not isinstance(self.position, (str, int)):
+                raise ValueError("ZoneMoveRequest.position must be a str, int, or None")
+            if isinstance(self.position, str) and not self.position:
+                raise ValueError("ZoneMoveRequest.position must be nonempty when a string")
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneMoveOutcome:
+    """Result of dispatching a single-object zone-move request."""
+
+    moved: bool
+    object_id: str
+    destination: str
+    backend: ZoneMoveBackend
+
+
+def _zone_move_kwargs(request: ZoneMoveRequest) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
+    if request.controller is not None:
+        kwargs["controller"] = request.controller
+    if request.destination == "exile" and request.exiling_controller is not None:
+        kwargs["exiling_controller"] = request.exiling_controller
+    if request.reason:
+        kwargs["reason"] = request.reason
+    if request.tapped is not None:
+        kwargs["tapped"] = request.tapped
+    if request.position is not None:
+        kwargs["position"] = request.position
+    return kwargs
+
+
+_OPTIONAL_SINK_MOVE_KWARGS = ("exiling_controller", "reason", "tapped", "controller")
+
+
+def _filter_sink_move_kwargs(move_fn: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Drop optional metadata kwargs unsupported by a custom ``sink.move_card`` stub.
+
+    Never drops ``position`` (which affects library ordering) and never masks
+    exceptions raised inside ``move_fn`` itself.
+    """
+    if not kwargs:
+        return kwargs
+    try:
+        params = inspect.signature(move_fn).parameters
+    except (TypeError, ValueError):
+        return kwargs
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return kwargs
+    filtered = dict(kwargs)
+    for key in _OPTIONAL_SINK_MOVE_KWARGS:
+        if key in filtered and key not in params:
+            filtered.pop(key)
+    return filtered
+
+
+def _is_zone_transition_host(sink: Any) -> bool:
+    """Return True when ``sink`` satisfies the host surface required by ``ZoneTransitionOwner``."""
+    return (
+        getattr(sink, "state", None) is not None
+        and hasattr(sink, "active_seats")
+        and not callable(getattr(sink, "active_seats"))
+        and callable(getattr(sink, "_require_seat", None))
+        and callable(getattr(sink, "_remove_object_from_combat", None))
+        and callable(getattr(sink, "_effective_card_data", None))
+        and callable(getattr(sink, "_type_parts", None))
+        and callable(getattr(sink, "_log", None))
+    )
+
+
+def move_card_in_minimal_state(
+    sink: Any,
+    card: Any,
+    request: ZoneMoveRequest,
+) -> ZoneMoveOutcome:
+    """Move ``card`` in a lightweight stub sink lacking ``ZoneTransitionOwner`` / ``move_card``.
+
+    This adapter is ONLY for minimal-state test doubles and lightweight hosts
+    that do not expose ``ZoneTransitionOwner`` or ``move_card``.  It must never
+    be used as a fallback after a real dispatch error.
+    """
+    if card is None:
+        raise ValueError("move_card_in_minimal_state requires a card object")
+    state = getattr(sink, "state", sink)
+    players = getattr(state, "players", None) or {}
+    oid = request.object_id
+    ref = str(getattr(card, "ref", "") or "")
+    old_zone = str(getattr(card, "zone", "") or "")
+    owner = str(getattr(card, "owner", "") or "")
+    old_ctrl = str(getattr(card, "controller", "") or "")
+
+    for pstate in players.values():
+        zones = getattr(pstate, "zones", None)
+        if not isinstance(zones, dict):
+            continue
+        for zlist in zones.values():
+            if not isinstance(zlist, list):
+                continue
+            while oid in zlist:
+                zlist.remove(oid)
+            if ref:
+                while ref in zlist:
+                    zlist.remove(ref)
+
+    dest = request.destination
+    if dest == "battlefield":
+        dest_seat = request.controller or old_ctrl or owner
+    else:
+        dest_seat = owner or request.controller or old_ctrl
+
+    if dest_seat and dest_seat in players:
+        zones = getattr(players[dest_seat], "zones", None)
+        if isinstance(zones, dict):
+            zlist = zones.get(dest)
+            if not isinstance(zlist, list):
+                zlist = []
+                zones[dest] = zlist
+            if oid not in zlist:
+                if request.position in ("bottom", 0):
+                    zlist.insert(0, oid)
+                else:
+                    zlist.append(oid)
+
+    card.zone = dest
+    if dest == "battlefield":
+        if request.controller is not None:
+            card.controller = request.controller
+        elif not old_ctrl and owner:
+            card.controller = owner
+    else:
+        new_ctrl = request.controller or owner
+        if new_ctrl:
+            card.controller = new_ctrl
+
+    if request.tapped is not None:
+        card.tapped = request.tapped
+    elif old_zone != dest and dest != "battlefield" and hasattr(card, "tapped"):
+        card.tapped = False
+
+    if old_zone != dest:
+        if hasattr(card, "marked_damage"):
+            card.marked_damage = 0
+        if dest != "battlefield" and hasattr(card, "phased_out"):
+            card.phased_out = False
+
+    return ZoneMoveOutcome(
+        moved=True,
+        object_id=oid,
+        destination=dest,
+        backend="minimal_state",
+    )
+
+
+def dispatch_zone_move(
+    sink: Any,
+    card: Any,
+    request: ZoneMoveRequest,
+) -> ZoneMoveOutcome:
+    """Dispatch a typed single-object zone move without swallowing dispatch errors.
+
+    Routing order:
+    1. ``sink`` itself if it is a ``ZoneTransitionOwner``.
+    2. ``sink.zone_transition_owner`` if it exposes a callable ``move_card``.
+    3. ``ZoneTransitionOwner(sink)`` when ``sink`` satisfies the host surface.
+    4. ``sink.move_card`` for custom hosts/adapters exposing a direct move hook.
+    5. :func:`move_card_in_minimal_state` strictly when no move owner/hook exists.
+    """
+    if card is None:
+        raise ValueError("dispatch_zone_move requires a card object")
+    kwargs = _zone_move_kwargs(request)
+    from ..zone_transitions import ZoneTransitionOwner
+
+    if isinstance(sink, ZoneTransitionOwner):
+        sink.move_card(request.object_id, request.destination, **kwargs)
+        moved = str(getattr(card, "zone", "") or "").lower() == request.destination.lower()
+        return ZoneMoveOutcome(
+            moved=moved,
+            object_id=request.object_id,
+            destination=request.destination,
+            backend="zone_transition_owner",
+        )
+
+    zto_attr = getattr(sink, "zone_transition_owner", None)
+    if zto_attr is not None and callable(getattr(zto_attr, "move_card", None)):
+        zto_attr.move_card(request.object_id, request.destination, **kwargs)
+        moved = str(getattr(card, "zone", "") or "").lower() == request.destination.lower()
+        return ZoneMoveOutcome(
+            moved=moved,
+            object_id=request.object_id,
+            destination=request.destination,
+            backend="zone_transition_owner",
+        )
+
+    if _is_zone_transition_host(sink):
+        ZoneTransitionOwner(sink).move_card(request.object_id, request.destination, **kwargs)
+        moved = str(getattr(card, "zone", "") or "").lower() == request.destination.lower()
+        return ZoneMoveOutcome(
+            moved=moved,
+            object_id=request.object_id,
+            destination=request.destination,
+            backend="zone_transition_owner",
+        )
+
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        sink_kwargs = _filter_sink_move_kwargs(move_fn, kwargs)
+        move_fn(request.object_id, request.destination, **sink_kwargs)
+        moved = str(getattr(card, "zone", "") or "").lower() == request.destination.lower()
+        return ZoneMoveOutcome(
+            moved=moved,
+            object_id=request.object_id,
+            destination=request.destination,
+            backend="sink_move_card",
+        )
+
+    return move_card_in_minimal_state(sink, card, request)
+

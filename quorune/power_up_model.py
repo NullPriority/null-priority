@@ -8,7 +8,6 @@ from .printed_mana_cost_model import phyrexian_mana_choices
 from .replacement.immutable import FrozenMap
 from .util import parse_mana_symbols
 from quorune.native_rules import native as _native
-import _quorune_rules_native as _native_codecs
 
 
 POWER_UP_CAPABILITY = 'activation.power_up.entered_turn_cost'
@@ -58,7 +57,7 @@ class PowerUpSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
-        fields = _native_codecs.decode_power_up_spec(value)
+        fields = _native.decode_power_up_spec(value)
         if fields is None:
             raise ValueError('Power-up descriptors have a closed schema')
         return cls(**fields)

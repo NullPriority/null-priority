@@ -27,11 +27,16 @@ from ..semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.bounce_exile_genesis_70_runtime import (
     GENESIS_CAPABILITY,
@@ -59,12 +64,7 @@ from ..semantic_runtime.bounce_exile_genesis_70_runtime import (
     legal_graveyard_creatures_for_player,
     legal_targets_for_light_years,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_bool_strict
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .response_extraction import shared_extract_bool_strict
 
 
 # === p2_b3_04_choices ===
@@ -606,7 +606,7 @@ P2_B3_04_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_04_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 from .model import legal_refs_choice_context
 
 

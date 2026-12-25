@@ -42,8 +42,13 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_03_runtime import (
     SCATTERING_STROKE_CAPABILITY,
     SCATTERING_STROKE_HANDLER_ID,
@@ -64,9 +69,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
     legal_opponents,
     legal_spells_on_stack,
 )
-from .model import legal_refs_choice_context
-from .semantic_choice_helpers_01 import shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq, shared_selected_max_one
+from .response_extraction import shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys
 
 
 # === p2_b2_13_choices ===

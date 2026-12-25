@@ -1652,8 +1652,6 @@ _TIER_A_LAYERED_SPEC_TYPES: tuple[type, ...] | None = None
 _TYPE_DEPS_MOD = None
 _OFF_BATTLEFIELD_MODS: tuple | None = None
 
-if getattr(_native, "EFFECTIVE_CARD_CACHE_ABI", None) != 1:
-    raise ImportError("Incompatible native effective card cache binding (expected EFFECTIVE_CARD_CACHE_ABI == 1)")
 _EFFECTIVE_CARD_CACHE_LOOKUP = _native.effective_card_cache_lookup
 _EFFECTIVE_CARD_CACHE_STORE = _native.effective_card_cache_store
 _EFFECTIVE_CARD_CACHE_INVALIDATE = _native.effective_card_cache_invalidate

@@ -163,36 +163,9 @@ def _first_opponent_seat(state: Any, controller: str) -> str:
 
 def resolve_defending_player(state: Any, target_card: Any | None, controller: str, fallback: str = "") -> str:
     """Determine the defender the exiled creature was attacking (CR 508.4)."""
-    if target_card is not None:
-        ref = _card_ref(target_card)
-        oid = _card_key(target_card)
-        for attr in ("attacking_player", "defending_player", "defender"):
-            val = getattr(target_card, attr, None)
-            if isinstance(val, str) and val:
-                return val
-        ann = getattr(target_card, "annotations", None)
-        if isinstance(ann, Mapping):
-            for key in ("attacking_player", "defending_player", "defender"):
-                val = ann.get(key)
-                if isinstance(val, str) and val:
-                    return val
-        combat = getattr(state, "combat", None)
-        if combat is not None:
-            attackers = getattr(combat, "attackers", None)
-            if isinstance(attackers, Mapping):
-                for k in (ref, oid):
-                    val = attackers.get(k)
-                    if isinstance(val, str) and val:
-                        return val
-        combat_attackers = getattr(state, "combat_attackers", None)
-        if isinstance(combat_attackers, Mapping):
-            for k in (ref, oid):
-                val = combat_attackers.get(k)
-                if isinstance(val, str) and val:
-                    return val
-    if fallback:
-        return str(fallback)
-    return _first_opponent_seat(state, controller)
+    from ..combat import resolve_attacking_card_defender
+
+    return resolve_attacking_card_defender(state, target_card, controller, fallback=fallback)
 
 
 def _iter_battlefield_cards(state: Any, controller: str) -> list[Any]:

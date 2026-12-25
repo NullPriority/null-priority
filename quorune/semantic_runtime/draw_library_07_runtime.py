@@ -12,7 +12,11 @@ from dataclasses import dataclass
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
 from .semantic_runtime_helpers_02 import shared_active_opponent_order_319cf913 as _active_opponent_order
-from .context import card_has_semantic_capability
+from .context import (
+    card_has_semantic_capability,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -25,13 +29,9 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import shared_shuffle_library
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .library_shuffle import shuffle_library
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_player_stats,
-)
 
 
 # === p2_b3_05_runtime ===
@@ -378,17 +378,26 @@ def _is_ally_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
     """Move ``card`` from library or graveyard to ``owner_seat``'s hand."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="always",
-        remove_mode="old_ctrl_and_owner", include_ref_on_remove=True,
-        reset_tapped=True, require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="hand",
+            controller=owner_seat or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
     """Deterministically shuffle ``seat``'s library (CR 701.20)."""
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, _lib: int((getattr(getattr(st, 'config', None), 'seed', 0) if getattr(st, 'config', None) is not None else 0) or 0) + _current_turn_sequence(st) * 9973 + len(getattr(st, 'events', None) or ()) * 31 + hash(seat) % 997, rng_source="sink", check_zones_dict=True))
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, _lib: int((getattr(getattr(st, 'config', None), 'seed', 0) if getattr(st, 'config', None) is not None else 0) or 0) + _current_turn_sequence(st) * 9973 + len(getattr(st, 'events', None) or ()) * 31 + hash(seat) % 997, rng_source="sink", check_zones_dict=True)
 
 
 def _card_in_player_zone(state: Any, card: Any, seat: str, zone: str) -> bool:

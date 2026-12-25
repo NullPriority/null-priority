@@ -12,10 +12,15 @@ from dataclasses import dataclass
 from random import Random
 
 from ..replacement.immutable import thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import mana_value_from_cost
 from ..entity_models import StackItem
 from .context import SemanticNodeError
@@ -25,11 +30,9 @@ from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_re
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import (
     shared_card_mana_value_query,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_28_runtime ===
@@ -852,7 +855,7 @@ P2_B4_17_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("rec", "card_fallback_str"), record_for_fn=_card_record, require_str=False, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

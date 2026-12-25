@@ -19,8 +19,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import (
+from .context import (
+    SemanticNodeError,
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
@@ -91,7 +91,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
@@ -212,43 +212,30 @@ def _move_card(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> bool:
-    """Move ``card`` to ``destination`` via ZoneTransitionOwner with safe fallback."""
+    """Move ``card`` to ``destination`` via ``dispatch_zone_move``."""
+    if card is None:
+        return False
     object_id = str(getattr(card, "object_id", "") or "")
     if not object_id:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        kwargs: dict[str, Any] = {}
-        if controller is not None:
-            kwargs["controller"] = controller
-        if exiling_controller is not None:
-            kwargs["exiling_controller"] = exiling_controller
-        owner.move_card(object_id, destination, **kwargs)
-        return True
-    except Exception:
-        pass
-
-    shared_apply_card_zone_fallback(
+    outcome = dispatch_zone_move(
         sink,
         card,
-        destination,
-        owner_seat=_card_owner(card),
-        dest_controller=controller if controller is not None else "",
-        remove_mode="owner_only",
-        include_ref_on_remove=True,
-        dest_zone_owner_outside_bf=True,
-        set_controller_mode="if_dest_controller",
-        tapped=False if destination == "battlefield" else None,
-        require_dest_zone_exists=True,
+        ZoneMoveRequest(
+            object_id,
+            destination,
+            controller=controller or None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
     )
-    return True
+    if outcome.backend == "minimal_state" and destination == "battlefield":
+        card.tapped = False
+    return outcome.moved
 
 
 def _shuffle_library(sink: Any, seat: str) -> int:
     """Shuffle ``seat``'s library deterministically when RNG is available."""
-    return int(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"p2-b5-04:{getattr(getattr(st, 'config', None), 'seed', 0) or 0}:{_current_turn_sequence(st)}:{seat}:{len(lib)}", return_mode="int", check_zones_dict=True))
+    return shuffle_library_count(sink, seat, seed_fn=lambda _sk, st, lib: f"p2-b5-04:{getattr(getattr(st, 'config', None), 'seed', 0) or 0}:{_current_turn_sequence(st)}:{seat}:{len(lib)}")
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +259,7 @@ def genesis_in_owner_graveyard(
 from .semantic_runtime_helpers_04 import (
     shared_legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner,
 )
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library_count
 
 
 def legal_graveyard_creatures_for_player(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:

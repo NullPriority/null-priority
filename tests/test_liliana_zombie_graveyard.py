@@ -45,7 +45,7 @@ from capability_registry_support import (
     registry_excluding_caps,
     promote_fragment_entries_trusted_registry,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 LILIANA_NAME = "Liliana, Untouched by Death"
 LILIANA_ORACLE_ID = "4f66489c-5a19-40ad-9126-461fa8231f1b"
@@ -194,13 +194,20 @@ def _add_card(
     ann.setdefault("type_line", type_line)
     if keywords:
         ann.setdefault("keywords", list(keywords))
-    card = place_state_card(
-        state, object_id=object_id, ref=ref,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
         oracle_id=f'00000000-0000-4000-8000-{abs(hash(object_id)) % 10 ** 12:012d}',
-        printed_name=name, zone=zone, owner=owner, controller=ctrl, annotations=ann,
-        phased_out=phased_out, is_token=is_token, zone_owner_mode='bf_controller',
-        zone_storage='zones_strict', assign_annotations_after=True,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations={},
+        phased_out=phased_out,
+        is_token=is_token,
     )
+    card.annotations = dict(ann or {})
+    card = place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True)
     if loyalty is not None:
         card.counters['loyalty'] = loyalty
     return card

@@ -23,7 +23,7 @@ from ..replacement.immutable import FrozenMap
 from ..errors import GameRuleError
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance, Event, StackItem
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
@@ -37,7 +37,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & constants

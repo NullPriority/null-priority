@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Adapt native terrain-animation grammar to existing query and effect owners."""
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..earthbend_model import EARTHBEND_MECHANIC
 from ..query_effect_amount_model import PublicQueryAmountSpec

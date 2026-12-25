@@ -41,42 +41,10 @@ from quorune.rules.kellan_the_kid import (
 from quorune.stack_resolution import complete_stack_resolution
 from quorune.zone_trigger_processing import _committed_entry_context as real_committed_entry_context
 from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
+from session_fixture_support import install_pinned_db_lookup
 from tests.engine_card_fixture_support import place_state_card
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _install_pinned_db_lookup(engine: CommanderEngine, db: CardDatabase) -> None:
-    orig_db = engine.card_db
-    orig_record = engine.card_record
-
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
-        try:
-            return orig_record(card)
-        except KeyError:
-            return db.by_oracle_id(card.oracle_id)
-
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
-    engine.card_record = _record
 
 
 def _make_deck(name: str, *, include_kellan=True) -> DeckDefinition:
@@ -109,7 +77,7 @@ def _make_session(db: CardDatabase, seed: int, *, include_kellan=True) -> Comman
         main_phase=True,
         clear_stack=True,
     )
-    _install_pinned_db_lookup(session.engine, db)
+    install_pinned_db_lookup(session.engine, db)
     return session
 
 

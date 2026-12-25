@@ -8,9 +8,14 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -18,9 +23,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_01_runtime ===
@@ -544,7 +547,7 @@ P2_B5_24_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "db", "card_fallback_str"), db_attrs=("card_db",), db_lookups=("lookup",), db_lookup_mode="direct", require_str=False, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

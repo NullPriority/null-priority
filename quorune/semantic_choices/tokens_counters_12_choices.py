@@ -19,13 +19,21 @@ from ..semantic_runtime.tokens_counters_11_runtime import (
     is_creature_row,
     is_nonlegendary_creature_row,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     LORTHOS_CAPABILITY,
@@ -46,14 +54,8 @@ from ..semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     available_mana_total,
     legal_permanent_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_mode_c8f0ab1d as _extract_mode, shared_extract_optional_ref_strict_for_keys,
-    shared_extract_single_for_keys,
-)
+from .response_extraction import shared_extract_bool_strict, shared_extract_mode_c8f0ab1d as _extract_mode, shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_unique_str_refs
 from ..semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     NIMBLE_HOBBIT_CAPABILITY,
     NIMBLE_HOBBIT_HANDLER_ID,
@@ -95,11 +97,6 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
     _liliana_planeswalker_refs,
     creature_died_this_turn,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_bool_strict, shared_extract_unique_str_refs
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b3_36_choices ===

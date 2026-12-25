@@ -13,7 +13,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.rules.p2_b1_w03 import (
+from quorune.rules.p2_fallout_pip_bundle import (
     CAP_LEGATE_LANIUS,
     CAP_MOIRA_BROWN,
     CAP_OVERSEER_VAULT_76,

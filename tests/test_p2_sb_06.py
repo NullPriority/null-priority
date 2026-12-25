@@ -36,7 +36,7 @@ from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from runtime_assertion_support import legal_refs as _legal_refs
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 
@@ -147,7 +147,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     cap_reg = _cloned_registry_with_sb06_trusted()
     records = [db.by_oracle_id(oid) for oid in P2_SB_06_ORACLE_IDS]
     want_by_oid = {oid: _target_ability_ids(oid) for oid in P2_SB_06_ORACLE_IDS}
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB06 Test",

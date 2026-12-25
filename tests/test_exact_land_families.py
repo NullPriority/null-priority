@@ -456,7 +456,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.assertEqual(mana_before, game.state.players["B"].mana_pool)
         game = self.replay(game, load=True)
-        resolve_top_stack_item(game)
+        self.resolve_top(game)
         self.assertIn(source.object_id, game.state.players["A"].zones["hand"])
         self.assertNotIn(source.object_id, game.state.players["B"].zones["hand"])
         self.replay(game)
@@ -477,7 +477,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         self.act(game, "A", return_key)
         self.assertEqual(2, len(game.state.stack))
-        resolve_top_stack_item(game)
+        self.resolve_top(game)
         self.assertIn(source.object_id, game.state.players["A"].zones["hand"])
         self.assertEqual(1, len(game.state.stack))
         self.cast_for(game, "A", spiral)
@@ -488,7 +488,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual(original, reentered.logical_object_id)
         replacement_id = reentered.logical_object_id
         game = self.replay(game, load=True)
-        resolve_top_stack_item(game)
+        self.resolve_top(game)
         self.assertFalse(game.state.stack)
         current = game.state.cards[source.object_id]
         self.assertEqual("battlefield", current.zone)

@@ -6,8 +6,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
@@ -24,13 +30,9 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_card_type_parts_resolved,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_card_power
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_24_runtime ===
@@ -707,11 +709,20 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, "exile", owner_seat=str(getattr(card, "owner", None) or exiling_controller),
-        exiling_controller=exiling_controller, dispatch_order="zto_only",
-        zto_guard="active_seats", zto_controller_mode="omit",
-        remove_mode="old_ctrl_and_owner", set_controller=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+        ),
     )
 
 
@@ -1255,16 +1266,7 @@ def execute_p2_b7_09_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_09_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_09_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b7_09_effect = make_op_guarded_effect_binder(P2_B7_09_OPS, _bind_source_object_fields)
 
 
 __all__ = [

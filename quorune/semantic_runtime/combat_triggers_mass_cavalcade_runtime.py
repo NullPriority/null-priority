@@ -17,14 +17,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_10 import shared_card_power
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -235,6 +231,7 @@ def _execute_mass_manipulation_resolve(
     intent: MassManipulationResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {MASS_MANIPULATION_NAME}: {intent.controller!r}"
@@ -296,6 +293,7 @@ def _execute_cavalcade_of_calamity_damage(
     intent: CavalcadeOfCalamityDamageIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {CAVALCADE_OF_CALAMITY_NAME}: {intent.controller!r}"

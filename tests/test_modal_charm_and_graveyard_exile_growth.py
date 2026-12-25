@@ -51,7 +51,7 @@ from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stub_state_support import MappingFixtureHost as _FakeHost
 
@@ -86,11 +86,20 @@ def _add_card(
 ) -> CardInstance:
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = place_state_card(
-        state, object_id=ref, ref=ref, oracle_id=oracle_id or f"oid-{ref}", printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
-        key_by="ref", zone_storage="attr_if_present" if zone in ("hand", "graveyard") else "none",
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=oracle_id or f'oid-{ref}',
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
     )
+    if zone in ('hand', 'graveyard'):
+        card = place_attr_zone_card(state, card, seat=card.owner, key_by='ref')
+    else:
+        card = place_card_only(state, card, key_by='ref')
     if zone in ("battlefield", "exile"):
         bucket = getattr(state, zone, None)
         if isinstance(bucket, list):

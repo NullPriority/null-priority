@@ -3,7 +3,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..resolution_conditions import (
     RESOLUTION_CONDITION_MECHANIC, cast_fact_result_is_fixed, resolution_condition_is_closed,

@@ -2,7 +2,7 @@
 title: "Audit duplication and behavior ownership"
 status: "current"
 authoritative_source: "scripts/code_health_audit.py, tools/code-health/audit.json, and platform/architecture-policy.json"
-verified: "2026-12-23"
+verified: "2026-12-25"
 audience: "maintainers and coding agents"
 maintenance: "hand-maintained"
 ---
@@ -27,6 +27,10 @@ Start with [reusable rules pieces](../architecture/reusable-rules-pieces.md),
 [architecture policy](../../platform/architecture-policy.json), and
 [test-impact policy](../../platform/change-impact-policy.json). Inspect
 `spannercg.json` and any available graph's source revision before querying callers.
+Follow [graph freshness](../../AGENTS.md#graph-freshness) and the
+[SpannerCG reference](../../.agents/skills/null-priority-card-family-consolidation/references/spannercg.md)
+so selected source, checkout/candidate SHA, indexed full SHA, verification time,
+index-build time, and local deltas versus `HEAD` remain distinct.
 A configuration file does not establish that a graph is running or current.
 The bootstrap's temporary import graph supplies review candidates; existing
 architecture owners and guards remain authoritative.
@@ -231,8 +235,11 @@ per file; this union is not estimated removable source.
 
 Prefer candidates with repeated maintenance, unclear mutation ownership,
 conflicting behavior paths, cycles across a reviewed boundary, or direct benefit
-to the current mechanic wave. Rank within the campaign's P1, then P2, then P3
-order. Review the actual behavior and callers before proposing an abstraction.
+to the current mechanic wave. Rank by mechanic-owner impact (repeated
+maintenance cost, competing owners, consumer fan-out, and active wave
+relevance). Historical `P1`/`P2`/`P3` labels are strictly work-queue metadata,
+not implementation categories or module boundaries. Review the actual behavior
+and callers before proposing an abstraction.
 Choose the correct existing owner, record meaningful differences, and preserve
 independent Python/Rust oracles, validators and compatibility surfaces. A
 separately authorized consolidation session follows the current user's scope;
@@ -249,7 +256,37 @@ Follow the [agent workflow](agent-workflow.md) and
 [CI pipeline](ci-pipeline.md) for exact-source evidence. Inspect
 `scripts/quick_gate.py --dry-run`, run the affected focused checks, and satisfy
 the required documentation/generated checks in the normal local or CI route.
+When changing Rust or Python owners, check `oversized_functions` via
+`scripts/validate_architecture.py --source-check`.
 Do not turn this exploratory audit into a full-corpus check for every packet.
 The throughput skill's independent review and testing controller own acceptance
 and worktree cleanup. Track ownership improvement and regressions alongside
 authored-production size; measure accepted-card throughput separately.
+
+## Completed consolidation baselines
+
+- **Single neutral face-handler route:** The 12 former card-specific finalizer
+  calls (`Balor` through `Unbound Flourishing`, including split DFC
+  `Thousand Moons Smithy // Barracks of the Thousand`) moved out of
+  `card_face_finalization.py` into `quorune/compiler/p2_face_registry.py`
+  (`9 → 22` builtins, `1,639` total handlers, `0` collisions). A separate
+  `_MODULE_DECORATOR_HANDLERS` registry preserves the `face_index` fast path
+  across resets, and `enforce_supported_effect_ops` runs strictly after
+  `dispatch_face_handlers`. Neutral aliases (`FaceHandler`,
+  `register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`,
+  `load_face_spec_handlers`) back all 9 `p2_wire_*.py` modules.
+- **Numbered helper retirements:** `semantic_choice_helpers_03.py` retired into
+  `model.py`; `semantic_choice_helpers_02.py` retired into
+  `response_extraction.py` and callers; `semantic_runtime_helpers_12.py` retired
+  into leaf `context.py`. Shared test-support `.lookup()` helpers remain pure
+  in `fixture_db_support.py`, `runtime_assertion_support.py`, and
+  `session_fixture_support.py`.
+- **Verified native pilots:**
+  - Pilot #1 (`object_query.rs`, ABI 8): direct-attribute `ObjectQueryPlan`,
+    `GO 33/35` (`5.8×–28.9×` vs Python at `N >= 8`, `-32%` to `-99.3%` allocs),
+    wired into 10 `count_objects`/`count_matching_objects` consumer sites.
+  - Pilot #2 (`affected_permanents.rs`, `AFFECTED_PERMANENTS_ABI=1`): zero-clone
+    filter-first reusing `object_query.rs` shared
+    `InternedRowCoreFields`/`RowCache`/`accepts_row`/`frozen_map_lookup`
+    (`30/30` `N >= 8` faster and lower-alloc, `25/30` strict GO,
+    `1.12×–4.67×`, `-17%` to `-58%` allocs).

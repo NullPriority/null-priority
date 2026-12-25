@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_plus_minus_counter_delta,
     shared_resolve_state_cards,
 )
@@ -184,12 +184,20 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
     card_owner = _card_owner(card)
     if not card_owner:
         return False
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "exile", owner_seat=card_owner, controller=card_owner,
-        exiling_controller=exiling_controller, dispatch_order="zto_only", zto_guard="always",
-        zto_controller_mode="omit", remove_mode="all_players_all_zones",
-        dedup_append=False, require_oid=True, return_bool=True,
-    ))
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +265,7 @@ def validate_teamwork_payment(
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------

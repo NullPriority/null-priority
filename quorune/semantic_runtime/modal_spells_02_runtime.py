@@ -11,23 +11,21 @@ from typing import Any, Mapping
 from ..commander_cast_counts import command_zone_tax, physical_cast_count
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_bind_actor_source
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     create_resolution_continuous_effect,
     resolution_effect_source,
 )
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_card_power_query,
 )
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 from .semantic_runtime_helpers_11 import shared_top_library_refs
-from .semantic_runtime_helpers_12 import shared_bind_actor_source
 
 
 # === p2_b4_36_runtime ===
@@ -522,7 +520,7 @@ P2_B4_40_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "db", "card_record_attr"), eff_catch=False, db_attrs=("db",), db_lookups=("lookup",), db_lookup_mode="direct")
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types_lower(host_or_query: Any, card: Any) -> set[str]:

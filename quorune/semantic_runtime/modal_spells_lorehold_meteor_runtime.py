@@ -22,15 +22,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
 from .semantic_runtime_helpers_10 import shared_next_token_object_id
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

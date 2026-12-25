@@ -6,9 +6,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import (
+    card_has_semantic_capability,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .intents import ShuffleLibraryIntent
 from .roll_d4_treasure_pass_right import player_to_right
@@ -24,10 +30,6 @@ from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
 from .semantic_runtime_helpers_05 import shared_roll_fixed_die_result
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b3_15_runtime ===
@@ -751,16 +753,17 @@ P2_B4_16_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_16_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_16_OPS:
-        return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_16_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
-    return bound
+bind_p2_b4_16_effect = make_op_guarded_host_effect_binder(
+    P2_B4_16_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_16_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------

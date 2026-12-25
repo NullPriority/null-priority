@@ -11,7 +11,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     create_resolution_continuous_effect,
@@ -19,11 +19,10 @@ from ..continuous_effect_state import (
 )
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_10 import shared_card_mana_value
+from .library_shuffle import deterministic_shuffle
 from .semantic_runtime_helpers_11 import (
-    shared_deterministic_shuffle,
     shared_extract_x_value,
 )
 
@@ -844,7 +843,7 @@ P2_B4_08_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "db", "card_record_attr", "card_fallback_str"), eff_catch=False, db_attrs=("db",), db_lookups=("lookup",), db_lookup_mode="direct")
+    return effective_type_line(host_or_query, card)
 
 
 def _card_extra_subtypes(card: Any) -> set[str]:
@@ -947,7 +946,7 @@ def _deterministic_shuffle(
     seed_val = getattr(sink.state, "rng_seed", 0)
     turn_seq = getattr(sink.state, "turn_sequence", 0)
     material = f"p2_b4_08:empty_lab:{seed_val}:{turn_seq}:{stack_ref}:{actor}:{','.join(card_ids)}"
-    return shared_deterministic_shuffle(card_ids, material=material)  # type: ignore[return-value]
+    return deterministic_shuffle(card_ids, material=material)
 
 
 # ---------------------------------------------------------------------------

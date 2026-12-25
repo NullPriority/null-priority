@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_versioned_actor_source
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .intents import IntentPlan
 from ..connive import (
@@ -28,12 +28,11 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_11 import shared_spend_generic_mana
-from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 
 # === p2_b2_26_runtime ===

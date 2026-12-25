@@ -52,7 +52,7 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
 from quorune.session import CommanderSession
 from quorune.tap_state import untap_permanent
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import place_card_instance, build_promoted_uniform_session
+from session_fixture_support import place_card_instance, build_unpromoted_uniform_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -64,13 +64,12 @@ _TARGET_ORACLE_IDS = (WILFRED_ORACLE_ID, ZYGON_ORACLE_ID)
 def _build_session(db: CardDatabase, seed: int = 6601) -> CommanderSession:
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    return build_promoted_uniform_session(
+    return build_unpromoted_uniform_session(
         db,
         records,
         deck_name="P2 SB66 Test",
         seed=seed,
         capability_registry=trusted_reg,
-        pass_trust_keys=False,
         opening_mode="none",
     )
 

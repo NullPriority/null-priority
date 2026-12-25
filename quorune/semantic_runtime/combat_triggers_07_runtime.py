@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -24,15 +29,9 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_set_query,
     shared_lookup_card_record,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
 )
 
 
@@ -74,10 +73,24 @@ P2_B3_25_OPS: frozenset[str] = frozenset({
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    rec_fn = lambda h, c: shared_lookup_card_record(
-        h, c, skip_tokens=True, lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name"))
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query):
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return "creature" in {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        raw = chars.get("types")
+        if raw:
+            return "creature" in {str(v).casefold() for v in raw if v}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
+    rec = shared_lookup_card_record(
+        host, card, skip_tokens=True, lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name"))
     )
-    return "creature" in shared_card_type_set_query(host, card, kind="types", record_for_fn=rec_fn)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 
 
 def _player_poison_count(state: Any, seat: str) -> int:
@@ -704,26 +717,20 @@ def _is_cat_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_safe(sink: Any, card: Any, destination: str) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination,
-            owner_seat=_card_owner(card),
-            controller=None,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="omit",
-            zto_include_exiling=False,
-            catch_dispatch=True,
-            remove_mode="owner_only",
-            include_ref_on_remove=True,
-            set_controller=False,
-            reset_tapped=(destination != "battlefield"),
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _draw_cards_safe(sink: Any, seat: str, count: int) -> list[str]:

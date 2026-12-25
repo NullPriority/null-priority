@@ -31,20 +31,21 @@ from ..semantic_runtime.combat_triggers_19_runtime import (
     legal_controlled_artifacts,
     legal_controlled_creatures,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_ref_lists import shared_extract_multi_refs_with_decline as _extract_multi_refs
 
 
 @dataclass(frozen=True)

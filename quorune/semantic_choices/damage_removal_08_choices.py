@@ -30,7 +30,6 @@ from ..semantic_runtime.damage_removal_08_runtime import (
     legal_bumi_bash_targets,
     legal_razor_rings_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -38,9 +37,17 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_for_keys, shared_extract_single_ref_for_keys,
+from .response_extraction import (
+    shared_extract_single_for_keys,
+    shared_extract_single_ref_for_keys,
     shared_extract_str_01e289f5 as _extract_str,
 )
 from ..semantic_runtime.damage_removal_fertilid_sunder_runtime import (
@@ -86,20 +93,6 @@ from ..semantic_runtime.damage_removal_flames_homing_runtime import (
     HomingLightningResolveIntent,
     _legal_creature_refs,
     _legal_opponent_creature_refs,
-)
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_turn_seq,
-    shared_bind_continuation_source,
 )
 
 

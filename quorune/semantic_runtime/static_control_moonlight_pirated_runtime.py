@@ -20,13 +20,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_12 import (
-    shared_bind_controller_source,
-    shared_resolve_state_cards,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -194,8 +190,8 @@ def _record_player_stat_entry(state: Any, seat: str, key: str, entry: Mapping[st
         stats[key] = [dict(entry)]
 
 
+from .draw_replacements import draw_one_card
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
 
 
 def _effective_name(card: Any) -> str:
@@ -492,13 +488,11 @@ def _execute_pirated_copy_clone(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_direct_pop(
-        sink,
-        seat,
-        draw_cards_return_mode="literal",
-        require_hand_list=True,
-        return_mode="str_oid",
-    )
+    drawn = draw_one_card(sink, seat)
+    if drawn is None:
+        return None
+    card = _card_by_object_id_or_ref(sink, drawn)
+    return str(getattr(card, "object_id", None) or drawn) if card is not None else str(drawn)
 
 
 def _execute_pirated_copy_draw(

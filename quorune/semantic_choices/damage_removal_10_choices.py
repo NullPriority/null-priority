@@ -36,7 +36,6 @@ from ..semantic_runtime.damage_removal_combustion_joo_runtime import (
     legal_battlefield_permanent_refs,
     legal_sacrifice_refs,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -44,6 +43,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    shared_actor_source_fallback,
+    shared_bind_continuation_source,
 )
 from ..semantic_runtime.damage_removal_thunder_auditore_runtime import (
     AUDITORE_AMBUSH_BOUNCE_HANDLER_ID,
@@ -97,18 +101,9 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     legal_back_for_more_graveyard_refs,
     tavern_swindler_flip_coin,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_fallback,
-    shared_bind_continuation_source,
+from .response_extraction import (
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_single_for_keys,
 )
 
 
@@ -1032,7 +1027,7 @@ P2_B6_22_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_18_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 

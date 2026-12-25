@@ -25,9 +25,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_extract_single_candidate_card_ref,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_single_candidate_card_ref
 from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     CRUEL_ALLIANCE_CAPABILITY,
     CRUEL_ALLIANCE_HANDLER_ID,
@@ -65,10 +68,8 @@ from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     legal_teamwork_creatures,
     resolve_teamwork_payment,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_coerced_ref_tuple_for_keys, shared_extract_optional_ref_for_keys,
-)
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .response_extraction import shared_extract_optional_ref_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 
 
 # === p2_b2_14_choices ===

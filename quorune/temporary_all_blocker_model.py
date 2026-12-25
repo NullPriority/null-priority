@@ -7,7 +7,7 @@ from typing import Mapping
 
 from .declaration_fragments import DeclarationRequirementTemplate
 from .replacement.immutable import thaw_value
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

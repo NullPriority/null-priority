@@ -18,9 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,7 +102,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_zone(
@@ -115,10 +114,15 @@ def _move_card_zone(
     from_zone: str,
 ) -> None:
     del from_zone
-    shared_move_card_zone_dispatch(
-        sink, card, destination, owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="sink_only", remove_mode="owner_only",
-        set_controller=False, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, destination, controller=owner_seat or None),
     )
 
 

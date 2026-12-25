@@ -10,9 +10,9 @@ from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..util import normalize_card_name
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
@@ -24,11 +24,9 @@ from .semantic_runtime_helpers_06 import (
 from .semantic_runtime_helpers_08 import shared_emit_log_event
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
-    shared_card_type_line_query,
     shared_has_keyword_local,
 )
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_11_runtime ===
@@ -685,9 +683,25 @@ def _card_by_ref(obj: Any, ref: str) -> Any | None:
 
 
 def _card_type_line(card: Any, db: Any | None = None) -> str:
-    return shared_card_type_line_query(
-        db, card, sources=("card", "ann", "db"), db_is_direct=True, check_lookup=True, lookup_fallback_name=True
-    )
+    if card is None:
+        return ""
+    if tl := effective_type_line(None, card):
+        return tl
+    if getattr(card, "face_down", False):
+        return ""
+    if tl := printed_type_line(db, card):
+        return tl
+    if db is not None and not getattr(card, "is_token", False) and not getattr(card, "printed_name", None):
+        name = getattr(card, "name", None)
+        lookup = getattr(db, "lookup", None)
+        if name and callable(lookup):
+            try:
+                rec = lookup(str(name))
+            except KeyError:
+                rec = None
+            if rec is not None and isinstance(getattr(rec, "type_line", None), str):
+                return rec.type_line.strip()
+    return ""
 
 
 def _card_mana_value(card: Any, db: Any | None = None) -> float:

@@ -24,13 +24,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -129,12 +127,8 @@ def _emit_event(
     )
 
 
-def _card_db(host: Any) -> Any:
-    return getattr(host, "card_db", None) or getattr(host, "db", None)
-
-
 def _card_type_line(host: Any, card: CardInstance | None) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "card", "db"), db_fn=_card_db, db_oid_mode="direct", db_lookup_mode="direct", require_card=True)
+    return effective_type_line(host, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

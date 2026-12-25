@@ -76,7 +76,8 @@ from quorune.semantic_runtime.tokens_counters_05_runtime import (
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    create_uniform_commander_session,
+    register_and_promote_records,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 
@@ -119,11 +120,9 @@ def _build_session(db: CardDatabase, seed: int = 4401) -> tuple[CommanderSession
         prov["review_status"] = "trusted"
         return prov
 
-    session = build_promoted_uniform_session(
+    sem, target_keys = register_and_promote_records(
         db,
         records,
-        deck_name="P2 SB44 Test",
-        seed=seed,
         capability_registry=default_reg,
         pre_promote=lambda sem: ensure_tezzeret_discount_program(
             sem, db.by_oracle_id(TEZZERET_ORACLE_ID), trust_level="provisional"
@@ -132,6 +131,13 @@ def _build_session(db: CardDatabase, seed: int = 4401) -> tuple[CommanderSession
         promote_provenance_updater=_provenance,
         promote_default_tests=["tests.test_p2_sb_44"],
         preserve_none_closure=True,
+    )
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB44 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
         opening_mode="keep_and_advance_a_main",
     )
     return session, trusted_reg

@@ -1502,7 +1502,8 @@ def _source_counter_removal_cost(
 
 
 def _cost_choice(lower: str) -> CostChoice | None:
-    from _quorune_rules_native import native_legendary_graveyard_exile_cost
+    from .native_rules import native
+    native_legendary_graveyard_exile_cost = native.native_legendary_graveyard_exile_cost
     if native_legendary_graveyard_exile_cost(lower):
         from .rules.legendary_graveyard_turn_play import cost_choice
         return cost_choice()

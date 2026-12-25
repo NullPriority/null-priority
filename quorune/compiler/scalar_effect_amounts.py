@@ -7,6 +7,7 @@ from typing import Any, Callable
 from ..native_rules import native
 from ..public_history_query_model import current_own_graveyard_creature_death_query
 from ..scalar_effect_amount_model import ScalarEffectAmountSpec
+from . import regex_working_set as re  # Shared compiler policy and mutation-test seam.
 
 
 _compiler = native.ScalarEffectAmountCompiler

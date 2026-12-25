@@ -15,13 +15,19 @@ from ..semantic_runtime.tokens_counters_09_runtime import (
     T45_UPKEEP_OP,
     T45UpkeepPayAndCounterIntent,
 )
-from .model import prepare_choice_request
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
 )
 from ..semantic_runtime.tokens_counters_09_runtime import (
     ROBOT_DOMINATION_GRAVEYARD_CAPABILITY,
@@ -41,9 +47,6 @@ from ..semantic_runtime.tokens_counters_09_runtime import (
     _current_turn_sequence,
     legal_defending_creatures,
 )
-from .model import (
-    ObjectChoice,
-)
 from ..semantic_runtime.tokens_counters_giant_heir_runtime import (
     GIANT_OPPORTUNITY_CAPABILITY,
     GIANT_OPPORTUNITY_HANDLER_ID,
@@ -60,15 +63,6 @@ from ..semantic_runtime.tokens_counters_giant_heir_runtime import (
     HeirOfTheAncientFangIntent,
     legal_food_refs,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_blood_burn_runtime import (
     BDTH_MODES,
     BLOOD_ON_THE_SNOW_CAPABILITY,
@@ -111,15 +105,8 @@ from ..semantic_runtime.tokens_counters_18_runtime import (
     extract_spell_target_idents,
     legal_angelic_intervention_targets,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import (
-    shared_extract_flat_single_ref_for_keys,
-    shared_extract_optional_ref_strict_for_keys,
-    shared_extract_scalar_for_keys,
-    shared_extract_single_for_keys,
-)
-from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
+from .response_extraction import shared_extract_flat_single_ref_for_keys, shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_17_choices ===

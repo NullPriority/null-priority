@@ -21,16 +21,16 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
-from .context import SemanticNodeError
+from ..rules.p2_common import mana_value_from_cost
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
     shared_resolve_mana_value,
-)
-from .semantic_runtime_helpers_10 import shared_mana_value_from_cost
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
 )
 
 if TYPE_CHECKING:
@@ -140,7 +140,7 @@ from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_lan
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
-    return shared_mana_value_from_cost(mana_cost)
+    return mana_value_from_cost(mana_cost, variable_symbols=frozenset({"X"}))
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -152,7 +152,7 @@ def card_mana_value(host_or_query: Any, card: Any) -> int:
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat", "char_eval_power"),
+        host_or_query, card, host_sources=("numeric_stat",),
         base_sources=("ann", "rec"), record_for_fn=_lookup_card_record, default=0,
     ))
 

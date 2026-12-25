@@ -46,7 +46,7 @@ class EndlessDetourTests(InheritedNativeFixture,unittest.TestCase):
     def test_detour_original_and_native_grammar_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Endless Detour",
+            self.db.lookup("Endless Detour", fuzzy=False),
             "quorune.rules.mixed_owner_library_choice.native_owner_library_mixed_text",
             compile_fn=compile_oracle_card,
         )

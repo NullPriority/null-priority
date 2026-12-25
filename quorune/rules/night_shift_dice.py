@@ -18,7 +18,7 @@ from .die_roll_occurrence import (
     DieModifier, FixedDieRollOccurrence, ModifierDecision, ModifierPlan, plan_fixed_die_roll,
 )
 from .retained_die_roll import _active_dice_sources, plan_replaced_game_die, publish_replaced_game_die
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 
 

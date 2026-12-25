@@ -18,9 +18,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_versioned_actor_source
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

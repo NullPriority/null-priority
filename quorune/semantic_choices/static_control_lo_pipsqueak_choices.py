@@ -40,14 +40,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_optional_str_recursive as _extract_optional_str
+from .response_extraction import shared_extract_optional_str_recursive as _extract_optional_str
+from .response_ref_lists import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
 
 
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ from .model import (
     ObjectChoice, SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_automatic_preparation
+from .model import shared_automatic_preparation
 
 
 def _next(effect, stage, **facts):

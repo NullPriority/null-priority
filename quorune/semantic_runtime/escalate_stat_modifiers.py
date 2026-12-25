@@ -12,11 +12,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 from .semantic_runtime_helpers_09 import (
@@ -242,7 +241,7 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "card", "rec"), ann_keys=("type_line", "effective_type_line"), record_for_fn=_card_record)
+    return effective_type_line(host_or_query, card)
 
 
 def is_creature_permanent(host_or_query: Any, card: Any) -> bool:

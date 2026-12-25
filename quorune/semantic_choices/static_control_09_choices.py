@@ -15,24 +15,29 @@ from ..semantic_runtime.static_control_07_runtime import (
     GALLIFREY_RUNTIME_DEPS,
     GallifreyUpkeepPutIntent,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.static_control_02_runtime import (
     GhostOfRamirezReturnIntent,
     RAMIREZ_DEPS,
     RAMIREZ_HANDLER_ID,
     RAMIREZ_OP,
-)
-from .model import (
-    ScalarChoice,
 )
 from ..semantic_runtime.static_control_07_runtime import (
     KAIMA_CAPABILITY,
@@ -45,12 +50,6 @@ from ..semantic_runtime.static_control_07_runtime import (
     KOSEI_NAME,
     KaimaEndStepGoadIntent,
     KoseiCombatDamageIntent,
-)
-from .model import (
-    AutoContinue,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
 )
 from ..semantic_runtime.static_control_14_runtime import (
     RECKLESS_ENDEAVOR_CAPABILITY,
@@ -90,9 +89,9 @@ from ..semantic_runtime.static_control_nemesis_pollen_runtime import (
     _resolve_state,
     legal_targets_for_nemesis_trap,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_optional_ref_for_keys, shared_extract_scalar_for_keys,
-    shared_resolve_actor_d65c6cbd as _resolve_actor,
+from .response_extraction import (
+    shared_extract_optional_ref_for_keys,
+    shared_extract_scalar_for_keys,
 )
 from ..semantic_runtime.static_control_01_runtime import (
     TAWNOSS_CAPABILITY,
@@ -107,21 +106,6 @@ from ..semantic_runtime.static_control_01_runtime import (
     TawnossTinkeringIntent,
     TriskaidekaphobiaIntent,
     legal_tawnoss_tinkering_targets,
-)
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import (
-    shared_require_version_actor_source,
-    shared_selected_max_one,
-    shared_unpack_continuation_player_candidates,
 )
 
 
@@ -727,10 +711,8 @@ P2_B4_16_CHOICE_HANDLERS = (
 
 
 # === p2_b4_59_choices ===
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import (
-    shared_extract_mapping_str_tuple,
-)
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
+from .response_ref_lists import shared_extract_mapping_str_tuple
 
 
 
@@ -1166,7 +1148,7 @@ P2_B4_59_CHOICE_HANDLERS = (
 
 
 # === p2_b6_54_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version

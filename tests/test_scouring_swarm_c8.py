@@ -27,7 +27,7 @@ class ScouringSwarmC8Tests(InheritedNativeFixture,unittest.TestCase):
     def test_original_and_branch_native_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Scouring Swarm",
+            self.db.lookup("Scouring Swarm", fuzzy=False),
             "quorune.compiler.scouring_swarm_branches.native_scouring_swarm_body",
             compile_fn=compile_oracle_card,
         )

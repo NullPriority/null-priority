@@ -11,7 +11,7 @@ from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError, StateInvariantError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_resolve_state_cards
 from .intents import IntentPlan, ShuffleLibraryIntent, ZoneMoveIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_11 import shared_gain_life
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b2_03_runtime ===
@@ -907,7 +906,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_effective_int_stat_with_riders,
     shared_is_battlefield_creature,
@@ -945,9 +944,16 @@ def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "graveyard", owner_fallback=actor,
-        zto_guard="sink_move_and_active_seats", reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
     )
 
 

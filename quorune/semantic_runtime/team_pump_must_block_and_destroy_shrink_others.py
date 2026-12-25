@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
@@ -161,18 +161,28 @@ def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     )
 
 
-def _move_card_to_graveyard(state: Any, card: Any) -> None:
-    shared_move_card_state_only(
-        state,
+def _move_card_to_graveyard(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = _card_owner(card)
+    outcome = dispatch_zone_move(
+        sink,
         card,
-        "graveyard",
-        seat=_card_owner(card),
-        token=str(getattr(card, "object_id", "") or ""),
-        remove_from_all_fn=_remove_from_all_zones,
-        append_player_zones=True,
-        append_player_attr=True,
-        append_global_attr=True,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
     )
+    if outcome.backend == "minimal_state":
+        state = _resolve_state(sink)
+        pstate = (getattr(state, "players", None) or {}).get(owner_seat) if owner_seat else None
+        if pstate is not None:
+            p_gy = getattr(pstate, "graveyard", None)
+            if isinstance(p_gy, list) and oid not in p_gy:
+                p_gy.append(oid)
+        s_gy = getattr(state, "graveyard", None)
+        if isinstance(s_gy, list) and oid not in s_gy:
+            s_gy.append(oid)
 
 
 def controlled_creature_refs_for(
@@ -547,7 +557,7 @@ def _execute_public_execution(
                     target_card.marked_damage = 0
                 regenerated = True
             else:
-                _move_card_to_graveyard(state, target_card)
+                _move_card_to_graveyard(sink, target_card)
                 destroyed = True
 
         # Apply -2/-0 until end of turn to each other locked-in creature.

@@ -38,8 +38,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_validate_version_and_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_07_runtime import (
     MARATH_ACT_CAPABILITY,
     MARATH_ACT_HANDLER_ID,
@@ -65,8 +68,8 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 
 # === p2_b4_06_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list, shared_resolve_mana_spent
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .resolution_mana import shared_resolve_mana_spent
+from .response_ref_lists import shared_normalize_ref_list
 
 
 def _normalize_ref_list(raw: Any, field_label: str) -> tuple[str, ...]:
@@ -642,8 +645,9 @@ P2_B4_06_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_52_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
-from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple, shared_extract_normalized_mode_for_keys
+from .response_extraction import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .response_extraction import shared_extract_normalized_mode_for_keys
+from .response_ref_lists import shared_extract_mapping_str_tuple
 
 
 def _extract_mode(response: Any) -> str:

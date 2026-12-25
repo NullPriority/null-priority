@@ -2,8 +2,11 @@
 
 Use this spoke for the hub. For a standalone goal, use the available capabilities
 and authorized workers. For a supported card campaign, use the
-[throughput skill](../../null-priority-card-throughput/SKILL.md) and only the
-selected host's reference as required by root `AGENTS.md`. Reuse the existing
+[throughput skill](../../null-priority-card-throughput/SKILL.md) as required by
+root `AGENTS.md`. Keep `null-priority-card-family-consolidation` strictly
+provider-neutral with zero duplicated provider-specific copies; any host-specific
+note carries only host-capability deltas (tool names or invocation syntax), never
+duplicated workflow, acceptance, or verification prose. Reuse the existing
 scheduler, test hub, capability registry and acceptance process.
 
 ## Keep ownership explicit

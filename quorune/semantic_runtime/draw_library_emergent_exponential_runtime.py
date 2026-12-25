@@ -18,17 +18,14 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
-    shared_card_type_parts_resolved,
-)
-from .semantic_runtime_helpers_12 import (
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    SemanticNodeError,
     shared_bind_controller_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,7 +87,7 @@ def _card_db_entry(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_db_entry, allow_mapping_entry=True, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 def _card_type_parts(
@@ -159,7 +156,7 @@ def _ensure_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
-from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
+from .library_shuffle import shuffle_library_in_place
 
 
 def _move_card_to_battlefield_tapped(
@@ -197,7 +194,7 @@ def _move_card_to_battlefield_tapped(
 
 
 def _shuffle_library(sink: Any, controller: str) -> None:
-    shared_shuffle_library_in_place(
+    shuffle_library_in_place(
         sink,
         controller,
         skip_if_len_le_one=True,

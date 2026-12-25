@@ -792,18 +792,10 @@ def _share_card_type(types_a: frozenset[str], types_b: frozenset[str]) -> bool:
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> str | None:
-    """Draw a single card for ``player`` using engine draw if available, else zone move."""
-    from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
+    """Draw a single card for ``player`` through the host draw contract."""
+    from .draw_replacements import draw_one_card
 
-    return shared_draw_one_card_direct_pop(
-        sink,
-        player,
-        reason=reason,
-        draw_cards_return_mode="none",
-        catch_type_error_without_reason=True,
-        record_known_to=True,
-        use_sink_state=True,
-    )
+    return draw_one_card(sink, player, reason=reason)
 
 
 # ---------------------------------------------------------------------------

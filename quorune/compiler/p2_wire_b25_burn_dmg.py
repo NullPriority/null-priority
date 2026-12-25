@@ -13,7 +13,7 @@ from typing import Any
 
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import NodeWireSpec, normalize_line
 
 THEATER_OF_HORRORS_NAME = "Theater of Horrors"
@@ -66,6 +66,11 @@ _THEATER_SPECS: tuple[NodeWireSpec, ...] = (
 )
 
 
+@register_face_handler(
+    frozenset({THEATER_OF_HORRORS_NAME}),
+    source="p2_wire_b25_burn_dmg",
+    required_capabilities=THEATER_OF_HORRORS_DEPENDENCIES,
+)
 def compile_theater_of_horrors_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -185,16 +190,7 @@ def compile_theater_of_horrors_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({THEATER_OF_HORRORS_NAME}),
-        compile_fn=compile_theater_of_horrors_faces,
-        required_capabilities=THEATER_OF_HORRORS_DEPENDENCIES,
-    ),
-)
-
 __all__ = [
-    "P2_FACE_HANDLERS",
     "THEATER_OF_HORRORS_CAPABILITY",
     "THEATER_OF_HORRORS_DEPENDENCIES",
     "THEATER_OF_HORRORS_NAME",

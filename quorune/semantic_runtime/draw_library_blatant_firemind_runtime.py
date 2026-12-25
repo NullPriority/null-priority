@@ -20,15 +20,15 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
 )
 
 # ---------------------------------------------------------------------------
@@ -165,18 +165,23 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .library_shuffle import shuffle_library_count
 
 
 def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
     """Move ``card`` to its owner's hand using ``ZoneTransitionOwner``."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     owner_seat = _card_owner(card) or actor
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="always", remove_mode="all_players_all_zones",
-        require_oid=True, return_bool=True,
-    ))
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
+    ).moved
 
 
 def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:
@@ -186,16 +191,11 @@ def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:
         digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
         return int.from_bytes(digest[:8], "big")
 
-    return int(
-        shared_shuffle_library(
-            sink,
-            player_id,
-            seed_fn=_seed,
-            return_mode="int",
-            rng_source="state",
-            check_zones_dict=True,
-        )
-        or 0
+    return shuffle_library_count(
+        sink,
+        player_id,
+        seed_fn=_seed,
+        rng_source="state",
     )
 
 

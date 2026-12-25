@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
+from .library_shuffle import shuffle_library_in_place
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
     shared_is_creature_predicate,
@@ -322,7 +322,7 @@ def _shuffle_library_deterministic(host: Any, state: Any, player_id: str, source
     pstate = (getattr(state, "players", None) or {}).get(player_id)
     if pstate is None:
         return
-    if not shared_shuffle_library_in_place(
+    if not shuffle_library_in_place(
         host,
         player_id,
         seed_fn=lambda _s, lib: int.from_bytes(

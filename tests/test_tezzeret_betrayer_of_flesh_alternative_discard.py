@@ -33,7 +33,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import build_promoted_uniform_session, place_card_instance
+from session_fixture_support import build_exact_promoted_session, place_card_instance
 
 TEZZERET_NAME = "Tezzeret, Betrayer of Flesh"
 TEZZERET_ORACLE_ID = "5dedd5a9-bc5d-47bb-9ae1-7d683843d041"
@@ -80,18 +80,13 @@ def _build_session(
 ) -> CommanderSession:
     card_names = (TEZZERET_NAME, *extra_card_names)
     records = [db.lookup(name) for name in card_names]
-    return build_promoted_uniform_session(
+    return build_exact_promoted_session(
         db,
         records,
         deck_name="Tezzeret Betrayer Test",
         seed=seed,
         capability_registry=registry,
         trust_level=None,
-        promote_exact_runtime_handlers=True,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_capability_declarations=True,
-        pass_trust_keys=False,
         opening_mode="keep_and_advance_a_main",
     )
 

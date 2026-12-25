@@ -21,16 +21,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_copied_profile
-from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
-from .semantic_runtime_helpers_12 import (
+from .context import (
+    SemanticNodeError,
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_04 import shared_copied_profile
+from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -114,7 +114,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 
 
 def _card_type_line(card: Any) -> str:
-    return shared_card_type_line_query(None, card, sources=("card", "record_attr", "ann"))
+    return effective_type_line(None, card)
 
 
 
@@ -189,7 +189,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_line_query,
     shared_is_creature_predicate,
     shared_card_printed_power,
 )

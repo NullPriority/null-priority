@@ -21,16 +21,13 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
 from .semantic_runtime_helpers_10 import shared_active_seat, shared_zone_list
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

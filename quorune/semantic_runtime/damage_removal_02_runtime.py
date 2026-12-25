@@ -14,7 +14,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
 from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9 as _card_type_line
@@ -28,7 +28,6 @@ from .semantic_runtime_helpers_10 import (
     shared_filtered_active_seats,
     shared_legal_any_target_refs,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b3_55_runtime ===

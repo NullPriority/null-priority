@@ -56,7 +56,7 @@ from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import build_promoted_uniform_session, place_card_instance
+from session_fixture_support import build_predicate_promoted_session, place_card_instance
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -85,7 +85,7 @@ def _is_sb64_program(prog) -> bool:
 
 def _build_session(db: CardDatabase, seed: int = 6401) -> tuple[CommanderSession, SemanticRegistry]:
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB64 Test",

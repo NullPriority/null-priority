@@ -34,7 +34,7 @@ class TemurCharmC8Tests(InheritedNativeFixture,unittest.TestCase):
     def test_exact_modes_and_power_grammar_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Temur Charm",
+            self.db.lookup("Temur Charm", fuzzy=False),
             "quorune.compiler.power_limited_blockers.native_small_creatures_cannot_block",
             compile_fn=compile_oracle_card,
         )

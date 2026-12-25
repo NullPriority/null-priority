@@ -8,9 +8,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability
+from .context import (
+    card_has_semantic_capability,
+    shared_bind_versioned_actor_source,
+    shared_plus_minus_counter_delta,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -19,14 +23,9 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_plus_minus_counter_delta,
 )
 
 
@@ -115,7 +114,7 @@ def _is_on_battlefield(state: Any, card: Any | None, *, logical_object_id: str |
 
 
 def _card_type_line(state: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(state, card, steps=("card", "ann"))
+    return effective_type_line(state, card)
 
 
 def _is_creature_on_battlefield(state: Any, card: Any) -> bool:

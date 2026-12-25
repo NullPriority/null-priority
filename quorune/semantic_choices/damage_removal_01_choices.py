@@ -48,6 +48,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
 from ..semantic_runtime.damage_removal_10_runtime import (
     BURNING_TREE_SHAMAN_CAPABILITY,
@@ -69,28 +75,11 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     is_non_mana_ability_activation,
     player_hand_refs,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_42_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_str_tuple_recursive as _extract_str_tuple,
-    shared_extract_strict_ref_tuple_for_keys,
-)
-from .model import legal_refs_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_turn_seq,
-    shared_bind_continuation_source,
-)
+from .response_extraction import shared_extract_optional_str_recursive_tm
+from .response_ref_lists import shared_extract_str_tuple_recursive as _extract_str_tuple, shared_extract_strict_ref_tuple_for_keys
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:

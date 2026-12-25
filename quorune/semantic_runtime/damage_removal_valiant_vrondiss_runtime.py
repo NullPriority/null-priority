@@ -26,12 +26,8 @@ from ..rules.die_roll_occurrence import (
     plan_fixed_die_roll,
     publish_roll_event,
 )
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_actor_source, shared_require_version_flag
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
-from .semantic_runtime_helpers_12 import (
-    shared_bind_actor_source,
-    shared_require_version_flag,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

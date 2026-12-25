@@ -11,7 +11,7 @@ from ..replacement.immutable import thaw_value
 from .condition_schema_common import controller_spell_number_condition
 from .effect_shape_walkers import nested_effects
 from .spell_closure_common import is_unconditional_direct_spell_program
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 from .rdup_5_common import is_closed_native_program
 
 

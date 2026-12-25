@@ -70,7 +70,7 @@ from quorune.semantic_runtime.bounce_exile_journey_psionic_runtime import (
     pay_psionic_ritual_replicate_cost,
     psionic_ritual_replicate_trigger_items,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from session_fixture_support import create_uniform_commander_engine
 from types import SimpleNamespace
 from tests.fake_query_host_support import EngineQueryStub
@@ -138,14 +138,20 @@ def _add_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     ref = engine._next_ref("C")
-    return place_state_card(
-        engine.state, object_id=engine._stable_runtime_id("card", ref), ref=ref,
-        oracle_id=rec.oracle_id, printed_name=rec.name, zone=zone, owner=owner,
-        controller=controller, tapped=tapped,
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id('card', ref),
+        ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        tapped=tapped,
         entered_battlefield_turn_sequence=engine.state.turn_sequence if summoning_sick else 0,
-        annotations={"type_line": rec.type_line}, assign_annotations_after=True,
-        zone_owner_mode="bf_controller", zone_storage="non_stack_strict",
+        annotations={},
     )
+    card.annotations = {'type_line': rec.type_line}
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True, skip_stack=True)
 
 
 def _push_stack_item(

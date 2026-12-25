@@ -7,14 +7,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
@@ -23,14 +23,10 @@ from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 from .semantic_runtime_helpers_11 import shared_extract_x_value
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b7_01_runtime ===
@@ -117,11 +113,19 @@ def _move_card_zone(
     *,
     owner_seat: str,
 ) -> None:
-    old_owner = str(getattr(card, "owner", owner_seat) or owner_seat)
-    shared_move_card_zone_dispatch(
-        sink, card, destination, owner_seat=old_owner, controller=old_owner,
-        dispatch_order="zto_only", zto_guard="active_seats", zto_controller_mode="omit",
-        remove_mode="owner_only", set_controller=False, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            tapped=False if destination != "battlefield" else None,
+        ),
     )
 
 
@@ -389,7 +393,7 @@ def execute_p2_b7_01_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b7_01_effect = make_p2_effect_binder(P2_B7_01_OPS, _bind_source_fields)
+bind_p2_b7_01_effect = make_op_guarded_effect_binder(P2_B7_01_OPS, _bind_source_fields)
 
 
 # === p2_b7_35_runtime ===

@@ -23,10 +23,9 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_10 import shared_filtered_active_seats
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,7 +92,8 @@ from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _i
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
-from .semantic_runtime_helpers_08 import shared_controlled_creature_refs, shared_emit_log_event
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -130,7 +130,7 @@ def _is_creature_query_row(row: Any) -> bool:
 
 def controlled_creature_refs(query: Any, seat: str) -> tuple[str, ...]:
     """Return battlefield creature refs controlled by ``seat`` in stable order."""
-    return shared_controlled_creature_refs(
+    return _controlled_creature_refs(
         query,
         seat,
         is_creature_fn=is_creature_card,

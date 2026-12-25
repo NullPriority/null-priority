@@ -23,78 +23,21 @@ ZoneStorageMode = Literal[
     "zones_strict",
     "zones_get_list",
     "attr_if_present",
-    "both_if_present",
     "non_stack_strict",
     "none",
 ]
 
 
-def _append_to_zone_bucket(
-    state: Any,
-    *,
-    zone: str,
-    zone_seat: str,
-    owner: str,
-    entry_key: str,
-    zone_storage: ZoneStorageMode,
-    dedup_zone: bool = False,
-    insert_front: bool = False,
-) -> None:
-    if zone_storage == "none":
+def _insert_entry_key(bucket: list[str], entry_key: str, *, dedup: bool = False, insert_front: bool = False) -> None:
+    if dedup and entry_key in bucket:
         return
-    if zone_storage == "non_stack_strict" and zone == "stack":
-        return
-
-    def _put(bucket: list[str]) -> None:
-        if dedup_zone and entry_key in bucket:
-            return
-        if insert_front:
-            bucket.insert(0, entry_key)
-        else:
-            bucket.append(entry_key)
-
-    if zone_storage in {"zones_strict", "non_stack_strict"}:
-        _put(state.players[zone_seat].zones[zone])
-        return
-
-    if zone_storage == "zones_setdefault":
-        player = state.players.get(zone_seat) if hasattr(state.players, "get") else state.players[zone_seat]
-        if player is not None:
-            _put(player.zones.setdefault(zone, []))
-        return
-
-    if zone_storage == "zones_if_present":
-        player = state.players[zone_seat]
-        if zone in player.zones:
-            _put(player.zones[zone])
-        return
-
-    if zone_storage == "zones_get_list":
-        zone_list = state.players[zone_seat].zones.get(zone)
-        if isinstance(zone_list, list):
-            _put(zone_list)
-        return
-
-    if zone_storage == "attr_if_present":
-        player = state.players[zone_seat]
-        bucket = getattr(player, zone, None)
-        if isinstance(bucket, list):
-            _put(bucket)
-        return
-
-    if zone_storage == "both_if_present":
-        player = state.players[zone_seat]
-        if hasattr(player, "zones") and isinstance(player.zones, dict) and zone in player.zones:
-            _put(player.zones[zone])
-        bucket = getattr(state.players[owner if zone != "battlefield" else zone_seat], zone, None)
-        if isinstance(bucket, list) and entry_key not in bucket:
-            bucket.append(entry_key)
-        return
-
-    raise ValueError(f"Unsupported zone_storage mode: {zone_storage!r}")
+    if insert_front:
+        bucket.insert(0, entry_key)
+    else:
+        bucket.append(entry_key)
 
 
-def _resolve_zone_seat(owner: str, controller: str, zone: str, mode: ZoneOwnerMode) -> str:
+def seat_for_zone(owner: str, controller: str, zone: str, mode: ZoneOwnerMode = "owner") -> str:
     if mode == "owner":
         return owner
     if mode == "controller":
@@ -108,6 +51,140 @@ def _resolve_zone_seat(owner: str, controller: str, zone: str, mode: ZoneOwnerMo
     if mode == "glh_owner":
         return owner if zone in {"graveyard", "library", "hand"} else controller
     raise ValueError(f"Unsupported zone_owner_mode: {mode!r}")
+
+
+_resolve_zone_seat = seat_for_zone
+
+
+def _build_card_instance(
+    *,
+    object_id: str,
+    ref: str,
+    oracle_id: str,
+    printed_name: str,
+    zone: str,
+    owner: str,
+    controller: str | None = None,
+    annotations: dict[str, Any] | None = None,
+    counters: dict[str, int] | None = None,
+    tapped: bool = False,
+    phased_out: bool = False,
+    is_token: bool = False,
+    is_commander: bool = False,
+    face_down: bool = False,
+    attacking: bool | str | None = False,
+    marked_damage: int = 0,
+    zone_change_counter: int | None = None,
+    zone_timestamp: int | None = None,
+    entered_battlefield_turn_sequence: int | None = None,
+    acquired_control_turn_count: int | None = None,
+    active_face: str | None = None,
+    initial_identity: Any = None,
+    known_to: Sequence[str] | None = None,
+    revealed_to: Sequence[str] | None = None,
+    temporary_keywords: Sequence[str] | None = None,
+) -> CardInstance:
+    ctrl = controller if controller is not None else owner
+    card_kwargs: dict[str, Any] = {
+        "object_id": object_id,
+        "ref": ref,
+        "oracle_id": oracle_id,
+        "printed_name": printed_name,
+        "marked_damage": marked_damage,
+        "annotations": dict(annotations or {}),
+        "zone": zone,
+        "owner": owner,
+        "controller": ctrl,
+    }
+    if tapped:
+        card_kwargs["tapped"] = tapped
+    if phased_out:
+        card_kwargs["phased_out"] = phased_out
+    if is_token:
+        card_kwargs["is_token"] = is_token
+    if is_commander:
+        card_kwargs["is_commander"] = is_commander
+    if counters is not None:
+        card_kwargs["counters"] = dict(counters)
+    if zone_change_counter is not None:
+        card_kwargs["zone_change_counter"] = zone_change_counter
+    if zone_timestamp is not None:
+        card_kwargs["zone_timestamp"] = zone_timestamp
+    if entered_battlefield_turn_sequence is not None:
+        card_kwargs["entered_battlefield_turn_sequence"] = entered_battlefield_turn_sequence
+    if acquired_control_turn_count is not None:
+        card_kwargs["acquired_control_turn_count"] = acquired_control_turn_count
+    if active_face is not None:
+        card_kwargs["active_face"] = active_face
+    if initial_identity is not None:
+        card_kwargs["initial_identity"] = initial_identity
+    if known_to is not None:
+        card_kwargs["known_to"] = list(known_to)
+    if revealed_to is not None:
+        card_kwargs["revealed_to"] = list(revealed_to)
+    if temporary_keywords is not None:
+        card_kwargs["temporary_keywords"] = list(temporary_keywords)
+    if face_down:
+        card_kwargs["face_down"] = face_down
+    if isinstance(attacking, str) or attacking is None:
+        card_kwargs["attacking"] = attacking
+    return CardInstance(**card_kwargs)
+
+
+def place_card_only(state: Any, card: CardInstance, *, key_by: KeyByMode = "object_id") -> CardInstance:
+    entry_key = card.ref if key_by == "ref" else card.object_id
+    state.cards[entry_key] = card
+    return card
+
+
+def place_zone_card(
+    state: Any,
+    card: CardInstance,
+    *,
+    seat: str,
+    strict: bool = False,
+    if_present: bool = False,
+    skip_stack: bool = False,
+    dedup: bool = False,
+    insert_front: bool = False,
+    key_by: KeyByMode = "object_id",
+) -> CardInstance:
+    entry_key = card.ref if key_by == "ref" else card.object_id
+    state.cards[entry_key] = card
+    zone = card.zone
+    if skip_stack and zone == "stack":
+        return card
+    if strict:
+        _insert_entry_key(state.players[seat].zones[zone], entry_key, dedup=dedup, insert_front=insert_front)
+        return card
+    if if_present:
+        player = state.players[seat]
+        if zone in player.zones:
+            _insert_entry_key(player.zones[zone], entry_key, dedup=dedup, insert_front=insert_front)
+        return card
+    player = state.players.get(seat) if hasattr(state.players, "get") else state.players[seat]
+    if player is not None:
+        _insert_entry_key(player.zones.setdefault(zone, []), entry_key, dedup=dedup, insert_front=insert_front)
+    return card
+
+
+def place_attr_zone_card(
+    state: Any,
+    card: CardInstance,
+    *,
+    seat: str,
+    use_zones_get: bool = False,
+    dedup: bool = False,
+    insert_front: bool = False,
+    key_by: KeyByMode = "object_id",
+) -> CardInstance:
+    entry_key = card.ref if key_by == "ref" else card.object_id
+    state.cards[entry_key] = card
+    player = state.players[seat]
+    bucket = player.zones.get(card.zone) if use_zones_get else getattr(player, card.zone, None)
+    if isinstance(bucket, list):
+        _insert_entry_key(bucket, entry_key, dedup=dedup, insert_front=insert_front)
+    return card
 
 
 def place_state_card(
@@ -133,7 +210,6 @@ def place_state_card(
     acquired_control_turn_count: int | None = None,
     known_to: Sequence[str] | None = None,
     revealed_to: Sequence[str] | None = None,
-    attached_to: str | None = None,
     face_down: bool = False,
     attacking: bool | str | None = False,
     key_by: KeyByMode = "object_id",
@@ -150,48 +226,30 @@ def place_state_card(
     ctrl = controller if controller is not None else owner
     oid = str(object_id) if str_object_id else object_id
     ann = dict(annotations or {})
-    card_kwargs: dict[str, Any] = {
-        "object_id": oid,
-        "ref": ref,
-        "oracle_id": oracle_id,
-        "printed_name": printed_name,
-        "marked_damage": marked_damage,
-        "annotations": {} if assign_annotations_after else ann,
-        "zone": zone,
-        "owner": owner,
-        "controller": ctrl,
-    }
-    if not set_tapped_after and tapped:
-        card_kwargs["tapped"] = tapped
-    if phased_out:
-        card_kwargs["phased_out"] = phased_out
-    if is_token:
-        card_kwargs["is_token"] = is_token
-    if is_commander:
-        card_kwargs["is_commander"] = is_commander
-    if counters is not None and not copy_counters_direct:
-        card_kwargs["counters"] = dict(counters)
-    if zone_change_counter is not None:
-        card_kwargs["zone_change_counter"] = zone_change_counter
-    if zone_timestamp is not None:
-        card_kwargs["zone_timestamp"] = zone_timestamp
-    if entered_battlefield_turn_sequence is not None:
-        card_kwargs["entered_battlefield_turn_sequence"] = entered_battlefield_turn_sequence
-    if acquired_control_turn_count is not None:
-        card_kwargs["acquired_control_turn_count"] = acquired_control_turn_count
-    if known_to is not None:
-        card_kwargs["known_to"] = list(known_to)
-    if revealed_to is not None:
-        card_kwargs["revealed_to"] = list(revealed_to)
-    if attached_to is not None:
-        card_kwargs["attached_to"] = attached_to
-    if face_down:
-        card_kwargs["face_down"] = face_down
-    if isinstance(attacking, str) or attacking is None:
-        if not set_attacking_after:
-            card_kwargs["attacking"] = attacking
-
-    card = CardInstance(**card_kwargs)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations={} if assign_annotations_after else ann,
+        counters=None if copy_counters_direct else counters,
+        tapped=False if set_tapped_after else tapped,
+        phased_out=phased_out,
+        is_token=is_token,
+        is_commander=is_commander,
+        face_down=face_down,
+        attacking=False if set_attacking_after else attacking,
+        marked_damage=marked_damage,
+        zone_change_counter=zone_change_counter,
+        zone_timestamp=zone_timestamp,
+        entered_battlefield_turn_sequence=entered_battlefield_turn_sequence,
+        acquired_control_turn_count=acquired_control_turn_count,
+        known_to=known_to,
+        revealed_to=revealed_to,
+    )
     if assign_annotations_after:
         card.annotations = ann
     if copy_counters_direct and counters is not None:
@@ -201,20 +259,50 @@ def place_state_card(
     if set_attacking_after and attacking:
         card.attacking = True
 
-    entry_key = card.ref if key_by == "ref" else card.object_id
-    state.cards[entry_key] = card
-    zone_seat = _resolve_zone_seat(owner, ctrl, zone, zone_owner_mode)
-    _append_to_zone_bucket(
-        state,
-        zone=zone,
-        zone_seat=zone_seat,
-        owner=owner,
-        entry_key=entry_key,
-        zone_storage=zone_storage,
-        dedup_zone=dedup_zone,
-        insert_front=insert_front,
-    )
-    return card
+    if zone_storage == "none":
+        return place_card_only(state, card, key_by=key_by)
+    zone_seat = seat_for_zone(owner, ctrl, zone, zone_owner_mode)
+    if zone_storage in {"attr_if_present", "zones_get_list"}:
+        return place_attr_zone_card(
+            state,
+            card,
+            seat=zone_seat,
+            use_zones_get=(zone_storage == "zones_get_list"),
+            dedup=dedup_zone,
+            insert_front=insert_front,
+            key_by=key_by,
+        )
+    if zone_storage in {"zones_strict", "non_stack_strict"}:
+        return place_zone_card(
+            state,
+            card,
+            seat=zone_seat,
+            strict=True,
+            skip_stack=(zone_storage == "non_stack_strict"),
+            dedup=dedup_zone,
+            insert_front=insert_front,
+            key_by=key_by,
+        )
+    if zone_storage == "zones_if_present":
+        return place_zone_card(
+            state,
+            card,
+            seat=zone_seat,
+            if_present=True,
+            dedup=dedup_zone,
+            insert_front=insert_front,
+            key_by=key_by,
+        )
+    if zone_storage == "zones_setdefault":
+        return place_zone_card(
+            state,
+            card,
+            seat=zone_seat,
+            dedup=dedup_zone,
+            insert_front=insert_front,
+            key_by=key_by,
+        )
+    raise ValueError(f"Unsupported zone_storage mode: {zone_storage!r}")
 
 
 def attach_engine_record_card(
@@ -339,6 +427,149 @@ def attach_engine_record_card(
     return card
 
 
+_NON_OWNER_ZONES = frozenset({"battlefield", "stack"})
+
+
+def attach_battlefield_card(
+    engine: CommanderEngine,
+    record: CardRecord,
+    controller: str,
+    *,
+    owner: str | None = None,
+    object_id: str | None = None,
+    seq_attr: str | None = None,
+    id_format: str = "{seq:06d}",
+    ref: str | None = None,
+    ref_suffix_mode: Literal["seq", "id_prefix6", "id_prefix8", "id_prefix10", "id_suffix6", "full_id", "seq4"] = "seq",
+    ref_slug_mode: Literal["regex", "simple"] = "regex",
+    is_token: bool = False,
+    is_commander: bool = False,
+    commander_designation_id: str | None = None,
+    object_kind: str | None = None,
+    active_face: str | None = None,
+    tapped: bool = False,
+    face_down: bool = False,
+    face_down_method: str | None = None,
+    entered_this_turn: bool = False,
+    entered_turn: int | None = None,
+    acquired_turn_count: int | None = None,
+    counters: dict[str, int] | None = None,
+    attached_to: str | None = None,
+    phased_out: bool = False,
+    marked_damage: int = 0,
+    public_zones: frozenset[str] = _PUBLIC_ZONES,
+    require_zone: bool = False,
+    morph_face_down: bool = False,
+) -> CardInstance:
+    """Attach a ``CardRecord`` to ``battlefield``, always indexing under ``controller``."""
+    return attach_engine_record_card(
+        engine,
+        record,
+        controller,
+        "battlefield",
+        object_id=object_id,
+        seq_attr=seq_attr,
+        id_format=id_format,
+        ref=ref,
+        ref_suffix_mode=ref_suffix_mode,
+        ref_slug_mode=ref_slug_mode,
+        owner=owner,
+        is_token=is_token,
+        is_commander=is_commander,
+        commander_designation_id=commander_designation_id,
+        object_kind=object_kind,
+        active_face=active_face,
+        tapped=tapped,
+        face_down=face_down,
+        face_down_method=face_down_method,
+        entered_this_turn=entered_this_turn,
+        entered_turn=entered_turn,
+        acquired_turn_count=acquired_turn_count,
+        counters=counters,
+        attached_to=attached_to,
+        phased_out=phased_out,
+        marked_damage=marked_damage,
+        public_zones=public_zones,
+        require_zone=require_zone,
+        morph_face_down=morph_face_down,
+        zone_seat_is_controller_on_bf=True,
+    )
+
+
+def attach_owner_zone_card(
+    engine: CommanderEngine,
+    record: CardRecord,
+    owner: str,
+    zone: str,
+    *,
+    controller: str | None = None,
+    object_id: str | None = None,
+    seq_attr: str | None = None,
+    id_format: str = "{seq:06d}",
+    ref: str | None = None,
+    ref_suffix_mode: Literal["seq", "id_prefix6", "id_prefix8", "id_prefix10", "id_suffix6", "full_id", "seq4"] = "seq",
+    ref_slug_mode: Literal["regex", "simple"] = "regex",
+    is_token: bool = False,
+    is_commander: bool = False,
+    commander_designation_id: str | None = None,
+    object_kind: str | None = None,
+    active_face: str | None = None,
+    tapped: bool = False,
+    face_down: bool = False,
+    face_down_method: str | None = None,
+    entered_turn: int | None = None,
+    acquired_turn_count: int | None = None,
+    counters: dict[str, int] | None = None,
+    attached_to: str | None = None,
+    phased_out: bool = False,
+    marked_damage: int = 0,
+    public_zones: frozenset[str] = _PUBLIC_ZONES,
+    require_zone: bool = False,
+    morph_face_down: bool = False,
+    non_bf_entered_seq: int | None = None,
+    library_to_top: bool | None = None,
+) -> CardInstance:
+    """Attach a ``CardRecord`` to an owner-indexed zone (rejects ``battlefield`` and ``stack``)."""
+    if zone in _NON_OWNER_ZONES:
+        raise ValueError(
+            f"attach_owner_zone_card rejects zone={zone!r}; "
+            "use attach_battlefield_card for 'battlefield' or attach_engine_record_card for 'stack'"
+        )
+    return attach_engine_record_card(
+        engine,
+        record,
+        controller if controller is not None else owner,
+        zone,
+        object_id=object_id,
+        seq_attr=seq_attr,
+        id_format=id_format,
+        ref=ref,
+        ref_suffix_mode=ref_suffix_mode,
+        ref_slug_mode=ref_slug_mode,
+        owner=owner,
+        is_token=is_token,
+        is_commander=is_commander,
+        commander_designation_id=commander_designation_id,
+        object_kind=object_kind,
+        active_face=active_face,
+        tapped=tapped,
+        face_down=face_down,
+        face_down_method=face_down_method,
+        entered_turn=entered_turn,
+        acquired_turn_count=acquired_turn_count,
+        counters=counters,
+        attached_to=attached_to,
+        phased_out=phased_out,
+        marked_damage=marked_damage,
+        public_zones=public_zones,
+        require_zone=require_zone,
+        morph_face_down=morph_face_down,
+        non_bf_entered_seq=non_bf_entered_seq,
+        library_to_top=library_to_top,
+        zone_seat_is_controller_on_bf=False,
+    )
+
+
 def _apply_face_down_annotations(
     engine: CommanderEngine,
     card: CardInstance,
@@ -423,8 +654,7 @@ def make_namespace_card_sink(
         "turn_sequence": turn_sequence,
         "turn_history": SimpleNamespace(schema_version=1, turn_sequence=turn_sequence),
     }
-    if stack is not None or not with_log:
-        state_kwargs["stack"] = list(stack or ())
+    state_kwargs["stack"] = list(stack or ())
     if include_active_seat:
         state_kwargs["active_seat"] = active_player
     if include_turn_number:
@@ -443,11 +673,11 @@ def make_namespace_card_sink(
             state.events.append(
                 Event(
                     event_id=len(state.events) + 1,
-                    revision=state.revision,
+                    revision=getattr(state, "revision", 1),
                     turn_sequence=state.turn_sequence,
                     active_player=state.active_player,
-                    phase=state.phase,
-                    step=state.step,
+                    phase=getattr(state, "phase", "main1"),
+                    step=getattr(state, "step", "main1"),
                     actor=actor,
                     code=code,
                     summary=summary,
@@ -1104,7 +1334,6 @@ def make_card_suite_game(
 
 
 def put_named_card(
-    db: CardDatabase,
     session: Any,
     oid_prefix: str,
     record: CardRecord,
@@ -1135,7 +1364,6 @@ def put_named_card(
 
 def assert_matches_pinned_if_available(
     test_case: Any,
-    db: CardDatabase,
     local_record: CardRecord,
     *,
     fields: Sequence[str] = ("oracle_id", "mana_cost", "type_line"),

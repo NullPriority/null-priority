@@ -21,14 +21,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 from .semantic_runtime_helpers_11 import shared_draw_cards_for_player
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,7 +91,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), eff_catch=False, db_attrs=("db",), db_lookups=("by_oracle_id",), require_str_oid=True, db_oid_mode="direct")
+    return effective_type_line(host, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
@@ -107,7 +105,7 @@ from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_r
 
 
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
-from .semantic_runtime_helpers_08 import shared_controlled_creature_refs
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 
 def melee_pump_amount(opponents_attacked_this_combat: int) -> int:
@@ -356,7 +354,7 @@ def _player_order(state: Any, actor: str) -> tuple[str, ...]:
 
 def controlled_creature_refs(query: Any, player_id: str) -> tuple[str, ...]:
     """Return sorted refs of creatures on the battlefield controlled by ``player_id``."""
-    return shared_controlled_creature_refs(
+    return _controlled_creature_refs(
         query,
         player_id,
         is_creature_row_fn=is_creature_row,

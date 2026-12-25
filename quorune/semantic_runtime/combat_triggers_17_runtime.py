@@ -10,7 +10,7 @@ import hashlib
 from typing import Any
 from collections.abc import Mapping, Sequence
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
 from ..entity_models import StackItem
@@ -19,13 +19,11 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_08 import shared_emit_log_event
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
-    shared_card_type_line_query,
-    shared_card_type_parts_query,
 )
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b3_11_runtime ===
@@ -564,12 +562,25 @@ _PERMANENT_TYPES: frozenset[str] = frozenset(
 
 
 def _card_type_line(card: Any, host: Any | None = None) -> str:
-    return shared_card_type_line_query(host, card, sources=("characteristics_of", "card", "ann", "db_get_oid"))
+    if card is None:
+        return ""
+    chars_of = getattr(host, "characteristics_of", None)
+    if callable(chars_of):
+        view = chars_of(card)
+        tl = getattr(view, "type_line", None)
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    return effective_type_line(host, card)
 
 
 def _card_type_parts(card: Any, host: Any | None = None) -> tuple[frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_query(
-        host, card, type_line_fn=lambda h, c: _card_type_line(c, h), use_frozenset=True, drop_supertypes=True
+    tl = _card_type_line(card, host)
+    if not tl:
+        return frozenset(), frozenset()
+    types, subtypes, _supertypes = type_parts(tl)
+    return (
+        frozenset(str(x).casefold() for x in types),
+        frozenset(str(x).casefold() for x in subtypes),
     )
 
 

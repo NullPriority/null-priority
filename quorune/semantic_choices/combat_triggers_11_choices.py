@@ -16,13 +16,20 @@ from ..semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
     LunarHatchlingBasicLandcyclingIntent,
     is_basic_land_card,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_17_runtime import (
     SPARKSHAPER_ANIMATE_DEPS,
@@ -41,9 +48,6 @@ from ..semantic_runtime.combat_triggers_15_runtime import (
     TRIARCH_STALKER_RELAY_HANDLER_ID,
     TRIARCH_STALKER_RELAY_OP,
     TriarchStalkerRelayIntent,
-)
-from .model import (
-    ScalarChoice,
 )
 from ..semantic_runtime.combat_triggers_05_runtime import (
     MOKU_CAPABILITY,
@@ -72,11 +76,6 @@ from ..semantic_runtime.combat_triggers_12_runtime import (
     current_turn_attacker_count,
     is_battalion_met,
 )
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from ..semantic_runtime.combat_triggers_storm_foray_runtime import (
     FORAY_CREATE_ARMY_OPTION,
     FORAY_OF_ORCS_CAPABILITY,
@@ -101,15 +100,6 @@ from ..semantic_runtime.combat_triggers_storm_foray_runtime import (
     legal_opponent_creatures,
     predict_amassed_army_power,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     GOBLIN_CAPABILITY,
     GOBLIN_COIN_OUTCOMES,
@@ -126,12 +116,11 @@ from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     InterpretTheSignsScryIntent,
     _library_top_refs,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import (
-    shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys,
+from .response_extraction import (
+    shared_extract_flat_str_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_for_keys,
 )
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b2_41_choices ===
@@ -1142,9 +1131,7 @@ def _extract_scalar(response: Any, field_name: str) -> str:
     return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "outcome"))
 
 
-from .semantic_choice_helpers_01 import (
-    shared_extract_ref_list_with_decline as _extract_multi_refs,
-)
+from .response_ref_lists import shared_extract_ref_list_with_decline as _extract_multi_refs
 
 
 class GoblinPsychopathCoinFlipHandler:

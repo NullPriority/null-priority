@@ -19,16 +19,14 @@ from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_08 import (
-    shared_draw_cards_from_library,
-    shared_shuffle_library_in_place,
-)
+from .draw_replacements import draw_cards_batch
+from .library_shuffle import shuffle_library_in_place
 
 
 # === p2_b2_05_runtime ===
@@ -492,17 +490,21 @@ def _move_card_to_zone(
     *,
     exiling_controller: str | None = None,
 ) -> None:
-    shared_move_card_to_owner_zone_simple(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
+    dispatch_zone_move(
         sink,
         card,
-        destination,
-        owner_fallback=str(getattr(card, "controller", None) or ""),
-        exiling_controller=exiling_controller,
-        dispatch_order="zto_only",
-        zto_guard="active_seats",
-        remove_mode="old_ctrl_and_owner",
-        catch_dispatch=False,
-        return_bool=False,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=owner_seat or None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
     )
 
 
@@ -909,7 +911,7 @@ def _execute_test_of_talents_counter(
 
 
 def _shuffle_library(sink: Any, pstate: Any, seat: str) -> None:
-    shared_shuffle_library_in_place(
+    shuffle_library_in_place(
         sink,
         seat,
         pstate_override=pstate,
@@ -922,13 +924,7 @@ def _shuffle_library(sink: Any, pstate: Any, seat: str) -> None:
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> int:
-    return shared_draw_cards_from_library(
-        sink,
-        seat,
-        count,
-        set_controller=False,
-        add_to_hand_fn=_add_to_player_zone,
-    )  # type: ignore[return-value]
+    return len(draw_cards_batch(sink, seat, count))
 
 
 def _execute_test_of_talents_exile(

@@ -39,6 +39,8 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
+from quorune.semantic_choices import default_semantic_choice_registry
+from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
 from quorune.semantic_runtime.bounce_exile_01_runtime import (
     LAST_NIGHT_NAME,
@@ -68,7 +70,7 @@ from session_fixture_support import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card
-from tests.session_fixture_support import build_promoted_uniform_session
+from tests.session_fixture_support import build_predicate_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -83,7 +85,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB29 Test",
@@ -91,6 +93,15 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_registry=default_reg,
         promote_predicate=_is_sb29_program,
     )
+    engine = session.engine
+    engine.capability_registry = trusted_reg
+    engine.semantic_handlers = default_semantic_handler_registry()
+    engine.semantic_choices = default_semantic_choice_registry()
+    # Position engine in seat A's precombat main phase.
+    engine.state.active_player = "A"
+    engine.state.phase = "precombat_main"
+    engine.state.step = "main"
+    engine.state.phase_index = 3
     return session, trusted_reg
 
 

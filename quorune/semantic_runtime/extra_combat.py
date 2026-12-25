@@ -179,7 +179,7 @@ def _execute_attacking_keywords_combat(sink, intent):
 
 
 def _execute_equipped_first_combat(sink, intent):
-    from _quorune_rules_native import native_first_equipped_combat_attacker
+    from ..native_rules import native
     from ..attack_transition_model import AttackTransitionEvent
     from ..attachment_references import SourceAttachmentSnapshot
     from ..extra_combat_model import equipped_first_combat_program_dependencies
@@ -199,7 +199,7 @@ def _execute_equipped_first_combat(sink, intent):
         return
     attachment = SourceAttachmentSnapshot.from_dict(item.context.get("source_attachment_snapshot"))
     transition = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
-    original = native_first_equipped_combat_attacker(transition, attachment, item)
+    original = native.native_first_equipped_combat_attacker(transition, attachment, item)
     if intent.untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS:
         resolve_public_tap_state_set(
             sink, actor=intent.actor, spec=_ATTACKING_CREATURES, tapped=False, reason=intent.reason,

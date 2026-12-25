@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_is_graveyard_creature_owned_by,
@@ -332,17 +332,28 @@ def expire_lithomancers_focus_effects(
 # ---------------------------------------------------------------------------
 
 
-def _move_card_to_exile(state: Any, card: Any) -> None:
-    shared_move_card_state_only(
-        state,
+def _move_card_to_exile(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = _card_owner(card)
+    outcome = dispatch_zone_move(
+        sink,
         card,
-        "exile",
-        seat=_card_owner(card),
-        token=str(getattr(card, "object_id", "") or ""),
-        remove_from_all_fn=_remove_from_all_zones,
-        append_player_attr=True,
-        append_global_attr=True,
+        ZoneMoveRequest(oid, "exile", controller=owner_seat or None),
     )
+    if outcome.backend == "minimal_state":
+        state = _resolve_state(sink)
+        pstate = (getattr(state, "players", None) or {}).get(owner_seat) if owner_seat else None
+        if pstate is not None:
+            p_exile = getattr(pstate, "exile", None)
+            if isinstance(p_exile, list) and oid not in p_exile:
+                p_exile.append(oid)
+        s_exile = getattr(state, "exile", None)
+        if isinstance(s_exile, list) and oid not in s_exile:
+            s_exile.append(oid)
 
 
 def _create_tapped_zombie_horror_token(
@@ -428,7 +439,7 @@ def _execute_corpseweft(
     # Exile as activation cost; only cards exiled by THIS activation count for X.
     exiled_refs: list[str] = []
     for card in cards_to_exile:
-        _move_card_to_exile(state, card)
+        _move_card_to_exile(sink, card)
         exiled_refs.append(str(getattr(card, "ref", "") or ""))
 
     exiled_count = len(exiled_refs)

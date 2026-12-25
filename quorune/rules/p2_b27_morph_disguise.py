@@ -33,6 +33,7 @@ from .turned_face_up_pump import (
     validate_turned_face_up_pump,
 )
 from .p2_common import require_nonneg_int, state_replay_hash
+from .p2_manifest import check_manifest_turn_up, viewer_sees_hidden_identity
 
 FAMILY_ID = "p2-b27-morph-disguise"
 
@@ -420,7 +421,9 @@ def project_ghastly_conscription_for_viewer(
         "manifested": True,
         "characteristics": dict(manifest_characteristics()),
     }
-    if viewer_seat == controller:
+    if viewer_sees_hidden_identity(
+        face_down=True, controller=controller, viewer=viewer_seat,
+    ):
         base["printed_name"] = manifested_permanent.get("printed_name")
         base["printed_mana_cost"] = manifested_permanent.get("printed_mana_cost")
         base["printed_is_creature"] = bool(manifested_permanent.get("printed_is_creature", False))
@@ -441,11 +444,27 @@ def can_turn_up_manifested_card(manifested_permanent: Mapping[str, Any]) -> dict
     """
     if not manifested_permanent.get("face_down") or not manifested_permanent.get("manifested"):
         return {"can_turn_up": False, "methods": (), "reveal_only": False}
-    methods: list[str] = []
     is_creature = bool(manifested_permanent.get("printed_is_creature", False))
-    if is_creature:
+    has_morph = bool(manifested_permanent.get("morph_cost")) and bool(
+        manifested_permanent.get("has_abilities", True)
+    )
+    methods: list[str] = []
+    can_mana, _ = check_manifest_turn_up(
+        face_down=True,
+        is_manifested=True,
+        is_creature_card=is_creature,
+        payment_method="mana_cost",
+    )
+    if can_mana:
         methods.append("mana_cost")
-    if manifested_permanent.get("morph_cost") and manifested_permanent.get("has_abilities", True):
+    can_morph, _ = check_manifest_turn_up(
+        face_down=True,
+        is_manifested=True,
+        is_creature_card=is_creature,
+        payment_method="morph",
+        morph_cost=has_morph,
+    )
+    if can_morph:
         methods.append("morph")
     return {
         "can_turn_up": bool(methods),

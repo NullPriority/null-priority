@@ -34,12 +34,10 @@ from random import Random
 import re
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
+from ..characteristic_evaluation import effective_type_line, type_parts
+from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, apnap_order, mana_value_from_cost
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_10 import shared_mana_value_from_cost
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -121,12 +119,14 @@ def _card_by_object_id(sink: Any, object_id: str | None) -> Any | None:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db", "card_fallback_str"), eff_catch=False, db_attrs=("db",), db_lookups=("lookup",), db_catch=False, require_strip=False)
+    return effective_type_line(host, card)
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    return shared_mana_value_from_cost(
-        mana_cost, zero_symbols=frozenset({"X", "Y", "Z"}), hybrid_take_max=False,
+    return mana_value_from_cost(
+        mana_cost,
+        variable_symbols=VARIABLE_MANA_SYMBOLS,
+        hybrid_mode="first_numeric",
     )
 
 

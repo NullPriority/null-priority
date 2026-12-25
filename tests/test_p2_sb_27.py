@@ -70,7 +70,7 @@ from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -101,7 +101,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ensure_displaced_dinosaurs_program(sem)
         ensure_doomsday_confluence_program(sem)
 
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB27 Test",

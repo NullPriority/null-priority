@@ -13,7 +13,7 @@ from ..characteristic_evaluation import type_parts
 from ..kicker import KICKER_ANNOTATION
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_plus_minus_counter_delta
 from .intents import RecordChoiceIntent, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -23,12 +23,11 @@ from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_own
 from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1 as _effective_card_data
 from .semantic_runtime_helpers_02 import shared_card_has_type_5b589095 as _card_has_type
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from ..util import parse_optional_int as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
-from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
 
 
 # === p2_b2_45_runtime ===
@@ -464,12 +463,20 @@ class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
 
 def _move_card_to_battlefield(sink: Any, card: Any, controller: str) -> bool:
     """Move ``card`` to the battlefield under ``controller`` (lazily using ``ZoneTransitionOwner``)."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "battlefield", controller=controller,
-        dispatch_order="zto_then_sink", zto_guard="always",
-        remove_mode="all_players_all_zones", dedup_append=False,
-        require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +673,7 @@ def validate_teamwork_payment(
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------

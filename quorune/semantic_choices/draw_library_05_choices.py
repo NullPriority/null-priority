@@ -21,8 +21,20 @@ from ..semantic_runtime.draw_library_09_runtime import (
     StitchInTimeIntent,
 )
 from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.draw_library_07_runtime import (
     KATARA_TOPH_CAPABILITY,
@@ -48,13 +60,10 @@ from ..semantic_runtime.draw_library_07_runtime import (
     legal_tale_of_momo_candidates,
     tale_of_momo_cost_reduction,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceRequest,
-)
-from .semantic_choice_helpers_01 import (
-    shared_extract_flat_str_for_keys, shared_extract_optional_ref_strict_for_keys,
+from .response_extraction import (
+    shared_extract_flat_str_for_keys,
+    shared_extract_normalized_mode_for_keys,
+    shared_extract_optional_ref_strict_for_keys,
     shared_extract_str_01e289f5 as _extract_str,
 )
 from ..semantic_runtime.draw_library_04_runtime import (
@@ -101,19 +110,6 @@ from ..semantic_runtime.draw_library_06_runtime import (
     _resolve_pontiff_mode,
     _resolve_spell_ref,
     _resolve_target_ref,
-)
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_turn_seq,
-    shared_bind_continuation_source,
-    shared_choice_source_binding_and_target,
-    shared_validate_version_and_actor,
 )
 
 
@@ -649,9 +645,7 @@ def _extract_single_ref(response: Any, field_name: str) -> str:
     )
 
 
-from .semantic_choice_helpers_01 import (
-    shared_extract_ref_list_with_decline as _extract_multi_refs,
-)
+from .response_ref_lists import shared_extract_ref_list_with_decline as _extract_multi_refs
 
 
 class CryOfTheCarnariumHandler:

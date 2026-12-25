@@ -100,15 +100,21 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 def _move_card_zone(sink: Any, card: Any, destination: str, *, controller: str | None = None) -> None:
-    old_ctrl = getattr(card, "controller", None)
-    owner = getattr(card, "owner", None) or old_ctrl
-    dest_owner = owner if destination in ("graveyard", "hand", "library", "exile") else (controller or old_ctrl)
-    shared_move_card_zone_dispatch(
-        sink, card, destination, owner_seat=str(owner or ""),
-        controller=str(dest_owner) if dest_owner is not None else None,
-        dispatch_order="sink_only", sink_controller_mode="battlefield_only",
-        catch_dispatch=False, remove_mode="old_ctrl_else_owner",
-        only_set_controller_on_battlefield=True,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    bf_controller = controller if destination == "battlefield" else None
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=str(bf_controller) if bf_controller else None,
+            tapped=False if destination != "battlefield" else None,
+        ),
     )
 
 
@@ -118,7 +124,7 @@ def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
 
 from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
 from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------

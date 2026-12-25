@@ -1,7 +1,7 @@
 //! Prospective battlefield characteristics and their single committed entry journal.
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, fields, get, map, string, truth, tuple, values,
+    Value, attr, call, dict_copy, fields, map, string, truth, tuple, values,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet, PyString, PyTuple};
@@ -170,7 +170,7 @@ fn prospective<'py>(
     let card_types = types.get_item(0)?;
     let subtypes = types.get_item(1)?;
     let stats = addition.getattr("creature_base_stats")?;
-    let mut row = dict_copy(&values)?;
+    let row = dict_copy(&values)?;
     if !stats.is_none() {
         let line = line.extract::<String>()?;
         let mut sides = line.splitn(2, " — ");

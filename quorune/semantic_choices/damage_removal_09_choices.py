@@ -28,7 +28,6 @@ from ..semantic_runtime.damage_removal_bane_boneyard_runtime import (
     graveyard_creature_refs,
     ordered_opponents,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -36,12 +35,17 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_scalar_for_keys, shared_extract_single_for_keys, shared_extract_single_ref_for_keys,
-    shared_extract_strict_ref_tuple_for_keys, shared_host_from_context_29cd3880 as _host_from_context,
-)
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_for_keys, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys, shared_normalize_ref_list
+from .context import shared_host_from_context_29cd3880 as _host_from_context
 from ..semantic_runtime.damage_removal_whirlwind_flame_runtime import (
     FLAME_SPILL_CAPABILITY,
     FLAME_SPILL_DAMAGE,
@@ -82,12 +86,9 @@ from ..semantic_runtime.damage_removal_corporeal_covetous_runtime import (
     _ordered_in_game_players,
     legal_controlled_creatures,
 )
-from .model import choice_source_binding
 
 
 # === p2_b4_31_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list, reject_auto_continue_response
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 def _normalize_ref_list(raw: Any, legal_set: set[str], *, field_name: str) -> tuple[str, ...]:

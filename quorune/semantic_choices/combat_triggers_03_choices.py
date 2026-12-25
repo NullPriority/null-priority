@@ -15,11 +15,18 @@ from ..semantic_runtime.combat_triggers_02_runtime import (
     InnocuousResearcherEndStepIntent,
 )
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..characteristic_evaluation import type_parts
 from ..semantic_runtime.intents import RecordChoiceIntent
@@ -42,9 +49,6 @@ from ..semantic_runtime.combat_triggers_06_runtime import (
     THE_SEVENTH_DOCTOR_REVEAL_EVENT,
     TheRaniMarkTokenIntent,
     TheSeventhDoctorCastIntent,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..semantic_runtime.combat_triggers_15_runtime import (
     STUNNING_SHOT_CAPABILITY,
@@ -72,23 +76,9 @@ from ..semantic_runtime.combat_triggers_15_runtime import (
     legal_creatures_on_battlefield,
     legal_opponent_creatures,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
-from .model import legal_refs_choice_context
-from .semantic_choice_helpers_02 import (
-    shared_extract_mapping_optional_ref,
-    shared_extract_optional_str_recursive_tm,
-    shared_row_mana_value_with_cmc,
-    reject_auto_continue_response,
-)
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .response_extraction import shared_extract_mapping_optional_ref, shared_extract_optional_str_recursive_tm
+from .response_ref_lists import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
+from .resolution_mana import shared_row_mana_value_with_cmc
 
 
 # === p2_b2_04_choices ===

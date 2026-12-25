@@ -15,7 +15,7 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .gated_node import build_gated_activated_node, build_gated_mana_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
 COMPONENT_POUCH_NAME = "Component Pouch"
@@ -69,6 +69,11 @@ def _blocked_residual(
     )
 
 
+@register_face_handler(
+    frozenset({COMPONENT_POUCH_NAME}),
+    source="p2_wire_b27_morph_disguise",
+    required_capabilities=COMPONENT_POUCH_DEPENDENCIES,
+)
 def compile_component_pouch_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -226,18 +231,9 @@ def compile_component_pouch_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({COMPONENT_POUCH_NAME}),
-        compile_fn=compile_component_pouch_faces,
-        required_capabilities=COMPONENT_POUCH_DEPENDENCIES,
-    ),
-)
-
 __all__ = [
     "COMPONENT_POUCH_CAPABILITY",
     "COMPONENT_POUCH_DEPENDENCIES",
     "COMPONENT_POUCH_NAME",
-    "P2_FACE_HANDLERS",
     "compile_component_pouch_faces",
 ]

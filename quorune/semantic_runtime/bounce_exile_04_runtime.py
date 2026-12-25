@@ -7,7 +7,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -15,7 +20,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
@@ -25,12 +30,8 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_draw_cards_list,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_09_runtime ===
@@ -816,12 +817,19 @@ def _move_card_zone(
     controller: str,
     exiling_controller: str | None = None,
 ) -> None:
-    owner = str(getattr(card, "owner", None) or controller)
-    shared_move_card_zone_dispatch(
-        sink, card, destination, owner_seat=owner, controller=controller,
-        exiling_controller=exiling_controller, dispatch_order="zto_only",
-        zto_guard="sink_move_and_active_seats", catch_dispatch=False,
-        remove_mode="old_ctrl_and_owner", reset_tapped=(destination != "battlefield"),
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=controller or None,
+            exiling_controller=exiling_controller if destination == "exile" else None,
+            tapped=False if destination != "battlefield" else None,
+        ),
     )
 
 
@@ -1212,7 +1220,7 @@ def execute_p2_b6_53_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_53_effect = make_p2_effect_binder(P2_B6_53_OPS, _bind_source_fields)
+bind_p2_b6_53_effect = make_op_guarded_effect_binder(P2_B6_53_OPS, _bind_source_fields)
 
 
 __all__ = [

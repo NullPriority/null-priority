@@ -26,7 +26,6 @@ from ..semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     ZndrspltsJudgmentIntent,
     controlled_creature_refs,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -34,6 +33,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.bounce_exile_04_runtime import (
     SPARK_CAPABILITY,
@@ -81,19 +86,7 @@ from ..semantic_runtime.bounce_exile_01_runtime import (
     SerpentOfYawningDepthsStaticIntent,
     agonizing_remorse_candidates,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_strict_choice_value
-from .semantic_choice_helpers_03 import (
-    shared_bind_continuation_source,
-    shared_validate_version_and_actor,
-)
+from .response_extraction import shared_extract_strict_choice_value
 
 
 # === p2_b3_51_choices ===
@@ -541,7 +534,7 @@ P2_B3_51_CHOICE_HANDLERS = (
 
 
 # === p2_b6_53_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_text_value as _extract_single_value
+from .response_extraction import shared_extract_single_text_value as _extract_single_value
 
 
 @dataclass(frozen=True)
@@ -991,7 +984,7 @@ P2_B6_53_CHOICE_HANDLERS = (
 
 
 # === p2_b7_20_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 

@@ -27,7 +27,7 @@ class BeckettC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c297_pinned_original_and_native_control_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Admiral Beckett Brass",
+            self.db.lookup("Admiral Beckett Brass", fuzzy=False),
             "quorune.rules.pirate_damage_control.native_pirate_damage_control_text",
             compile_fn=compile_oracle_card,
         )

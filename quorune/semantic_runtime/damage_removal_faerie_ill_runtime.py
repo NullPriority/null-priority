@@ -22,7 +22,7 @@ from typing import Any
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
@@ -460,4 +460,4 @@ def execute_p2_b6_18_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_18_effect = make_p2_effect_binder(P2_B6_18_OPS, _bind_source_fields)
+bind_p2_b6_18_effect = make_op_guarded_effect_binder(P2_B6_18_OPS, _bind_source_fields)

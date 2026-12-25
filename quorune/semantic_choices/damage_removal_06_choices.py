@@ -35,17 +35,18 @@ from ..semantic_runtime.damage_removal_ashes_magus_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
-)
-from .semantic_choice_helpers_01 import (
-    shared_extract_coerced_ref_tuple_for_keys,
-    shared_extract_optional_ref_strict_for_keys,
-    shared_extract_strict_ref_tuple_for_keys,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
     shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
+from .response_extraction import shared_extract_nonempty_str_for_keys, shared_extract_optional_ref_strict_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys, shared_extract_strict_ref_tuple_for_keys
 from ..semantic_runtime.damage_removal_draconic_riddle_runtime import (
     DRACONIC_ROAR_BONUS_DAMAGE,
     DRACONIC_ROAR_CAPABILITY,
@@ -71,16 +72,10 @@ from ..semantic_runtime.damage_removal_draconic_riddle_runtime import (
     riddle_legal_target_tokens,
     riddle_top_library_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
 
 
 # === p2_b4_51_choices ===
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import shared_extract_nonempty_str_for_keys
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 

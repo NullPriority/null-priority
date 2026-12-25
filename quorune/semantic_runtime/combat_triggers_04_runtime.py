@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_is_permanent_card,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_31_runtime ===
@@ -639,8 +638,9 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop, shared_emit_log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .draw_replacements import draw_one_card
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
@@ -723,22 +723,20 @@ def _is_attacking_card(state: Any, card: Any) -> bool:
 
 
 def _move_card(sink: Any, card: Any, to_zone: str, *, controller: str | None = None) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, to_zone, controller=controller, dispatch_order="sink_only",
-        sink_controller_mode="if_not_none", catch_type_error_only=True,
-        remove_mode="old_ctrl_else_scan",
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, to_zone, controller=controller or None),
     )
 
 
 def _draw_one_card(sink: Any, actor: str, reason: str) -> str | None:
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink,
-        actor,
-        reason=reason,
-        try_draw_card_fallback=True,
-        from_end=True,
-        resolve_state=False,
-    )
+    return draw_one_card(sink, actor, reason=reason)
 
 
 def _emit_event(

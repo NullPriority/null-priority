@@ -268,3 +268,15 @@ def unique_preserving_order(values: Iterable[str]) -> list[str]:
             seen.add(value)
             result.append(value)
     return result
+
+
+def parse_optional_int(raw: Any) -> int | None:
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.lstrip("-").isdigit():
+            return int(stripped)
+    return None

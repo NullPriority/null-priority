@@ -29,7 +29,7 @@ class Batch10Wave3Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_chain_assassination_compiles_exact_and_binds_strictly(self):
-        assert_b10_compiles_exact_strict(self, "Chain Assassination")
+        assert_b10_compiles_exact_strict(self, self.pinned_db.lookup("Chain Assassination", fuzzy=False))
 
     def test_destroy_other_died_draw_guards_fail_closed(self):
         followup = DestroyOtherDiedDraw()

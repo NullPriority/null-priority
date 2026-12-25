@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -18,13 +18,12 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
+from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
 from .semantic_runtime_helpers_11 import shared_apply_eot_pt_mod
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b7_14_runtime ===

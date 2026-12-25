@@ -9,7 +9,13 @@ from typing import Any, Mapping, Sequence
 import hashlib
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from ..characteristic_evaluation import type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import shared_top_n_library_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -22,11 +28,6 @@ from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_tar
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 from .semantic_runtime_helpers_11 import shared_extract_x_value
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_player_stats,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b3_17_runtime ===
@@ -102,12 +103,42 @@ def _lookup_card_record(host: Any, card: Any) -> Any | None:
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a card/permanent."""
-    return shared_card_type_set_query(host, card, kind="types", battlefield_only=True, record_for_fn=_lookup_card_record)
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        raw = chars.get("types")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            return {str(v).casefold() for v in type_parts(tl)[0] if v}
+    rec = _lookup_card_record(host, card)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return {str(v).casefold() for v in type_parts(tl)[0] if v} if tl else set()
 
 
 def _card_subtypes(host: Any, card: Any) -> set[str]:
     """Return casefolded subtypes for a card/permanent."""
-    return shared_card_type_set_query(host, card, kind="subtypes", battlefield_only=True, chars_keys=("subtypes",), record_for_fn=_lookup_card_record)
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
+        vals = getattr(public_query(card), "subtypes", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        raw = chars.get("subtypes")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            return {str(v).casefold() for v in type_parts(tl)[1] if v}
+    rec = _lookup_card_record(host, card)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return {str(v).casefold() for v in type_parts(tl)[1] if v} if tl else set()
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
@@ -668,7 +699,7 @@ P2_B4_24_OPS: frozenset[str] = frozenset(
 
 
 from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
-from .semantic_runtime_helpers_09 import shared_card_type_set_query, shared_lookup_card_record
+from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 

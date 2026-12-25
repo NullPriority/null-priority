@@ -14,13 +14,20 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
     CHARNEL_RUNTIME_DEPS,
     CharnelSerenadeReanimateIntent,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_extract_single_candidate_card_ref,
+    shared_require_version_actor_source,
 )
 from ..semantic_runtime.tokens_counters_curious_decoy_runtime import (
     CURIOUS_HERD_CAPABILITY,
@@ -37,16 +44,11 @@ from ..semantic_runtime.tokens_counters_curious_decoy_runtime import (
     legal_opponent_creatures,
     legal_opponents,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_flat_str_for_keys,
-    shared_extract_single_candidate_card_ref,
+from .response_extraction import shared_extract_flat_str_choice, shared_extract_flat_str_for_keys, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .context import (
+    shared_eligible_graveyard_creature_candidates as _eligible_charnel_candidates,
     shared_resolve_typed_candidate_row,
-    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
-    shared_extract_single_ref_for_keys,
 )
 from ..semantic_runtime.tokens_counters_16_runtime import (
     AXGARD_ARTISAN_CAPABILITY,
@@ -102,12 +104,6 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
 
 
 # === p2_b2_23_choices ===
-from .semantic_choice_helpers_01 import shared_eligible_graveyard_creature_candidates as _eligible_charnel_candidates
-from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
-from .semantic_choice_helpers_03 import (
-    shared_bind_continuation_source,
-    shared_require_version_actor_source,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -531,7 +527,7 @@ def _extract_scalar(response: Any, field_name: str) -> str:
     return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "mode"))
 
 
-from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
+from .response_ref_lists import shared_extract_multi_refs_with_decline as _extract_multi_refs
 from .model import capability_choice_context
 from .model import choice_source_binding
 

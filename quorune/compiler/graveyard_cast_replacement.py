@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from functools import partial
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..cast_origin_replacement import (
     BONUS_EXILE_REF, CAST_ORIGIN_BY_VERSION, CAST_ORIGIN_REFERENCE, EXILE_CAST_ADDITIVE_PREVENTION_VERSION,

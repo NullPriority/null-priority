@@ -21,7 +21,7 @@ class FoodChainC9Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c267_exact_source_and_native_grammar_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Food Chain",
+            self.db.lookup("Food Chain", fuzzy=False),
             "quorune.compiler.exile_creature_value_mana.native_exile_creature_mana_line",
             compile_fn=compile_oracle_card,
         )

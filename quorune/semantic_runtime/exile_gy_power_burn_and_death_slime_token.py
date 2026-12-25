@@ -151,7 +151,7 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
-from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
@@ -249,19 +249,17 @@ def _optional_int(raw: Any) -> int | None:
 
 
 def _move_card_to_exile(host_or_query: Any, card: Any) -> None:
-    """Remove a card from all zones by string object_id/ref and place it in
-    its owner's exile zone.
-    """
-    shared_move_card_state_only(
-        _resolve_state(host_or_query),
+    """Move a card to its owner's exile zone via ``dispatch_zone_move``."""
+    if card is None:
+        return
+    oid = _card_object_id(card)
+    if not oid:
+        return
+    owner_seat = str(_card_owner(card) or _card_controller(card) or "")
+    dispatch_zone_move(
+        host_or_query,
         card,
-        "exile",
-        seat=str(_card_owner(card) or _card_controller(card) or ""),
-        token=_card_object_id(card),
-        remove_from_all_fn=_remove_from_all_zones,
-        set_controller=True,
-        require_zone_attr=True,
-        append_player_zones=True,
+        ZoneMoveRequest(oid, "exile", controller=owner_seat or None),
     )
 
 

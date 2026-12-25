@@ -17,13 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_11 import shared_resolve_target_ref
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,9 +112,9 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return shared_card_colors_from_ann_or_db(host_or_query, card, normalize_fn=_normalize_colors, check_color_key=True)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 from .semantic_runtime_helpers_06 import shared_card_colors_from_ann_or_db
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -221,9 +217,16 @@ def _increment_drawn_this_turn(state: Any, pstate: Any, count: int) -> int:
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "hand", owner_fallback=controller,
-        zto_guard="sink_move_and_active_seats", remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
     )
 
 

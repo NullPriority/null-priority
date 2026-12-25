@@ -10,7 +10,13 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
@@ -32,11 +38,6 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_item_controller,
-    shared_require_version_flag,
-    shared_resolve_state_player,
 )
 
 
@@ -553,7 +554,7 @@ def _mana_value_from_cost(mana_cost: str) -> int:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -601,10 +602,15 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, destination, controller=controller,
-        dispatch_order="sink_only", catch_dispatch=False,
-        remove_mode="old_ctrl_and_owner",
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, destination, controller=controller or None),
     )
 
 

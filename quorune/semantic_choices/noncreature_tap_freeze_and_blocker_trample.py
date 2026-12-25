@@ -30,13 +30,15 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_normalized_scalar_from_mapping_or_attr,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
-from .semantic_choice_helpers_02 import shared_extract_normalized_scalar_from_mapping_or_attr
-from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:

@@ -27,14 +27,23 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     HellishRebukeTriggerIntent,
     roll_two_d10,
 )
-from .model import prepare_choice_request
 from .model import (
+    DecisionMapChoice,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.context import SemanticNodeError
 from ..semantic_runtime.damage_removal_02_runtime import (
@@ -55,9 +64,6 @@ from ..semantic_runtime.damage_removal_02_runtime import (
     normalize_three_piles,
     resolve_whims_player_order,
 )
-from .model import (
-    DecisionMapChoice,
-)
 from ..semantic_runtime.damage_removal_09_runtime import (
     CLOSING_STATEMENT_CAPABILITY,
     CLOSING_STATEMENT_HANDLER_ID,
@@ -75,27 +81,8 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     _roll_contact_other_plane_d20,
     contact_other_plane_outcome_for_roll,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
-from .model import choice_source_binding
-from .semantic_choice_helpers_02 import (
-    shared_extract_mapping_optional_ref,
-    shared_extract_optional_single_ref_from_field,
-    shared_extract_validated_ref_list,
-)
-from .semantic_choice_helpers_03 import (
-    shared_bind_continuation_source,
-    shared_require_version_actor_source,
-    shared_require_version_actor_source_turn_seq,
-    shared_validate_version_and_actor,
-)
+from .response_extraction import shared_extract_mapping_optional_ref, shared_extract_optional_single_ref_from_field, shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 # === p2_b4_14_choices ===

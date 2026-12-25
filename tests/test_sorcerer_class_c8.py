@@ -34,7 +34,7 @@ class SorcererClassC8Tests(InheritedNativeFixture,unittest.TestCase):
     def test_original_class_and_native_damage_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Sorcerer Class",
+            self.db.lookup("Sorcerer Class", fuzzy=False),
             "quorune.compiler.sorcerer_class_cast_damage.native_sorcerer_cast_damage",
             compile_fn=compile_oracle_card,
         )

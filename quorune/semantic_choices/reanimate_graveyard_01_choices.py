@@ -29,10 +29,16 @@ from ..semantic_runtime.reanimate_graveyard_reincarnation_serene_runtime import 
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     SCRAP_WELDER_CAPABILITY,
@@ -60,21 +66,14 @@ from ..semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     legal_soul_transfer_exile_refs,
     legal_soul_transfer_return_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_ref_a51c3ee8 as _extract_ref,
+from .response_extraction import (
     shared_extract_flat_str_for_keys,
+    shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
+    shared_extract_ref_a51c3ee8 as _extract_ref,
 )
 
 
 # === p2_b4_54_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
-from .model import legal_refs_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------

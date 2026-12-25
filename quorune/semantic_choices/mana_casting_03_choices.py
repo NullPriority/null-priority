@@ -24,7 +24,6 @@ from ..semantic_runtime.mana_casting_04_runtime import (
     TheFiveDoctorsMoveIntent,
     is_doctor_card_row,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -33,6 +32,13 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
 )
 from ..semantic_runtime.mana_casting_08_runtime import (
     NIKO_CHAPTER_1_CAPABILITY,
@@ -56,19 +62,8 @@ from ..semantic_runtime.mana_casting_08_runtime import (
     legal_graveyard_foretell_cards,
     top_n_library_cards,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
-    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
-)
+from .response_extraction import shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 from ..semantic_runtime.mana_casting_09_runtime import (
     ALANIA_CAPABILITY,
     ALANIA_HANDLER_ID,
@@ -93,9 +88,6 @@ from ..semantic_runtime.mana_casting_09_runtime import (
     legal_opponents,
     resolve_x_value,
 )
-from .model import choice_source_binding
-from .semantic_choice_helpers_02 import reject_auto_continue_response
-from .semantic_choice_helpers_03 import shared_require_version_actor_source
 
 
 # === p2_b2_45_choices ===

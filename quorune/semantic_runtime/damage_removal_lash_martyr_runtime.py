@@ -81,7 +81,7 @@ _CARD_TYPES: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -150,17 +150,25 @@ def _move_card(
     controller: str | None = None,
     reason: str = "",
 ) -> bool:
-    _ = reason
-    return shared_move_card_by_oid_with_zones(
+    if not object_id:
+        return False
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    if str(getattr(card, "zone", "") or "").lower() == dest_l:
+        return False
+    return dispatch_zone_move(
         sink,
-        object_id,
-        dest,
-        controller=controller,
-        try_zto_first=True,
-        check_old_zone_diff=True,
-        catch_all=True,
-        fallback_update_zones=False,
-    )
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest_l,
+            controller=controller or None,
+            reason=str(reason or ""),
+        ),
+    ).moved
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line

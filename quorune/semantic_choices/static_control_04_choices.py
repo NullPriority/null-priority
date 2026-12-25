@@ -36,8 +36,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     FIERY_GAMBIT_CAPABILITY,
     FIERY_GAMBIT_DECISIONS,
@@ -55,13 +62,6 @@ from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     FreneticSliverGrantIntent,
     _resolve_seed,
     fiery_gambit_flip,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.static_control_progenitor_read_runtime import (
     PROGENITOR_MIMIC_CAPABILITY,
@@ -81,20 +81,6 @@ from ..semantic_runtime.static_control_progenitor_read_runtime import (
     legal_copy_targets_for_mimic,
     legal_discard_cards,
     legal_sacrifice_permanents,
-)
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import (
-    shared_require_version_actor_source,
-    shared_require_version_actor_source_turn_seq,
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
 )
 
 
@@ -763,10 +749,8 @@ P2_B3_53_CHOICE_HANDLERS = (
 
 
 # === p2_b4_42_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_coerced_ref_tuple_for_keys,
-    shared_extract_optional_ref_chosen_first as _extract_optional_ref,
-)
+from .response_extraction import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 

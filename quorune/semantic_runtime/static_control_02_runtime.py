@@ -11,12 +11,18 @@ from ..characteristic_evaluation import type_parts
 from ..entry_x_amount_model import ENTRY_X_AMOUNT_KIND
 from ..ravenous_model import ENTRY_X_FIELD, EntryXInformation
 from ..rules.p2_common import apnap_order, non_empty_str
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_05 import (
     shared_is_player_targetable_by_protections,
     shared_is_targetable_by_keywords_and_protections,
@@ -39,19 +45,14 @@ from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _a
 from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
 from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
-    shared_shuffle_library,
 )
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_51_runtime ===
@@ -673,19 +674,45 @@ def _move_card_safely(
     controller: str | None = None,
     tapped: bool | None = None,
 ) -> bool:
-    return shared_move_card_by_oid_with_zones(
-        sink,
-        object_id,
-        dest,
-        controller=controller,
-        tapped=tapped,
-        catch_all=True,
-        fallback_owner_only=True,
+    if not object_id:
+        return False
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    engine = getattr(sink, "engine", None)
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            not _is_zone_transition_host(sink)
+            and not callable(getattr(sink, "move_card", None))
+            and not callable(getattr(sink_zto, "move_card", None))
+            and engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
     )
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest_l,
+            controller=controller or None,
+            tapped=tapped,
+        ),
+    ).moved
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda sk, st, _lib: int(getattr(st, "seed", 0) or 0) + _current_turn_sequence(sk), rng_source="state", require_random_instance=True, sink_method_fallback=True, zones_mapping_check=True))
+    return shuffle_library(sink, seat, seed_fn=lambda sk, st, _lib: int(getattr(st, "seed", 0) or 0) + _current_turn_sequence(sk), rng_source="state", require_random_instance=True, sink_method_fallback=True, zones_mapping_check=True)
 
 
 

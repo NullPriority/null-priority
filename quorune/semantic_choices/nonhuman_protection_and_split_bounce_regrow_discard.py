@@ -40,10 +40,10 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    choice_source_binding,
 )
-from .model import automatic_preparation
-from .semantic_choice_helpers_01 import shared_optional_int as _optional_int
-from .model import choice_source_binding
+from .response_extraction import shared_optional_int as _optional_int
 
 
 # ---------------------------------------------------------------------------

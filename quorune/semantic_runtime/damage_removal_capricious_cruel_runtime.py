@@ -20,16 +20,16 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
 )
 
 # ---------------------------------------------------------------------------
@@ -74,7 +74,7 @@ P2_B4_49_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -165,26 +165,20 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 def _move_card_safe(sink: Any, card: Any, destination_zone: str) -> bool:
     """Move ``card`` to ``destination_zone`` via ZoneTransitionOwner.move_card."""
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination_zone,
-            owner_seat=_card_owner(card),
-            controller=None,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="omit",
-            zto_include_exiling=False,
-            catch_dispatch=True,
-            remove_mode="owner_only",
-            include_ref_on_remove=True,
-            set_controller=False,
-            reset_tapped=(destination_zone != "battlefield"),
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _deterministic_pick_index(

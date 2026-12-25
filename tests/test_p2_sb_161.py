@@ -55,7 +55,7 @@ from quorune.semantic_runtime.static_control_gwafa_oath_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from session_fixture_support import create_deck_spec_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_41.json"
@@ -106,11 +106,17 @@ def _add_card(
 ) -> CardInstance:
     rec = db.by_oracle_id(_CARD_IDS[name])
     ctrl = controller or owner
-    return place_state_card(
-        engine.state, object_id=object_id, ref=f'ref_{object_id}', oracle_id=rec.oracle_id,
-        printed_name=rec.name, zone=zone, owner=owner, controller=ctrl,
-        annotations={'type_line': rec.type_line}, zone_owner_mode='bf_controller',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f'ref_{object_id}',
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations={'type_line': rec.type_line},
     )
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _context(engine: CommanderEngine, actor: str) -> SimpleNamespace:

@@ -31,6 +31,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
+    shared_unpack_continuation_actor,
 )
 from ..semantic_runtime.reanimate_graveyard_02_runtime import (
     PYROMANCERS_GOGGLES_CAPABILITY,
@@ -49,15 +55,6 @@ from ..semantic_runtime.reanimate_graveyard_02_runtime import (
     ReconstructHistoryIntent,
     legal_reconstruct_history_candidates,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     BEHOLD_COST_CAPABILITY,
     GRIM_REAPER_CAPABILITY,
@@ -81,15 +78,8 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     legal_graveyard_creatures,
     legal_noncreature_art_or_ench,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_for_keys
-from .semantic_choice_helpers_02 import (
-    shared_extract_optional_str_recursive_tm,
-    reject_auto_continue_response,
-)
-from .semantic_choice_helpers_03 import (
-    shared_require_version_actor_source,
-    shared_unpack_continuation_actor,
-)
+from .response_extraction import shared_extract_optional_str_recursive_tm
+from .response_ref_lists import shared_extract_selected_refs_for_keys
 
 
 # === p2_b3_35_choices ===

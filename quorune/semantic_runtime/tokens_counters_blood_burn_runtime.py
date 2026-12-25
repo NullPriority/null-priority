@@ -23,13 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -194,42 +193,27 @@ def _move_card_zone(
     controller: str | None = None,
     tapped: bool | None = None,
 ) -> None:
-    """Move a card using engine.move_card if available, else mutate zones."""
-    oid = str(getattr(card, "object_id", ""))
+    """Move a card via ``dispatch_zone_move``."""
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     target_controller = controller or getattr(card, "owner", None) or getattr(card, "controller", None)
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        kwargs: dict[str, Any] = {}
-        if target_controller is not None:
-            kwargs["controller"] = target_controller
-        if tapped is not None:
-            kwargs["tapped"] = tapped
-        try:
-            move_fn(oid, destination, **kwargs)
-            return
-        except TypeError:
-            if controller is not None:
-                try:
-                    move_fn(oid, destination, controller=target_controller)
-                    return
-                except TypeError:
-                    pass
-            move_fn(oid, destination)
-            return
-
-    shared_apply_card_zone_fallback(
+    outcome = dispatch_zone_move(
         sink,
         card,
-        destination,
-        dest_controller=str(target_controller or ""),
-        remove_mode="old_ctrl_and_owner",
-        dest_zone_owner_outside_bf=True,
-        set_controller_mode="always",
-        tapped=tapped,
-        require_tapped_attr=True,
-        reset_battlefield_damage=True,
-        turn_sequence=_current_turn_sequence(sink) if destination == "battlefield" else None,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=str(target_controller) if target_controller else None,
+            tapped=tapped,
+        ),
     )
+    if outcome.backend == "minimal_state" and destination == "battlefield":
+        turn_seq = _current_turn_sequence(sink)
+        if turn_seq is not None and hasattr(card, "entered_battlefield_turn_sequence"):
+            card.entered_battlefield_turn_sequence = turn_seq
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

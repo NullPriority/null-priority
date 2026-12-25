@@ -45,14 +45,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import (
-    shared_extract_refs_target_object_selected as _extract_refs,
-)
-from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
+from .response_ref_lists import shared_extract_mapping_str_tuple, shared_extract_refs_target_object_selected as _extract_refs
 
 
 def _extract_scry_choices(response: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:

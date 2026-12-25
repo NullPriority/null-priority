@@ -8,19 +8,17 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 import copy
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_10 import shared_top_library_card
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_21_runtime ===
@@ -859,7 +857,7 @@ def _top_library_card(host_or_query: Any, player: str) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card", "db"), eff_catch=False, db_attrs=("db", "card_db"), db_lookups=("by_oracle_id",), db_oid_mode="direct")
+    return effective_type_line(host_or_query, card)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

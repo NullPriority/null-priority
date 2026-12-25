@@ -188,7 +188,6 @@ class Batch12Wave1CardTests(unittest.TestCase):
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         assert_matches_pinned_if_available(
             self,
-            self.db,
             self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
@@ -203,7 +202,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, tapped: bool = False) -> CardInstance:
-        return put_named_card(self.db, session, "b12w1", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
+        return put_named_card(session, "b12w1", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _assert_state_roundtrip(self, session) -> None:
         assert_state_dict_roundtrip_hash(self, session)

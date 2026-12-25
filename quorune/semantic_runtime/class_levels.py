@@ -1,5 +1,4 @@
 from __future__ import annotations
-from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 """Runtime validation for typed Class level activation descriptors."""
 
@@ -15,7 +14,7 @@ from ..class_levels import (
 )
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)

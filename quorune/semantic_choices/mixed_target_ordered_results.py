@@ -1,6 +1,6 @@
 """Preserve each revalidated role and the written instruction order."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_ordered_result_roles
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.mixed_target_ordered_results import CAPABILITY,OPERATION,opposing_discard
 from .model import SemanticChoiceError
@@ -20,7 +20,7 @@ class MixedTargetOrderedResultsChoice:
     replay_fixture:str='mixed-target-ordered-results'
     test_modules:tuple[str,...]=('tests.test_everything_pizza_c9',)
     def prepare(self,effect,context):
-        roles = native_ordered_result_roles(effect, context.actor, context.stack_controller)
+        roles = native.native_ordered_result_roles(effect, context.actor, context.stack_controller)
         if roles is None:
             raise SemanticChoiceError('The ordered result lost its three target roles')
         player,damage,counters=roles;out=[]

@@ -780,11 +780,107 @@ def collect_draw_instruction_replacement_effects(
     return tuple(sorted(effects, key=lambda value: value.effect_id))
 
 
+def _invoke_draw_method(
+    draw_fn: Any,
+    seat: str,
+    count: int,
+    *,
+    reason: str = "",
+) -> Any:
+    if reason:
+        try:
+            return draw_fn(seat, count, reason=reason)
+        except TypeError as exc:
+            if "reason" not in str(exc):
+                raise
+    return draw_fn(seat, count)
+
+
+def _normalize_drawn_id(sink: Any, raw: Any) -> str:
+    """Map a returned ``object_id`` to ``card.ref`` when available on ``sink.state.cards``."""
+    ident = str(raw)
+    cards = getattr(getattr(sink, "state", None), "cards", None)
+    if isinstance(cards, Mapping):
+        card = cards.get(ident)
+        if card is not None and getattr(card, "ref", None):
+            return str(card.ref)
+    return ident
+
+
+def draw_cards_batch(
+    sink: Any,
+    seat: str,
+    count: int,
+    *,
+    reason: str = "",
+) -> tuple[str, ...]:
+    """Draw ``count`` cards for ``seat`` through the host draw contract.
+
+    Checks ``sink.draw_cards(seat, count, reason=...)``, then single-draw
+    ``sink.draw_card(seat)``, then ``sink.draw(seat, count, reason=...)``
+    (``GameEngine`` / ``CommanderEngine`` CR 121 draw owner). Preserves draw
+    order (CR 121.2), normalizes returned object IDs to ``card.ref`` when
+    present in ``sink.state.cards``, and never silently swallows runtime errors
+    or falls back to raw ``library.pop()``.
+    """
+    if type(count) is not int or count < 0:
+        raise SemanticNodeError(
+            f"Draw count must be a nonnegative integer, got {count!r}"
+        )
+    if count == 0:
+        return ()
+    draw_cards_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_cards_fn):
+        drawn = _invoke_draw_method(draw_cards_fn, seat, count, reason=reason)
+        if drawn is None:
+            return ()
+        if isinstance(drawn, (list, tuple)):
+            return tuple(_normalize_drawn_id(sink, item) for item in drawn)
+        return (_normalize_drawn_id(sink, drawn),)
+    draw_card_fn = getattr(sink, "draw_card", None)
+    if callable(draw_card_fn):
+        drawn_items: list[str] = []
+        for _ in range(count):
+            item = draw_card_fn(seat)
+            if item is None:
+                break
+            drawn_items.append(_normalize_drawn_id(sink, item))
+        return tuple(drawn_items)
+    draw_fn = getattr(sink, "draw", None)
+    if callable(draw_fn):
+        drawn = _invoke_draw_method(draw_fn, seat, count, reason=reason)
+        if drawn is None:
+            return ()
+        if isinstance(drawn, (list, tuple)):
+            return tuple(_normalize_drawn_id(sink, item) for item in drawn)
+        return (_normalize_drawn_id(sink, drawn),)
+    raise AttributeError(
+        f"{type(sink).__name__} must provide draw_cards(), draw_card(), or draw()"
+    )
+
+
+def draw_one_card(
+    sink: Any,
+    seat: str,
+    *,
+    reason: str = "",
+) -> str | None:
+    """Draw one card for ``seat`` through the host draw contract.
+
+    Delegates to :func:`draw_cards_batch` and returns the drawn card
+    identifier/ref, or ``None`` when no card was drawn.
+    """
+    drawn = draw_cards_batch(sink, seat, 1, reason=reason)
+    return drawn[0] if drawn else None
+
+
 __all__ = [
     "collect_draw_instruction_replacement_effects",
     "collect_draw_replacement_effects",
     "current_dredge_operation",
     "default_draw_replacement_registry",
+    "draw_cards_batch",
+    "draw_one_card",
     "DRAW_INSTRUCTION_MULTIPLIER_HANDLER_ID",
     "DRAW_RESULT_MULTIPLIER_HANDLER_ID",
     "DrawInstructionMultiplierHandler",

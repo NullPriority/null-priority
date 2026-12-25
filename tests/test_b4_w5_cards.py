@@ -42,7 +42,7 @@ class Batch4Wave5CardTests(unittest.TestCase):
     def test_fast_forward_opponents_attacked_reduction_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Fast Forward",
+            self.db.lookup("Fast Forward", fuzzy=False),
             2,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,
@@ -89,7 +89,7 @@ class Batch4Wave5CardTests(unittest.TestCase):
     def test_firespout_independent_paid_mana_damage_sets_exact_strict_and_fail_closed(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Firespout",
+            self.db.lookup("Firespout", fuzzy=False),
             1,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,
@@ -144,7 +144,7 @@ class Batch4Wave5CardTests(unittest.TestCase):
     def test_krang_player_draw_trigger_multiplier_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Krang, the All-Powerful",
+            self.db.lookup("Krang, the All-Powerful", fuzzy=False),
             2,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,

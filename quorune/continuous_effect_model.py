@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import Any, Mapping
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .activated_ability_descriptor import validate_activated_ability_descriptor
 from .attachment_duration import AttachmentDuration, validate_attachment_duration

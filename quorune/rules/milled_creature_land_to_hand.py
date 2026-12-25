@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from .committed_quantity_followups import CommittedQuantityFollowup
@@ -135,11 +136,9 @@ class FilteredMillHandChoice(MillCreatureLandToHand):
     selector: str
 
     def __post_init__(self):
-        from _quorune_rules_native import ScopedCommittedMill
-
         if (type(self.selector) is not str or any(type(n) is not int or not 0 <= n <= 5
                 for n in (self.count, self.minimum, self.maximum))
-                or not ScopedCommittedMill.valid_hand_filter(self.count, self.minimum, self.maximum, self.selector)):
+                or not native.ScopedCommittedMill.valid_hand_filter(self.count, self.minimum, self.maximum, self.selector)):
             raise ValueError("Unsupported Mill count and hand selection")
 
     @property
@@ -162,9 +161,7 @@ class FilteredMillHandChoice(MillCreatureLandToHand):
         return result
 
     def eligible(self, types, subtypes=(), keywords=()):
-        from _quorune_rules_native import ScopedCommittedMill
-
-        return ScopedCommittedMill.hand_card_matches(self.selector, tuple(types), tuple(subtypes),
+        return native.ScopedCommittedMill.hand_card_matches(self.selector, tuple(types), tuple(subtypes),
                                                      any(k.casefold() == "changeling" for k in keywords))
 
     def receipt(self, candidates):

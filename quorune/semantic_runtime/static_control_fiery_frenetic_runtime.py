@@ -23,12 +23,11 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
+from .draw_replacements import draw_cards_batch
 from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
 from .semantic_runtime_helpers_11 import shared_move_card_safely
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -295,14 +294,7 @@ def _deal_opponent_damage(
 
 
 def _draw_cards(sink: Any, actor: str, count: int) -> int:
-    return shared_draw_cards_via_move(
-        sink,
-        actor,
-        count,
-        move_fn=lambda s, c: _move_card_safely(s, c, "hand", controller=actor, reason=FIERY_GAMBIT_NAME),
-        from_end=False,
-        resolve_state=False,
-    )  # type: ignore[return-value]
+    return len(draw_cards_batch(sink, actor, count, reason=FIERY_GAMBIT_NAME))
 
 
 # ---------------------------------------------------------------------------

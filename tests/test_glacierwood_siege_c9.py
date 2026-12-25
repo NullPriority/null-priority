@@ -28,7 +28,7 @@ class GlacierwoodSiegeC9Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c279_pinned_source_and_native_family_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Glacierwood Siege",
+            self.db.lookup("Glacierwood Siege", fuzzy=False),
             "quorune.compiler.temur_sultai_faction.native_temur_sultai_faction_family",
             compile_fn=compile_oracle_card,
         )

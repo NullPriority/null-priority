@@ -2,7 +2,7 @@
 title: "Engine instructions"
 status: "current"
 authoritative_source: "scoped engine contribution and verification policy"
-verified: "2026-12-01"
+verified: "2026-12-25"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
@@ -49,8 +49,9 @@ A valid rules family:
 - regenerates rules, compiler, card, architecture and status artifacts once at
   the final exact head.
 
-Plan combined card-support work around a target of 500 net distinct
-capability-closed cards from the pinned Commander snapshot. Smaller deliveries
+Plan combined card-support work against the active campaign plan and
+[generated status](../docs/index.md#generated-current-status) for the pinned
+Commander snapshot. Smaller deliveries
 and defect fixes run the same applicable CI checks. Keep each mechanic's
 contract, ownership, evidence and commits independently reviewable. Count
 each Oracle ID once and subtract lost support. Measure whole-card closure
@@ -60,7 +61,10 @@ forecasts. Continue to prioritize correctness, trust, replay and privacy.
 Do not add a second capability, mechanic, compiler, scheduler or runtime
 component registry. Do not add runtime Oracle parsing or arbitrary executable
 callbacks. Repeated source-pinned descriptors must become a generic compiler
-production and component family.
+production and component family. Do not create new numbered or wave-scoped
+helper buckets (`semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`);
+consolidate broad switch-heavy functions into established mechanic-named
+owners.
 
 Follow the [dependency rules](../docs/architecture/dependency-rules.md)
 and the accepted [ADRs](../docs/adr/index.md). A production module or function over
@@ -71,6 +75,10 @@ When a size check fails, map the responsibilities of the entire module.
 Aim for two to four cohesive owners and preserve the public interface.
 Check imports and callers, then rerun the affected runtime tests and
 architecture checks. Avoid formatting changes that only reduce line counts.
+Evaluate changes against the multi-metric ownership scorecard in
+[code-health.md](../docs/development/code-health.md#compare-ownership-between-passes)
+(competing owners, fan-out, write concentration, lookup hops, and edit sites
+per new consumer) rather than line count alone.
 
 Before an ownership extraction, use `simctl architecture changed --base
 origin/main`, `simctl architecture show <subsystem>`, and `simctl architecture

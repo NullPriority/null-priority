@@ -31,11 +31,9 @@ import hashlib
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import shared_card_by_ref
 from .semantic_runtime_helpers_10 import shared_zone_list
 from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
@@ -96,7 +94,7 @@ def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "card", "db"), db_fn=_resolve_card_db, db_oid_mode="hasattr", db_lookup_mode="hasattr", name_fallback_to_name=True)
+    return effective_type_line(host_or_query, card)
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:

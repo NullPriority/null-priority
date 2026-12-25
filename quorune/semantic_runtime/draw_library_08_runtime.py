@@ -6,9 +6,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import (
     shared_roll_fixed_die_result,
@@ -25,11 +31,6 @@ from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_tar
 from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_player_stats,
-    shared_resolve_state_player,
 )
 
 
@@ -343,16 +344,17 @@ P2_B4_15_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_15_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_15_OPS:
-        return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_15_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
-    return bound
+bind_p2_b4_15_effect = make_op_guarded_host_effect_binder(
+    P2_B4_15_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_15_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -537,16 +539,9 @@ def _execute_netherese_focus_beam(
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    from .semantic_runtime_helpers_08 import shared_draw_one_card_move_fallback
+    from .draw_replacements import draw_one_card
 
-    return shared_draw_one_card_move_fallback(
-        sink,
-        actor,
-        from_end=True,
-        hand_diff=True,
-        move_kwargs={"controller": actor},
-        use_sink_state=True,
-    )
+    return draw_one_card(sink, actor)
 
 
 def _execute_netherese_perfect_illumination(
@@ -814,16 +809,17 @@ P2_B4_23_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_23_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_23_OPS:
-        return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_23_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
-    return bound
+bind_p2_b4_23_effect = make_op_guarded_host_effect_binder(
+    P2_B4_23_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_23_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------

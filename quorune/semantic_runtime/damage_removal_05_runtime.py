@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_emit_event_cc2a4e4c as _emit_event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_08 import shared_draw_cards_from_library
+from .draw_replacements import draw_cards_batch
 from .semantic_runtime_helpers_05 import (
     shared_is_legal_battlefield_creature_by_fn,
     shared_player_zone_matching_refs_sorted,
@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b4_14_runtime ===
@@ -750,13 +749,7 @@ def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> tuple[str, ...]:
-    return shared_draw_cards_from_library(
-        sink,
-        seat,
-        count,
-        setdefault_hand=True,
-        return_refs_tuple=True,
-    )  # type: ignore[return-value]
+    return draw_cards_batch(sink, seat, count)
 
 
 # ---------------------------------------------------------------------------

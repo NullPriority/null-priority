@@ -26,10 +26,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query
+from .semantic_runtime_helpers_09 import shared_card_by_ref
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 # ---------------------------------------------------------------------------
@@ -166,7 +166,7 @@ def is_land_card(card_type_line: str) -> bool:
 
 
 def _effective_type_line(sink_or_state: Any, card: Any) -> str:
-    return shared_card_type_line_query(sink_or_state, card, sources=("eff",))
+    return effective_type_line(sink_or_state, card)
 
 
 def _unwrap_state(engine_or_state: Any) -> Any:

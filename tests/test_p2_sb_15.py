@@ -75,7 +75,7 @@ from quorune.semantic_runtime.mana_casting_02_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -107,7 +107,7 @@ def _build_session(
         pa_rec = db.lookup("Platinum Angel")
         records.append(pa_rec)
         extra_oracle_ids.add(pa_rec.oracle_id)
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB15 Test",

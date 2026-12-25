@@ -9,9 +9,14 @@ from typing import Any, Mapping
 from typing import Any, Mapping
 
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -30,11 +35,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
-from .semantic_runtime_helpers_12 import (
-    shared_player_stats,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b7_16_runtime ===
@@ -106,25 +106,23 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 def _move_card_to_exile(sink: Any, card: Any, *, exiling_controller: str) -> None:
     """Exile ``card`` from its current zone, preserving ``exiling_controller``."""
-    owner = str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    shared_move_card_zone_dispatch(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    outcome = dispatch_zone_move(
         sink,
         card,
-        "exile",
-        owner_seat=owner,
-        controller=None,
-        exiling_controller=exiling_controller,
-        dispatch_order="zto_only",
-        zto_guard="active_seats",
-        zto_controller_mode="omit",
-        zto_include_exiling=True,
-        catch_dispatch=False,
-        remove_mode="owner_only",
-        set_controller=False,
-        fallback_owner_attr=False,
-        return_bool=False,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+            tapped=False,
+        ),
     )
-    if not callable(getattr(sink, "active_seats", None)):
+    if outcome.backend == "minimal_state":
         ann = getattr(card, "annotations", None)
         if isinstance(ann, dict):
             ann["exiled_by_controller"] = exiling_controller

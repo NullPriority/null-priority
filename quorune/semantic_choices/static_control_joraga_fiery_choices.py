@@ -35,7 +35,6 @@ from ..semantic_runtime.static_control_joraga_fiery_runtime import (
     legal_attached_equipment,
     legal_battlefield_creatures,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -43,10 +42,12 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .semantic_choice_helpers_01 import shared_extract_single_ref_for_keys
+from .response_extraction import shared_extract_single_ref_for_keys
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:

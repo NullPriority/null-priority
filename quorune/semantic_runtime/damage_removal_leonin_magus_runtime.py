@@ -34,17 +34,13 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_player
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
 from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
-from .semantic_runtime_helpers_12 import (
-    shared_player_stats,
-    shared_resolve_state_player,
-)
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -166,7 +162,7 @@ def _card_keywords(card: Any) -> set[str]:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
@@ -460,11 +456,15 @@ def legal_magus_upkeep_targets(
 
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
     del state
-    owner = str(getattr(card, "owner", "") or _card_controller(card))
-    shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=owner, controller=owner,
-        dispatch_order="sink_only", sink_controller_mode="omit",
-        catch_type_error_only=True, remove_mode="old_ctrl_else_owner", reset_tapped=True,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=None),
     )
 
 

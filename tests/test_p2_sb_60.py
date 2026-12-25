@@ -70,7 +70,7 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
 )
 from quorune.session import CommanderSession
 from tests.common import resolve_pinned_card_db
-from session_fixture_support import build_promoted_uniform_session
+from session_fixture_support import build_predicate_promoted_session
 from capability_registry_support import extend_registry_with_templates
 from tests.fake_query_host_support import RowsQueryStub
 
@@ -118,7 +118,7 @@ def _build_session(
     trusted_reg = _cloned_registry_with_sb60_trusted()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     cap_set = set(P2_B2_53_CAPABILITIES)
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB60 Test",

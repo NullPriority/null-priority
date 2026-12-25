@@ -56,7 +56,7 @@ from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     spend_pyromancers_goggles_mana,
 )
 from session_fixture_support import create_deck_spec_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_21.json"
@@ -94,11 +94,18 @@ def _add_card(
     type_line: str,
     tapped: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations={'type_line': type_line},
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations={'type_line': type_line},
         tapped=tapped,
     )
+    return place_zone_card(engine.state, card, seat=card.owner)
 
 
 class P2Sb141RegistrationTests(unittest.TestCase):

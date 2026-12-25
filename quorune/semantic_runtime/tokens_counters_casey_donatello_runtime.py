@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,

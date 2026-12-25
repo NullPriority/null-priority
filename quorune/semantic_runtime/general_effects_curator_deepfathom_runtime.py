@@ -22,12 +22,12 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
-from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ensure_annotations_list
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
-from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -94,7 +94,16 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for))
+    return int(
+        shared_card_mana_value_lookup(
+            host_or_query,
+            card,
+            record_for_fn=_card_record_for,
+            sources=("ann", "rec"),
+            check_none=True,
+            first_non_none=True,
+        )
+    )
 
 
 def _card_stat(host_or_query: Any, card: Any, field: str) -> Any:
@@ -160,12 +169,25 @@ def _move_card_to_zone(
     controller: str | None = None,
     to_bottom: bool = False,
 ) -> None:
-    shared_move_card_to_zone_positioned(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    target_ctrl = (
+        (controller or None)
+        if destination == "battlefield"
+        else (str(getattr(card, "owner", "") or "") or controller or None)
+    )
+    dispatch_zone_move(
         sink,
         card,
-        destination,
-        controller=controller,
-        insert_at_front=to_bottom,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=target_ctrl,
+            position="bottom" if to_bottom else None,
+        ),
     )
 
 

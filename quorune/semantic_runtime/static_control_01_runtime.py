@@ -16,7 +16,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
@@ -1264,7 +1264,7 @@ def execute_p2_b6_54_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_54_effect = make_p2_effect_binder(P2_B6_54_OPS, _bind_source_fields)
+bind_p2_b6_54_effect = make_op_guarded_effect_binder(P2_B6_54_OPS, _bind_source_fields)
 
 
 __all__ = [

@@ -7,8 +7,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from ..rules.capabilities import load_default_capability_registry
 from ..replacement.immutable import FrozenMap
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 _SELF_COUNTER_HANDLER_ID = "combat.block.self-counter-prohibition.v1"

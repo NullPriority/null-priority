@@ -1,6 +1,7 @@
 //! Restore the rule-facing priority window from a verified game checkpoint.
 
 use crate::VerifiedCheckpoint;
+use crate::checkpoint_io::{active, invalid};
 use _quorune_rules_native::priority::{PriorityPassError, PriorityRound, PriorityTransition};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
@@ -22,10 +23,6 @@ struct PlayerStatus {
     in_game: bool,
     #[serde(default)]
     mana_pool: Option<serde_json::Value>,
-}
-
-fn active() -> bool {
-    true
 }
 
 impl PriorityWindow {
@@ -100,8 +97,4 @@ fn member<T: DeserializeOwned>(checkpoint: &VerifiedCheckpoint, name: &str) -> i
         .state_member(name)
         .and_then(|value| serde_json::from_str(value.get()).ok())
         .ok_or_else(|| invalid("Checkpoint has incomplete priority state"))
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
 }

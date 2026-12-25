@@ -25,7 +25,7 @@ class AeridKonstrariC9Tests(InheritedNativeFixture, unittest.TestCase):
     def test_c273_original_and_mana_token_native_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Aerid Konstrari",
+            self.db.lookup("Aerid Konstrari", fuzzy=False),
             "quorune.rules.red_green_mana_token.native_red_green_mana_token_creation",
             compile_fn=compile_oracle_card,
         )

@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
@@ -134,7 +135,7 @@ def _move_card_to_exile(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_hand_diff(sink, seat)
+    return draw_one_card(sink, seat)
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +156,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_move_card_to_exile_zto,
 )
-from .semantic_runtime_helpers_08 import shared_draw_one_card_hand_diff
+from .draw_replacements import draw_one_card
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -323,13 +324,4 @@ def execute_p2_b6_41_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_41_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_41_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_41_effect = make_op_guarded_effect_binder(P2_B6_41_OPS, _bind_source_fields)

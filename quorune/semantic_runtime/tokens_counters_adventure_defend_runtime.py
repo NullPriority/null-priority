@@ -20,7 +20,7 @@ import random
 from typing import Any
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
 from .semantic_runtime_helpers_11 import (
     shared_deterministic_shuffle,
@@ -94,8 +94,8 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .draw_replacements import draw_one_card
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _player_library(state: Any, seat: str) -> list[str]:
@@ -168,25 +168,21 @@ def _deterministic_shuffle(
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "hand", owner_fallback=controller,
-        remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
     )
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    return shared_draw_one_card_direct_pop(
-        sink,
-        actor,
-        from_end=True,
-        draw_cards_return_mode="lib_before_ref",
-        dedup_hand=True,
-        setdefault_hand=True,
-        set_controller=True,
-        mark_empty_attr=True,
-        return_mode="str_card_ref_or_oid",
-        library_fn=_player_library,
-    )
+    return draw_one_card(sink, actor)
 
 
 # ---------------------------------------------------------------------------
@@ -361,4 +357,4 @@ def execute_p2_b6_08_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_08_effect = make_p2_effect_binder(P2_B6_08_OPS, _bind_source_fields)
+bind_p2_b6_08_effect = make_op_guarded_effect_binder(P2_B6_08_OPS, _bind_source_fields)

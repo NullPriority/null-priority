@@ -32,7 +32,6 @@ from ..semantic_runtime.static_control_05_runtime import (
     _is_goblin_or_orc_type_line,
     legal_you_cannot_pass_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -40,10 +39,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_flat_single_ref_for_keys
+from .response_extraction import shared_extract_flat_single_ref_for_keys
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:

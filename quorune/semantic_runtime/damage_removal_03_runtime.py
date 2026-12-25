@@ -10,7 +10,12 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -27,19 +32,13 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import (
-    shared_draw_one_card_zto_top,
     shared_next_token_object_id_from_len,
 )
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_opponent_seats_query,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_require_version_flag,
-    shared_resolve_state_cards,
 )
 
 
@@ -173,13 +172,34 @@ def _sacrifice_card_safe(sink: Any, card: Any, *, controller: str) -> bool:
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card for ``seat``, returning its object_id or None if library is empty."""
-    return shared_draw_one_card_zto_top(
-        sink,
-        seat,
-        return_mode="object_id",
-        from_front=True,
-        mark_empty_stat=True,
-    )  # type: ignore[return-value]
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        stats = getattr(pstate, "stats", None)
+        if isinstance(stats, dict):
+            stats["empty_library_draw_attempted"] = True
+        return None
+    top_id = library[0]
+    card = (getattr(state, "cards", None) or {}).get(top_id)
+    if card is not None:
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(str(top_id), "hand", controller=seat),
+        )
+        return str(top_id)
+    library.remove(top_id)
+    hand = zones.get("hand")
+    if isinstance(hand, list) and top_id not in hand:
+        hand.append(top_id)
+    return str(top_id)
 
 
 # ---------------------------------------------------------------------------
@@ -678,16 +698,24 @@ def _move_card_to_zone(
     exiling_controller: str | None = None,
 ) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     dest = destination.lower()
     owner_seat = _card_owner(card)
     target_ctrl = controller if controller is not None else owner_seat
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, dest, owner_seat=owner_seat, controller=target_ctrl,
-        exiling_controller=exiling_controller, dispatch_order="zto_only", zto_guard="always",
-        zto_controller_mode="battlefield_only", remove_mode="old_ctrl_and_owner",
-        only_set_controller_on_battlefield=True, reset_tapped=(dest != "battlefield"),
-        require_oid=True, return_bool=True,
-    ))
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            dest,
+            controller=(target_ctrl or None) if dest == "battlefield" else None,
+            exiling_controller=(exiling_controller or None) if dest == "exile" else None,
+        ),
+    ).moved
 
 
 def _library_list(state: Any, seat: str) -> list[str]:

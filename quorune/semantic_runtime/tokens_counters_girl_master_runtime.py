@@ -27,11 +27,15 @@ import hashlib
 from typing import Any, Mapping
 
 from ..replacement.immutable import thaw_value
-from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    card_has_semantic_capability,
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+)
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_12 import shared_bind_item_controller
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants

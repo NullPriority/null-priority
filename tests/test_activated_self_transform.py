@@ -252,7 +252,7 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         self.assertEqual("Monica Rambeau", current.active_face)
         identity, timestamp = current.logical_object_id, current.zone_timestamp
         command = {"action_id": self.activation(session, current)["id"], "pay": "auto"}
-        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command, state=engine.state)
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, engine.state.stack[-1].context.get("source_transform_count"))
         self.assertFalse(any(engine.state.players["A"].mana_pool.values()))

@@ -1,6 +1,6 @@
 """Choice-registry adapter for native paid-source inheritance."""
 from dataclasses import dataclass
-from _quorune_rules_native import C10Zack
+from ..native_rules import native
 from ..rules.sacrificed_source_inheritance import CAPABILITY, OPERATION
 
 SELECT = 'choose_sacrificed_source_equipment'
@@ -23,10 +23,10 @@ class SacrificedSourceInheritanceChoice:
     test_modules: tuple[str, ...] = ('tests.test_zack_fair_c10',)
 
     def prepare(self, effect, context):
-        return C10Zack.prepare_choice(self.operation, effect, context)
+        return native.C10Zack.prepare_choice(self.operation, effect, context)
 
     def complete(self, continuation, response, query):
-        return C10Zack.complete_choice(self.operation, continuation, response, query)
+        return native.C10Zack.complete_choice(self.operation, continuation, response, query)
 
 
 HANDLERS = (SacrificedSourceInheritanceChoice(OPERATION, 'choice.sacrificed-source-inheritance.v1'),

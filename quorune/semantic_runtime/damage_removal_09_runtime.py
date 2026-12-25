@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..entity_models import CardInstance
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
@@ -20,12 +21,8 @@ from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b6_59_runtime ===
@@ -275,6 +272,7 @@ def _execute_kamis_flare_resolve(
     intent: KamisFlareResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     target = _card_by_ref(sink, intent.target_ref)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -435,16 +433,7 @@ def execute_p2_b6_59_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_59_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_59_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_59_effect = make_op_guarded_effect_binder(P2_B6_59_OPS, _bind_source_object_fields)
 
 
 # === p2_b7_08_runtime ===
@@ -537,11 +526,19 @@ def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, fallback_owner: str) -> None:
-    owner_seat = str(getattr(card, "owner", fallback_owner) or fallback_owner)
-    shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="active_seats", zto_controller_mode="omit",
-        remove_mode="old_ctrl_and_owner",
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            tapped=False,
+        ),
     )
 
 

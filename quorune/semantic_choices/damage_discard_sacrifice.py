@@ -1,6 +1,6 @@
 """Stage one target snapshot through damage, discard and sacrifice."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_targeted_damage_choices
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.damage_discard_sacrifice import OPERATION,CAPABILITY,discard,sacrifice
 from .model import SemanticChoiceError
@@ -20,7 +20,7 @@ class DamageDiscardSacrificeHandler:
     replay_fixture:str='damage-target-discard-sacrifice'
     test_modules:tuple[str,...]=('tests.test_nicol_bolas_planeswalker_c9',)
     def prepare(self,effect,context):
-        selected = native_targeted_damage_choices(effect, context.actor, context.stack_controller)
+        selected = native.native_targeted_damage_choices(effect, context.actor, context.stack_controller)
         if selected is None:
             raise SemanticChoiceError('The ordered mixed-target sequence changed')
         target, recipient = selected

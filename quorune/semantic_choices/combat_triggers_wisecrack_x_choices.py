@@ -35,15 +35,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion
-from .model import legal_refs_choice_context
 
 
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_object_selected as _extract_single_ref,
-)
-from .semantic_choice_helpers_03 import shared_actor_source_fallback
+from .response_extraction import shared_extract_single_ref_object_selected as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------

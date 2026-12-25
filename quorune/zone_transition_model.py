@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from _quorune_rules_native import ZoneTransitionModel
+from .native_rules import native
+ZoneTransitionModel = native.ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .characteristic_read_frames import characteristic_read_frame
 from .conditional_exile_model import ConditionalExileBinding

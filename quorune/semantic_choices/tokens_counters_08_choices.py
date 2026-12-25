@@ -30,6 +30,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    require_choice_version,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+    shared_selected_max_one,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.tokens_counters_11_runtime import (
     BESS_ATTACK_CAPABILITY,
@@ -49,14 +58,6 @@ from ..semantic_runtime.tokens_counters_11_runtime import (
     ChangeOfPlansDrawIntent,
     ChangeOfPlansPhaseOutIntent,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     TEMPT_WITH_REFLECTIONS_CAPABILITY,
     TEMPT_WITH_REFLECTIONS_HANDLER_ID,
@@ -73,17 +74,10 @@ from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     legal_cards_for_widespread_panic,
     ordered_opponents_for_tempt_with_reflections,
 )
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_bool_for_keys,
-    shared_resolve_actor_d65c6cbd as _resolve_actor,
-)
-from .model import require_choice_version
-from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
-    reject_auto_continue_response,
 )
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
-from .semantic_choice_helpers_03 import shared_selected_max_one, shared_unpack_continuation_actor
 
 
 # === p2_b2_18_choices ===
@@ -879,7 +873,7 @@ P2_B3_42_CHOICE_HANDLERS = (
 
 
 # === p2_b4_56_choices ===
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 

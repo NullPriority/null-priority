@@ -1,5 +1,8 @@
 //! Prepare the selected step after a priority round ends.
 
+use crate::checkpoint_io::{
+    active, invalid, read_draft_field, read_draft_optional as optional,
+};
 use crate::turn_step_contract::TURN_STEPS;
 use crate::{CheckpointDraft, GameEvent, TurnAdvancePlan, TurnAdvanceState, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -491,22 +494,6 @@ fn declared_turn_binding<'de, D: serde::Deserializer<'de>>(
     Option::<u64>::deserialize(input)
 }
 
-fn active() -> bool {
-    true
-}
-
 fn field<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, name: &str) -> io::Result<T> {
-    optional(draft, name)?.ok_or_else(|| invalid("A required step-entry field is missing"))
-}
-
-fn optional<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, name: &str) -> io::Result<Option<T>> {
-    draft
-        .state_member(name)
-        .map(|raw| serde_json::from_str(raw.get()))
-        .transpose()
-        .map_err(io::Error::other)
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
+    read_draft_field(draft, name, "A required step-entry field is missing")
 }

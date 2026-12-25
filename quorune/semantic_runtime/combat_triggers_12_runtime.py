@@ -20,7 +20,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
@@ -769,13 +769,20 @@ def _move_card_to_zone(
     owner_seat: str | None = None,
     exiling_controller: str | None = None,
 ) -> None:
-    target_seat = owner_seat or str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, owner_seat=target_seat, controller=target_seat,
-        exiling_controller=exiling_controller,
-        dispatch_order=("zto_then_sink" if (dest_zone == "exile" and exiling_controller) else "sink_only"),
-        zto_guard="always", zto_controller_mode="omit", sink_controller_mode="omit",
-        remove_mode="owner_only", set_controller=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            exiling_controller=exiling_controller if dest_zone == "exile" else None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
     )
 
 

@@ -6,9 +6,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -27,10 +29,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b7_02_runtime ===
@@ -356,18 +354,10 @@ def execute_p2_b7_02_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_02_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_02_OPS:
-        return None
-    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
-        item, raw_effect, op, error_cls=SemanticNodeError
-    )
-    return bound
+bind_p2_b7_02_effect = make_op_guarded_effect_binder(
+    P2_B7_02_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)
 
 
 # === p2_b7_18_runtime ===

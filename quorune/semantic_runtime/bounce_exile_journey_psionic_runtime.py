@@ -25,14 +25,11 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
-    shared_validate_tap_replicate_fact,
-)
+from .semantic_runtime_helpers_05 import shared_validate_tap_replicate_fact
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 
 # ---------------------------------------------------------------------------
@@ -111,7 +108,7 @@ from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), eff_catch=False, db_attrs=("card_db",), db_lookups=("lookup",), db_lookup_mode="direct", require_strip=False)
+    return effective_type_line(host, card)
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:

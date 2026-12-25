@@ -21,12 +21,10 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_10 import shared_host_card_record
 from .semantic_runtime_helpers_11 import shared_card_data
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,7 +107,7 @@ def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card", "rec"), eff_fn=_card_data, record_for_fn=_card_record)
+    return effective_type_line(host_or_query, card)
 
 
 def strip_reminder_text(text: str) -> str:

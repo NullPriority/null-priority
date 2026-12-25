@@ -26,7 +26,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
 from ..util import pay_mana_from_pool, stable_json_bytes
@@ -389,8 +389,24 @@ def mana_value_from_symbols(
     *,
     variable_symbols: frozenset[str] = VARIABLE_MANA_SYMBOLS,
     hybrid_max: bool = True,
+    hybrid_mode: Literal["max", "first_numeric", "skip_phyrexian_and_vars", "one"] | None = None,
 ) -> int:
-    """Compute mana value from bare mana symbols (CR 202.3 / 202.3e / 202.3f)."""
+    """Compute mana value from bare mana symbols (CR 202.3 / 202.3e / 202.3f).
+
+    When ``hybrid_mode`` is ``None``, it defaults to ``"max"`` if ``hybrid_max``
+    is true and ``"one"`` otherwise. Explicit modes preserve legacy caller
+    semantics without silently conflating them:
+
+    - ``"max"``: take the maximum numeric component of a hybrid symbol (or ``1``).
+    - ``"first_numeric"``: order-dependent first numeric component (or ``1``).
+    - ``"skip_phyrexian_and_vars"``: ignore ``X``/``Y``/``Z``/``P`` parts inside
+      hybrid symbols and take the maximum of remaining numeric parts or ``1``
+      per non-variable colored part (``0`` if none remain).
+    - ``"one"``: always count hybrid symbols as ``1``.
+    """
+    mode = hybrid_mode if hybrid_mode is not None else ("max" if hybrid_max else "one")
+    if mode not in ("max", "first_numeric", "skip_phyrexian_and_vars", "one"):
+        raise ValueError(f"Unsupported hybrid_mode: {mode!r}")
     total = 0
     for raw in symbols:
         token = raw.strip().upper()
@@ -399,10 +415,25 @@ def mana_value_from_symbols(
         if token.isdigit():
             total += int(token)
             continue
-        if hybrid_max and "/" in token:
-            numeric = [int(p) for p in (part.strip() for part in token.split("/")) if p.isdigit()]
-            total += max(numeric) if numeric else 1
-            continue
+        if "/" in token:
+            parts = [part.strip() for part in token.split("/") if part.strip()]
+            if mode == "max":
+                numeric = [int(p) for p in parts if p.isdigit()]
+                total += max(numeric) if numeric else 1
+                continue
+            if mode == "first_numeric":
+                first_num = next((int(p) for p in parts if p.isdigit()), None)
+                total += first_num if first_num is not None else 1
+                continue
+            if mode == "skip_phyrexian_and_vars":
+                best = 0
+                for part in parts:
+                    if part.isdigit():
+                        best = max(best, int(part))
+                    elif part not in ("X", "Y", "Z", "P"):
+                        best = max(best, 1)
+                total += best
+                continue
         total += 1
     return total
 
@@ -412,6 +443,7 @@ def mana_value_from_cost(
     *,
     variable_symbols: frozenset[str] = VARIABLE_MANA_SYMBOLS,
     hybrid_max: bool = True,
+    hybrid_mode: Literal["max", "first_numeric", "skip_phyrexian_and_vars", "one"] | None = None,
 ) -> int:
     """Compute mana value from a braced mana cost string, treating ``variable_symbols`` as 0."""
     if not mana_cost or not mana_cost.strip():
@@ -420,6 +452,7 @@ def mana_value_from_cost(
         extract_mana_symbols(mana_cost),
         variable_symbols=variable_symbols,
         hybrid_max=hybrid_max,
+        hybrid_mode=hybrid_mode,
     )
 
 

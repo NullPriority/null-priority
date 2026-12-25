@@ -20,19 +20,17 @@ import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import StackItem
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_is_creature_predicate,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -100,7 +98,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_oid_mode="direct", db_lookup_mode="direct")
+    return effective_type_line(host, card)
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
@@ -173,17 +171,27 @@ def _next_stack_id(state: Any) -> int:
 
 
 def _move_card_to_library_bottom(sink: Any, owner: str, object_id: str) -> None:
-    shared_move_card_to_library_bottom(
+    if not object_id:
+        return
+    state = getattr(sink, "state", sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return
+    players = getattr(state, "players", None) or {}
+    player = players.get(owner)
+    prev_lib = player.zones.get("library") if player is not None and isinstance(getattr(player, "zones", None), dict) else None
+    outcome = dispatch_zone_move(
         sink,
-        None,
-        owner,
-        object_id=object_id,
-        use_zto=False,
-        remove_mode="owner_all_zones",
-        allow_tuple_library=True,
-        set_controller=False,
-        reset_tapped=False,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            "library",
+            controller=owner or None,
+            position="bottom",
+        ),
     )
+    if outcome.backend == "minimal_state" and isinstance(prev_lib, tuple) and player is not None:
+        player.zones["library"] = (object_id, *(item for item in prev_lib if item != object_id))
 
 
 # ---------------------------------------------------------------------------

@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import (
     shared_current_turn_sequence,
     shared_legal_opponent_creature_refs,
@@ -169,19 +169,16 @@ def _ensure_card_annotations(card: Any) -> dict[str, Any]:
     return shared_ensure_card_annotations(card)
 
 
-def _move_to_graveyard(state: Any, card: Any) -> None:
-    shared_move_card_state_only(
-        state,
+def _move_to_graveyard(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = _card_object_id(card)
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
         card,
-        "graveyard",
-        seat=_card_owner(card),
-        token=_card_object_id(card),
-        remove_from_all_fn=_remove_from_all_zones,
-        reset_tapped=True,
-        reset_marked_damage=True,
-        require_damage_attr=True,
-        append_player_zones=True,
-        setdefault_player_zone=True,
+        ZoneMoveRequest(oid, "graveyard", controller=_card_owner(card) or None),
     )
 
 
@@ -480,7 +477,7 @@ def _execute_structural_collapse(
     for ref in chosen_order:
         card = _card_by_ref(sink, ref)
         if card is not None and _is_on_battlefield(card):
-            _move_to_graveyard(state, card)
+            _move_to_graveyard(sink, card)
             sacrificed_refs.append(ref)
 
     damage_amount = max(0, int(intent.damage_amount))

@@ -241,9 +241,9 @@ def _pass_until_semantic_choice(session: CommanderSession, *, max_steps: int = 2
 
 
 def _pass_all_priority(session: CommanderSession, *, max_steps: int = 24) -> None:
-    from runtime_assertion_support import pass_priority_loop
+    from runtime_assertion_support import pass_all_priority
 
-    pass_priority_loop(session, max_steps=max_steps, fail_mode="repr", fail_prefix="pass failed")
+    pass_all_priority(session, max_steps=max_steps)
 
 
 def _move_to_phase_step(engine: CommanderEngine, phase: str, step: str, active: str = "A") -> None:

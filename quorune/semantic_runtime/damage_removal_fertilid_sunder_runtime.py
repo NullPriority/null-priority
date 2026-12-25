@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
 from .semantic_runtime_helpers_09 import (
@@ -113,8 +114,8 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_06 import shared_shuffle_library
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .library_shuffle import shuffle_library
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -303,18 +304,25 @@ P2_B6_39_INTENT_TYPES = (
 # ---------------------------------------------------------------------------
 
 def _move_card(sink: Any, card: Any, dest_zone: str, *, controller: str, tapped: bool = False) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, controller=controller, tapped=tapped,
-        dispatch_order="zto_only", zto_guard="sink_move_card",
-        zto_include_tapped=(dest_zone == "battlefield"),
-        remove_mode="old_ctrl_else_scan",
-        set_tapped_value=(tapped if dest_zone == "battlefield" else False),
-        catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=controller or None,
+            tapped=bool(tapped) if dest_zone == "battlefield" else False,
+        ),
     )
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{getattr(st, 'turn_sequence', 0)}:{seat}:shuffle:{len(lib)}", check_shuffle_callable=True))
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{getattr(st, 'turn_sequence', 0)}:{seat}:shuffle:{len(lib)}", check_shuffle_callable=True)
 
 
 def _next_incubator_seq(state: Any, controller: str) -> int:
@@ -601,13 +609,4 @@ def execute_p2_b6_39_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_39_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_39_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_39_effect = make_op_guarded_effect_binder(P2_B6_39_OPS, _bind_source_fields)

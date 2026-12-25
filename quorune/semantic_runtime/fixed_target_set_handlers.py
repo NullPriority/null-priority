@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import FixedTargetSet
+from ..native_rules import native
 from typing import Any, Mapping
 
 from ..rules.announced_destruction_controller_tokens import AnnouncedDestructionControllerTokens
@@ -36,7 +36,7 @@ _FIXED_TARGET_SET_CAPABILITY = "resolution.effect.fixed_homogeneous_target_set"
 
 
 def bind_revalidated_tap_target_cards(item, raw_effect, effect):
-    return FixedTargetSet.revalidated(item, raw_effect, effect)
+    return native.FixedTargetSet.revalidated(item, raw_effect, effect)
 
 
 def _fixed_target_fields(
@@ -44,11 +44,11 @@ def _fixed_target_fields(
     operation: str, replacements: bool, additional_fields: tuple[str, ...] = (),
     variable_maximum: bool = False,
 ):
-    return FixedTargetSet.fields(effect, context, operation, replacements, additional_fields, variable_maximum)
+    return native.FixedTargetSet.fields(effect, context, operation, replacements, additional_fields, variable_maximum)
 
 
 def _target_set_plan(operation, handler_id, cards, intent):
-    return FixedTargetSet.plan(operation, handler_id, cards, intent)
+    return native.FixedTargetSet.plan(operation, handler_id, cards, intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +72,7 @@ class DestroyPermanentTargetSetHandler:
     )
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
-        return FixedTargetSet.destroy(self, effect, context)
+        return native.FixedTargetSet.destroy(self, effect, context)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +94,7 @@ class MoveFixedTargetSetHandler:
     )
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
-        return FixedTargetSet.move_set(self, effect, context)
+        return native.FixedTargetSet.move_set(self, effect, context)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +108,7 @@ class ReanimateFixedTargetSetHandler:
     rule_references: tuple[str,...] = ('400.6','400.7','603.6a','608.2b','614.12','614.12a')
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
-        return FixedTargetSet.reanimate(self, effect, context)
+        return native.FixedTargetSet.reanimate(self, effect, context)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +128,7 @@ class SetFixedTargetSetTappedHandler:
     )
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
-        return FixedTargetSet.tap(self, effect, context)
+        return native.FixedTargetSet.tap(self, effect, context)
 
 
 FIXED_TARGET_SET_HANDLERS = (

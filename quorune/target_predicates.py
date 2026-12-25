@@ -260,11 +260,9 @@ def _island_qualified_target_matches(host, predicate, row, types, controller):
 
 
 def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, colors):
-    from _quorune_rules_native import native_mixed_stack_counter_matches
-
     from .stack_spell_copy_model import COPYABLE_STACK_ITEM_PREDICATE
 
-    return native_mixed_stack_counter_matches(
+    return native.native_mixed_stack_counter_matches(
         predicate, row, types, supertypes, colors, StackItem, COPYABLE_STACK_ITEM_PREDICATE,
     )
 

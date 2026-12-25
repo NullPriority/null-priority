@@ -7,12 +7,12 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
-from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan, PayManaCostIntent, ZoneMoveIntent
-from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_05 import shared_log_event_or_append
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -1294,18 +1294,10 @@ def execute_p2_b5_50_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_50_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_50_OPS:
-        return None
-    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
-        item, raw_effect, op, error_cls=SemanticNodeError
-    )
-    return bound
+bind_p2_b5_50_effect = make_op_guarded_effect_binder(
+    P2_B5_50_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)
 
 
 __all__ = [

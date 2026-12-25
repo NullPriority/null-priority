@@ -12,7 +12,7 @@ import re
 from ..replacement.immutable import FrozenMap
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_04 import shared_card_colors
-from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
@@ -42,7 +42,6 @@ from .semantic_runtime_helpers_11 import (
     shared_deduct_generic_mana_pool,
     shared_extract_target_ref_from_item,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b3_21_runtime ===
@@ -708,19 +707,43 @@ def _move_card(
     controller: str | None = None,
     reason: str = "",
 ) -> bool:
-    return shared_move_card_by_oid_with_zones(
-        sink,
-        object_id,
-        dest,
-        controller=controller,
-        reason=reason,
-        check_old_zone_diff=True,
-        catch_all=False,
-        fallback_owner_only=False,
-        fallback_dest_by_zone=True,
-        fallback_keep_prev_ctrl=True,
-        pass_controller_none_to_engine=True,
+    if not object_id:
+        return False
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    if str(getattr(card, "zone", "") or "").lower() == dest_l:
+        return False
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    engine = getattr(sink, "engine", None)
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            not _is_zone_transition_host(sink)
+            and not callable(getattr(sink, "move_card", None))
+            and not callable(getattr(sink_zto, "move_card", None))
+            and engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
     )
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest_l,
+            controller=controller or None,
+            reason=str(reason or ""),
+        ),
+    ).moved
 
 
 def _create_creature_token(

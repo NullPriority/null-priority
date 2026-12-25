@@ -1,6 +1,6 @@
 """The defending player reveals one card and takes it only if it is a land."""
 
-import _quorune_rules_native as native
+from ..native_rules import native
 
 from ..replacement.immutable import FrozenMap
 from .defending_player_top_exile import DEFENDING_PLAYER_TOP_ATTACK_CONDITION

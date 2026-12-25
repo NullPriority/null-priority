@@ -20,15 +20,13 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
-    shared_card_type_parts_query,
     shared_lookup_card_record,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -102,7 +100,8 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, lowercase=False, drop_supertypes=True)[0]
+    tl = _card_type_line(host_or_query, card)
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -144,8 +143,8 @@ def _card_has_color(
     return want in _card_colors(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _resolve_invoke_mode(effect: Mapping[str, Any], item: Any) -> str | None:
@@ -260,10 +259,20 @@ def _other_players_apnap(host_or_query: Any, controller: str) -> tuple[str, ...]
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, *, owner_seat: str) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="sink_move_and_active_seats",
-        remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=owner_seat or None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
     )
 
 

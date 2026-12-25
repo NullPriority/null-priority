@@ -15,13 +15,22 @@ from ..semantic_runtime.tokens_counters_08_runtime import (
     SYNTH_ATTACK_OP,
     SynthAttackExileChoiceIntent,
 )
-from .model import prepare_choice_request
 from .model import (
+    AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.tokens_counters_denry_exotic_runtime import (
     DENRY_KLIN_COUNTER_CHOICES,
@@ -41,11 +50,6 @@ from ..semantic_runtime.tokens_counters_denry_exotic_runtime import (
     ExoticPetsIntent,
     collect_counter_kinds_among_creatures,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_13_runtime import (
     GEOMETRIC_NEXUS_CHARGE_CAPABILITY,
     GEOMETRIC_NEXUS_CHARGE_HANDLER_ID,
@@ -93,15 +97,8 @@ from ..semantic_runtime.tokens_counters_unseal_elrond_runtime import (
     legal_battlefield_creatures,
     legal_graveyard_creature_cards,
 )
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import (
-    shared_extract_bool_for_keys,
-    shared_extract_selected_refs_for_keys,
-    shared_extract_strict_ref_tuple_for_keys,
-)
-from .semantic_choice_helpers_02 import reject_auto_continue_response
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
-from .semantic_choice_helpers_03 import shared_unpack_continuation_actor
+from .response_extraction import shared_extract_bool_for_keys
+from .response_ref_lists import shared_extract_selected_refs_for_keys, shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b1_15_choices ===

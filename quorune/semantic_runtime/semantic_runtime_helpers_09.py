@@ -38,12 +38,12 @@ def _counter_net(card: Any) -> int:
     return p_val - m_val
 
 
-def _collect_str_set(raw: Any, *, strip: bool = False) -> set[str]:
+def _collect_str_set(raw: Any) -> set[str]:
     out: set[str] = set()
     if isinstance(raw, (list, tuple, set, frozenset)):
         for item in raw:
-            val = str(item).strip().lower() if strip else str(item).lower()
-            if val or not strip:
+            val = str(item).strip().lower()
+            if val:
                 out.add(val)
     return out
 
@@ -160,7 +160,6 @@ def shared_lookup_card_record(
         ("by_oracle_id", "oracle_id"),
         ("lookup", "name"),
     ),
-    name_fn: Callable[[Any], str] | None = None,
     catch_all: bool = True,
     resolve_db_fn: Callable[[Any], Any] | None = None,
     check_card_record_attr: bool = False,
@@ -190,10 +189,7 @@ def shared_lookup_card_record(
     if db is None:
         return None
     oracle_id = getattr(card, "oracle_id", None)
-    if name_fn is not None:
-        name = name_fn(card)
-    else:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
     args = {
         "oracle_id": str(oracle_id) if oracle_id else "",
         "oracle_id_raw": oracle_id,
@@ -312,168 +308,6 @@ def shared_card_name_query(
     return ""
 
 
-def _type_line_from_db(
-    db: Any,
-    card: Any,
-    *,
-    check_face: bool = False,
-    check_lookup: bool = False,
-    lookup_fallback_name: bool = False,
-) -> str:
-    if db is None:
-        return ""
-    oid = getattr(card, "oracle_id", None)
-    if oid:
-        for method in ("by_oracle_id", "lookup_oracle_id"):
-            fn = getattr(db, method, None)
-            if not callable(fn):
-                continue
-            try:
-                info = fn(oid)
-                if info is not None:
-                    if check_face:
-                        face = getattr(card, "current_face", None)
-                        if face is not None:
-                            for f in getattr(info, "faces", None) or ():
-                                if getattr(f, "name", None) == face:
-                                    return str(getattr(f, "type_line", "") or "")
-                    tl = getattr(info, "type_line", None)
-                    if isinstance(tl, str) and tl:
-                        return tl
-            except Exception:
-                pass
-    if check_lookup:
-        name = getattr(card, "printed_name", None)
-        if lookup_fallback_name and not name:
-            name = getattr(card, "name", None)
-        if name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-                if rec is not None and isinstance(getattr(rec, "type_line", None), str):
-                    return rec.type_line
-            except Exception:
-                pass
-    return ""
-
-
-def shared_card_type_line_query(
-    host_or_db: Any,
-    card: Any,
-    *,
-    sources: tuple[str, ...] = ("card", "db", "ann"),
-    db_is_direct: bool = False,
-    check_face: bool = False,
-    check_lookup: bool = False,
-    lookup_fallback_name: bool = False,
-    check_copied: bool = False,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-) -> str:
-    """Resolve a card's type line across ordered sources."""
-    if card is None:
-        return ""
-    for source in sources:
-        if source == "characteristics_of":
-            chars = getattr(host_or_db, "characteristics_of", None)
-            if callable(chars):
-                try:
-                    view = chars(card)
-                    tl = getattr(view, "type_line", None)
-                    if isinstance(tl, str) and tl.strip():
-                        return tl
-                except Exception:
-                    pass
-        elif source == "card":
-            tl = getattr(card, "type_line", None)
-            if isinstance(tl, str) and tl:
-                return tl
-        elif source == "card_attr":
-            sub = getattr(card, "card", None)
-            if sub is not None:
-                tl = getattr(sub, "type_line", None)
-                if isinstance(tl, str) and tl:
-                    return tl
-        elif source == "record_attr":
-            rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-            if rec is not None:
-                tl = getattr(rec, "type_line", None)
-                if isinstance(tl, str) and tl:
-                    return tl
-        elif source == "db":
-            db = host_or_db if db_is_direct else getattr(host_or_db, "card_db", None)
-            tl = _type_line_from_db(
-                db,
-                card,
-                check_face=check_face,
-                check_lookup=check_lookup,
-                lookup_fallback_name=lookup_fallback_name,
-            )
-            if tl:
-                return tl
-        elif source == "db_either":
-            db = getattr(host_or_db, "db", None) or getattr(host_or_db, "card_db", None)
-            tl = _type_line_from_db(
-                db,
-                card,
-                check_face=check_face,
-                check_lookup=check_lookup,
-                lookup_fallback_name=lookup_fallback_name,
-            )
-            if tl:
-                return tl
-        elif source == "db_get_oid":
-            db = getattr(host_or_db, "db", None)
-            oid = getattr(card, "oracle_id", None)
-            if db is not None and isinstance(oid, str) and oid and callable(getattr(db, "get", None)):
-                try:
-                    rec = db.get(oid)
-                    tl = getattr(rec, "type_line", None) if rec is not None else None
-                    if isinstance(tl, str) and tl.strip():
-                        return tl
-                except Exception:
-                    pass
-        elif source == "rec" and record_for_fn is not None:
-            rec = record_for_fn(host_or_db, card)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        elif source == "host_card_record":
-            if callable(getattr(host_or_db, "card_record", None)):
-                rec = host_or_db.card_record(card)
-                tl = str(getattr(rec, "type_line", None) or "")
-                if tl:
-                    return tl
-        elif source == "eff":
-            eff = getattr(host_or_db, "_effective_card_data", None)
-            if callable(eff):
-                try:
-                    data = eff(card)
-                    if isinstance(data, Mapping):
-                        tl = data.get("type_line")
-                        if isinstance(tl, str) and tl.strip():
-                            return tl
-                except Exception:
-                    pass
-        elif source == "db_get":
-            db = getattr(host_or_db, "card_db", None)
-            name = getattr(card, "printed_name", None)
-            if db is not None and name and hasattr(db, "get"):
-                rec = db.get(name)
-                if rec is not None and getattr(rec, "type_line", None):
-                    return str(rec.type_line)
-        elif source == "ann":
-            anns = getattr(card, "annotations", None)
-            if isinstance(anns, Mapping):
-                tl = anns.get("type_line")
-                if isinstance(tl, str) and tl:
-                    return tl
-                if check_copied:
-                    copied = anns.get("copied_characteristics")
-                    if isinstance(copied, Mapping):
-                        ctl = copied.get("type_line")
-                        if isinstance(ctl, str) and ctl:
-                            return ctl
-    return ""
-
-
 def shared_effective_card_data_query(
     host_or_query: Any,
     card: Any,
@@ -565,52 +399,6 @@ def shared_effective_card_data_query(
     return out
 
 
-def shared_card_type_set_query(
-    host: Any,
-    card: Any,
-    *,
-    kind: str = "types",
-    battlefield_only: bool = False,
-    chars_keys: tuple[str, ...] = ("types",),
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    type_line_fn: Callable[[Any, Any], str] | None = None,
-) -> set[str]:
-    """Return casefolded card ``types`` or ``subtypes`` from public query, characteristics, or fallback."""
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and (not battlefield_only or getattr(card, "zone", None) == "battlefield"):
-        try:
-            result = public_query(card)
-            vals = getattr(result, kind, None)
-            if vals is not None:
-                return {str(v).casefold() for v in vals if v}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        for key in chars_keys:
-            raw = chars.get(key)
-            if raw:
-                return {str(v).casefold() for v in raw if v}
-        if type_line_fn is None:
-            tl = str(chars.get("type_line") or "")
-            if tl:
-                types, subs, _ = type_parts(tl)
-                parts = types if kind == "types" else subs
-                return {str(v).casefold() for v in parts if v}
-    if type_line_fn is not None:
-        tl = type_line_fn(host, card)
-    elif record_for_fn is not None:
-        rec = record_for_fn(host, card)
-        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    else:
-        tl = ""
-    if tl:
-        types, subs, _ = type_parts(tl)
-        parts = types if kind == "types" else subs
-        return {str(v).casefold() for v in parts if v}
-    return set()
-
-
 def shared_card_subtypes_with_annotations(
     host_or_query: Any,
     card: Any,
@@ -665,9 +453,9 @@ def shared_card_types_and_subtypes_query(
     ann = getattr(card, "annotations", None)
     if ann_first and isinstance(ann, Mapping):
         for k in ann_type_keys:
-            types_out.update(_collect_str_set(ann.get(k), strip=True))
+            types_out.update(_collect_str_set(ann.get(k)))
         for k in ann_subtype_keys:
-            subs_out.update(_collect_str_set(ann.get(k), strip=True))
+            subs_out.update(_collect_str_set(ann.get(k)))
         tl_ann = ann.get("type_line")
         if isinstance(tl_ann, str) and tl_ann.strip():
             t_p, s_p, _ = type_parts(tl_ann)
@@ -696,9 +484,9 @@ def shared_card_types_and_subtypes_query(
                 subs_out.update(st.lower() for st in s_p)
     if not ann_first and isinstance(ann, Mapping) and (not ann_only_if_no_tl or not tl):
         for k in ann_type_keys:
-            types_out.update(_collect_str_set(ann.get(k), strip=True))
+            types_out.update(_collect_str_set(ann.get(k)))
         for k in ann_subtype_keys:
-            subs_out.update(_collect_str_set(ann.get(k), strip=True))
+            subs_out.update(_collect_str_set(ann.get(k)))
     if return_frozenset:
         return frozenset(types_out), frozenset(subs_out)
     return types_out, subs_out
@@ -996,7 +784,6 @@ def shared_has_keyword_local(
     record_for_fn: Callable[[Any, Any], Any] | None = None, db: Any = None,
     check_card_flag: bool = False, check_granted_attr: bool = False,
     check_effective_data: bool = False, check_effective_keywords: bool = False,
-    check_state_granted: bool = False, resolve_state_fn: Callable[[Any], Any] | None = None,
     strip: bool = False, ann_truthy: bool = False, ann_first: bool = True,
 ) -> bool:
     """Return True iff ``card`` has ``keyword`` across configured metadata sources."""
@@ -1037,77 +824,7 @@ def shared_has_keyword_local(
                     return True
             except Exception:
                 pass
-    if check_state_granted and resolve_state_fn is not None and host_or_query is not None:
-        oid, ref = str(getattr(card, "object_id", "") or ""), str(getattr(card, "ref", "") or "")
-        for ann in getattr(resolve_state_fn(host_or_query), "annotations", None) or ():
-            if isinstance(ann, Mapping) and (ann.get("target_object_id") == oid or ann.get("target_ref") == ref):
-                if _seq(ann.get("granted_keywords")):
-                    return True
     return False
-
-
-def shared_card_types_normalized(
-    host_or_query: Any,
-    card: Any,
-    *,
-    type_line_fn: Callable[[Any, Any], str] | None = None,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    check_ann_types: bool = True,
-    allowed_types: frozenset[str] | set[str] | None = None,
-    tribal_to_kindred: bool = False,
-) -> frozenset[str]:
-    """Return casefolded card types from type line, record, or annotations."""
-    if card is None:
-        return frozenset()
-    tl = type_line_fn(host_or_query, card) if type_line_fn is not None else ""
-    if not tl and record_for_fn is not None:
-        rec = record_for_fn(host_or_query, card)
-        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    ann = getattr(card, "annotations", None)
-    if not tl and isinstance(ann, Mapping):
-        tl = str(ann.get("type_line") or "")
-    raw_types: list[str] = []
-    if tl:
-        types, _subtypes, _supertypes = type_parts(tl)
-        raw_types.extend(str(t).casefold() for t in types if str(t))
-    elif check_ann_types and isinstance(ann, Mapping):
-        for t in ann.get("types") or ():
-            val = str(t).casefold()
-            if val:
-                raw_types.append(val)
-    if allowed_types is None and not tribal_to_kindred:
-        return frozenset(raw_types)
-    out: set[str] = set()
-    for t in raw_types:
-        if allowed_types is not None and t not in allowed_types:
-            continue
-        out.add("kindred" if (tribal_to_kindred and t == "tribal") else t)
-    return frozenset(out)
-
-
-def shared_card_type_parts_query(
-    host_or_query: Any,
-    card: Any,
-    *,
-    type_line_fn: Callable[[Any, Any], str],
-    use_frozenset: bool = False,
-    lowercase: bool = True,
-    drop_supertypes: bool = False,
-) -> tuple[Any, ...]:
-    """Parse ``type_line_fn(host_or_query, card)`` into normalized type tuples."""
-    tl = type_line_fn(host_or_query, card)
-    factory = frozenset if use_frozenset else set
-    if not tl:
-        return (factory(), factory()) if drop_supertypes else (factory(), factory(), factory())
-    parsed = type_parts(tl)
-    raw_t, raw_s = parsed[0], parsed[1]
-    raw_sup = parsed[2] if len(parsed) >= 3 else ()
-    norm = (lambda x: str(x).casefold()) if lowercase else str
-    t_out = factory(norm(x) for x in raw_t)
-    s_out = factory(norm(x) for x in raw_s)
-    if drop_supertypes:
-        return t_out, s_out
-    return t_out, s_out, factory(norm(x) for x in raw_sup)
 
 
 def shared_card_has_type(
@@ -1142,7 +859,7 @@ def shared_card_has_type(
 def shared_card_printed_power(
     host_or_query: Any, card: Any, *,
     record_for_fn: Callable[[Any, Any], Any] | None = None,
-    missing_value: int | None = 0, non_numeric_value: int = 0, mapping_only: bool = True,
+    missing_value: int | None = 0, mapping_only: bool = True,
 ) -> int | None:
     """Parse a card's printed power from card, annotations, or database record."""
     raw = getattr(card, "power", None)
@@ -1153,7 +870,7 @@ def shared_card_printed_power(
     if raw is None:
         return missing_value
     parsed = _parse_int_stat(raw, strip_str=True)
-    return parsed if parsed is not None else non_numeric_value
+    return parsed if parsed is not None else 0
 
 
 def shared_creature_effective_power(

@@ -1261,11 +1261,8 @@ class CompactCIDependencyTests(unittest.TestCase):
             from scripts.cloud_generated_artifacts import _owner_receipt_inventory
             from scripts.compact_ci_report import _require_current_dependency_report
 
-            manifest = load_manifest()
-            owner = next(s for s in manifest if s.id == "compact-ci-card-dependencies")
-            receipts = _owner_receipt_inventory(
-                [owner], required=True, manifest_specs=manifest
-            )
+            owner = next(s for s in load_manifest() if s.id == "compact-ci-card-dependencies")
+            receipts = _owner_receipt_inventory([owner], required=True)
             if owner.id not in receipts:
                 raise GeneratedOwnerCacheError("Missing compact validation receipt")
             cls.current = load_dependency_report(ROOT / COMPACT_CI_REPORT_PATH)

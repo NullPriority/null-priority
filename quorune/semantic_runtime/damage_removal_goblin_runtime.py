@@ -19,13 +19,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_09 import (
     shared_is_on_battlefield,
     shared_has_keyword_local,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -94,7 +93,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
@@ -121,11 +120,22 @@ def _resolve_seed(sink: Any) -> Any:
 
 
 def _move_to_graveyard(sink: Any, card: Any, *, actor: str, reason: str) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", None) or actor)
-    shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=owner, controller=owner, reason=reason,
-        dispatch_order="sink_only", sink_include_reason=True,
-        remove_mode="old_ctrl_and_owner", reset_tapped=True, catch_dispatch=False,
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            controller=owner or None,
+            reason=reason,
+            tapped=False,
+        ),
     )
 
 

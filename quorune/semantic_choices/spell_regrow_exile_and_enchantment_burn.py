@@ -28,13 +28,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:

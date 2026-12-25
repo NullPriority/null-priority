@@ -22,11 +22,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .permanent_goad_control import _apply_permanent_goad
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"
 LIFE_OF_THE_PARTY_OP = "life_of_the_party_etb_goad_copies"

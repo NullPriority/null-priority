@@ -32,11 +32,19 @@ from ..semantic_runtime.damage_removal_02_runtime import (
 )
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    require_choice_version,
+    shared_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
 )
 from ..semantic_runtime.damage_removal_06_runtime import (
     CHAIN_LIGHTNING_CAPABILITY,
@@ -64,17 +72,7 @@ from ..semantic_runtime.damage_removal_06_runtime import (
     legal_basic_lands_in_library,
     legal_lands_controlled_by,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import legal_refs_choice_context
-from .model import require_choice_version
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_turn_seq,
-    shared_unpack_continuation_actor,
-)
+from .response_extraction import shared_extract_optional_ref_for_keys
 
 
 # === p2_b3_55_choices ===

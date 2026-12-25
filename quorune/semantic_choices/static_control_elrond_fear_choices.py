@@ -50,10 +50,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:

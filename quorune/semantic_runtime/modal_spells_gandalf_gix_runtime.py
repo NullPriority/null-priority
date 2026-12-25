@@ -26,16 +26,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
     shared_resolve_state_player,
@@ -198,18 +199,34 @@ def _move_card_to_zone(
     *,
     to_top: bool = False,
 ) -> None:
-    shared_move_card_to_zone_positioned(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    outcome = dispatch_zone_move(
         sink,
         card,
-        dest_zone,
-        controller=dest_player,
-        insert_at_front=to_top,
-        dispatch_sink=False,
-        public_zones_to_owner=False,
-        remove_mode="seats_all_occurrences",
-        set_controller_mode="bf_else_owner",
-        reset_tapped_outside_bf=True,
+        ZoneMoveRequest(
+            oid,
+            dest_zone,
+            controller=dest_player or None,
+            position="top" if to_top else None,
+        ),
     )
+    if outcome.backend == "minimal_state" and to_top:
+        # Legacy SimpleNamespace stub convention (test_p2_sb_276:309) treats
+        # index 0 as top; real ZoneTransitionOwner hosts receive position="top"
+        # (end of list) above. Keep aligned with test_p2_sb_276 until migrated.
+        state = _resolve_state(sink)
+        players = getattr(state, "players", None) or {}
+        pstate = players.get(dest_player)
+        zones = getattr(pstate, "zones", None) if pstate is not None else None
+        if isinstance(zones, dict):
+            zlist = zones.get(dest_zone)
+            if isinstance(zlist, list) and oid in zlist:
+                zlist.remove(oid)
+                zlist.insert(0, oid)
 
 
 def _move_card_via_engine_or_state(
@@ -899,13 +916,4 @@ def execute_p2_b6_36_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_36_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_36_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_36_effect = make_op_guarded_effect_binder(P2_B6_36_OPS, _bind_source_object_fields)

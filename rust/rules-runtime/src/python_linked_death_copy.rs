@@ -2,7 +2,7 @@
 
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString};
 
 use crate::python_scalar_bridge::{
     Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, sequence, string,

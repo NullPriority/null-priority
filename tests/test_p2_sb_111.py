@@ -55,7 +55,7 @@ from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -105,11 +105,18 @@ def _add_card(
     ann.setdefault("power", power)
     ann.setdefault("toughness", toughness)
     ann.setdefault("colors", list(colors or ["G"]))
-    return place_state_card(
-        engine.state, object_id=ref, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
-        zone_owner_mode="controller", assign_annotations_after=True,
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations={},
     )
+    card.annotations = dict(ann or {})
+    return place_zone_card(engine.state, card, seat=card.controller)
 
 
 class _FakeQuery(EngineQueryStub):

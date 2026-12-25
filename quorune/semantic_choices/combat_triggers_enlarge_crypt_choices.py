@@ -29,7 +29,6 @@ from ..semantic_runtime.combat_triggers_enlarge_crypt_runtime import (
     available_black_mana,
     legal_enlarge_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -37,14 +36,18 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
-from .semantic_choice_helpers_02 import shared_extract_int_answer
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import (
+    shared_extract_int_answer,
+    shared_extract_single_ref_target_aliases as _extract_single_ref,
+)
 
 
 def _extract_x_value(response: Any) -> int:

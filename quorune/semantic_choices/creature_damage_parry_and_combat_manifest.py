@@ -27,13 +27,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
-)
-from .model import capability_choice_context
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -43,7 +42,7 @@ def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
     return raw
 
 
-from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
+from .model import shared_resolve_source_ref as _resolve_source_ref
 
 
 @dataclass(frozen=True)

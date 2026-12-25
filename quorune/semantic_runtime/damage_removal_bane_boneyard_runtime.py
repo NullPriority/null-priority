@@ -30,8 +30,7 @@ from ..morph import (
     morph_turn_up_x_annotation,
 )
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_require_version_flag
+from .context import SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

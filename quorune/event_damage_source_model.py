@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import (
-    event_damage_source_events, native_event_damage_information_fields,
-    native_validate_event_damage_information, native_validate_event_damage_reference,
-    native_attack_dealer_v3_fields, native_validate_attack_dealer_v3,
-)
+from .native_rules import native
+event_damage_source_events = native.event_damage_source_events
+native_event_damage_information_fields = native.native_event_damage_information_fields
+native_validate_event_damage_information = native.native_validate_event_damage_information
+native_validate_event_damage_reference = native.native_validate_event_damage_reference
+native_attack_dealer_v3_fields = native.native_attack_dealer_v3_fields
+native_validate_attack_dealer_v3 = native.native_validate_attack_dealer_v3
 from .attack_recipient_model import AttackRecipient
 from .damage_source import DamageSourceSnapshot
 from .replacement.immutable import thaw_value

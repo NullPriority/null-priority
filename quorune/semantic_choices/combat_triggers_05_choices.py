@@ -29,10 +29,19 @@ from ..semantic_runtime.combat_triggers_vulpine_expand_runtime import (
 from .model import (
     ObjectChoice,
     ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    require_choice_version,
+    shared_actor_source_oid,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_17_runtime import (
     FORTUNATE_FEW_CAPABILITY,
@@ -52,14 +61,8 @@ from ..semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_legal_refs,
     fortunate_few_player_order,
 )
-from .model import (
-    ScalarChoice,
-)
-from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
-from .semantic_choice_helpers_02 import (
-    shared_extract_flat_mapping_str,
-    reject_auto_continue_response,
-)
+from .context import shared_host_from_context_29cd3880 as _host_from_context
+from .response_extraction import shared_extract_flat_mapping_str
 from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_CAPABILITY,
     ATLANTIS_ATTACKS_HANDLER_ID,
@@ -82,20 +85,6 @@ from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     _current_turn_sequence,
     legal_nonland_permanents_for_atlantis_attacks,
     legal_players_for_atlantis_attacks,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import require_choice_version
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_oid,
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
 )
 
 

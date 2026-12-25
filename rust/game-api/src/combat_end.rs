@@ -1,5 +1,6 @@
 //! CR 511.3 combat cleanup before the next step begins.
 
+use crate::checkpoint_io::{invalid, read_member};
 use crate::combat_end_contract as contract;
 use crate::{CheckpointDraft, GameEvent, StepManaBoundary, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -249,9 +250,5 @@ fn state_member<'a>(before: &'a VerifiedCheckpoint, key: &str) -> io::Result<&'a
 }
 
 fn member<T: DeserializeOwned>(before: &VerifiedCheckpoint, key: &str) -> io::Result<T> {
-    serde_json::from_str(state_member(before, key)?.get()).map_err(io::Error::other)
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
+    read_member(before, key, "Required combat checkpoint field is missing")
 }

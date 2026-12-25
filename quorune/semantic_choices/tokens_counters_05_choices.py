@@ -30,14 +30,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
     shared_extract_single_candidate_card_ref,
-    shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
     shared_require_continuation_player_and_candidates,
-    shared_extract_optional_ref_for_keys,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
+from .context import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .response_extraction import shared_extract_optional_ref_for_keys
 from ..semantic_runtime.tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH1_HANDLER_ID,
     CURSE_OF_FENRIC_CH1_OP,
@@ -74,8 +76,6 @@ from ..semantic_runtime.tokens_counters_10_runtime import (
     join_forces_turn_order,
     legal_targets_for_death_mutation,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
-from .model import legal_refs_choice_context
 
 
 # === p2_b2_10_choices ===
@@ -94,7 +94,7 @@ def _eligible_battlefield_targets(query: Any, actor: str, card_type: str) -> Fro
     return FrozenMap(rows)
 
 
-from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
+from .model import shared_continuation_reason as _reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,8 +504,8 @@ class DayOfTheDoctorCh4ChoiceHandler:
 
 
 # === p2_b4_57_choices ===
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import shared_extract_int_answer
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
+from .response_extraction import shared_extract_int_answer
 
 
 

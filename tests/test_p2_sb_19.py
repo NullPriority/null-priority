@@ -75,7 +75,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from tests.engine_card_fixture_support import attach_engine_record_card
-from tests.session_fixture_support import build_promoted_uniform_session
+from tests.session_fixture_support import build_exact_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -91,18 +91,13 @@ _TARGET_ORACLE_IDS = (
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = load_default_capability_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_exact_promoted_session(
         db,
         records,
         deck_name="P2 SB19 Test",
         fillers=(("Forest", 40),),
         seed=seed,
         capability_registry=cap_reg,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_runtime_handlers=True,
-        promote_exact_capability_declarations=True,
-        pass_trust_keys=False,
     )
     return session, cap_reg
 

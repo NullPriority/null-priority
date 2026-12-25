@@ -22,7 +22,30 @@ value types.
 
 Avoid card-name dispatch in generic owners, parallel registries, arbitrary
 callbacks, runtime Oracle parsing and broad helpers with independent flags.
-A growing set of unrelated switches is evidence to split the proposed family.
+Do not create new wave-, priority-, or numbered helper buckets
+(`semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, `wNN`). Consolidate broad
+switch-heavy functions into established mechanic-named owners. Use the single
+neutral face-handler route in `quorune/compiler/p2_face_registry.py`
+(`FaceHandler`, `register_face_handler`, `discover_face_handlers`,
+`dispatch_face_handlers`, `load_face_spec_handlers`); keep
+`enforce_supported_effect_ops` strictly after `dispatch_face_handlers` and keep
+`_MODULE_DECORATOR_HANDLERS` separate so the `face_index` fast path survives
+resets. A growing set of unrelated switches is evidence to split the proposed
+family.
+
+Established retirement patterns:
+- Card-specific finalizer calls (`Balor` through `Unbound Flourishing`,
+  including split DFC `Thousand Moons Smithy // Barracks of the Thousand`) moved
+  out of `card_face_finalization.py` into `p2_face_registry.py` builtins
+  (`9 → 22`, `1,639` total handlers, `0` collisions); all 9 `p2_wire_*.py`
+  modules use `@register_face_handler(..., source="<stem>")` (`trample_menace`
+  retains compat `P2_FACE_HANDLERS` metadata string).
+- Numbered helper buckets retire directly into their semantic owners:
+  `semantic_choice_helpers_03.py` -> `model.py`,
+  `semantic_choice_helpers_02.py` -> `response_extraction.py` + owners, and
+  `semantic_runtime_helpers_12.py` -> leaf `context.py`.
+- Keep shared test-support `.lookup()` helpers pure (`fixture_db_support.py`,
+  `runtime_assertion_support.py`, `session_fixture_support.py`).
 
 ## Author the migration
 
@@ -34,9 +57,11 @@ A growing set of unrelated switches is evidence to split the proposed family.
 3. Migrate each consumer explicitly. Preserve source identities, template
    selection precedence, discovery order, handler/operation IDs and serialized
    fields unless the reviewed migration explicitly versions them.
-4. Remove the superseded implementation and redundant wrapper chain when its
-   callers and entry points are covered. Keep necessary compatibility readers;
-   do not describe retained old behavior as removed.
+4. Remove the superseded implementation, legacy numbered/wave bucket module, and
+   redundant wrapper chain only after accounting for public imports, registries,
+   dynamic discovery, monkeypatch targets, and historical records. Keep
+   necessary compatibility readers; do not describe retained old behavior as
+   removed.
 5. Update hand-maintained imports, ownership declarations, packaging and impact
    mappings. Identify registered generated outputs for the hub; do not fabricate
    them or edit their fingerprints.

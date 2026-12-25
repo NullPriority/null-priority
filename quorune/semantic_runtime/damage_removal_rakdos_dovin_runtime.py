@@ -20,13 +20,12 @@ import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
     shared_resolve_target_ref_from_effect_or_item,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -94,7 +93,7 @@ def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
     return shared_card_has_type_via_parts(host_or_query, card, "planeswalker", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -122,7 +121,7 @@ def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_09 import shared_card_name_query
 
 
@@ -205,7 +204,7 @@ def _matching_dovin_refs(
 
 
 def _shuffle_library(sink: Any, controller: str, *, context: str) -> bool:
-    return bool(shared_shuffle_library(sink, controller, seed_fn=lambda sk, _st, lib: f"p2_b7_38:{controller}:{context}:{len(lib)}:{_current_turn_sequence(sk)}", rng_source="sink", require_random_instance=True))
+    return shuffle_library(sink, controller, seed_fn=lambda sk, _st, lib: f"p2_b7_38:{controller}:{context}:{len(lib)}:{_current_turn_sequence(sk)}", rng_source="sink", require_random_instance=True)
 
 
 def _apply_damage_to_planeswalker(card: Any, amount: int) -> int:
@@ -269,6 +268,7 @@ def _execute_rakdoss_return(
     intent: RakdossReturnIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -369,6 +369,7 @@ def _execute_dovins_dismissal(
     intent: DovinsDismissalIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

@@ -7,7 +7,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .intents import IntentPlan, PlacePlayerCountersIntent, ZoneMoveIntent
 from .context import SemanticNodeError
@@ -29,7 +34,6 @@ from .semantic_runtime_helpers_06 import (
     shared_draw_one_card_via_move,
     shared_move_card_to_zone_zto_fallback,
 )
-from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source, shared_resolve_state_cards
 
 
 # === p2_b1_17_runtime ===

@@ -4,51 +4,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 import json
 import random
-import re
 from typing import Any
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
-
-_MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
-
-
-def shared_mana_value_from_cost(
-    mana_cost: str | None,
-    *,
-    skip_phyrexian_and_vars: bool = False,
-) -> int:
-    """Compute mana value (CR 202.3) from a Scryfall-style mana cost string.
-
-    Unlike ``shared_parse_mana_value_from_cost`` in ``semantic_runtime_helpers_04``,
-    this helper takes ``max(nums)`` across hybrid/split components (e.g. ``{R/2}`` -> 2).
-    """
-    if not mana_cost:
-        return 0
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(mana_cost):
-        tok = symbol.strip().upper()
-        if not tok or tok in ("X", "Y", "Z"):
-            continue
-        if tok.isdigit():
-            total += int(tok)
-        elif "/" in tok:
-            if skip_phyrexian_and_vars:
-                parts = [p for p in tok.split("/") if p]
-                best = 0
-                for part in parts:
-                    if part.isdigit():
-                        best = max(best, int(part))
-                    elif part not in ("X", "Y", "Z", "P"):
-                        best = max(best, 1)
-                total += best
-            else:
-                parts = tok.split("/")
-                nums = [int(p) for p in parts if p.isdigit()]
-                total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
 
 
 def _coerce_numeric_mv(

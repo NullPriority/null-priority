@@ -11,23 +11,23 @@ import random
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
+from .context import SemanticNodeError, shared_bind_controller_source
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_player_state_direct as _player_state,
 )
 from .semantic_runtime_helpers_01 import (
-    shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker,
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_game_seed_2e1c8756 as _game_seed,
     shared_is_in_game_player_22edccac as _is_in_game_player,
     shared_log_event_94dfe0c7 as _log_event,
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
-    shared_resolve_x_value_0c7b331e as _resolve_x_value,
 )
 from .semantic_runtime_helpers_02 import (
     shared_card_by_object_id_or_ref_8f7d3371 as _card_by_oid_or_ref,
@@ -40,7 +40,6 @@ from .semantic_runtime_helpers_09 import (
     shared_iter_state_cards,
 )
 from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

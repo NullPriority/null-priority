@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping, Protocol, Sequence
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .attack_recipient_model import AttackRecipient, AttackRecipientKind, AttackTransitionError, _exact_mapping, _identity
 from .ability_fragments import (

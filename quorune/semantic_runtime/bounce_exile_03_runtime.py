@@ -6,9 +6,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 import random
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -20,11 +27,6 @@ from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _car
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_11 import shared_resolve_item_source_identity
-from .semantic_runtime_helpers_12 import (
-    shared_bind_item_controller,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b1_14_runtime ===
@@ -312,7 +314,7 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
 
 
 from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import shared_log_event_custom_id
 
 
@@ -945,9 +947,16 @@ def should_exile_instead_of_dying(host_or_query: Any, card: Any) -> dict[str, An
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "hand", owner_fallback=controller,
-        remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
     )
 
 
@@ -956,9 +965,21 @@ def _move_card_to_exile(
     card: Any,
     exiling_controller: str,
 ) -> None:
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "exile", owner_fallback=exiling_controller,
-        exiling_controller=exiling_controller, reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or exiling_controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            controller=owner_seat or None,
+            exiling_controller=exiling_controller or None,
+        ),
     )
 
 
@@ -1211,16 +1232,7 @@ def execute_p2_b6_02_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_02_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_02_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_02_effect = make_op_guarded_effect_binder(P2_B6_02_OPS, _bind_source_fields)
 
 
 __all__ = [

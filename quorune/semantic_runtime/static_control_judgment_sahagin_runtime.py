@@ -18,15 +18,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_cards
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
-from .semantic_runtime_helpers_12 import (
-    shared_player_stats,
-    shared_resolve_state_cards,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

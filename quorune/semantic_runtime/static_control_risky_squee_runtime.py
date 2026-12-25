@@ -21,12 +21,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.random_selection import resolve_coin
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_09 import (
     shared_is_creature_predicate,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -113,7 +112,7 @@ def _turn_sequence(host: Any) -> int:
 
 
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
-from .semantic_runtime_helpers_08 import shared_controlled_creature_refs
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 
 def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
@@ -134,7 +133,7 @@ def _participants_for_coin(sink: Any, actor: str) -> tuple[str, ...]:
 
 
 def controlled_creature_refs(host: Any, controller: str) -> tuple[str, ...]:
-    return shared_controlled_creature_refs(
+    return _controlled_creature_refs(
         host,
         controller,
         is_creature_fn=is_creature_card,

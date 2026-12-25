@@ -22,17 +22,18 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_rules_name, SemanticNodeError
+from .context import (
+    card_has_rules_name,
+    SemanticNodeError,
+    shared_bind_controller_source,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_04 import (
     shared_battlefield_creature_refs_from_cards,
     shared_card_type_line_ann_rec,
     shared_card_types_via_type_line,
 )
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_12 import (
-    shared_bind_controller_source,
-    shared_resolve_state_player,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,7 +131,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_zone(
@@ -139,12 +140,22 @@ def _move_card_to_zone(
     destination_zone: str,
     controller: str,
 ) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", None) or controller)
     dest_seat = controller if destination_zone != "hand" else owner
-    shared_move_card_zone_dispatch(
-        sink, card, destination_zone, owner_seat=owner, controller=dest_seat,
-        dispatch_order="zto_only", zto_guard="sink_move_card",
-        remove_mode="old_ctrl_else_scan", catch_dispatch=False,
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
+            controller=dest_seat or None,
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
     )
     if destination_zone == "hand":
         card.marked_damage = 0

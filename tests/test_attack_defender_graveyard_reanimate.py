@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 from stack_item_support import make_stack_item as _build_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only
 from stub_state_support import MappingFixtureHost as _FakeHost
 
 try:
@@ -122,15 +122,23 @@ def _add_card(
     zone_change_counter: int = 1,
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
-    return place_state_card(
-        state, object_id=f"obj-{ref}", ref=ref, oracle_id=oracle_id or f"oracle-{ref}",
-        printed_name=name, zone=zone, owner=owner, controller=controller,
-        annotations={"name": name, "type_line": type_line, "keywords": list(keywords)},
-        is_token=is_token, tapped=tapped, zone_change_counter=zone_change_counter,
-        key_by="ref",
-        zone_storage="attr_if_present" if zone in ("battlefield", "graveyard", "hand", "exile", "library") else "none",
-        dedup_zone=True,
+    card = _build_card_instance(
+        object_id=f'obj-{ref}',
+        ref=ref,
+        oracle_id=oracle_id or f'oracle-{ref}',
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations={'name': name, 'type_line': type_line, 'keywords': list(keywords)},
+        is_token=is_token,
+        tapped=tapped,
+        zone_change_counter=zone_change_counter,
     )
+    if zone in ('battlefield', 'graveyard', 'hand', 'exile', 'library'):
+        return place_attr_zone_card(state, card, seat=card.owner, dedup=True, key_by='ref')
+    else:
+        return place_card_only(state, card, key_by='ref')
 
 
 def _make_stack_item(

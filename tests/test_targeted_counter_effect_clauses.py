@@ -1502,7 +1502,7 @@ class TargetedCounterCompilerTests(unittest.TestCase):
 
     def test_generated_targeted_counter_program_is_capability_closed(self):
         assert_targeted_program_capability_closed(
-            self, self.db, self.capabilities, "Counterspell",
+            self, self.db, self.capabilities, self.db.lookup("Counterspell"),
             {"stack.counter.effect", "target.revalidate_resolution"},
             semantic_registry_cls=SemanticRegistry, register_fn=register_generated_programs,
         )

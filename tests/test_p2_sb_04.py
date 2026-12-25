@@ -49,7 +49,7 @@ from quorune.trigger_processing import (
 )
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import build_registered_direct_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 CAP_FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "local" / "cap-fragments" / "p2_sb_04.json"
 
@@ -114,11 +114,18 @@ def _add_card(
     rec = engine.card_db.lookup(card_name)
     ctrl = controller or owner
     oid = f"{owner}-{zone}-{card_name.lower().replace(' ', '-').replace(',', '')}-{suffix}"
-    return place_state_card(
-        engine.state, object_id=oid, ref=oid, oracle_id=rec.oracle_id, printed_name=rec.name,
-        zone=zone, owner=owner, controller=ctrl, counters=dict(counters or {}),
+    card = _build_card_instance(
+        object_id=oid,
+        ref=oid,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        counters=dict(counters or {}),
         zone_change_counter=1,
     )
+    return place_zone_card(engine.state, card, seat=card.owner)
 
 
 def _flush_triggers(engine: CommanderEngine) -> None:

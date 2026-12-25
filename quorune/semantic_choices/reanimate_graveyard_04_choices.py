@@ -23,15 +23,19 @@ from ..semantic_runtime.reanimate_graveyard_miraculous_ob_runtime import (
     legal_battlefield_creatures,
     legal_own_graveyard_creatures,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.reanimate_graveyard_03_runtime import (
     OBLIVIONS_HUNGER_CAPABILITY,
     OBLIVIONS_HUNGER_HANDLER_ID,
@@ -54,12 +58,8 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
 
 
 # === p2_b6_46_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_target_aliases as _extract_single_ref, shared_extract_strict_ref_tuple_for_keys,
-)
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .response_extraction import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 @dataclass(frozen=True)

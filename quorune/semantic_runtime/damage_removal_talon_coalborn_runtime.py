@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from .context import SemanticNodeError
 
@@ -608,15 +610,7 @@ def execute_p2_b6_44_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_44_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_44_OPS:
-        return None
-    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
-        item, raw_effect, op, error_cls=SemanticNodeError
-    )
-    return bound
+bind_p2_b6_44_effect = make_op_guarded_effect_binder(
+    P2_B6_44_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)

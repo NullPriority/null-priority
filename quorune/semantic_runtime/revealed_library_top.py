@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from _quorune_rules_native import revealed_entry_tapped
+from ..native_rules import native
 
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..rules.one_revealed_card_placement import ENTER_REVEALED_TOP_OPERATION
@@ -45,7 +45,7 @@ class EnterRevealedLibraryTopHandler:
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
         try:
-            tapped = revealed_entry_tapped(effect, context.source is not None, self.operation, WARP_OWNER_BINDING)
+            tapped = native.revealed_entry_tapped(effect, context.source is not None, self.operation, WARP_OWNER_BINDING)
             player = context.actor
             if WARP_OWNER_BINDING in effect:
                 player = bound_shuffle_reveal_owner(

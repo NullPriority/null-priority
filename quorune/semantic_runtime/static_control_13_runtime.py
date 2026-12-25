@@ -20,8 +20,8 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .context import shared_resolve_state_cards
 
 
 # === p2_b5_14_runtime ===
@@ -539,31 +539,18 @@ def _move_card_zone(
     card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return False
-    can_zto = getattr(sink, "state", None) is not None and hasattr(sink, "_record_zone_change")
-    dispatch_order = "sink_then_zto" if can_zto else "sink_only"
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination,
+    if not object_id:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=object_id,
+            destination=destination,
             controller=controller,
-            tapped=tapped,
-            dispatch_order=dispatch_order,
-            zto_guard="always",
-            zto_controller_mode="if_not_none",
-            sink_controller_mode="if_not_none",
-            zto_include_exiling=False,
-            sink_include_tapped=(tapped is not None),
-            zto_include_tapped=(tapped is not None),
-            catch_dispatch=True,
-            remove_mode="all_players_all_zones",
-            dedup_append=False,
-            set_controller=(controller is not None or destination == "graveyard"),
-            reset_tapped=(destination == "graveyard" and tapped is None),
-            set_tapped_value=tapped,
-            return_bool=True,
-        )
-    )
+            tapped=False if (destination == "graveyard" and tapped is None) else tapped,
+        ),
+    ).moved
 
 
 def _apply_scry(

@@ -13,7 +13,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import GoadDesignation
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
-from .context import card_has_rules_name, SemanticNodeError
+from .context import card_has_rules_name, SemanticNodeError, shared_bind_actor_source
 from .intents import RecordChoiceIntent
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -24,11 +24,10 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
-from .semantic_runtime_helpers_08 import shared_resolve_defending_player
+from ..combat import resolve_defending_player as _combat_resolve_defending_player
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_parts_query,
     shared_effective_card_data_query,
     shared_card_has_type,
 )
@@ -36,7 +35,6 @@ from .semantic_runtime_helpers_10 import (
     shared_ensure_stats_list,
     shared_numeric_power,
 )
-from .semantic_runtime_helpers_12 import shared_bind_actor_source
 
 
 # === p2_b3_01_runtime ===
@@ -94,7 +92,15 @@ P2_B3_01_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_types(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    return shared_card_type_parts_query(host, card, type_line_fn=lambda h, c: str(h._effective_card_data(c).get("type_line") or ""))
+    tl = str(host._effective_card_data(card).get("type_line") or "")
+    if not tl:
+        return set(), set(), set()
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        {str(x).casefold() for x in types},
+        {str(x).casefold() for x in subtypes},
+        {str(x).casefold() for x in supertypes},
+    )
 
 
 def is_battlefield_creature(host: Any, card: Any) -> bool:
@@ -155,7 +161,7 @@ def _active_opponent_order(host: Any, controller: str) -> tuple[str, ...]:
 
 
 def _resolve_defending_player(host: Any, item: Any, controller: str) -> str | None:
-    return shared_resolve_defending_player(
+    return _combat_resolve_defending_player(
         host,
         item,
         controller=controller,
@@ -782,24 +788,20 @@ def _move_card_to_battlefield_tapped(
     tapped: bool = True,
 ) -> None:
     """Move a card onto the battlefield using ZoneTransitionOwner when available."""
-    shared_move_card_zone_dispatch(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
         sink,
         card,
-        "battlefield",
-        owner_seat=_card_owner(card),
-        controller=controller,
-        tapped=tapped,
-        dispatch_order="sink_then_zto",
-        zto_guard="always",
-        zto_controller_mode="always",
-        sink_controller_mode="always",
-        zto_include_exiling=False,
-        sink_include_tapped=True,
-        zto_include_tapped=True,
-        catch_dispatch=True,
-        remove_mode="old_zone_all_players",
-        set_tapped_value=bool(tapped),
-        return_bool=False,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+            tapped=bool(tapped),
+        ),
     )
 
 

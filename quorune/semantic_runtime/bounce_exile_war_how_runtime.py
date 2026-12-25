@@ -35,16 +35,14 @@ from ..damage_values import DamageProposal
 from ..replacement.immutable import FrozenMap
 from ..rules.damage_death_exile import commit_damage_death_exile
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
-    shared_card_type_parts_query,
     shared_is_targetable_by,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,11 +108,12 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "db"), eff_catch=False, db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", db_catch=False, require_str=False, require_strip=False)
+    return effective_type_line(host, card)
 
 
 def _effective_types(host: Any, card: Any) -> set[str]:
-    return shared_card_type_parts_query(host, card, type_line_fn=_card_type_line, drop_supertypes=True)[0]
+    tl = _card_type_line(host, card)
+    return {str(x).casefold() for x in type_parts(tl)[0]} if tl else set()
 
 
 def _effective_keywords(host: Any, card: Any) -> set[str]:

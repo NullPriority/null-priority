@@ -25,7 +25,7 @@ class TymnaPostcombatTests(InheritedNativeFixture,unittest.TestCase):
     def test_original_and_native_grammar_fail_closed(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Tymna the Weaver",
+            self.db.lookup("Tymna the Weaver", fuzzy=False),
             "quorune.compiler.postcombat_damage_life_draw.native_tymna_postcombat",
             compile_fn=compile_oracle_card,
         )

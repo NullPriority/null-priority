@@ -43,7 +43,7 @@ class ChosenNameLandManaHandler:
         return DESCRIPTOR
 
     def lower(self, descriptor, context):
-        from _quorune_rules_native import chosen_name_lands
+        from ..native_rules import native
 
         self.validate(descriptor)
         names = context.source_designations.get("resolved_land_names", ())
@@ -59,7 +59,7 @@ class ChosenNameLandManaHandler:
         ]
         recipients = set()
         for chosen in names:
-            selected = chosen_name_lands(normalize_card_name(chosen), facts)
+            selected = native.chosen_name_lands(normalize_card_name(chosen), facts)
             if selected is None:
                 raise SemanticNodeError("Chosen-name land mana received malformed public identities")
             recipients.update(selected)

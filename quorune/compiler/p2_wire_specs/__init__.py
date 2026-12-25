@@ -1,7 +1,7 @@
 """Declarative JSON spec loader for ``quorune/compiler/p2_wire_specs/*.json``.
 
 Validates every spec file fail-closed against schema version ``1`` and compiles
-each entry into a standard ``P2FaceHandler`` backed by ``build_face_handler``
+each entry into a standard ``FaceHandler`` backed by ``build_face_handler``
 and ``rewrite_residual_nodes``.
 """
 
@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..p2_face_registry import P2FaceHandler
+from ..p2_face_registry import FaceHandler
 from ..p2_wire_helpers import NodeWireSpec, VALID_PRESERVE_FIELDS, build_face_handler
 
 DEFAULT_SPECS_DIR = Path(__file__).resolve().parent
@@ -302,7 +302,7 @@ def _load_spec_file(
     seen_card_names: dict[str, str],
     seen_face_names: dict[str, str],
     existing_face_owners: Mapping[str, str],
-) -> list[P2FaceHandler]:
+) -> list[FaceHandler]:
     raw_text = path.read_text(encoding="utf-8")
     try:
         payload = json.loads(raw_text)
@@ -325,7 +325,7 @@ def _load_spec_file(
     if not isinstance(raw_handlers, list) or not raw_handlers:
         raise ValueError(f"{path.name}.handlers must be a non-empty JSON array")
 
-    built: list[P2FaceHandler] = []
+    built: list[FaceHandler] = []
     for h_idx, raw_handler in enumerate(raw_handlers):
         h_ctx = f"{path.name}.handlers[{h_idx}]"
         h_obj = _check_keys(
@@ -427,8 +427,8 @@ def _load_spec_file(
 def load_p2_wire_spec_handlers(
     specs_dir: Path | None = None,
     *,
-    existing_handlers: Iterable[P2FaceHandler] = (),
-) -> tuple[P2FaceHandler, ...]:
+    existing_handlers: Iterable[FaceHandler] = (),
+) -> tuple[FaceHandler, ...]:
     """Discover, validate, and compile ``*.json`` specs in deterministic sorted-stem order."""
     target_dir = DEFAULT_SPECS_DIR if specs_dir is None else Path(specs_dir).resolve()
     if not target_dir.is_dir():
@@ -445,7 +445,7 @@ def load_p2_wire_spec_handlers(
     seen_handler_ids: dict[str, str] = {}
     seen_card_names: dict[str, str] = {}
     seen_face_names: dict[str, str] = {}
-    collected: list[P2FaceHandler] = []
+    collected: list[FaceHandler] = []
     for path in spec_paths:
         collected.extend(
             _load_spec_file(
@@ -459,9 +459,12 @@ def load_p2_wire_spec_handlers(
     return tuple(collected)
 
 
+load_face_spec_handlers = load_p2_wire_spec_handlers
+
 __all__ = [
     "DEFAULT_SPECS_DIR",
     "SPEC_GLOB",
     "SPEC_SCHEMA_VERSION",
+    "load_face_spec_handlers",
     "load_p2_wire_spec_handlers",
 ]

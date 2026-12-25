@@ -1,10 +1,12 @@
 """Selected creature exile and restricted mana based on the moved object's value."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import (
-    native_exile_creature_mana_amount, native_exile_creature_mana_line, native_exile_creature_mana_plan,
-    native_fixed_activation_profile, native_turn_result_fields,
-)
+from ..native_rules import native
+native_exile_creature_mana_amount = native.native_exile_creature_mana_amount
+native_exile_creature_mana_line = native.native_exile_creature_mana_line
+native_exile_creature_mana_plan = native.native_exile_creature_mana_plan
+native_fixed_activation_profile = native.native_fixed_activation_profile
+native_turn_result_fields = native.native_turn_result_fields
 from ..activation_cost_choice import CostChoice
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap

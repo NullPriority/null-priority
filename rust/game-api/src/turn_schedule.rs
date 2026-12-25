@@ -1,5 +1,6 @@
 //! Turn progression through the next represented step boundary.
 
+use crate::checkpoint_io::{declared_true, invalid, is_false};
 use crate::turn_step_contract::{
     BEGIN_COMBAT, CLEANUP, END_COMBAT, END_STEP, POSTCOMBAT_MAIN, TURN_STEPS, UNTAP,
 };
@@ -665,21 +666,6 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(input).map(Some)
 }
 
-fn declared_true<'de, D: serde::Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
-    if bool::deserialize(input)? {
-        return Ok(true);
-    }
-    Err(serde::de::Error::custom(
-        "a declared phase marker must be true",
-    ))
-}
-
 fn is_zero(value: &u64) -> bool {
     *value == 0
-}
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
 }

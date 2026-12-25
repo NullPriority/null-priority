@@ -24,9 +24,8 @@ from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_08 import shared_build_and_append_event
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_line_query,
-    shared_card_type_parts_query,
     shared_is_on_battlefield_in_state,
 )
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
@@ -126,8 +125,14 @@ def _find_card_by_ref(state: Any, ref: str | None) -> Any | None:
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    return shared_card_type_parts_query(
-        host, card, type_line_fn=lambda h, c: shared_card_type_line_query(h, c, sources=("ann", "db"), check_lookup=True)
+    tl = effective_type_line(host, card)
+    if not tl:
+        return set(), set(), set()
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        {str(x).casefold() for x in types},
+        {str(x).casefold() for x in subtypes},
+        {str(x).casefold() for x in supertypes},
     )
 
 

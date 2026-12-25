@@ -15,11 +15,19 @@ from ..semantic_runtime.modal_spells_01_runtime import (
     DayOfTheMoonChapterIntent,
 )
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_fallback,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.modal_spells_01_runtime import (
     OBSCURA_CHARM_CAPABILITY,
@@ -47,10 +55,6 @@ from ..semantic_runtime.modal_spells_01_runtime import (
     collect_obscura_return_targets,
     collect_parnesse_opponents,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     SPLINTER_ALL_MODES,
     SPLINTER_LEO_CAPABILITY,
@@ -75,12 +79,6 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     _current_turn_sequence,
     legal_creatures_on_battlefield,
     legal_players_in_game,
-)
-from .model import legal_refs_choice_context
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_fallback,
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
 )
 
 
@@ -710,8 +708,9 @@ P2_B3_49_CHOICE_HANDLERS = (
 
 
 # === p2_b5_41_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_scalar_for_keys, shared_extract_single_ref_object_selected as _extract_single_ref,
+from .response_extraction import (
+    shared_extract_scalar_for_keys,
+    shared_extract_single_ref_object_selected as _extract_single_ref,
 )
 
 

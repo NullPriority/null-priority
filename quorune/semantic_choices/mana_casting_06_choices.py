@@ -19,15 +19,24 @@ from ..semantic_runtime.mana_casting_02_runtime import (
     PerceptionBobbleheadFinishIntent,
 )
 from .bounded_hand_cast import _submitted_cast
-from .model import prepare_choice_request
-from .semantic_choice_helpers_01 import shared_require_continuation_player_and_candidates
 from .model import (
     AutoContinue,
     CastOrDeclineChoice,
+    ObjectChoice,
+    ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_require_continuation_player_and_candidates,
+    shared_selected_max_one,
 )
 from ..semantic_runtime.mana_casting_06_runtime import (
     RENEGADE_SILENT_APPLY_OP,
@@ -35,9 +44,6 @@ from ..semantic_runtime.mana_casting_06_runtime import (
     RENEGADE_SILENT_END_STEP_OP,
     RENEGADE_SILENT_RUNTIME_DEPS,
     RenegadeSilentEndStepIntent,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.mana_casting_07_runtime import (
@@ -51,10 +57,6 @@ from ..semantic_runtime.mana_casting_07_runtime import (
     CLARA_OSWALD_RUNTIME_DEPS,
     VALID_COLORS,
     legal_retarget_candidates_for_snapshot,
-)
-from .model import (
-    ReferenceSetChoice,
-    ScalarChoice,
 )
 from ..semantic_runtime.mana_casting_02_runtime import (
     EXTERMINATE_REPLICATE_OP,
@@ -81,14 +83,6 @@ from ..semantic_runtime.mana_casting_hatchery_repeated_runtime import (
     REPEATED_REVERBERATION_RUNTIME_DEPS,
     RepeatedReverberationCopyIntent,
 )
-from .model import (
-    AutoContinue,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from ..semantic_runtime.mana_casting_09_runtime import (
     VENGEFUL_VILLAGERS_CAPABILITY,
     VENGEFUL_VILLAGERS_HANDLER_ID,
@@ -109,20 +103,8 @@ from ..semantic_runtime.mana_casting_09_runtime import (
     legal_own_creatures,
     legal_sac_artifacts_or_creatures,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_single_for_keys, shared_extract_strict_ref_tuple_for_keys
-from .semantic_choice_helpers_03 import shared_selected_max_one
+from .response_extraction import shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b1_25_choices ===

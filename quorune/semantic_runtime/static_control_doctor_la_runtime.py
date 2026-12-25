@@ -17,21 +17,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_card_counters_dict
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
+from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_card_counters_dict
 from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
     shared_is_targetable_by_keywords_and_protections,
     shared_sorted_oid_battlefield_target_refs,
 )
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
     shared_total_controlled_creature_power,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
 )
 
 # ---------------------------------------------------------------------------
@@ -145,7 +144,7 @@ from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_effective", "card", "ann", "rec"), record_for_fn=_lookup_card_record)
+    return effective_type_line(host_or_query, card)
 
 
 def _split_type_line_raw(type_line: str) -> tuple[list[str], list[str]]:

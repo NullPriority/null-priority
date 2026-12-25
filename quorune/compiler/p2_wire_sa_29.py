@@ -20,7 +20,7 @@ from ..rules.p2_sa_29 import (
 )
 from .gated_node import build_gated_triggered_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
 _MARKER_FIELD = "p2_sa_29_version"
@@ -95,6 +95,11 @@ def _make_wired_node(
     )
 
 
+@register_face_handler(
+    frozenset({"Typhoid Mary, Fractured"}),
+    source="p2_wire_sa_29",
+    required_capabilities=TYPHOID_MARY_CAPS,
+)
 def compile_typhoid_mary_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -142,6 +147,11 @@ def compile_typhoid_mary_faces(
     return tuple(updated)
 
 
+@register_face_handler(
+    frozenset({"Vision, Synthezoid Avenger"}),
+    source="p2_wire_sa_29",
+    required_capabilities=VISION_CAPS,
+)
 def compile_vision_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -190,23 +200,7 @@ def compile_vision_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        frozenset({"Typhoid Mary, Fractured"}),
-        compile_typhoid_mary_faces,
-        source="p2_wire_sa_29",
-        required_capabilities=TYPHOID_MARY_CAPS,
-    ),
-    P2FaceHandler(
-        frozenset({"Vision, Synthezoid Avenger"}),
-        compile_vision_faces,
-        source="p2_wire_sa_29",
-        required_capabilities=VISION_CAPS,
-    ),
-)
-
 __all__ = [
-    "P2_FACE_HANDLERS",
     "TYPHOID_MARY_CAPS",
     "TYPHOID_MARY_DEPS",
     "VISION_CAPS",

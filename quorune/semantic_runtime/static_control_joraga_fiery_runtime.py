@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
@@ -166,14 +166,26 @@ def _iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_05 import shared_iter_player_riders
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's exile zone using ZoneTransitionOwner when available."""
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "exile", owner_fallback=actor, exiling_controller=actor,
-        reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            controller=owner_seat or None,
+            exiling_controller=actor or None,
+        ),
     )
 
 
@@ -502,4 +514,4 @@ def execute_p2_b5_59_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b5_59_effect = make_p2_effect_binder(P2_B5_59_OPS, _bind_source_fields)
+bind_p2_b5_59_effect = make_op_guarded_effect_binder(P2_B5_59_OPS, _bind_source_fields)

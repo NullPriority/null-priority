@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_record_for_1d70c5ca as _card_record_for,
@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_06 import (
     shared_card_keywords_query,
 )
 from .semantic_runtime_helpers_11 import shared_other_seats_in_order
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

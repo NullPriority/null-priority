@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList};
+use pyo3::types::{PyBool, PyDict};
 
 use crate::python_scalar_bridge::{
     Optional, Value, attr, call, dict_copy, fields, get, optional, string, truth, tuple, values,

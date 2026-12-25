@@ -620,6 +620,19 @@ def shares_color(colors_a: Iterable[str], colors_b: Iterable[str]) -> bool:
     return bool(norm_a & norm_b)
 
 
+def radiance_affected_ids(
+    target_id: str,
+    creatures: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, ...]:
+    """Return IDs of ``target_id`` and every creature sharing a color with it."""
+    target_colors = creatures[target_id].get("colors", ())
+    return tuple(
+        cid
+        for cid, data in creatures.items()
+        if cid == target_id or shares_color(target_colors, data.get("colors", ()))
+    )
+
+
 def resolve_bathe_in_light(
     source_ref: str,
     target_id: str,
@@ -638,17 +651,15 @@ def resolve_bathe_in_light(
     if legal_target_ids is not None and target_id not in set(legal_target_ids):
         return updated, "fizzled_target_illegal", ()
 
-    target_colors = updated[target_id].get("colors", ())
-    affected: list[str] = []
+    affected = radiance_affected_ids(target_id, updated)
     grant = f"protection_from_{color}"
-    for cid, data in updated.items():
-        if cid == target_id or shares_color(target_colors, data.get("colors", ())):
-            existing = list(data.get("granted_abilities_eot", ()))
-            if grant not in existing:
-                existing.append(grant)
-            data["granted_abilities_eot"] = existing
-            affected.append(cid)
-    return updated, "resolved", tuple(affected)
+    for cid in affected:
+        data = updated[cid]
+        existing = list(data.get("granted_abilities_eot", ()))
+        if grant not in existing:
+            existing.append(grant)
+        data["granted_abilities_eot"] = existing
+    return updated, "resolved", affected
 
 
 # ---------------------------------------------------------------------------

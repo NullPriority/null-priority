@@ -21,16 +21,22 @@ from ..semantic_runtime.draw_library_03_runtime import (
     _active_seats_in_apnap_order,
     greatest_owned_commander_mv,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
 from ..semantic_runtime.draw_library_play_stolen_runtime import (
     PLAY_WITH_FIRE_CAPABILITY,
     PLAY_WITH_FIRE_DAMAGE,
@@ -55,9 +61,6 @@ from ..semantic_runtime.draw_library_play_stolen_runtime import (
     library_top_ref,
     parse_any_target,
 )
-from .model import (
-    ObjectChoice,
-)
 from ..semantic_runtime.draw_library_09_runtime import (
     CASE_THE_JOINT_CAPABILITY,
     CASE_THE_JOINT_DRAW_COUNT,
@@ -77,15 +80,6 @@ from ..semantic_runtime.draw_library_09_runtime import (
     DeathbonnetSproutUpkeepIntent,
     _graveyard_refs,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.draw_library_02_runtime import (
     AEGAR_CAPABILITY,
     AEGAR_HANDLER_ID,
@@ -124,14 +118,8 @@ from ..semantic_runtime.draw_library_10_runtime import (
     legal_creature_target_refs,
     legal_invent_library_refs,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys,
-    shared_extract_strict_ref_tuple_for_keys,
-)
-from .semantic_choice_helpers_03 import (
-    shared_bind_continuation_source,
-    shared_validate_version_and_actor,
-)
+from .response_extraction import shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b4_03_choices ===
@@ -782,10 +770,8 @@ P2_B6_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_06_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
-from .semantic_choice_helpers_02 import (
-    shared_extract_mapping_str_tuple,
-)
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
+from .response_ref_lists import shared_extract_mapping_str_tuple
 from .model import capability_choice_context
 from .model import choice_source_binding
 

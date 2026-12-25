@@ -11,7 +11,7 @@ from typing import Any
 
 from .gated_node import build_gated_triggered_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
 SUMMON_MAGUS_SISTERS_NAME = "Summon: Magus Sisters"
@@ -88,6 +88,11 @@ def _make_gated_node(
     )
 
 
+@register_face_handler(
+    frozenset({SUMMON_MAGUS_SISTERS_NAME}),
+    source="p2_wire_b44",
+    required_capabilities=SUMMON_MAGUS_SISTERS_DEPENDENCIES,
+)
 def compile_magus_sisters_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -156,17 +161,8 @@ def compile_magus_sisters_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({SUMMON_MAGUS_SISTERS_NAME}),
-        compile_fn=compile_magus_sisters_faces,
-        required_capabilities=SUMMON_MAGUS_SISTERS_DEPENDENCIES,
-    ),
-)
-
 __all__ = [
     "MAGUS_SISTERS_MODAL_TEMPLATE_ID",
-    "P2_FACE_HANDLERS",
     "SUMMON_MAGUS_SISTERS_CAPABILITY",
     "SUMMON_MAGUS_SISTERS_DEPENDENCIES",
     "SUMMON_MAGUS_SISTERS_NAME",

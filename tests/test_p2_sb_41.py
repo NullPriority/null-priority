@@ -57,6 +57,7 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
     ELEVENTH_HOUR_CH3_HANDLER_ID,
     ELEVENTH_HOUR_CH3_OP,
     ELEVENTH_HOUR_CH3_TEMPLATE_ID,
+    ELEVENTH_HOUR_HUMAN_COST_PROGRAM_KEY,
     ELEVENTH_HOUR_NAME,
     ELEVENTH_HOUR_ORACLE_ID,
     HEAVEN_SENT_CH3_CAPABILITY,
@@ -70,7 +71,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
@@ -96,7 +97,7 @@ def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB41 Test",
@@ -169,16 +170,9 @@ def _trigger_saga_chapter(session: CommanderSession, saga: CardInstance, chapter
 
 
 def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 32) -> None:
-    from runtime_assertion_support import pass_priority_loop
+    from runtime_assertion_support import pass_priority_until_decision
 
-    pass_priority_loop(
-        session,
-        max_steps=max_steps,
-        drain_triggers=True,
-        priority_method="issue",
-        check_trigger_batches_on_stop=True,
-        fail_prefix="Failed to pass priority",
-    )
+    pass_priority_until_decision(session, max_steps=max_steps, priority_method="issue")
 
 
 def _decision_payload(session: CommanderSession) -> tuple[str, dict]:

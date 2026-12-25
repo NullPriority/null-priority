@@ -14,7 +14,12 @@ from ..compiler.token_templates import PREDEFINED_TOKENS
 from ..entity_models import CardInstance, StackItem
 from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import (
+    card_has_semantic_capability,
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_require_version_flag,
+)
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
@@ -22,10 +27,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .semantic_runtime_helpers_08 import shared_emit_log_event
 from .semantic_runtime_helpers_09 import shared_lookup_card_record
-from .semantic_runtime_helpers_12 import (
-    shared_bind_actor_source,
-    shared_require_version_flag,
-)
 
 
 # === p2_b3_31_runtime ===

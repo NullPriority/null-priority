@@ -1,6 +1,9 @@
 """Owned legendary graveyard play until cleanup from a paid activated source."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_fixed_activation_profile, native_legendary_graveyard_play_text, native_turn_result_fields
+from ..native_rules import native
+native_fixed_activation_profile = native.native_fixed_activation_profile
+native_legendary_graveyard_play_text = native.native_legendary_graveyard_play_text
+native_turn_result_fields = native.native_turn_result_fields
 from ..activation_cost_choice import CostChoice
 from ..continuous_effect_state import ResolutionEffectSource
 from .dependency_validators import activation_matches_program, require_original_battlefield_activation

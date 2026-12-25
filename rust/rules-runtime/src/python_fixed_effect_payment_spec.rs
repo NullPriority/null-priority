@@ -2,11 +2,10 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyDict, PyInt, PyList, PyString};
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, sequence, string,
-    truth, tuple, values,
+    Value, attr, call, exact_fields, exact_int, fields, get, map, string, truth, tuple, values,
 };
 
 const OWNER: &str = "quorune.fixed_effect_payment";

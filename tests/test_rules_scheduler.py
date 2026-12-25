@@ -1069,6 +1069,138 @@ class DurableReportReceiptTests(unittest.TestCase):
             read_bundle.assert_not_called()
 
 
+class NonHarvestTransitionBaseTests(unittest.TestCase):
+    def _history_bytes(self, owner):
+        unsigned = {
+            "schema_version": owner.HARVEST_HISTORY_SCHEMA_VERSION,
+            "non_harvest_transitions": [],
+        }
+        return stable_json({**unsigned, "fingerprint": owner._hash(unsigned)}).encode("utf-8")
+
+    def test_untracked_head_without_bundle_fails_closed(self):
+        from scripts import harvest_outcome_history as owner
+
+        tip = "b" * 40
+        head = "c" * 40
+        history_raw = self._history_bytes(owner)
+        with (
+            mock.patch.object(owner, "_semantic_receipts_match", return_value=False),
+            mock.patch.object(owner, "_durable_main_tip", return_value=tip),
+            mock.patch.object(owner, "_git", side_effect=[
+                history_raw,
+                (head + "\n").encode("utf-8"),
+                b"",
+            ]),
+            mock.patch.object(owner, "_receipt") as receipt,
+            mock.patch.object(owner, "_durable_report_receipt") as durable_receipt,
+        ):
+            with self.assertRaisesRegex(
+                HarvestOutcomeHistoryError,
+                r"untracked.*storage: artifact.*exact-HEAD bundle",
+            ):
+                owner._non_harvest_transition_base(
+                    ROOT, latest={"id": "latest"}, durable={"id": "durable"}, rows=[],
+                )
+            receipt.assert_not_called()
+            durable_receipt.assert_not_called()
+
+    def test_tracked_head_uses_receipt_and_prunes_superseded_rows(self):
+        from scripts import harvest_outcome_history as owner
+
+        tip = "b" * 40
+        head = "c" * 40
+        paths = tuple(path for path, _compressed in owner._report_specs())
+        ls_tree_out = ("\0".join(paths) + "\0").encode("utf-8")
+        checkpoint = {"id": "checkpoint"}
+        rows = [
+            {"transition_id": "keep-1"},
+            {"transition_id": "drop-1"},
+        ]
+        seen_rows = []
+
+        def fake_superseded(arg_rows, **kwargs):
+            seen_rows.append(list(arg_rows))
+            self.assertEqual(
+                {
+                    "latest": {"id": "latest"},
+                    "durable": durable,
+                    "checkpoint": checkpoint,
+                    "landed_ids": set(),
+                    "repository": ROOT,
+                },
+                kwargs,
+            )
+            return {"drop-1"}
+
+        durable = {"id": "durable"}
+        with (
+            mock.patch.object(owner, "_semantic_receipts_match", return_value=False),
+            mock.patch.object(owner, "_durable_main_tip", return_value=tip),
+            mock.patch.object(owner, "_git", side_effect=[
+                self._history_bytes(owner),
+                (head + "\n").encode("utf-8"),
+                ls_tree_out,
+            ]),
+            mock.patch.object(owner, "_receipt", return_value=checkpoint) as receipt,
+            mock.patch.object(owner, "_durable_report_receipt") as durable_receipt,
+            mock.patch.object(
+                owner, "_superseded_non_harvest_ids", side_effect=fake_superseded,
+            ) as superseded,
+        ):
+            result = owner._non_harvest_transition_base(
+                ROOT, latest={"id": "latest"}, durable=durable, rows=rows,
+            )
+            self.assertIs(durable, result)
+            self.assertEqual([{"transition_id": "keep-1"}], rows)
+            receipt.assert_called_once_with(ROOT, head)
+            durable_receipt.assert_not_called()
+            superseded.assert_called_once()
+            self.assertEqual(
+                [[{"transition_id": "keep-1"}, {"transition_id": "drop-1"}]],
+                seen_rows,
+            )
+
+    def test_untracked_head_with_bundle_delegates_to_durable_report_receipt(self):
+        from scripts import harvest_outcome_history as owner
+
+        tip = "b" * 40
+        head = "c" * 40
+        bundle_path = Path("checkpoint-bundle.zip")
+        checkpoint = {"id": "bundle-checkpoint"}
+        rows = [{"transition_id": "drop-1"}]
+        with (
+            mock.patch.object(owner, "_semantic_receipts_match", return_value=False),
+            mock.patch.object(owner, "_durable_main_tip", return_value=tip),
+            mock.patch.object(owner, "_git", side_effect=[
+                self._history_bytes(owner),
+                (head + "\n").encode("utf-8"),
+                b"",
+            ]),
+            mock.patch.object(owner, "_receipt") as receipt,
+            mock.patch.object(
+                owner, "_durable_report_receipt", return_value=checkpoint,
+            ) as durable_receipt,
+            mock.patch.object(
+                owner, "_superseded_non_harvest_ids", return_value={"drop-1"},
+            ) as superseded,
+        ):
+            durable = {"id": "durable"}
+            result = owner._non_harvest_transition_base(
+                ROOT,
+                latest={"id": "latest"},
+                durable=durable,
+                rows=rows,
+                checkpoint_bundle=bundle_path,
+            )
+            self.assertIs(durable, result)
+            self.assertEqual([], rows)
+            durable_receipt.assert_called_once_with(
+                ROOT, head, base_bundle=bundle_path,
+            )
+            receipt.assert_not_called()
+            superseded.assert_called_once()
+
+
 class CohortPrefilterTests(unittest.TestCase):
     def test_cohort_record_lookup_preserves_falsey_records_and_missing_errors(self):
         from scripts import work_selection_cohort_measurements as measurements
@@ -5098,19 +5230,6 @@ class RulesSchedulerTests(unittest.TestCase):
                 self.assertEqual([], _transition_measurements(records={}, coverage={}, bundles=[]))
             read_frontier.assert_not_called()
 
-    def _read_frontier_blob(self, object_id: str) -> bytes | None:
-        env = {**os.environ, 'GIT_NO_LAZY_FETCH': '1'}
-        completed = subprocess.run(
-            ['git', 'cat-file', 'blob', object_id],
-            cwd=ROOT,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        if completed.returncode == 0:
-            return completed.stdout
-        return _remote_git_blob(object_id)
-
     def _conservative_frontier_advance(self):
         history=json.loads((ROOT/'coverage/harvest-outcome-history.json').read_text(encoding='utf-8'))
         path='coverage/card-unlock-frontier.json.gz'
@@ -5121,13 +5240,10 @@ class RulesSchedulerTests(unittest.TestCase):
             after=entry['head_receipt']['blobs'][path]['git_blob_oid']
             if before==after:
                 continue
-            raw=self._read_frontier_blob(before)
-            after_raw=self._read_frontier_blob(after) if raw is not None else None
-            if raw is None or after_raw is None:
-                continue
+            raw=subprocess.check_output(['git','cat-file','blob',before],cwd=ROOT)
             from quorune.frontier_storage import unpack_frontier_document
             original=unpack_frontier_document(json.loads(gzip.decompress(raw)))
-            current=unpack_frontier_document(json.loads(gzip.decompress(after_raw)))
+            current=unpack_frontier_document(json.loads(gzip.decompress(subprocess.check_output(['git','cat-file','blob',after],cwd=ROOT))))
             if original['fingerprint']!=current['fingerprint']:
                 return entry,original,raw
         self.fail('Expected an immutable conservative main-frontier advance in the journal')

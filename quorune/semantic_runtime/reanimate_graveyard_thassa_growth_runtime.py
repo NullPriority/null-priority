@@ -20,13 +20,12 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import (
     shared_can_pay_generic_mana,
     shared_resolve_target_ref_from_effect_or_item,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -88,7 +87,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 
 
 def _resolve_mode(effect: Mapping[str, Any], item: Any) -> str:

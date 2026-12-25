@@ -17,16 +17,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..characteristic_evaluation import effective_type_line
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_copied_profile
-from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
-from .semantic_runtime_helpers_12 import (
+from .context import (
+    SemanticNodeError,
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_04 import shared_copied_profile
+from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -119,7 +120,7 @@ def _is_token_card(card: Any) -> bool:
 
 
 def _card_type_line(card: Any) -> str:
-    return shared_card_type_line_query(None, card, sources=("card", "record_attr", "ann"), check_copied=True)
+    return effective_type_line(None, card)
 
 
 
@@ -166,9 +167,8 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_line_query,
     shared_is_creature_predicate,
     shared_card_printed_power,
 )
@@ -252,12 +252,20 @@ def _append_granted_upkeep_text(oracle_text: str) -> str:
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=_card_owner(card), controller=_card_owner(card),
-        dispatch_order="zto_only", zto_guard="always", zto_controller_mode="omit",
-        remove_mode="old_ctrl_and_owner", include_ref_on_remove=True,
-        set_controller=False, reset_tapped=True, require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            tapped=False,
+        ),
+    ).moved
 
 
 def _draw_cards_from_library(

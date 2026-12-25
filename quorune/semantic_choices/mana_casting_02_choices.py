@@ -38,7 +38,6 @@ from ..semantic_runtime.mana_casting_requiting_magical_runtime import (
     legal_requiting_hex_targets,
     requiting_hex_additional_cost_was_paid,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -46,9 +45,18 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    prepare_choice_request,
+    shared_actor_source_turn_seq,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
-from .semantic_choice_helpers_02 import shared_extract_flat_single_ref_or_empty
+from .response_extraction import (
+    shared_extract_flat_single_ref_or_empty,
+    shared_extract_str_01e289f5 as _extract_str,
+)
 from ..semantic_runtime.mana_casting_05_runtime import (
     DEMILICH_ATTACK_CAPABILITY,
     DEMILICH_ATTACK_HANDLER_ID,
@@ -74,17 +82,6 @@ from ..semantic_runtime.mana_casting_05_runtime import (
     _legal_tendrils_victim_refs,
     demilich_blue_cost_reduction,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context, legal_refs_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b5_36_choices ===

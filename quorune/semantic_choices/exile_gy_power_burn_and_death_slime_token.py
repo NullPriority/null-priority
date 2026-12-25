@@ -34,10 +34,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_attr_or_mapping_refs, shared_optional_int as _optional_int
-from .model import choice_source_binding
+from .response_extraction import shared_optional_int as _optional_int
+from .response_ref_lists import shared_extract_attr_or_mapping_refs
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:

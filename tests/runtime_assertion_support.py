@@ -335,31 +335,45 @@ def flush_pending_triggers(
         begin_pending_trigger_batch(engine)
 
 
-def pass_priority_loop(
+def pass_all_priority(
     session: CommanderSession,
     *,
     max_steps: int = 32,
-    drain_triggers: bool = False,
-    close_priority_before_batch: bool = False,
-    priority_method: str = "grant",
-    only_issue_if_none: bool = False,
-    check_trigger_batches_on_stop: bool = False,
     stop_stack_len: int = 0,
-    stop_on_non_priority_only: bool = False,
-    recover_principals: bool = False,
-    raise_on_fail: bool = True,
-    fail_mode: str = "summary",
-    fail_prefix: str = "Failed to pass priority",
+    check_trigger_batches_on_stop: bool = False,
 ) -> None:
     engine = session.engine
-    begin_pending_trigger_batch = None
-    if drain_triggers:
-        from quorune.trigger_processing import begin_pending_trigger_batch as _begin_batch
-
-        begin_pending_trigger_batch = _begin_batch
     for _ in range(max_steps):
-        if drain_triggers and engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        dec = session.state.pending_decision
+        if dec is None or dec.kind != "priority":
+            return
+        if len(engine.state.stack) <= stop_stack_len:
+            if not check_trigger_batches_on_stop or not engine.state.pending_trigger_batches:
+                return
+            continue
+        principals = session.pending_principals()
+        if not principals:
+            return
+        res = session.act(principals[0], {"action_id": "pass"})
+        if not res.ok:
+            raise AssertionError(f"pass failed for {principals[0]}: {res}")
+
+
+def pass_priority_until_decision(
+    session: CommanderSession,
+    *,
+    max_steps: int = 32,
+    priority_method: str = "grant",
+    close_priority_before_batch: bool = False,
+    only_issue_if_none: bool = False,
+) -> None:
+    from quorune.trigger_processing import begin_pending_trigger_batch
+
+    engine = session.engine
+    for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None
+            or engine.state.pending_decision.kind == "priority"
         ):
             if close_priority_before_batch and engine.state.pending_decision is not None:
                 engine.permissions.close_decision()
@@ -373,115 +387,18 @@ def pass_priority_loop(
                 else:
                     engine._grant_priority(engine.state.active_player)
         dec = session.state.pending_decision
-        if stop_on_non_priority_only:
-            if dec is not None and dec.kind != "priority":
-                return
-        elif dec is None or dec.kind != "priority":
+        if dec is None or dec.kind != "priority":
             return
-        if len(engine.state.stack) <= stop_stack_len:
-            if not check_trigger_batches_on_stop or not engine.state.pending_trigger_batches:
+        if not engine.state.stack:
+            if not engine.state.pending_trigger_batches:
                 return
             continue
         principals = session.pending_principals()
         if not principals:
-            if not recover_principals:
-                return
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
+            return
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
-            if not raise_on_fail:
-                return
-            if fail_mode == "summary":
-                raise AssertionError(f"{fail_prefix}: {res.summary}")
-            raise AssertionError(f"{fail_prefix.format(principal=principals[0])}: {res}")
-
-
-def resolve_stack_with_choices(
-    session: CommanderSession,
-    chooser: Any = None,
-    *,
-    max_steps: int = 60,
-    trigger_mode: str = "begin_batch",
-    schema_mode: str = "flexible",
-    record_mode: str = "kind",
-) -> list[dict[str, Any]]:
-    """Drain pending trigger batches, pass priority, and answer semantic choices."""
-    engine = session.engine
-    seen_choices: list[dict[str, Any]] = []
-    begin_pending_trigger_batch = None
-    if trigger_mode == "begin_batch":
-        from quorune.trigger_processing import begin_pending_trigger_batch as _begin_batch
-
-        begin_pending_trigger_batch = _begin_batch
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            if trigger_mode == "close_and_grant":
-                if engine.state.pending_decision is not None:
-                    engine.permissions.close_decision()
-                    engine.state.pending_decision = None
-                engine._grant_priority(engine.state.active_player)
-            else:
-                begin_pending_trigger_batch(engine)
-                if engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority":
-                    engine._grant_priority(engine.state.active_player)
-            continue
-        dec = session.state.pending_decision
-        if dec is None:
-            if not engine.state.stack and not engine.state.pending_trigger_batches:
-                break
-            engine._grant_priority(engine.state.active_player)
-            continue
-        if dec.kind == "priority" and not session.state.stack:
-            if not engine.state.pending_trigger_batches:
-                break
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                break
-        principal = principals[0]
-        if dec.kind == "priority":
-            res = session.act(principal, {"action_id": "pass"})
-            if not res.ok:
-                raise AssertionError(f"pass failed for {principal}: {res.summary}")
-        else:
-            seat = principal.removeprefix("pilot:")
-            if schema_mode == "legal_actions_only":
-                actor_payload = dec.payload_by_actor.get(seat, {})
-                legal_actions = actor_payload.get("legal_actions", [])
-                schema = legal_actions[0].get("choice_schema", {}) if legal_actions else {}
-            else:
-                actor_payload = (
-                    (getattr(dec, "payload_by_actor", None) or {}).get(seat)
-                    or (getattr(dec, "payload", None) or {})
-                )
-                schema = actor_payload.get("choice_schema") or {}
-                if not schema:
-                    for entry in actor_payload.get("legal_actions") or ():
-                        if isinstance(entry, dict) and entry.get("choice_schema"):
-                            schema = entry["choice_schema"]
-                            break
-            if record_mode == "prompt":
-                prompt = str(actor_payload.get("prompt", ""))
-                seen_choices.append({"principal": principal, "prompt": prompt, "schema": schema})
-                if chooser is None:
-                    raise AssertionError(f"Unexpected decision for {principal}: {prompt} / {schema}")
-            else:
-                seen_choices.append({"kind": dec.kind, "principal": principal, "schema": schema})
-                if chooser is None:
-                    raise AssertionError(f"unexpected decision {dec.kind!r}: {schema}")
-            action = chooser(dec, principal, schema)
-            res = session.act(principal, action)
-            if not res.ok:
-                raise AssertionError(f"choice {action!r} failed for {principal}: {res.summary}")
-    return seen_choices
+            raise AssertionError(f"Failed to pass priority: {res.summary}")
 
 
 def _check_missing_and_none_cap_blockers(
@@ -741,7 +658,7 @@ def assert_targeted_program_capability_closed(
     test_case: Any,
     db: Any,
     capabilities: Any,
-    card_name: str,
+    card_record: Any,
     expected_capabilities: set[str],
     *,
     semantic_registry_cls: Any,
@@ -753,7 +670,7 @@ def assert_targeted_program_capability_closed(
     result = register_fn(
         db,
         registry,
-        (db.lookup(card_name),),
+        (card_record,),
         capability_registry=capabilities,
         capability_profile=capability_profile,
         promote_exact_effect_programs=True,
@@ -776,11 +693,15 @@ def assert_rejected_action_preserves_state_hash(
     """Assert session.act(actor, command) fails without changing authoritative_state_hash."""
     from quorune.record import authoritative_state_hash
 
-    target_state = session.state if state is None else state
-    before = authoritative_state_hash(target_state)
+    before_state = session.state if state is None else state
+    before = authoritative_state_hash(before_state)
     result = session.act(actor, command)
     test_case.assertFalse(result.ok)
-    test_case.assertEqual(before, authoritative_state_hash(target_state))
+    # Re-read session.state after act(): engine.transaction() rolls back by
+    # replacing engine.state with the pre-action snapshot, leaving any cached
+    # reference pointing at the discarded mutated GameState.
+    after_state = session.state if state is None else state
+    test_case.assertEqual(before, authoritative_state_hash(after_state))
     return result
 
 

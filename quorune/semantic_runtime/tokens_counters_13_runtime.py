@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 import random
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..copiable_program_source import COPIABLE_ORACLE_FIELD
 from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import freeze_value, thaw_value
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_actor_source, shared_resolve_state_player
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
@@ -22,11 +22,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_12 import (
-    shared_bind_actor_source,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_30_runtime ===
@@ -90,7 +85,7 @@ P2_B2_30_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
-from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method
+from .library_shuffle import shuffle_library_with_method
 
 
 def _effective_type_info(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -702,7 +697,7 @@ P2_B4_19_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="direct")
+    return effective_type_line(host_or_query, card)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -767,7 +762,7 @@ def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    return shared_shuffle_library_with_method(
+    return shuffle_library_with_method(
         sink,
         player_id,
         reason,

@@ -23,7 +23,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
     shared_resolve_state_player,
@@ -410,6 +410,7 @@ def _execute_draconic_roar(
     intent: DraconicRoarIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
 
     rider = draconic_roar_cast_rider(sink, intent.controller, intent.source_ref)
     revealed_dragon = bool(

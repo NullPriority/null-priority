@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 PARTNER_WITH_FRAGMENT_HANDLER_ID = "ability.static.partner-with.v1"

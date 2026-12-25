@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_09 import shared_card_type_parts_query
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -105,13 +105,8 @@ from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
     if card is None:
         return set()
-    return shared_card_type_parts_query(
-        host_or_query,
-        card,
-        type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""),
-        lowercase=False,
-        drop_supertypes=True,
-    )[0]
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -129,20 +124,20 @@ from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) -> None:
     """Move ``card`` to ``dest_zone`` under ``controller`` using ZoneTransitionOwner when available."""
-    shared_move_card_zone_dispatch(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
         sink,
         card,
-        dest_zone,
-        controller=controller,
-        dispatch_order="zto_only",
-        zto_guard="sink_move_card",
-        zto_controller_mode="always",
-        zto_include_exiling=False,
-        catch_dispatch=False,
-        remove_mode="old_ctrl_else_scan",
-        dedup_append=False,
-        reset_tapped=(dest_zone != "battlefield"),
-        return_bool=False,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=controller or None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
     )
 
 

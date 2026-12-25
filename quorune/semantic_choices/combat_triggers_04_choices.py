@@ -27,10 +27,17 @@ from ..semantic_runtime.combat_triggers_bronzebeak_strax_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_protection_sizzling_runtime import (
     PROTECTION_RACKET_CAPABILITY,
@@ -48,10 +55,6 @@ from ..semantic_runtime.combat_triggers_protection_sizzling_runtime import (
     protection_racket_opponents_in_turn_order,
     top_library_card,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_08_runtime import (
     BISON_WHISTLE_CAPABILITY,
     BISON_WHISTLE_DEST_DECLINE,
@@ -74,13 +77,8 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
     bison_whistle_top_card,
     legal_chong_and_lily_sagas,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
-from .model import legal_refs_choice_context
-from .semantic_choice_helpers_03 import (
-    shared_actor_source_turn_seq,
-    shared_validate_version_and_actor,
-)
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
 
 
 # === p2_b2_39_choices ===
@@ -126,7 +124,7 @@ def _legal_strax_creature_rows(
     return sorted(legal, key=lambda r: r.ref)
 
 
-from .semantic_choice_helpers_01 import shared_parse_selected_triples as _parse_selected_triples
+from .response_ref_lists import shared_parse_selected_triples as _parse_selected_triples
 
 
 # ---------------------------------------------------------------------------

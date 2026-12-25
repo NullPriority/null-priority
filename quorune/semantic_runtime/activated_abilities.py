@@ -1,5 +1,4 @@
 from __future__ import annotations
-from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 """Closed compiler-pinned descriptors for activated-ability discovery."""
 
@@ -18,7 +17,7 @@ from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from ..replacement.immutable import thaw_value
 from ..util import rules_descriptor_cache_key
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 ACTIVATED_ABILITY_CATALOG_HANDLER_ID = "activation.catalog.pinned.v1"

@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
@@ -142,9 +143,7 @@ def require_native_closed_turn_result(
     error_message: str,
 ) -> None:
     """Fail closed unless a program matches its exact native closed turn result."""
-    from _quorune_rules_native import native_closed_turn_result
-
-    if not native_closed_turn_result(program, shape, spec, coverage, template_id):
+    if not native.native_closed_turn_result(program, shape, spec, coverage, template_id):
         raise ValueError(error_message)
 
 

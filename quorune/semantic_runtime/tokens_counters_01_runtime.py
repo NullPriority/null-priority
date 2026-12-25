@@ -9,7 +9,7 @@ import random
 from typing import Any, Mapping
 from dataclasses import dataclass
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_17_runtime ===

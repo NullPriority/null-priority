@@ -392,7 +392,8 @@ def _matching_own_graveyard_creature_deaths(history, controller):
 
 
 def _matching_other_human_entries(history, controller, source):
-    from _quorune_rules_native import native_other_human_entry_indices
+    from .native_rules import native
+    native_other_human_entry_indices = native.native_other_human_entry_indices
 
     if history.entry_creature_subtype_history_version != 1 or type(source) is not str or not source:
         return None

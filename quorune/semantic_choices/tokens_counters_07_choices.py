@@ -25,10 +25,15 @@ from ..semantic_runtime.tokens_counters_17_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.tokens_counters_06_runtime import (
     RIDE_THE_AVALANCHE_HANDLER_ID,
@@ -46,10 +51,7 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
     deterministic_d20_roll,
     graveyard_permanent_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .semantic_choice_helpers_02 import shared_row_mana_value_with_cmc
+from .resolution_mana import shared_row_mana_value_with_cmc
 from ..semantic_runtime.tokens_counters_08_runtime import (
     ANIMAL_ATTENDANT_CAPABILITY,
     ANIMAL_ATTENDANT_HANDLER_ID,
@@ -77,16 +79,7 @@ from ..semantic_runtime.tokens_counters_08_runtime import (
     is_combat_phase,
     is_nontoken_creature,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
 
 
 # === p2_b3_06_choices ===

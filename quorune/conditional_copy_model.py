@@ -3,7 +3,7 @@ from __future__ import annotations
 """Typed noncopiable creation origin for conditional copy exceptions."""
 
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 EMBALMED_DESIGNATION='embalmed_creation_v1'

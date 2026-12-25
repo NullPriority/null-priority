@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -19,12 +19,10 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_is_creature_card_checked,
 )
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
+from .draw_replacements import draw_one_card
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_set_query,
     shared_lookup_card_record,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b3_12_runtime ===
@@ -110,10 +108,24 @@ def _card_subtypes(host: Any, card: Any) -> set[str]:
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    rec_fn = lambda h, c: shared_lookup_card_record(
-        h, c, skip_tokens=True, lookup_order=(("lookup", "name"),)
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query):
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return "creature" in {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        raw = chars.get("types")
+        if raw:
+            return "creature" in {str(v).casefold() for v in raw if v}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
+    rec = shared_lookup_card_record(
+        host, card, skip_tokens=True, lookup_order=(("lookup", "name"),)
     )
-    return "creature" in shared_card_type_set_query(host, card, kind="types", record_for_fn=rec_fn)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 
 
 def controller_controls_food(host: Any, controller: str) -> bool:
@@ -566,9 +578,13 @@ def _ensure_player_stat_list(player: Any, key: str) -> list[dict[str, Any]]:
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink, seat, set_controller=False, return_card_ref=False
-    )
+    drawn = draw_one_card(sink, seat)
+    if drawn is None:
+        return None
+    card = _card_by_object_id_or_ref(sink, drawn)
+    if card is not None and getattr(card, "object_id", None):
+        return str(card.object_id)
+    return str(drawn)
 
 
 def _move_countered_spell_to_graveyard(sink: Any, target_item: Any, actor: str) -> str | None:

@@ -35,7 +35,7 @@ class ControlledConniveTriggerTests(InheritedNativeFixture,unittest.TestCase):
     def test_original_attacking_connive_and_controlled_payment_are_independent(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Ultron, Unlimited",
+            self.db.lookup("Ultron, Unlimited", fuzzy=False),
             "quorune.compiler.controlled_connive_trigger.native_controlled_creature_connive_payment",
             compile_fn=compile_oracle_card,
         )

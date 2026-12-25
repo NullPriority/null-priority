@@ -17,7 +17,7 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
-from .semantic_choice_helpers_02 import shared_controlled_creature_rows
+from .public_selection import shared_controlled_creature_rows
 
 
 _EFFECT_FIELDS = {"op", "player", "amount"}

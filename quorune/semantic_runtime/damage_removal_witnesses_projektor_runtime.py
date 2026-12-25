@@ -21,7 +21,7 @@ from ..face_up_effect_model import TURN_FACE_UP_EVENT
 from ..fixed_token_production import CLUE_TOKEN_CHARACTERISTICS
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_10 import shared_active_seat
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -248,14 +247,21 @@ def peek_projektor_inspector_draw_result(
 
 
 from .semantic_runtime_helpers_02 import shared_draw_one_card_7018ca30 as _draw_one_card
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> bool:
-    return bool(shared_move_card_to_owner_zone_simple(
-        sink, card, "graveyard", owner_fallback=actor, dispatch_order="sink_only",
-        remove_mode="all_players_all_zones", return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
+    ).moved
 
 
 def _destroy_cards_simultaneously(

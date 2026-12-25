@@ -15,13 +15,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_parts_query,
     shared_is_creature_predicate,
     shared_lookup_card_record,
     shared_legal_zone_card_refs,
 )
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
@@ -66,7 +66,7 @@ P2_B5_43_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -113,7 +113,8 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, lowercase=False, drop_supertypes=True)[0]
+    tl = _card_type_line(host_or_query, card)
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -170,29 +171,24 @@ def _spend_generic_mana_from_pool(player: Any, amount: int) -> bool:
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
     """Move ``card`` to its owner's exile zone using ``ZoneTransitionOwner``."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     card_owner = _card_owner(card)
     if not card_owner:
         return False
-    moved = bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
+    moved = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
             "exile",
-            owner_seat=card_owner,
             controller=card_owner,
-            exiling_controller=exiling_controller,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="always",
-            zto_include_exiling=True,
-            catch_dispatch=True,
-            remove_mode="old_ctrl_and_owner",
-            include_ref_on_remove=True,
-            reset_tapped=True,
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+            exiling_controller=exiling_controller or None,
+        ),
+    ).moved
     if moved:
         card.marked_damage = 0
     return moved

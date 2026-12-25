@@ -22,7 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
+from .draw_replacements import draw_one_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,7 +87,7 @@ P2_B6_28_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -158,40 +158,22 @@ def _resolve_trigger_subject(host_or_query: Any, item: Any, effect: Mapping[str,
 
 def _move_to_graveyard(sink: Any, card: Any) -> bool:
     """Sacrifice ``card`` by moving it from battlefield to its owner's graveyard."""
-    if getattr(card, "zone", None) != "battlefield":
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return False
     owner = _card_owner(card)
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            "graveyard",
-            owner_seat=owner,
-            controller=owner,
-            dispatch_order="sink_then_zto",
-            zto_guard="active_seats",
-            zto_controller_mode="always",
-            sink_controller_mode="always",
-            zto_include_exiling=False,
-            catch_dispatch=False,
-            remove_mode="old_ctrl_and_owner",
-            reset_tapped=True,
-            verify_zone_on_return=True,
-            return_bool=True,
-        )
-    )
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
+    ).moved
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
     """Draw a single card for ``controller`` and return its ref if drawn."""
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink,
-        controller,
-        dedup_hand=True,
-        cast_ref_str=True,
-        hand_last_on_draw_cards=True,
-        card_by_id_or_ref_fn=_card_by_object_id_or_ref,
-    )
+    return draw_one_card(sink, controller)
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:

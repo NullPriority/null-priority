@@ -35,7 +35,6 @@ from ..semantic_runtime.damage_removal_faerie_ill_runtime import (
     _current_turn_sequence,
     legal_hand_cards,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -43,11 +42,13 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_strict_ref_tuple_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:

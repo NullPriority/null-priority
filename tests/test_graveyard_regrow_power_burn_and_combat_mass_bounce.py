@@ -51,7 +51,7 @@ from quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce
     qualifying_restore_the_peace_creatures,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from stub_state_support import MappingFixtureHost
 
@@ -110,11 +110,19 @@ def _add_card(
         ann["power"] = power
     if dealt_damage_this_turn:
         ann["dealt_damage_this_turn"] = True
-    card = place_state_card(
-        state, object_id=ref, ref=ref, oracle_id=oracle_id or f'oid-{ref}', printed_name=name,
-        zone=zone, owner=owner, controller=ctrl, annotations=ann, marked_damage=marked_damage,
-        phased_out=phased_out, key_by='ref', zone_storage='zones_if_present',
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=oracle_id or f'oid-{ref}',
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=ann,
+        marked_damage=marked_damage,
+        phased_out=phased_out,
     )
+    card = place_zone_card(state, card, seat=card.owner, if_present=True, key_by='ref')
     if loyalty:
         setattr(card, 'loyalty', loyalty)
     if defense:

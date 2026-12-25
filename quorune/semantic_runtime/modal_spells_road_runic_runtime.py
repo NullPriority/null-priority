@@ -18,10 +18,9 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .context import SemanticNodeError, shared_require_version_flag
+from ..characteristic_evaluation import effective_type_line
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -106,7 +105,7 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec", "card"), record_for_fn=_card_record, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
