@@ -39,6 +39,7 @@ from quorune.semantic_runtime import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 def reveal_descriptor(
@@ -238,18 +239,15 @@ class DrawRevealCoordinatorTests(unittest.TestCase):
         qualifier: str = "creature",
         seed: int = 121900,
     ):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()

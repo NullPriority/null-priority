@@ -1,23 +1,21 @@
 """Faction entry independently gates targeted mill and normal graveyard land play."""
-import json,tempfile,unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import json,unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class GlacierwoodSiegeC9Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Faction land and mill',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Faction land and mill",
+        )
 
     def enter(self,game,source,choice):
         self.cast(game,'A',source);pending=self.resolve(game);self.assertEqual('replacement.order',pending.kind)
@@ -28,10 +26,12 @@ class GlacierwoodSiegeC9Tests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(choice,game.state.cards[source.object_id].annotations['chosen_temur_sultai_faction']);return game
 
     def test_c279_pinned_source_and_native_family_mutation(self):
-        record=self.db.lookup('Glacierwood Siege',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.temur_sultai_faction.native_temur_sultai_faction_family',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Glacierwood Siege",
+            "quorune.compiler.temur_sultai_faction.native_temur_sultai_faction_family",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c279_sultai_allows_own_land_play_and_missing_choice_does_not(self):
         game=self.session(929279);source=self.add(game.engine,'Glacierwood Siege',zone='hand');land=self.add(game.engine,'Generic Bound Plains',zone='graveyard',ref='siege-land')

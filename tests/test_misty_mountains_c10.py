@@ -1,15 +1,12 @@
 """Treasure creation precedes the live threshold and actual Saga sacrifice."""
-import tempfile,unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class MistyMountainsC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_native_treasure_reward_preserves_dragon_and_closed_node(self):
@@ -23,16 +20,19 @@ class MistyMountainsC10Tests(InheritedNativeFixture,unittest.TestCase):
             decode_intent(dict(identity, extra=True))
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c10-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Treasure Saga',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c10-originals.json"),
+            deck_name="Treasure Saga",
+        )
 
     def test_c281_original_and_native_saga_result_mutation(self):
-        record=self.db.lookup('The Misty Mountains Cold',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.saga_treasure_sacrifice.native_treasure_saga_result',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "The Misty Mountains Cold",
+            "quorune.rules.saga_treasure_sacrifice.native_treasure_saga_result",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c281_new_treasure_satisfies_threshold_before_sacrifice(self):
         for previous in (0,3):

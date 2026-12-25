@@ -42,6 +42,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.model import CardInstance, StackItem
 from tests.common import keep_all, load_assets, make_session, register_current_fixture_programs
 from tests.engine_card_fixture_support import make_object_query_row
+from card_setup_support import find_owned_printed_card
 
 
 def _row(
@@ -361,11 +362,7 @@ class ExploreEngineTests(unittest.TestCase):
 
     @staticmethod
     def _card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     @staticmethod
     def _put_on_top(engine, card) -> None:

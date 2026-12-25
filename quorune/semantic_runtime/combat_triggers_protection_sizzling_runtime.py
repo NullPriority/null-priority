@@ -81,6 +81,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -199,12 +200,9 @@ class SizzlingSoloistIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("SizzlingSoloistIntent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("SizzlingSoloistIntent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("SizzlingSoloistIntent requires a valid target_ref")
+        shared_validate_intent_actor_source_target(
+            self, "SizzlingSoloistIntent", error_cls=SemanticNodeError
+        )
 
 
 P2_B3_50_INTENT_TYPES = (

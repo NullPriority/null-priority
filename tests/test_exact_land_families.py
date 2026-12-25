@@ -9,6 +9,7 @@ from native_database_fixture import native_database_setup, native_database_teard
 from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation import activation_condition_status
+from card_setup_support import find_owned_printed_card
 
 
 class ExactLandFamilyTests(unittest.TestCase):
@@ -20,11 +21,7 @@ class ExactLandFamilyTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     def make_session(self, seed: int):
         session = make_session(

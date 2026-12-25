@@ -20,6 +20,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
@@ -175,19 +176,8 @@ def execute_mirko_reanimate_intent(sink: Any, intent: MirkoEndStepReanimateInten
     card = sink._resolve_object(intent.actor, intent.card_ref, zones={"graveyard"})
     if card is None or card.owner != intent.actor or card.logical_object_id != intent.expected_logical_object_id:
         return None
-    zone_intent = ZoneMoveIntent(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            EffectEntryCounter(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    zone_intent = shared_graveyard_to_battlefield_zone_move_intent(
+        intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)
     return intent.card_ref

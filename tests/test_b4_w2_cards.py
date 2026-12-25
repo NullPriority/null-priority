@@ -17,6 +17,7 @@ from quorune.rules.optional_counter_capability_shapes import (
 )
 from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
 from common import resolve_pinned_card_db
+from fixture_db_support import compile_commander_review_programs
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -29,17 +30,13 @@ class Batch4Wave2CardTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_grove_of_the_guardian_compound_tap_and_sacrifice_cost(self) -> None:
-        record = self.db.lookup("Grove of the Guardian", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Grove of the Guardian",
+            2,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 2)
         for program in programs:
             bound = bind_semantic_program_runtime(
                 program, capability_registry=self.registry, profile="commander_review",
@@ -86,17 +83,13 @@ class Batch4Wave2CardTests(unittest.TestCase):
         self.assertIs(fixed_activated_tap_cost(compound_ability), compound_ability)
 
     def test_kresh_the_bloodbraided_optional_death_power_counters(self) -> None:
-        record = self.db.lookup("Kresh the Bloodbraided", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Kresh the Bloodbraided",
+            1,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 1)
         prog = programs[0]
         self.assertEqual(prog.provenance.get("template_id"), "fixed-counter-creature-death-trigger-optional-v1")
         self.assertEqual(

@@ -33,6 +33,7 @@ from quorune.rules.surveil_capability_shapes import (
 from quorune.semantic_runtime import SurveilLibraryIntent
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from common import assert_saved_fixture_replay
+from card_setup_support import register_fixture_card
 
 
 SURVEIL_CAPABILITY = "library.surveil.fixed_controller"
@@ -302,17 +303,8 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         return expected
 
     def register(self, engine, *names: str) -> None:
-        register_generated_programs(
-            self.db,
-            engine.semantics,
-            tuple(self.db.lookup(name) for name in names),
-            trust_level="provisional",
-            capability_registry=self.capabilities,
-            capability_profile=engine.state.config.review_profile,
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
+        register_fixture_card(
+            self, engine, *names, register_fn=register_generated_programs
         )
 
     def add_card(self, engine, *, seat: str, name: str, ref: str):

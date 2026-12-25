@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fake_runtime_support import using_extended_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -72,15 +73,8 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
 
     tearDownClass = native_database_teardown()
 
-    @contextmanager
     def _using_extended(self):
-        saved = self.registry
-        self.registry = self.extended
-        try:
-            with patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended):
-                yield
-        finally:
-            self.registry = saved
+        return using_extended_registry(self)
 
     def _ozai_offer(self, game, ozai):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

@@ -9,6 +9,7 @@ from quorune.draft import CommanderBuild, Product
 from quorune.rules.variant_setup import prepare_draft
 from quorune.variant_setup import Profile
 from tests import test_repair278_host as fixtures
+from fake_runtime_support import make_prismatic_piper_fixture_host
 from tests.test_draft import SEATS, finish
 
 
@@ -37,25 +38,10 @@ class DraftReplay(unittest.TestCase):
         self.assertNotIn("private-source", str(table.view()))
 
     def test_repair285_draft_DraftReplay_journal(self):
-        host = fixtures.Host()
-        host.setUp()
-        db = host.db
-        name = "The Prismatic Piper"
-        text = f"If {name} is your commander, choose a color before the game begins. {name} is the chosen color."
-        record = db.cards[name] = replace(db.cards["Lead"], name=name, oracle_id="piper", oracle_text=text)
-        rounds = tuple(tuple(replace(pack, product=Product.COMMANDER_MASTERS)
-                             for pack in row) for row in host.rounds)
-        draft = finish(prepare_draft(db, Profile.COMMANDER, SEATS, rounds, seed=9))
-
-        def build(seat):
-            choices = tuple(CommanderColorDeclaration(
-                IdentitySnapshot.declare(record, f"commander:{seat}:{n}", c), c,
-            ) for n, c in enumerate("UR", 1))
-            return CommanderBuild(seat, DeckDefinition(seat, [
-                DeckEntry("Wastes", 58), DeckEntry(name, 2, board="commander"),
-            ], []), (name, name), ("wastes",) * 58, choices)
-
-        builds = tuple(map(build, SEATS))
+        piper = make_prismatic_piper_fixture_host(fixtures)
+        db, text, record, rounds, draft, builds = (
+            piper.db, piper.text, piper.record, piper.rounds, piper.draft, piper.builds
+        )
 
         encoded = draft.checkpoint_colors(db, builds, sealed_rounds=rounds)
         restored = draft.restore_colors(encoded, db, builds, sealed_rounds=rounds)

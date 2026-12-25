@@ -27,6 +27,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_01 import shared_extract_single_candidate_card_ref
 from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     CRUEL_ALLIANCE_CAPABILITY,
     CRUEL_ALLIANCE_HANDLER_ID,
@@ -192,13 +193,11 @@ class MemoryWormDiscardChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Memory Worm continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one card from your hand to discard")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal discard choice")
-        expected_logical = candidates[ref]
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one card from your hand to discard",
+            illegal_message_fmt="Card {ref!r} is not a legal discard choice",
+        )
         source_oid = effect.get("_source_object_id")
         source_logical = effect.get("_source_logical_object_id")
         reason = str(

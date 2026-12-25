@@ -1,29 +1,29 @@
 """The original legendary graveyard grant locks its resolution-time objects."""
-import tempfile,unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class KethisC9Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Legendary graveyard',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Legendary graveyard",
+        )
 
     def test_c276_pinned_original_and_native_cost_mutation(self):
-        record=self.db.lookup('Kethis, the Hidden Hand',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.legendary_graveyard_turn_play.native_legendary_graveyard_play_text',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Kethis, the Hidden Hand",
+            "quorune.rules.legendary_graveyard_turn_play.native_legendary_graveyard_play_text",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c276_two_exiles_grant_only_original_graveyard_incarnations_and_replay(self):
         from quorune.rules.legendary_graveyard_turn_play import permitted

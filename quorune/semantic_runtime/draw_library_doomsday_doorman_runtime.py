@@ -96,6 +96,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
@@ -256,12 +257,9 @@ def bind_p2_b5_27_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_27_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     bound: dict[str, Any] = {
         **dict(raw_effect),

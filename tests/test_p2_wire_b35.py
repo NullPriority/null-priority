@@ -8,6 +8,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 # Constants migrated from retired quorune.compiler.p2_wire_b35 handlers to p2_wire_specs/sb_2.json.
 INCITE_REBELLION_CAPABILITY = 'spell.damage.each_player_and_their_creatures_equal_creature_count'
 INCITE_REBELLION_CAPS = ('damage.amount.positive', 'spell.damage.each_player_and_their_creatures_equal_creature_count')
@@ -116,14 +117,9 @@ class P2WireB35CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b35_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b35"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b35", FAMILY_CARDS
+        )
 
     def test_p2_wire_b35_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

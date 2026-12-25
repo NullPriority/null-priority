@@ -1,7 +1,7 @@
 """Shared exact-clone helpers consolidated from p2_b*_runtime.py (module semantic_runtime_helpers_02)."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
@@ -1102,3 +1102,124 @@ def shared_card_has_type_5b589095(host_or_query: Any, card: Any, card_type: str)
     type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
     types, _subtypes, _supertypes = type_parts(type_line)
     return card_type.lower() in types
+
+
+def shared_bind_effect_player_and_source(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+    *,
+    card_by_oid_or_ref_fn: Callable[[Any, str], Any],
+) -> tuple[str, str, str, dict[str, Any]]:
+    controller = str(raw_effect.get("player") or getattr(item, "controller", "") or "")
+    if controller == "$controller":
+        controller = str(getattr(item, "controller", "") or "")
+    source_oid = str(
+        raw_effect.get("_source_object_id") or getattr(item, "source_object_id", "") or ""
+    )
+    source_ref = str(raw_effect.get("_source_ref") or "")
+    if not source_ref and source_oid:
+        card = card_by_oid_or_ref_fn(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    bound = dict(raw_effect)
+    bound["player"] = controller
+    bound["_source_object_id"] = source_oid
+    bound["_source_ref"] = source_ref
+    return controller, source_oid, source_ref, bound
+
+
+def shared_resolve_item_controller_source_and_turn(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+    *,
+    resolve_state_fn: Callable[[Any], Any],
+    turn_seq_fn: Callable[[Any], int],
+) -> tuple[str, str, Any, str, int]:
+    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
+    source_oid = str(getattr(item, "source_object_id", "") or "")
+    state = resolve_state_fn(host)
+    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
+    source_ref = str(
+        getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid
+    )
+    turn_seq = turn_seq_fn(host)
+    return controller, source_oid, source_card, source_ref, turn_seq
+
+
+def shared_require_controller_and_bind_source(
+    item: Any,
+    raw_effect: Mapping[str, Any],
+    op: str,
+    *,
+    error_cls: type[Exception],
+) -> tuple[str, str, dict[str, Any]]:
+    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
+    if not controller:
+        raise error_cls(f"Missing controller for {op}")
+    source_ref = str(
+        raw_effect.get("source_ref")
+        or getattr(item, "source_object_id", None)
+        or getattr(item, "ref", "")
+        or ""
+    )
+    bound = dict(raw_effect)
+    bound["controller"] = controller
+    bound["source_ref"] = source_ref
+    return controller, source_ref, bound
+
+
+def shared_resolve_intent_actor_source_turn(
+    sink: Any,
+    intent: Any,
+    *,
+    resolve_state_fn: Callable[[Any], Any],
+    card_by_ref_fn: Callable[[Any, str], Any],
+    turn_seq_fn: Callable[[Any], int],
+) -> tuple[Any, dict[str, Any], str, Any, Any, str, int]:
+    state = resolve_state_fn(sink)
+    players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = players.get(actor)
+    source = card_by_ref_fn(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
+    turn_seq = intent.turn_sequence or turn_seq_fn(sink)
+    return state, players, actor, actor_pstate, source, source_oid, turn_seq
+
+
+def shared_graveyard_to_battlefield_zone_move_intent(
+    intent: Any,
+    card: Any,
+    *,
+    zone_move_cls: type[Any],
+    entry_counter_cls: type[Any],
+) -> Any:
+    return zone_move_cls(
+        actor=intent.actor,
+        object_ref=intent.card_ref,
+        expected_zones=("graveyard",),
+        destination="battlefield",
+        reason=intent.reason,
+        new_controller=intent.actor,
+        tapped_policy="untapped",
+        optional_if_missing=True,
+        expected_zone_change_counter=card.zone_change_counter,
+        effect_entry_counters=(
+            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
+        ),
+    )
+
+
+def shared_validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")

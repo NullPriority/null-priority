@@ -1,30 +1,30 @@
 """Selected creature exile uses the moved object's value and creature-only mana."""
 import scenario_protocol_fixture as scenario
-import json,tempfile,unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import json,unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class FoodChainC9Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Creature exile mana',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Creature exile mana",
+        )
 
     def test_c267_exact_source_and_native_grammar_mutation(self):
-        record=self.db.lookup('Food Chain',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.exile_creature_value_mana.native_exile_creature_mana_line',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Food Chain",
+            "quorune.compiler.exile_creature_value_mana.native_exile_creature_mana_line",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c267_creature_exile_quote_is_paid_before_restricted_mana_and_replayed(self):
         from quorune.mana_restrictions import mana_restriction_allows,spell_mana_spend_context

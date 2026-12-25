@@ -28,6 +28,7 @@ from quorune.semantic_runtime import (
 from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 def _card(
@@ -230,11 +231,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
 
     @staticmethod
     def named(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def prepare_main(self, session: CommanderSession):
         engine = session.engine

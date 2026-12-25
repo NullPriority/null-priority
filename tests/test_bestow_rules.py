@@ -26,6 +26,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_default_test_session
 
 
 def focused_database(directory: str) -> CardDatabase:
@@ -206,10 +207,9 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *records):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=4,
             seed=seed,
             auto_pass_empty=False,

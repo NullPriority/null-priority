@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
 from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
@@ -880,12 +881,9 @@ def bind_p2_b5_25_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_25_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == VISION_OF_LOVE_OP:
         return {

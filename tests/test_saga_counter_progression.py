@@ -80,6 +80,7 @@ from quorune.semantic_runtime.entry_choices import (
 from quorune.semantics import SemanticProgram
 from quorune.trigger_processing import enqueue_trigger_batch
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
 
 
 class SagaCounterProgressionTests(unittest.TestCase):
@@ -168,17 +169,8 @@ class SagaCounterProgressionTests(unittest.TestCase):
             capability_registry=self.capabilities,
             profile=engine.state.config.review_profile,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)

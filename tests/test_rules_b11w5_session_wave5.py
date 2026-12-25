@@ -33,6 +33,7 @@ from quorune.trigger_processing import TriggerProcessingOwner
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_default_test_session
 
 
 class RulesB11w5SessionWave5Tests(unittest.TestCase):
@@ -43,18 +44,15 @@ class RulesB11w5SessionWave5Tests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _main_session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.stack.clear()
         engine.state.active_player = "A"
         engine.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))

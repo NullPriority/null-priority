@@ -33,6 +33,7 @@ from quorune.rules.p2_sa_72 import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from wire_assertion_support import assert_single_face_exact_indices
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_72_capabilities.json")
@@ -64,25 +65,17 @@ class P2WireSa72Tests(unittest.TestCase):
     ) -> None:
         card = self.db.lookup(name)
         self.assertIsNotNone(card, f"missing card {name}")
-        ir_exact = compile_oracle_card(card, capability_registry=self.promoted_reg, capability_profile=PROFILE)
-        self.assertEqual(len(ir_exact.faces), 1)
-        face = ir_exact.faces[0]
-        self.assertEqual(face.residuals, ())
-        for idx in exact_indices:
-            self.assertTrue(face.nodes[idx].exact)
-            self.assertTrue(face.nodes[idx].lowerable)
-        for idx in wired_indices:
-            self.assertTrue(face.nodes[idx].exact)
-            self.assertFalse(face.nodes[idx].lowerable)
-            self.assertIn(cap_id, face.nodes[idx].capability_dependencies)
-        self.assertIsInstance(
-            generated_programs(
-                self.db,
-                card,
-                capability_registry=self.promoted_reg,
-                capability_profile=PROFILE,
-            ),
-            list,
+        assert_single_face_exact_indices(
+            self,
+            self.db,
+            card,
+            cap_id,
+            self.promoted_reg,
+            exact_indices=exact_indices,
+            wired_indices=wired_indices,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
+            profile=PROFILE,
         )
 
         # Fail-closed when capability is missing from registry

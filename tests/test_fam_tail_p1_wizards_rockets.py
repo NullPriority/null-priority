@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fake_runtime_support import using_extended_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import parse_activated_abilities
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -102,15 +103,8 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
             payload.update(extra)
         return game.act("pilot:A", payload)
 
-    @contextmanager
     def _using_extended(self):
-        saved = self.registry
-        self.registry = self.extended
-        try:
-            with patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended):
-                yield
-        finally:
-            self.registry = saved
+        return using_extended_registry(self)
 
     def _assert_bound_extended(self, game, rockets):
         rec = self.db.lookup("Wizard's Rockets", fuzzy=False)

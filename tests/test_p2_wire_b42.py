@@ -12,6 +12,7 @@ from capability_registry_support import (
     build_cap_entry,
     upsert_capability_entries_registry,
 )
+from wire_assertion_support import assert_p2_handlers_discovered
 # Constants migrated from retired quorune.compiler.p2_wire_b42 handlers to p2_wire_specs/sb_2.json.
 SHARED_TRAUMA_CAPABILITY = 'spell.join_forces.each_player_pay_mana_mill_total'
 SHARED_TRAUMA_CAPS = ('spell.join_forces.each_player_pay_mana_mill_total', 'zone.mill.fixed')
@@ -149,14 +150,9 @@ class P2WireB42CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b42_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b42"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b42", FAMILY_CARDS
+        )
 
     def test_p2_wire_b42_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

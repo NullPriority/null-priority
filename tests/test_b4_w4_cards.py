@@ -8,6 +8,7 @@ import unittest
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
+from fixture_db_support import compile_commander_review_programs
 from quorune.compiler.direct_target import direct_permanent_target_spec
 from quorune.compiler.mill_templates import (
     SELECTED_GRAVEYARD_MILL_MECHANIC,
@@ -90,17 +91,13 @@ class Batch4Wave4CardTests(unittest.TestCase):
         )
 
     def test_keening_stone_selected_graveyard_mill_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Keening Stone", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Keening Stone",
+            1,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 1)
         prog = programs[0]
         self.assertEqual(prog.provenance.get("template_id"), SELECTED_GRAVEYARD_MILL_TEMPLATE)
         self.assertEqual(
@@ -178,17 +175,13 @@ class Batch4Wave4CardTests(unittest.TestCase):
         self.assertIsInstance(plan.intents[0].count, SelectedGraveyardMillCount)
 
     def test_kurbis_mana_spent_entry_counters_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Kurbis, Harvest Celebrant", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Kurbis, Harvest Celebrant",
+            2,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 2)
         for prog in programs:
             bound = bind_semantic_program_runtime(
                 prog, capability_registry=self.registry, profile="commander_review",

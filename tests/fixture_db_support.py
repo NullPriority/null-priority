@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 from quorune.carddb import CardDatabase
 from scripts.build_test_database import build_fixture_database
@@ -159,3 +160,76 @@ def assert_b10_compiles_exact_strict(
         program, capability_registry=tc.registry, profile=profile,
     )
     tc.assertEqual([], bound.get("blockers"))
+
+
+def setup_bound_fixture_class(
+    cls: Any,
+    fixture_files: Sequence[str | Path],
+    *,
+    deck_name: str,
+    db_filename: str = "cards.sqlite3",
+    commander: str = DEFAULT_BOUND_COMMANDER,
+    land: str = "Generic Bound Plains",
+    land_count: int = 30,
+) -> None:
+    """Populate bound fixture test class state without extra cleanup hooks."""
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+
+    cls.temporary = TemporaryDirectory()
+    db_path = Path(cls.temporary.name) / db_filename
+    build_fixture_database([resolve_fixture_path(item) for item in fixture_files], db_path)
+    cls.db = CardDatabase(db_path)
+    cls.registry = load_default_capability_registry()
+    cls.deck = DeckDefinition(
+        deck_name,
+        [DeckEntry(commander, 1, "commander"), DeckEntry(land, land_count)],
+        [commander],
+    )
+
+
+def assert_original_and_native_mutation_blocks(
+    test_case: Any,
+    card_name: str,
+    patch_target: str,
+    *,
+    compile_fn: Callable[..., Any],
+    return_value: Any = False,
+) -> None:
+    """Assert exact commander_review compile and fail-closed native patch mutation."""
+    record = test_case.db.lookup(card_name, fuzzy=False)
+    opts = {
+        "capability_registry": test_case.registry,
+        "capability_profile": "commander_review",
+    }
+    ir = compile_fn(record, **opts)
+    test_case.assertEqual("exact", ir.status, ir.material_residuals)
+    with patch(patch_target, return_value=return_value):
+        test_case.assertNotEqual("exact", compile_fn(record, **opts).status)
+
+
+def compile_commander_review_programs(
+    test_case: Any,
+    card_name: str,
+    expected_count: int,
+    *,
+    compile_fn: Callable[..., Any],
+    generated_programs_fn: Callable[..., Any],
+) -> tuple[Any, Any, list[Any]]:
+    """Lookup card, assert exact commander_review IR, and assert program count."""
+    record = test_case.db.lookup(card_name, fuzzy=False)
+    ir = compile_fn(
+        record,
+        capability_registry=test_case.registry,
+        capability_profile="commander_review",
+    )
+    test_case.assertEqual(ir.status, "exact")
+    test_case.assertEqual(ir.faces[0].residuals, ())
+    programs = generated_programs_fn(
+        test_case.db,
+        record,
+        capability_registry=test_case.registry,
+        capability_profile="commander_review",
+    )
+    test_case.assertEqual(len(programs), expected_count)
+    return record, ir, programs

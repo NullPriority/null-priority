@@ -39,6 +39,7 @@ from quorune.target_protection_engine_adapter import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import resolve_top_stack_item
 
 
 class B9W9PlayerShroudTests(unittest.TestCase):
@@ -244,10 +245,7 @@ class B9W9GrantedProwessTests(unittest.TestCase):
 
     @staticmethod
     def _resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     def test_b9w9_multiple_granted_prowess_instances_trigger_separately(self):
         session = self._session(702108901)

@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_01 import (
 )
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
+    shared_require_controller_and_bind_source,
 )
 from .semantic_runtime_helpers_10 import shared_effective_type_line
 
@@ -750,18 +751,9 @@ def bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect(
     op = raw_effect.get("op")
     if op not in SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
 
     item_ctx = getattr(item, "context", None)
     if op == SLAVERING_NULLS_OP:

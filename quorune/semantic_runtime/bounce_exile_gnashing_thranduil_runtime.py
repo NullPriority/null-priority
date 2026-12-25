@@ -173,6 +173,7 @@ from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _a
 
 
 from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
+from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
@@ -415,13 +416,11 @@ def _execute_gnashing_of_teeth(
     sink: Any,
     intent: GnashingOfTheTeethIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
+        shared_resolve_intent_actor_source_turn(
+            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
+        )
+    )
     mode = _normalize_gnashing_mode(intent.mode)
 
     if mode == GNASHING_MODE_MINUS_FIVE:
@@ -749,13 +748,11 @@ def _execute_thranduils_decree(
     sink: Any,
     intent: ThranduilsDecreeIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
+        shared_resolve_intent_actor_source_turn(
+            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
+        )
+    )
 
     target_ident = intent.target_stack_ref
     if not target_ident:

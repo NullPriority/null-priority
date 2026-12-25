@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
 from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1 as _effective_card_data
 from .semantic_runtime_helpers_02 import shared_card_has_type_5b589095 as _card_has_type
+from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
@@ -716,12 +717,9 @@ def bind_p2_b5_34_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_34_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == THE_FANTASTIC_FOUR_OP:
         ctx = getattr(item, "context", None) if item is not None else None

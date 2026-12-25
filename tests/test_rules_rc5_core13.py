@@ -74,6 +74,7 @@ from quorune.state_based_execution import (
 )
 from quorune.attachments import attach_objects
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 def _obj_row(
@@ -147,17 +148,14 @@ class RulesRc5Core13Tests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, *, players: int = 2, seed: int = 70144):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
         engine.state.priority_player = "A"

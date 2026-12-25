@@ -1,7 +1,7 @@
 """The target owner chooses the library edge for all three original domains."""
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -44,10 +44,12 @@ class EndlessDetourTests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Endless Detour',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_detour_original_and_native_grammar_mutation(self):
-        record=self.db.lookup('Endless Detour',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.mixed_owner_library_choice.native_owner_library_mixed_text',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Endless Detour",
+            "quorune.rules.mixed_owner_library_choice.native_owner_library_mixed_text",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_owner_selects_edge_for_spell_permanent_and_graveyard_card(self):
         for domain,position in (('battlefield','top'),('graveyard','bottom'),('stack','top')):

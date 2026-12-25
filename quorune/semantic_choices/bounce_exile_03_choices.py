@@ -27,6 +27,7 @@ from ..semantic_runtime.bounce_exile_04_runtime import (
     NarfiExileLinkedIntent,
 )
 from .library_and_hand import ExploreChoiceHandler
+from .semantic_choice_helpers_01 import shared_resolve_typed_candidate_row
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -434,13 +435,11 @@ class NicanzilExploreLandChoiceHandler:
         if type(ref) is not str or ref not in candidates:
             raise SemanticChoiceError(f"Card {ref!r} is not a legal land card in your hand")
         expected_logical = candidates[ref]
-        row = query.object(ref, zones=("hand",))
-        if (
-            row is None
-            or row.owner != player
-            or row.logical_object_id != expected_logical
-            or "land" not in {str(t).casefold() for t in row.types}
-        ):
+        row = shared_resolve_typed_candidate_row(
+            query, player, ref, expected_logical,
+            zones=("hand",), required_type="land",
+        )
+        if row is None:
             return SemanticChoiceCompletion()
         move_intent = ZoneMoveIntent(
             actor=player,

@@ -33,6 +33,7 @@ from quorune.semantic_runtime import typed_entry_life_payment_amount
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import grant_priority_and_reset_checkpoint
 
 
 def _record(text: str, *, name: str = "Typed Entry Fixture") -> CardRecord:
@@ -891,11 +892,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         engine.state.players["A"].life = 1
         if legacy:
             engine.state.land_entry_affordability_version = None
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         return session, land
 
     def test_unaffordable_land_entry_rejects_before_opening_replacement_order(self):
@@ -992,11 +989,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         if land.zone != "hand":
             engine.move_card(land.object_id, "hand", log=False)
         self.stage_main(engine)
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         land = engine.state.cards[land.object_id]
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)

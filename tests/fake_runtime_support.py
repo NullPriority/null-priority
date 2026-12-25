@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 import random
-from typing import Any
+import tempfile
+from types import SimpleNamespace
+from typing import Any, Iterator
+from unittest.mock import patch
 
 from fixture_event_log import (
     append_current_state_event,
@@ -478,3 +484,269 @@ class FakeStageBGameStateSink(ConfigurableEventSink):
             "keywords": list(ann.get("keywords", ())),
             "colors": list(ann.get("colors", ())),
         }
+
+
+def make_prismatic_piper_fixture_host(
+    fixtures_module: Any,
+    *,
+    include_session_starter: bool = False,
+) -> SimpleNamespace:
+    """Build a Prismatic Piper Commander draft fixture host and optional session starter."""
+    from quorune.deck import CommanderColorDeclaration, DeckDefinition, DeckEntry
+    from quorune.designated_construction import IdentitySnapshot
+    from quorune.draft import CommanderBuild, Product
+    from quorune.rules.variant_setup import prepare_draft
+    from quorune.variant_setup import Profile
+    from tests.test_draft import SEATS, finish
+
+    host = fixtures_module.Host()
+    host.setUp()
+    db = host.db
+    name = "The Prismatic Piper"
+    text = (
+        f"If {name} is your commander, choose a color before the game begins. "
+        f"{name} is the chosen color."
+    )
+    record = db.cards[name] = replace(
+        db.cards["Lead"], name=name, oracle_id="piper", oracle_text=text
+    )
+    if include_session_starter:
+        db.by_oracle_id = lambda key: next(
+            c for c in db.cards.values() if c.oracle_id == key
+        )
+    rounds = tuple(
+        tuple(replace(pack, product=Product.COMMANDER_MASTERS) for pack in row)
+        for row in host.rounds
+    )
+    draft = finish(prepare_draft(db, Profile.COMMANDER, SEATS, rounds, seed=9))
+
+    def build(seat: str) -> CommanderBuild:
+        choices = tuple(
+            CommanderColorDeclaration(
+                IdentitySnapshot.declare(record, f"commander:{seat}:{n}", c), c
+            )
+            for n, c in enumerate("UR", 1)
+        )
+        return CommanderBuild(
+            seat,
+            DeckDefinition(
+                seat,
+                [DeckEntry("Wastes", 58), DeckEntry(name, 2, board="commander")],
+                [],
+            ),
+            (name, name),
+            ("wastes",) * 58,
+            choices,
+        )
+
+    builds = tuple(map(build, SEATS))
+    data = None
+    start = None
+    if include_session_starter:
+        from quorune.session import CommanderSession, SemanticRegistry
+
+        data = draft.checkpoint_colors(db, builds, sealed_rounds=rounds)
+
+        def start(blob: Any, *, builds_override: Any = None) -> Any:
+            with patch(
+                "quorune.session._compile_session_rules",
+                return_value=SemanticRegistry(),
+            ):
+                return CommanderSession.create_private_commander_draft(
+                    db,
+                    draft,
+                    builds if builds_override is None else builds_override,
+                    sealed_rounds=rounds,
+                    color_checkpoint=blob,
+                )
+
+    return SimpleNamespace(
+        host=host,
+        db=db,
+        name=name,
+        text=text,
+        record=record,
+        rounds=rounds,
+        draft=draft,
+        builds=builds,
+        data=data,
+        start=start,
+    )
+
+
+def find_priority_action_hint(
+    case: Any,
+    session: Any,
+    engine: Any,
+    source: Any,
+    target: Any,
+    *,
+    seat: str = "A",
+) -> tuple[dict[str, Any], str]:
+    """Issue priority for ``seat``, assert cast targeting, checkpoint, and return ``(action, before_hash)``."""
+    from quorune.record import authoritative_state_hash, checkpoint_envelope
+
+    engine.state.priority_player = seat
+    hints = engine._priority_action_hints(seat)
+    action = next(
+        row for row in hints["actions"] if row.get("card") == source.ref
+    )
+    case.assertEqual("cast", action["action"])
+    case.assertIn(target.ref, action["target_schema"]["legal_refs"])
+    case.assertFalse(
+        {"A", "B", "C", "D"}.intersection(
+            action["target_schema"]["legal_refs"]
+        )
+    )
+    engine._issue_priority(seat, hints)
+    session.initial_checkpoint = checkpoint_envelope(engine.state)
+    session.commands.clear()
+    session.decisions.clear()
+    before = authoritative_state_hash(engine.state)
+    return action, before
+
+
+def advance_turn_to_next_player(engine: Any, next_player: str) -> str:
+    """Advance ``engine.state`` to ``next_player``'s turn and roll turn history."""
+    from quorune.turn_history import roll_turn_history
+
+    prev = engine.state.active_player
+    engine.state.turn_sequence += 1
+    engine.state.active_player = next_player
+    engine.state.priority_player = next_player
+    engine.state.turn_history = roll_turn_history(
+        engine.state.turn_history,
+        next_turn_sequence=engine.state.turn_sequence,
+        previous_active_player=prev,
+    )
+    return next_player
+
+
+@contextmanager
+def using_extended_registry(case: Any) -> Iterator[None]:
+    """Temporarily swap ``case.registry`` and patch ``load_default_capability_registry`` to ``case.extended``."""
+    saved = case.registry
+    case.registry = case.extended
+    try:
+        with patch(
+            "quorune.rules.capabilities.load_default_capability_registry",
+            return_value=case.extended,
+        ):
+            yield
+    finally:
+        case.registry = saved
+
+
+def run_afflict_blocked_and_unblocked(case: Any) -> None:
+    """Execute the shared afflict blocked/unblocked combat trigger and replay check."""
+    import scenario_protocol_fixture as scenario
+    import test_fixed_keyword_event_effects as events
+    from quorune.record import (
+        authoritative_state_hash,
+        checkpoint_envelope,
+        replay_record,
+    )
+
+    cls = events.FixedKeywordEventEffectRuntimeTests
+    cls.setUpClass()
+    case.addCleanup(cls.tearDownClass)
+    helper = cls()
+    for block in (False, True):
+        session = helper.session(2150506 + int(block), players=4)
+        engine = session.engine
+        source = helper.add_card(
+            engine,
+            seat="A",
+            name="Afflict Event Fixture",
+            ref="attacker",
+            zone="battlefield",
+        )
+        program = helper.register(engine, source)
+        blocker = engine.create_token(
+            "C",
+            name="Blocker",
+            characteristics={
+                "type_line": "Token Creature — Soldier",
+                "power": "2",
+                "toughness": "2",
+            },
+        )[0]
+        source.attacking = "C"
+        state = session.state
+        state.active_player = "A"
+        state.phase_index = 6
+        state.phase, state.step = "combat", "declare_blockers"
+        state.combat = events.CombatState(
+            attackers_declared=True,
+            had_attacking_creature=True,
+            attackers={source.object_id: "C"},
+            defending_players=["C"],
+            attack_target_context={
+                source.object_id: {
+                    "target": "C",
+                    "kind": "player",
+                    "defending_player": "C",
+                }
+            },
+        )
+        before = {seat: state.players[seat].life for seat in "ABCD"}
+        engine._begin_blocker_decisions()
+        session.initial_checkpoint = checkpoint_envelope(state)
+        session.commands.clear()
+        session.decisions.clear()
+        command = {"a": "block", "blk": {blocker: source.ref} if block else {}}
+        result = scenario.accepted_action(case, session.act, "pilot:C", command)
+        items = [item for item in state.stack if item.semantic_key == program.key]
+        case.assertEqual(int(block), len(items))
+        if block:
+            case.assertEqual("C", items[0].context["defending_player"])
+            for _ in range(16):
+                if not state.stack:
+                    break
+                result = session.act(
+                    session.pending_principals()[0], {"action_id": "pass"}
+                )
+                case.assertTrue(result.ok, result.summary)
+            case.assertFalse(state.stack)
+            before["C"] -= 2
+        case.assertEqual(
+            before, {seat: state.players[seat].life for seat in "ABCD"}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "afflict"
+            session.save(path)
+            replay = replay_record(path, helper.db, verify=True)
+        case.assertTrue(replay["ok"], replay)
+        case.assertEqual(
+            authoritative_state_hash(state), replay["final_state_hash"]
+        )
+
+
+def run_bare_vanishing(case: Any, vanish_module: Any) -> None:
+    """Execute the shared bare vanishing lifecycle and replay check."""
+    import scenario_protocol_fixture as scenario
+
+    helper = case.fixture(vanish_module.VanishingRuntimeTests)
+    session = helper.session(2150502)
+    card = helper.add(session.engine, "Bare Clock", zone="hand")
+    action = helper.ready(session, card, {"W": 1})
+    helper.checkpoint(session)
+    scenario.accepted_action(
+        case, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"}
+    )
+    helper.resolve(session)
+    case.assertEqual("battlefield", card.zone)
+    case.assertEqual(0, card.counters.get("time", 0))
+    helper.replay(session)
+    helper.upkeep(session)
+    case.assertFalse(session.state.stack)
+    card.counters["time"] = 1
+    helper.upkeep(session)
+    helper.checkpoint(session)
+    helper.resolve_top(session)
+    case.assertEqual(0, card.counters.get("time", 0))
+    case.assertEqual("battlefield", card.zone)
+    case.assertTrue(helper.is_sacrifice(session.engine, session.state.stack[-1]))
+    helper.resolve(session)
+    case.assertEqual("graveyard", card.zone)
+    helper.replay(session)

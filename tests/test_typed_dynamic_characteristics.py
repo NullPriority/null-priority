@@ -39,6 +39,7 @@ from quorune.semantic_runtime.continuous_components import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 CONDITIONAL_HANDLER = "ability.static.conditional-keyword.v1"
@@ -674,11 +675,7 @@ class TypedDynamicCharacteristicRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     @staticmethod
     def zone_cards(engine, owner: str, *, card_type: str, count: int, exclude=()):

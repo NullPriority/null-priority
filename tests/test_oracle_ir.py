@@ -57,6 +57,7 @@ from quorune.semantics import (
 )
 from quorune.util import normalize_card_name
 from common import assert_saved_fixture_replay
+from engine_advance_support import grant_priority_and_reset_checkpoint, keep_all_and_reset_priority
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1373,11 +1374,7 @@ class OracleIRTests(unittest.TestCase):
                 auto_pass_empty_priority=False,
             ),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         spirit = next(
             card
             for card in engine.state.cards.values()
@@ -1424,11 +1421,7 @@ class OracleIRTests(unittest.TestCase):
         engine.state.started = True
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         for principal in ("pilot:A", "pilot:B"):
@@ -2689,11 +2682,7 @@ class OracleIRTests(unittest.TestCase):
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool["W"] = 1
         engine.state.players["A"].mana_pool["C"] = 1
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

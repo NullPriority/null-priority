@@ -43,6 +43,8 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_flat_str_for_keys,
+    shared_extract_single_candidate_card_ref,
+    shared_resolve_typed_candidate_row,
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
     shared_extract_single_ref_for_keys,
 )
@@ -177,20 +179,16 @@ class CharnelSerenadeReanimateChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Charnel Serenade reanimate continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one creature card from your graveyard")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Charnel Serenade reanimation choice")
-        expected_logical = candidates[ref]
-        row = query.object(ref, zones=("graveyard",))
-        if (
-            row is None
-            or row.owner != player
-            or row.logical_object_id != expected_logical
-            or "creature" not in {str(t).casefold() for t in row.types}
-        ):
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one creature card from your graveyard",
+            illegal_message_fmt="Card {ref!r} is not a legal Charnel Serenade reanimation choice",
+        )
+        row = shared_resolve_typed_candidate_row(
+            query, player, ref, expected_logical,
+            zones=("graveyard",), required_type="creature",
+        )
+        if row is None:
             return SemanticChoiceCompletion()
         intent = CharnelSerenadeReanimateIntent(
             actor=player,

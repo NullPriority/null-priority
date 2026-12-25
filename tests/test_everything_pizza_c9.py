@@ -1,29 +1,29 @@
 """All original target roles survive independently in printed instruction order."""
-import tempfile,unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class EverythingPizzaC9Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mixed targets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Mixed targets",
+        )
 
     def test_c271_pinned_original_and_native_result_mutation(self):
-        record=self.db.lookup('Everything Pizza',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.mixed_target_ordered_results.native_mixed_target_pizza_result',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Everything Pizza",
+            "quorune.rules.mixed_target_ordered_results.native_mixed_target_pizza_result",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c271_each_opponent_discards_between_draw_and_damage_with_replay(self):
         game=self.session(929271);source=self.add(game.engine,'Everything Pizza');body=self.add(game.engine,'Generic Bound Body')

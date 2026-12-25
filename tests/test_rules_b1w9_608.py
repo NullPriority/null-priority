@@ -28,6 +28,7 @@ from quorune.semantic_choices.engine_coordination import (
 )
 from quorune.semantic_choices.model import DistributionChoice, SemanticChoiceError
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class B1w9Cr608Tests(unittest.TestCase):
@@ -40,17 +41,14 @@ class B1w9Cr608Tests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 3):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         return session, engine
 

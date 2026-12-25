@@ -36,6 +36,7 @@ import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import advance_turn_to_next_player
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.commander_pairing import CommanderPairingError, validate_commander_pair
@@ -257,15 +258,7 @@ def _add_card(
 
 
 def _advance_to_next_turn(engine: CommanderEngine, next_player: str) -> None:
-    prev = engine.state.active_player
-    engine.state.turn_sequence += 1
-    engine.state.active_player = next_player
-    engine.state.priority_player = next_player
-    engine.state.turn_history = roll_turn_history(
-        engine.state.turn_history,
-        next_turn_sequence=engine.state.turn_sequence,
-        previous_active_player=prev,
-    )
+    advance_turn_to_next_player(engine, next_player)
 
 
 def _make_pairing_registry(db: CardDatabase) -> SemanticRegistry:

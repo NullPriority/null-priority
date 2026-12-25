@@ -38,6 +38,7 @@ from quorune.selection.targeting import TargetSelectionOwnerMixin
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import resolve_top_stack_item
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -422,10 +423,7 @@ class StormRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def begin_top_resolution(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     def resolve_without_choice(self, engine) -> None:
         self.begin_top_resolution(engine)

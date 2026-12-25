@@ -16,6 +16,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
 from .semantic_runtime_helpers_03 import shared_card_is_creature_2def719e as _card_is_creature
 from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
@@ -204,12 +205,9 @@ def bind_p2_b5_14_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_14_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op in (HEROIC_TEAMWORK_KEYWORD_OP, BEAST_MODE_KEYWORD_OP):
         threshold = HEROIC_TEAMWORK_THRESHOLD if op == HEROIC_TEAMWORK_KEYWORD_OP else BEAST_MODE_THRESHOLD
@@ -740,12 +738,9 @@ def bind_p2_b5_29_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_29_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, source_oid, source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == HYPERIONS_ATOMIC_VISION_BEHOLD_OP:
         subtype = str(raw_effect.get("behold_subtype") or HYPERIONS_ATOMIC_VISION_BEHOLD_SUBTYPE)

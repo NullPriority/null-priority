@@ -30,6 +30,7 @@ from quorune.rules.p2_sa_74 import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from wire_assertion_support import assert_generated_programs_is_list
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_74_capabilities.json")
@@ -72,14 +73,13 @@ class P2WireSa74Tests(unittest.TestCase):
         self.assertFalse(face.nodes[3].lowerable)
         self.assertEqual(face.residuals, ())
         card = self.db.lookup("Smirking Spelljacker")
-        self.assertIsInstance(
-            generated_programs(
-                self.db,
-                card,
-                capability_registry=self.promoted_reg,
-                capability_profile=PROFILE,
-            ),
-            list,
+        assert_generated_programs_is_list(
+            self,
+            self.db,
+            card,
+            self.promoted_reg,
+            generated_programs_fn=generated_programs,
+            profile=PROFILE,
         )
 
         missing_reg = _registry_without(

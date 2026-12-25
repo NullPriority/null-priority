@@ -21,6 +21,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_to_combat_step
 
 
 class BlockCapacityCompilerTests(unittest.TestCase):
@@ -125,8 +126,7 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def prepare_blocks(self,s,attackers):
-        e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_blockers'
+        e = reset_to_combat_step(s.engine, 'declare_blockers')
         e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
         for card in attackers:card.attacking='B'
         e.state.combat=CombatState(attackers_declared=True,attackers={card.object_id:'B' for card in attackers},defending_players=['B'])

@@ -9,6 +9,7 @@ from common import keep_all, load_assets, make_session
 from quorune.engine import GameRuleError
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class CastingSpellRuleTests(unittest.TestCase):
@@ -19,17 +20,14 @@ class CastingSpellRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=2,
             seed=seed,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"

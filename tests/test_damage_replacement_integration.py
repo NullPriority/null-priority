@@ -49,6 +49,10 @@ from damage_replacement_support import (
     quantity_descriptor,
 )
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    enter_precombat_main_priority,
+)
 
 
 class RedOrArtifactBonusShapeTests(unittest.TestCase):
@@ -783,14 +787,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -866,11 +863,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         life_before = engine.state.players["B"].life
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()

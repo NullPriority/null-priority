@@ -9,6 +9,7 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session
 from quorune.record import checkpoint_envelope, replay_record
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_reset_priority
 
 
 class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
@@ -26,11 +27,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self.prepared,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.active_player = active_player
         return session, engine
 

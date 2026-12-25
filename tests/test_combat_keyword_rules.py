@@ -28,6 +28,7 @@ from quorune.record import (
 )
 from quorune.regeneration import create_regeneration_shield
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_reset_priority
 
 
 class CombatDamageStepUnitTests(unittest.TestCase):
@@ -215,11 +216,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.phase_index = 7 if step == "combat_damage" else 6
         engine.state.phase = "combat"

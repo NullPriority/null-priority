@@ -66,6 +66,7 @@ from quorune.semantic_runtime.ability_fragments import (
 )
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 def wrapped(fragment):
@@ -1160,18 +1161,15 @@ class TypedProtectionEngineTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.stack.clear()
         return session
 

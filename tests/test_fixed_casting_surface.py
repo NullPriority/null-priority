@@ -59,6 +59,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import resolve_top_stack_item
 
 
 FIXTURE_PATH = (
@@ -678,10 +679,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     @staticmethod
     def resolve_stack_with_passes(session) -> None:

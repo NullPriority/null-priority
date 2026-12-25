@@ -16,6 +16,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from engine_advance_support import reset_to_declare_attackers
 
 
 class DeclareAttackersRuleTests(unittest.TestCase):
@@ -39,16 +40,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
+        engine = reset_to_declare_attackers(session, keep_all_fn=keep_all, combat_cls=CombatState)
         session.commands.clear()
         session.decisions.clear()
         return session
@@ -294,16 +286,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
+        engine = reset_to_declare_attackers(session, keep_all_fn=keep_all, combat_cls=CombatState)
         attackers = [
             self.token(
                 engine,

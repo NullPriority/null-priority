@@ -68,6 +68,7 @@ from quorune.semantic_runtime.combat_triggers_04_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.suspend import EXILE_MARKER
+from engine_advance_support import keep_all_mulligans_loop, pass_until_seat_main_loop
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
@@ -110,31 +111,8 @@ def _build_session_p2_sb_46(
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
 
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
+    pass_until_seat_main_loop(session)
     return session, default_reg, target_keys
 
 

@@ -11,6 +11,7 @@ from capability_registry_support import (
     build_cap_entry,
     build_registry_with_cap_entries,
 )
+from wire_assertion_support import assert_expected_node_capability_dependencies
 JOLTED_AWAKE_CAPS: tuple[str, ...] = (
     'cost.energy.fixed_resolution_payment',
     'spell.energy.jolted_awake_get_two_pay_mv_reanimate',
@@ -261,15 +262,9 @@ class P2WireSA66Tests(unittest.TestCase):
             "Mutated Cultist": (1, MUTATED_CULTIST_CAPS),
             "Omo, Queen of Vesuva": (0, OMO_TRIGGER_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
 
         omo = self._compile("Omo, Queen of Vesuva", self.reg_with_caps).faces[0]
         self.assertEqual(set(omo.nodes[1].capability_dependencies), set(OMO_LAND_STATIC_CAPS))

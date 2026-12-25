@@ -26,6 +26,7 @@ from quorune.station import (
     station_resolution_power,
 )
 from scripts.build_test_database import build_fixture_database
+from card_setup_support import place_source_on_battlefield
 
 
 class StationCr702184aCib3Tests(unittest.TestCase):
@@ -114,19 +115,12 @@ class StationCr702184aCib3Tests(unittest.TestCase):
             known_to=list(engine.seats),
             revealed_to=list(engine.seats),
         )
-        engine.state.cards[source.object_id] = source
-        engine.state.players["A"].zones["battlefield"].append(source.object_id)
-
-        worker_ref = engine.create_token(
-            "A",
-            name="Station Worker",
-            characteristics={
-                "type_line": "Token Creature — Construct",
-                "power": str(power),
-                "toughness": str(toughness),
-            },
-        )[0]
-        worker = engine._resolve_object("A", worker_ref, zones={"battlefield"})
+        worker = place_source_on_battlefield(
+            engine,
+            source,
+            power=power,
+            toughness=toughness,
+        )
 
         warden = None
         if with_warden:

@@ -2,7 +2,7 @@
 import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -27,10 +27,12 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Modal graveyard',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_c266_pinned_original_and_native_shuffle_mutation(self):
-        record=self.db.lookup('Quandrix Command',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.player_graveyard_selected_shuffle.native_player_graveyard_shuffle_text',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Quandrix Command",
+            "quorune.rules.player_graveyard_selected_shuffle.native_player_graveyard_shuffle_text",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_three_card_shuffle_flashback_exiles_the_spell_without_drawing(self):
         game = self.session(929302)

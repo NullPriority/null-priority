@@ -16,6 +16,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
+from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
 from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
@@ -880,20 +881,9 @@ def bind_p2_b7_22_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_22_OPS:
         return None
-    controller = str(
-        raw_effect.get("controller") or getattr(item, "controller", "") or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

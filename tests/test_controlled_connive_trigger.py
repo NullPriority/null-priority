@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
@@ -33,10 +33,12 @@ class ControlledConniveTriggerTests(InheritedNativeFixture,unittest.TestCase):
         finish_bound_native_database(cls, database, deck_name='Controlled Connive')
 
     def test_original_attacking_connive_and_controlled_payment_are_independent(self):
-        record=self.db.lookup('Ultron, Unlimited',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.controlled_connive_trigger.native_controlled_creature_connive_payment',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Ultron, Unlimited",
+            "quorune.compiler.controlled_connive_trigger.native_controlled_creature_connive_payment",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_own_attack_connive_and_separate_optional_payment_replay(self):
         for pay in (False,True):

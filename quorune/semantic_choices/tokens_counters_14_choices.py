@@ -18,6 +18,10 @@ from ..stack_target_change_model import (
     REPRESENTED_STACK_TARGET_CHANGE_KINDS,
 )
 from .model import prepare_choice_request
+from .semantic_choice_helpers_01 import (
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
+)
 from .model import (
     ReferenceSetChoice,
     SemanticChoiceCompletion,
@@ -430,22 +434,15 @@ class EleventhHourCh3ChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("The Eleventh Hour ch3 continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one target creature")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal target for {ELEVENTH_HOUR_NAME}")
-        expected_lid = str(candidates[ref])
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="The Eleventh Hour ch3 continuation is invalid",
+        )
+        ref, raw_lid = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one target creature",
+            illegal_message_fmt=f"Card {{ref!r}} is not a legal target for {ELEVENTH_HOUR_NAME}",
+        )
+        expected_lid = str(raw_lid)
         intent = EleventhHourCh3Intent(
             actor=player,
             stack_ref=continuation.stack_ref,

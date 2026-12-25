@@ -21,6 +21,11 @@ from ..semantic_runtime.tokens_counters_02_runtime import (
     Vault87Ch2Intent,
 )
 from .model import prepare_choice_request
+from .semantic_choice_helpers_01 import (
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
+    shared_resolve_typed_candidate_row,
+)
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -183,22 +188,14 @@ class Vault87Ch2ChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Vault 87 chapter II continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one creature you control")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Vault 87 chapter II target")
-        expected_logical = candidates[ref]
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Vault 87 chapter II continuation is invalid",
+        )
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one creature you control",
+            illegal_message_fmt="Card {ref!r} is not a legal Vault 87 chapter II target",
+        )
         row = query.object(ref, zones=("battlefield",))
         if row is None or row.controller != player or row.logical_object_id != expected_logical:
             return SemanticChoiceCompletion()
@@ -277,29 +274,19 @@ class ConcoctReanimateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Concoct reanimate continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one creature card from your graveyard")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Concoct reanimation choice")
-        expected_logical = candidates[ref]
-        row = query.object(ref, zones=("graveyard",))
-        if (
-            row is None
-            or row.owner != player
-            or row.logical_object_id != expected_logical
-            or "creature" not in {str(t).casefold() for t in row.types}
-        ):
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Concoct reanimate continuation is invalid",
+        )
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one creature card from your graveyard",
+            illegal_message_fmt="Card {ref!r} is not a legal Concoct reanimation choice",
+        )
+        row = shared_resolve_typed_candidate_row(
+            query, player, ref, expected_logical,
+            zones=("graveyard",), required_type="creature",
+        )
+        if row is None:
             return SemanticChoiceCompletion()
         intent = ConcoctReanimateIntent(
             actor=player,

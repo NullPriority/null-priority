@@ -96,6 +96,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
+from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -649,19 +650,9 @@ def bind_p2_b4_56_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     op = raw_effect.get("op")
     if op not in P2_B4_56_OPS:
         return None
-    controller = str(raw_effect.get("player") or getattr(item, "controller", "") or "")
-    if controller == "$controller":
-        controller = str(getattr(item, "controller", "") or "")
-    source_oid = str(raw_effect.get("_source_object_id") or getattr(item, "source_object_id", "") or "")
-    source_ref = str(raw_effect.get("_source_ref") or "")
-    if not source_ref and source_oid:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["player"] = controller
-    bound["_source_object_id"] = source_oid
-    bound["_source_ref"] = source_ref
+    _controller, _source_oid, _source_ref, bound = shared_bind_effect_player_and_source(
+        host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
+    )
     ctx = getattr(item, "context", None)
     if isinstance(ctx, Mapping):
         for key in (

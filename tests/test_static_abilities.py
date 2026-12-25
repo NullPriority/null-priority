@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from common import keep_all, load_assets, make_session, find_fixture_card
+from engine_advance_support import resolve_top_stack_item
 
 
 class StaticAbilityRuleTests(unittest.TestCase):
@@ -49,10 +50,7 @@ class StaticAbilityRuleTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     def test_contract_traces_every_cr_604_rule(self):
         root = Path(__file__).resolve().parents[1]
