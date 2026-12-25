@@ -19,23 +19,23 @@ from quorune.rules.morph_actions import build_turn_face_up_offers
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from tests.engine_card_fixture_support import bind_witness_methods
-from test_fixed_controller_effect_sequences import FixedConniveRuntimeTests as _ConniveFixture
-from test_ring_emblem_effects import RingEmblemEngineAdapterTests as _BearerFixture
-from test_discover_rules import DiscoverNativeTests as _DiscoverFixture
-from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _DiscoverActions
-from test_cloak_library_entry import CloakLibraryEntryTests as _CloakFixture
-from test_ring_native_actions import RingNativeActionTests as _TemptationFixture
+import test_fixed_controller_effect_sequences as _connive_mod
+import test_ring_emblem_effects as _bearer_mod
+import test_discover_rules as _discover_mod
+import test_bound_effect_programs as _discover_actions_mod
+import test_cloak_library_entry as _cloak_mod
+import test_ring_native_actions as _temptation_mod
 
 
 def occurrences(dispatch, kind):
     return [call.args[1] for call in dispatch.call_args_list if call.args and call.args[0] == kind]
 
 
-@bind_witness_methods(_ConniveFixture, "session", "add", "ready", "checkpoint", "replay", "resolve")
+@bind_witness_methods(_connive_mod.FixedConniveRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class ConniveBoundaryTests(unittest.TestCase):
 
-    setUpClass = classmethod(_ConniveFixture.setUpClass.__func__)
-    tearDownClass = classmethod(_ConniveFixture.tearDownClass.__func__)
+    setUpClass = classmethod(_connive_mod.FixedConniveRuntimeTests.setUpClass.__func__)
+    tearDownClass = classmethod(_connive_mod.FixedConniveRuntimeTests.tearDownClass.__func__)
 
     def activate(self, game, source, mana):
         action = self.ready(game, source, {"C": mana})
@@ -92,11 +92,11 @@ class ConniveBoundaryTests(unittest.TestCase):
                 self.replay(game)
 
 
-@bind_witness_methods(_BearerFixture, "engine", "token")
+@bind_witness_methods(_bearer_mod.RingEmblemEngineAdapterTests, "engine", "token")
 class BearerBoundaryTests(unittest.TestCase):
 
-    setUpClass = classmethod(_BearerFixture.setUpClass.__func__)
-    tearDownClass = classmethod(_BearerFixture.tearDownClass.__func__)
+    setUpClass = classmethod(_bearer_mod.RingEmblemEngineAdapterTests.setUpClass.__func__)
+    tearDownClass = classmethod(_bearer_mod.RingEmblemEngineAdapterTests.tearDownClass.__func__)
 
     def test_only_current_bearer_can_trigger_even_when_bearer_and_copy_match(self):
         engine = self.engine(2681404)
@@ -127,12 +127,12 @@ class BearerBoundaryTests(unittest.TestCase):
         self.assertEqual((0, 0), (attack_count(original), attack_count(copy)))
 
 
-@bind_witness_methods(_DiscoverFixture, "closed")
-@bind_witness_methods(_DiscoverActions, "session", "add", "ready", "checkpoint", "resolve", "replay")
+@bind_witness_methods(_discover_mod.DiscoverNativeTests, "closed")
+@bind_witness_methods(_discover_actions_mod.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class DiscoverBoundaryTests(unittest.TestCase):
 
-    setUpClass = classmethod(_DiscoverFixture.setUpClass.__func__)
-    tearDownClass = classmethod(_DiscoverFixture.tearDownClass.__func__)
+    setUpClass = classmethod(_discover_mod.DiscoverNativeTests.setUpClass.__func__)
+    tearDownClass = classmethod(_discover_mod.DiscoverNativeTests.tearDownClass.__func__)
     register_fixture_cards_on_add = True
 
     def begin(self, seed, top_first, *, exhaust=False):
@@ -208,10 +208,10 @@ class DiscoverBoundaryTests(unittest.TestCase):
         self.replay(game)
 
 
-@bind_witness_methods(_CloakFixture, "cloak")
+@bind_witness_methods(_cloak_mod.CloakLibraryEntryTests, "cloak")
 class CloakBoundaryTests(InheritedNativeFixture, unittest.TestCase):
 
-    use_database = classmethod(_CloakFixture.use_database.__func__)
+    use_database = classmethod(_cloak_mod.CloakLibraryEntryTests.use_database.__func__)
 
     @classmethod
     def setUpClass(cls):
@@ -313,11 +313,11 @@ class CloakBoundaryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["Ward {2}"], engine._effective_card_data(card)["keywords"])
 
 
-@bind_witness_methods(_TemptationFixture, "session", "add", "prepare", "cast", "checkpoint", "resolve", "replay")
+@bind_witness_methods(_temptation_mod.RingNativeActionTests, "session", "add", "prepare", "cast", "checkpoint", "resolve", "replay")
 class TemptationBoundaryTests(unittest.TestCase):
 
-    setUpClass = classmethod(_TemptationFixture.setUpClass.__func__)
-    tearDownClass = classmethod(_TemptationFixture.tearDownClass.__func__)
+    setUpClass = classmethod(_temptation_mod.RingNativeActionTests.setUpClass.__func__)
+    tearDownClass = classmethod(_temptation_mod.RingNativeActionTests.tearDownClass.__func__)
     register_fixture_cards_on_add = True
 
     def test_temptation_dispatch_after_choice_or_impossible_choice(self):

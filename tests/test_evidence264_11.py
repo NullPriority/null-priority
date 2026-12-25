@@ -8,14 +8,14 @@ from quorune.defined_token_faces import DEFINED_TOKEN_FACES_FIELD, incubator_def
 from quorune.enchant_spec import SimpleEnchantSpec
 from quorune.record import authoritative_state_hash
 from tests.engine_card_fixture_support import bind_witness_methods
-from test_predefined_roles import PredefinedRoleNativeTests as _Fixture
+import test_predefined_roles as _fixture_mod
 
 
-@bind_witness_methods(_Fixture, "session", "add", "checkpoint", "ready", "replay", "resolve")
+@bind_witness_methods(_fixture_mod.PredefinedRoleNativeTests, "session", "add", "checkpoint", "ready", "replay", "resolve")
 class PredefinedTokenEvidence(unittest.TestCase):
 
-    setUpClass = classmethod(_Fixture.setUpClass.__func__)
-    tearDownClass = classmethod(_Fixture.tearDownClass.__func__)
+    setUpClass = classmethod(_fixture_mod.PredefinedRoleNativeTests.setUpClass.__func__)
+    tearDownClass = classmethod(_fixture_mod.PredefinedRoleNativeTests.tearDownClass.__func__)
     register_fixture_cards_on_add = True
 
     def accept(self, session, **command):

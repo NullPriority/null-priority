@@ -56,7 +56,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import bind_witness_methods
-from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
+import test_bound_effect_programs as _actions_mod
 
 
 FIXTURE_PATH = ROOT / "tests/fixtures/temporary-target-interaction-cards.json"
@@ -276,7 +276,7 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", self.compile(text).status)
 
 
-@bind_witness_methods(_Actions, "add", "ready", "checkpoint", "resolve", "replay")
+@bind_witness_methods(_actions_mod.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay")
 class PublicProtectionGrantRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -292,7 +292,7 @@ class PublicProtectionGrantRuntimeTests(unittest.TestCase):
 
     def session(self,seed):
         from quorune.semantics import SemanticRegistry
-        session=_Actions.session(self,seed)
+        session=_actions_mod.BoundEffectProgramRuntimeTests.session(self,seed)
         session.engine.semantics=SemanticRegistry(include_builtin_packs=False)
         register_generated_programs(self.db,session.engine.semantics,tuple(self.db.iter_cards()),
             trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',
