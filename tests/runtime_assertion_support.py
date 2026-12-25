@@ -693,11 +693,15 @@ def assert_rejected_action_preserves_state_hash(
     """Assert session.act(actor, command) fails without changing authoritative_state_hash."""
     from quorune.record import authoritative_state_hash
 
-    target_state = session.state if state is None else state
-    before = authoritative_state_hash(target_state)
+    before_state = session.state if state is None else state
+    before = authoritative_state_hash(before_state)
     result = session.act(actor, command)
     test_case.assertFalse(result.ok)
-    test_case.assertEqual(before, authoritative_state_hash(target_state))
+    # Re-read session.state after act(): engine.transaction() rolls back by
+    # replacing engine.state with the pre-action snapshot, leaving any cached
+    # reference pointing at the discarded mutated GameState.
+    after_state = session.state if state is None else state
+    test_case.assertEqual(before, authoritative_state_hash(after_state))
     return result
 
 
