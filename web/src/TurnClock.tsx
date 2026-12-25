@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import { QuantityField } from "./QuantityField";
 
 export type TurnClockSnapshot = {
@@ -61,7 +61,7 @@ export function TurnClockControls({ gameId, turnSequence, clock, meridian }: {
       });
       if (operation === "configure" || operation === "disable") setDuration(undefined);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t change the turn clock.");
+      setProblem(errorMessage(error, "Couldn’t change the turn clock."));
     } finally {
       setBusy(false);
     }

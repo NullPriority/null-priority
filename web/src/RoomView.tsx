@@ -326,7 +326,7 @@ export function RoomView({
       setMessage("A new invite code was created. The previous code no longer works.");
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }
@@ -364,7 +364,7 @@ export function RoomView({
         } else if (!stopped) {
           delay = Math.min(delay * 2, 5000);
           setMessageKind("error");
-          setMessage(caught instanceof Error ? caught.message : String(caught));
+          setMessage(errorMessage(caught, String(caught)));
         }
       }
       if (!stopped && continuePolling) timer = window.setTimeout(pollRoom, delay);
@@ -385,7 +385,7 @@ export function RoomView({
       onRoom(result.room, result.invite_code);
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }
@@ -398,7 +398,7 @@ export function RoomView({
       onLeave();
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }
@@ -413,7 +413,7 @@ export function RoomView({
       setMessage(`Seat ${seat} was removed and is open again.`);
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }
@@ -519,7 +519,7 @@ export function RoomView({
         return;
       }
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       deckSubmission.current = false;
       setCheckingDeck(false);
@@ -547,7 +547,7 @@ export function RoomView({
         : "Choose a deck to check and use at this table.");
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }
@@ -579,7 +579,7 @@ export function RoomView({
         setCodexConnectionRefresh((refresh) => refresh + 1);
       }
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }
@@ -625,7 +625,7 @@ export function RoomView({
       setRoom(current => ({ ...current, table_map: table_map ?? undefined }));
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
+      setMessage(errorMessage(caught, String(caught)));
     } finally {
       setBusy(false);
     }

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from _quorune_rules_native import native_narset_minus,native_narset_discard_damage
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
+from .rdup_5_common import decode_closed_intent
 
 CAPABILITY='trigger.reflexive.optional_nonland_discard_mana_damage'
 MECHANIC='loyalty-nonland-discard-reflexive-damage'
@@ -73,9 +74,12 @@ class NarsetDiscardIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value,Mapping) or set(value)!={'actor','stack_ref','ref','logical_object_id'}:
-        raise ValueError('Narset discard replacement identity has closed fields')
-    return NarsetDiscardIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({'actor','stack_ref','ref','logical_object_id'}),
+        NarsetDiscardIntent,
+        'Narset discard replacement identity has closed fields',
+    )
 
 
 def execute_discard(host,intent):

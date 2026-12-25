@@ -1,6 +1,6 @@
 import { lazy, Suspense, type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError, api, type DeckBracket, type DeckDirectoryFilters, type DeckTileData, type FollowedDeck, type Guest,
+  ApiError, api, errorMessage, type DeckBracket, type DeckDirectoryFilters, type DeckTileData, type FollowedDeck, type Guest,
   type PublicDeckSummary, type Room, type SavedDeck, type SavedDeckWorkspace,
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
@@ -456,7 +456,7 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
       if (error instanceof ApiError && error.status === 404) {
         setLoaded({ id: activeOwned, publicOnly: true });
       } else {
-        setLoaded({ id: activeOwned, error: error instanceof Error ? error.message : "Couldn’t open this deck." });
+        setLoaded({ id: activeOwned, error: errorMessage(error, "Couldn’t open this deck.") });
       }
     });
     return () => { current = false; };

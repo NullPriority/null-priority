@@ -10,6 +10,7 @@ import hashlib
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
@@ -1092,21 +1093,7 @@ def bind_p2_b4_24_effect(
     if raw_effect.get("p2_b4_24_version") != 1:
         raise SemanticNodeError(f"Unsupported p2_b4_24_version for {op}")
 
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
     if op == ZAFFAI_OP:
         bound["_spell_mana_value"] = _resolve_spell_mana_value(host, item, raw_effect)
         context = getattr(item, "context", None)

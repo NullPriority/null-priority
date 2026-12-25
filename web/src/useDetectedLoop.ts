@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectedView } from "./protocol";
-import { api, type DetectedLoop, type LoopResponse } from "./api";
+import { api, errorMessage, type DetectedLoop, type LoopResponse } from "./api";
 
 export function useDetectedLoop(gameId: string, enabled: boolean, version: number | undefined, view?: ProjectedView | null) {
   const [status, setStatus] = useState<{ gameId: string; loop: DetectedLoop | null }>();
@@ -54,7 +54,7 @@ export function useDetectedLoop(gameId: string, enabled: boolean, version: numbe
       if (currentGame.current === gameId) {
         setFault({
           id: "id" in response ? response.id : undefined,
-          message: cause instanceof Error ? cause.message : "The loop response did not reach the table.",
+          message: errorMessage(cause, "The loop response did not reach the table."),
         });
         try {
           const readAtRetry = read.current;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, errorMessage } from "./api";
 import { clearDiscordReturn, storeDiscordReturn } from "./tabletop/discordReturn";
 
 const callbackProblems: Readonly<Record<string, string>> = {
@@ -52,7 +52,7 @@ export function DiscordSignIn({ linkCurrent = false, showButton = true, disabled
       window.location.assign(result.authorization_url);
     } catch (caught) {
       clearDiscordReturn();
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t open Discord sign-in.");
+      setProblem(errorMessage(caught, "Couldn’t open Discord sign-in."));
       setBusy(false);
       onOpeningChange?.(false);
     }

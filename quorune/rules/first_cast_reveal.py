@@ -5,6 +5,7 @@ from _quorune_rules_native import native_revealed_card_is_less
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .rdup_4_common import execute_free_cast,free_cast_pairs
+from .rdup_5_common import decode_closed_intent
 from .spell_cast_events import SpellCastEvent
 
 CAPABILITY='library.reveal.first_spell_less_mana_free_cast_or_hand'
@@ -111,9 +112,12 @@ class FirstRevealCastIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value,Mapping) or set(value)!={'actor','stack_ref','effect','options_fingerprint','response'}:
-        raise ValueError('First-cast replacement identity has closed fields')
-    return FirstRevealCastIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({'actor','stack_ref','effect','options_fingerprint','response'}),
+        FirstRevealCastIntent,
+        'First-cast replacement identity has closed fields',
+    )
 
 
 def execute_cast(host,intent):

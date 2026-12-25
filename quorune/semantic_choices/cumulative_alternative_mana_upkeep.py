@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Declare per-age colors without payment, then reuse ordinary source upkeep."""
 from collections.abc import Mapping
-from ..cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec
+from ..cumulative_upkeep_specs import CumulativeAlternativeManaSpec
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from ..source_maintenance import SourceMaintenanceSpec
 from ..replacement.immutable import FrozenMap

@@ -1,6 +1,6 @@
 """Source-spanned beneficial actions used as complete cumulative upkeep costs."""
 
-from ..cumulative_effect_cost_upkeep import compile_effect_cost_upkeep
+from ..cumulative_upkeep_specs import compile_effect_cost_upkeep
 from .cumulative_object_upkeep import build_cumulative_upkeep_node
 
 

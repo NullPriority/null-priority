@@ -2,7 +2,7 @@
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
-from quorune.cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec,compile_alternative_mana_upkeep
+from quorune.cumulative_upkeep_specs import CumulativeAlternativeManaSpec,compile_alternative_mana_upkeep
 from native_database_fixture import native_database_teardown
 
 class CumulativeAlternativeManaModelTests(unittest.TestCase):
@@ -261,7 +261,7 @@ class CumulativeAlternativeManaNativeTests(InheritedNativeFixture,unittest.TestC
 
     def test_actual_all_four_cast_originals_declare_and_autopay_a_printed_color(self):
         import json
-        from quorune.cumulative_alternative_mana_upkeep import compile_alternative_mana_upkeep
+        from quorune.cumulative_upkeep_specs import compile_alternative_mana_upkeep
         lands={'W':'Plains','U':'Island','B':'Swamp','R':'Mountain','G':'Forest'}
         for i,name in enumerate(NAMES):
             with self.subTest(card=name):

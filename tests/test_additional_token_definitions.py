@@ -163,7 +163,7 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
             self.assertFalse(stripped['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+CAP,stripped['blockers'])
 
     def test_only_exact_current_capability_bound_views_supersede_reviewed_programs(self):
-        from quorune.card_programs.additional_token_equivalence import shadowed_reviewed_additional_token_keys as shadow
+        from quorune.card_programs.reviewed_view_equivalence import shadowed_reviewed_additional_token_keys as shadow
         s=self.session(821010);source=self.add(s.engine,NAMES[3]);record=self.db.lookup(NAMES[3])
         current=s.engine.semantics.programs_for_oracle(source.oracle_id);old=SemanticRegistry().programs_for_oracle(source.oracle_id)
         replacement=next(p for p in old if any(h.get('handler_id')=='replacement.token.additional.v2' for h in p.handlers))
@@ -244,5 +244,5 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
         def wrong_controller(handler,descriptor,context):return original(handler,descriptor,replace(context,source_controller='D'))
         with patch.object(GenericAdditionalTokenReplacementHandler,'replacement_effect',wrong_controller):
             with self.assertRaises(AssertionError):type(self)('test_real_quina_adds_one_frog_per_event_and_pays_its_frog_price').test_real_quina_adds_one_frog_per_event_and_pays_its_frog_price()
-        with patch('quorune.card_programs.additional_token_equivalence.shadowed_reviewed_additional_token_keys',return_value=set()):
+        with patch('quorune.card_programs.reviewed_view_equivalence.shadowed_reviewed_additional_token_keys',return_value=set()):
             with self.assertRaises(AssertionError):type(self)('test_real_stridehangar_uses_generated_authority_and_anthem_without_double_replacement').test_real_stridehangar_uses_generated_authority_and_anthem_without_double_replacement()

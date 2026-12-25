@@ -131,3 +131,14 @@ def intervening_echo_runtime_dependencies(
             or "intervening_condition" not in program.coverage):
         raise ValueError(error_message)
     return required
+
+
+def decode_closed_intent(
+    value: Any,
+    fields: set[str] | frozenset[str],
+    intent_cls: type[Any],
+    error_message: str,
+) -> Any:
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ValueError(error_message)
+    return intent_cls(**value).identity()

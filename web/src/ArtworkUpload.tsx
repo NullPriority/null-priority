@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "./api";
 import type { ArtworkWorkspace } from "./deckArtworkWorkspace";
 import "./artwork-upload.css";
 
@@ -123,7 +124,7 @@ export function ArtworkUpload({ cards, initialOracle, busy, onImport, onDirty }:
     try {
       await onImport(card.oracle, face, encode(image, crop, scale, polish));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t import the illustration.");
+      setError(errorMessage(err, "Couldn’t import the illustration."));
     } finally {
       setWorking(false);
     }

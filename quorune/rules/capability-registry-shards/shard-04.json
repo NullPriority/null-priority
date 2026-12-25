@@ -50181,7 +50181,7 @@
       "implementation_components": [
         "quorune.compiler.color_retaining_copy.retained_color_copy_nodes",
         "quorune.rules.color_retaining_copy.apply_color_retaining_copy",
-        "quorune.effect_runtime.color_retaining_copy.apply_retained_color_upkeep_copy",
+        "quorune.effect_runtime.persistent_copy_handlers.apply_retained_color_upkeep_copy",
         "quorune.rules.copied_flip_faces.current_flip_copy_values"
       ],
       "implementation_mutation_rationale": "Without the paired production neither the entry nor the quoted upkeep is admitted.",

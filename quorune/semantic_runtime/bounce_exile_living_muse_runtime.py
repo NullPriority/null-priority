@@ -27,6 +27,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -439,21 +440,7 @@ def bind_p2_b4_20_effect(
     if raw_effect.get("p2_b4_20_version") != 1:
         raise SemanticNodeError(f"Unsupported p2_b4_20_version for {op}")
 
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
     if op == MUSE_VORTEX_OP and "x_value" not in bound:
         item_ctx = getattr(item, "context", None)
         if isinstance(item_ctx, Mapping):

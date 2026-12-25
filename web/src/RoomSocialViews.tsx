@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, api, roomJoinRequestPending, type OnlinePlayer, type PlayerInvitation, type PublicRoom, type Room } from "./api";
+import { ApiError, api, errorMessage, roomJoinRequestPending, type OnlinePlayer, type PlayerInvitation, type PublicRoom, type Room } from "./api";
 import { roomFormat, useVisibleRoomPoll } from "./RoomSocial";
 
 const PLAYER_POLL_INTERVAL = 8_000;
@@ -46,7 +46,7 @@ export function PublicRooms({ onRoom, embedded = false }: { onRoom: (room: Room)
         return;
       }
       setProblem(caught instanceof ApiError && [404, 409].includes(caught.status)
-        ? "That table is no longer open. Choose another table." : caught instanceof Error ? caught.message : "Couldn’t join that table.");
+        ? "That table is no longer open. Choose another table." : errorMessage(caught, "Couldn’t join that table."));
       if (embedded) refreshLiveRooms();
       else setRefresh((value) => value + 1);
     } finally {

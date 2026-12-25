@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ApiError, api, request, triggerBlobDownload, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
+import { ApiError, api, errorMessage, request, triggerBlobDownload, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
 import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
@@ -157,7 +157,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     try {
       await onPlay({ id: lineageId, deck }, !following && liked);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t create the table.");
+      setProblem(errorMessage(error, "Couldn’t create the table."));
     } finally {
       pending.current = false;
       setBusy(undefined);

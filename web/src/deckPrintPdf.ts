@@ -3,6 +3,7 @@ import {
   pushGraphicsState, rectangle, rgb, StandardFonts, type PDFImage, type PDFPage,
 } from "pdf-lib";
 import { cardHeightMm, cardWidthMm } from "./printPortrait.ts";
+import { errorMessage } from "./api.ts";
 
 const mm = 72 / 25.4;
 const [sheetWidth, sheetHeight] = PageSizes.Letter;
@@ -112,7 +113,7 @@ export async function createDeckPDF(
           try {
             image = await embed(await readImage(card.imageKey));
           } catch (cause) {
-            const detail = cause instanceof Error ? cause.message : "The image was unavailable.";
+            const detail = errorMessage(cause, "The image was unavailable.");
             throw new Error(`Couldn’t add ${card.name} to the PDF. ${detail}`);
           }
           assets.set(card.imageKey, image);

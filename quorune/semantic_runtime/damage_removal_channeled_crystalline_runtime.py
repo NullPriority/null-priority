@@ -25,6 +25,7 @@ from ..continuous_effect_model import (
     Layer,
 )
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -587,20 +588,7 @@ def bind_p2_b4_26_effect(
     if raw_effect.get("p2_b4_26_version") != 1:
         raise SemanticNodeError(f"Unsupported p2_b4_26_version for {op}")
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 
     ctx = getattr(item, "context", None) or {}
     if op == CHANNELED_FORCE_COST_OP:

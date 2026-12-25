@@ -233,7 +233,7 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         self.assertTrue(any(n.kind=='mana_ability' for face in ir.faces for n in face.nodes));self.private_replay(s,private)
 
     def test_current_land_entry_views_require_exact_source_and_preserve_legacy_payloads(self):
-        from quorune.card_programs.resolution_mana_overlay import shadowed_reviewed_resolution_mana_keys
+        from quorune.card_programs.reviewed_overlay_rules import shadowed_reviewed_resolution_mana_keys
         from quorune.semantics import SemanticRegistry
         s=self.session(805055);card=self.add(s.engine,'Lotus Cobra');record=self.db.lookup('Lotus Cobra')
         current=next((p for p in s.engine.semantics.programs_for_oracle(card.oracle_id) if CAP in p.capability_dependencies),None)
@@ -255,7 +255,7 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         self.assertTrue(self.binding(s,card)['strict_capability_ready'])
 
     def test_lotus_cobra_reviewed_landfall_ruling_revision(self):
-        from quorune.card_programs.resolution_mana_overlay import shadowed_reviewed_resolution_mana_keys
+        from quorune.card_programs.reviewed_overlay_rules import shadowed_reviewed_resolution_mana_keys
         from quorune.compiler.program_generation import generated_programs
         from quorune.preflight import semantic_preflight
         from quorune.semantics import SemanticRegistry

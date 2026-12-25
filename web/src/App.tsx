@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
-import { api, ApiError, beginGuestSession, type Guest, type Room, type SystemStatus } from "./api";
+import { api, ApiError, beginGuestSession, errorMessage, type Guest, type Room, type SystemStatus } from "./api";
 import { inviteStorageKey, RoomView } from "./RoomView";
 import { SetupScreen } from "./SetupScreen";
 import { Lobby, Welcome } from "./Lobby";
@@ -114,7 +114,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         }
       } catch (caught) {
         if (stopped) return;
-        setBootProblem(caught instanceof Error ? caught.message : "The server did not respond.");
+        setBootProblem(errorMessage(caught, "The server did not respond."));
         setScreen("loading");
       }
     }

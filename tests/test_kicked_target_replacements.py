@@ -151,7 +151,7 @@ class KickedTargetReplacementTests(unittest.TestCase):
     def test_current_reviewed_kicker_view_requires_exact_source_price_and_both_target_effect_branches(self):
         from quorune.oracle_ir import generated_programs
         from quorune.semantics import SemanticRegistry
-        from quorune.card_programs.kicker_view_equivalence import shadowed_reviewed_kicker_target_keys
+        from quorune.card_programs.reviewed_view_equivalence import shadowed_reviewed_kicker_target_keys
         record=self.db.lookup('Tear Asunder');generated=tuple(generated_programs(self.db,record,trust_level='trusted',capability_registry=self.registry,capability_profile='commander_review'))
         old=next(p for p in SemanticRegistry().programs_for_oracle(record.oracle_id) if p.ability_id=='spell:front')
         self.assertEqual({old.key},shadowed_reviewed_kicker_target_keys(record,generated,(old,)))
@@ -272,7 +272,7 @@ class KickedTargetReplacementTests(unittest.TestCase):
         with patch('quorune.kicked_target_replacement_model.bound_kicked_replacement_schema',side_effect=lambda value,kicked:original(value,False)):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
         method='test_three_originals_have_complete_normal_registration_and_independent_both_branch_minima'
-        with patch('quorune.card_programs.kicker_view_equivalence.shadowed_reviewed_kicker_target_keys',return_value=set()):
+        with patch('quorune.card_programs.reviewed_view_equivalence.shadowed_reviewed_kicker_target_keys',return_value=set()):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
 class KickedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):

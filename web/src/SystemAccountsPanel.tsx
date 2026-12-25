@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 
 type SystemAccount = { id: string; display_name: string; system_account: boolean };
 type SystemAccounts = { can_manage: true; accounts: SystemAccount[] } | { can_manage: false };
@@ -19,7 +19,7 @@ export function SystemAccountsPanel({ onChange }: { onChange: () => void }) {
     void request<SystemAccounts>(endpoint + "?" + query, { signal: controller.signal }).then((rows) => {
       if (!controller.signal.aborted) setAccounts(rows);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load system accounts.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Couldn’t load system accounts."));
     });
     return () => controller.abort();
   }, [search]);
@@ -46,7 +46,7 @@ export function SystemAccountsPanel({ onChange }: { onChange: () => void }) {
       } : current);
       onChange();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save the account.");
+      setProblem(errorMessage(error, "Couldn’t save the account."));
     } finally {
       setSaving(undefined);
     }

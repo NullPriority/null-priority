@@ -26308,7 +26308,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "resolution.effect.main_phase_creature_cohort",
       "implementation_components": [
-        "quorune.effect_runtime.creature_cohort_grant.apply_creature_cohort_grant",
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_creature_cohort_grant",
         "quorune.rules.main_phase_creature_cohort.prepare_creature_cohort_addendum",
         "quorune.rules.main_phase_creature_cohort.current_creature_cohort_grant",
         "quorune.rules.main_phase_creature_cohort.creature_cohort_addendum_program_dependencies",
@@ -29137,7 +29137,7 @@
       "implementation_components": [
         "quorune.rules.loyalty_spell_results.loyalty_spell_result_capabilities",
         "quorune.semantic_choices.captured_draw_keyword_grant.CapturedCounterKeywordGrantHandler",
-        "quorune.effect_runtime.captured_draw_keyword_grant.apply_captured_draw_keyword_grant"
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_captured_draw_keyword_grant"
       ],
       "implementation_mutation_rationale": "Producing a legacy vigilance payload cannot lower the printed Flying activation.",
       "implementation_mutation_status": "killed",
@@ -29212,7 +29212,7 @@
         "quorune.compiler.captured_counter_keyword_mode.captured_counter_keyword_mode",
         "quorune.rules.captured_counter_keyword_grant.captured_counter_keyword_modal_dependencies",
         "quorune.semantic_choices.captured_draw_keyword_grant.CapturedCounterKeywordGrantHandler",
-        "quorune.effect_runtime.captured_draw_keyword_grant.apply_captured_draw_keyword_grant"
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_captured_draw_keyword_grant"
       ],
       "implementation_mutation_rationale": "Withdrawing the modal branch compiler leaves the complete original with a material residual.",
       "implementation_mutation_status": "killed",
@@ -29377,7 +29377,7 @@
       "implementation_components": [
         "quorune.rules.captured_draw_keyword_grant.captured_draw_keyword_grant_program_dependencies",
         "quorune.semantic_choices.captured_draw_keyword_grant.CapturedDrawKeywordGrantHandler",
-        "quorune.effect_runtime.captured_draw_keyword_grant.apply_captured_draw_keyword_grant",
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_captured_draw_keyword_grant",
         "quorune.continuous_effect_state.create_resolution_continuous_effect_components"
       ],
       "implementation_mutation_rationale": "Re-reading the battlefield after draw replacement incorrectly grants the keyword to the new countered Bears.",
@@ -29461,7 +29461,7 @@
         "quorune.rules.captured_counter_keyword_grant.captured_legendary_counter_keyword_instruction",
         "quorune.rules.captured_counter_keyword_grant.resolving_legendary_counter_keyword",
         "quorune.semantic_choices.captured_draw_keyword_grant.CapturedCounterKeywordGrantHandler",
-        "quorune.effect_runtime.captured_draw_keyword_grant.apply_captured_draw_keyword_grant"
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_captured_draw_keyword_grant"
       ],
       "implementation_mutation_rationale": "Withdrawing the typed cast-result lowerer leaves material Oracle residuals.",
       "implementation_mutation_status": "killed",
