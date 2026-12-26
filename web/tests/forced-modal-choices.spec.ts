@@ -4622,7 +4622,12 @@ test("@browser-lifecycle @T34 using a map instrument keeps an arrival on the tab
   const canvas = field.locator("[data-field-paint] canvas").first();
   await expect(canvas).toHaveAttribute("data-relic-box", /.+/);
   await expect(field).toHaveAttribute("data-field-renderer", "webgl");
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  // Keep the wall clock fixed until pauseAt stops timers, even across a slow WebGL frame.
+  const readyAt = Date.now();
+  await page.clock.setFixedTime(readyAt);
+  await page.clock.pauseAt(readyAt);
+  await page.clock.setSystemTime(readyAt);
+  await page.clock.fastForward(1_000);
   const relic = {id:"fresh", n:"Rising star", t:"Artifact"};
   fixture.showMotionEvents([{id:7,c:"token.create",a:"A",pub:true,
     entry_cues:{v:1,cards:[{seat:"A",ref:relic.id}]}}]);
@@ -4685,11 +4690,21 @@ test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with m
       return n.getAttribute("data-environment-active");
     })).toBe("touch");
     await option.selectOption(name);
-    await expect(canvas).toHaveAttribute("data-environment",name);
-    await expect(canvas).toHaveAttribute("data-relic",name);
-    expect(await first!.evaluate(n=>n.isConnected)).toBe(true);
-    expect(await canvas.getAttribute("data-environment-active")).toBeNull();
-    expect(await canvas.getAttribute("data-relic-active")).toBeNull();
+    // Sample one frame per probe. Retry only the model change, so a stale
+    // wake on the new model cannot pass by expiring between browser reads.
+    let snapshot: unknown;
+    await expect.poll(async () => {
+      const { environment, relic, ...state } = await canvas.evaluate((node, original) => ({
+        environment: node.getAttribute("data-environment"),
+        relic: node.getAttribute("data-relic"),
+        sameCanvas: node === original && node.isConnected,
+        environmentActive: node.getAttribute("data-environment-active"),
+        relicActive: node.getAttribute("data-relic-active"),
+      }), first!);
+      snapshot = state;
+      return [environment, relic];
+    }).toEqual([name, name]);
+    expect(snapshot).toEqual({ sameCanvas: true, environmentActive: null, relicActive: null });
   }
   await menu.click();
   expect(fixture.commands).toHaveLength(0);

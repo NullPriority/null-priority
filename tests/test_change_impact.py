@@ -640,6 +640,132 @@ class CommanderEngine:
             symbols,
         )
 
+    def test_changed_symbols_batch_both_sides_and_preserve_untracked_scope(self):
+        from unittest import mock
+
+        from scripts import change_impact, generated_owner_cache
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root).decode("ascii").strip()
+
+            def commit(message):
+                git("add", ".")
+                git("-c", "user.name=Impact Tests", "-c", "user.email=tests@example.invalid",
+                    "commit", "--no-gpg-sign", "-qm", message)
+
+            git("init", "-q")
+            paths = [f"unit_{i}.py" for i in range(17)]
+            for path in paths:
+                (root / path).write_text("def previous(): return 'old'\n", encoding="utf-8")
+            commit("base")
+            base = git("rev-parse", "HEAD")
+            for path in paths:
+                (root / path).write_text("def upstream_only(): pass\n", encoding="utf-8")
+            commit("upstream commit outside the candidate branch")
+            upstream = git("rev-parse", "HEAD")
+            git("branch", "impact-peer", upstream)
+            git("checkout", "-q", "--detach", base)
+            for path in paths:
+                (root / path).write_text("def current(): return 'new'\n", encoding="utf-8")
+            (root / "added.py").write_text("def added(): pass\n", encoding="utf-8")
+            commit("changes")
+            (root / "untracked.py").write_text("def local(): pass\n", encoding="utf-8")
+
+            for worktree in (False, True):
+                # Worktree diffs use the supplied revision, CI diffs its merge-base.
+                historical = upstream if worktree else base
+                old_name = "upstream_only" if worktree else "previous"
+                expected = {f"{path}:{method}" for path in paths for method in (old_name, "current")}
+                expected.add("added.py:added")
+                with self.subTest(worktree=worktree), mock.patch.object(
+                    generated_owner_cache, "_run_git", wraps=generated_owner_cache._run_git,
+                ) as batch_git, mock.patch.object(
+                    change_impact, "run_git", wraps=change_impact.run_git,
+                ) as scalar_git:
+                    actual = changed_python_symbols("impact-peer", root=root, include_worktree=worktree)
+                    wanted = expected | ({"untracked.py:local"} if worktree else set())
+                    self.assertEqual(tuple(sorted(wanted)), actual)
+                    self.assertEqual(["ls-tree", "cat-file"], [c.args[1] for c in batch_git.call_args_list])
+                    self.assertEqual(historical, batch_git.call_args_list[0].args[-1])
+                    self.assertEqual([f"{historical}:added.py"], [
+                        c.args[2] for c in scalar_git.call_args_list if c.args[1] == "show"
+                    ])
+
+    def test_base_source_batches_preserve_raw_framing_and_git_text_newlines(self):
+        import hashlib
+        from unittest import mock
+
+        from scripts import change_impact, generated_owner_cache
+
+        root = Path("unused")
+        paths = [f"group {i}.py" for i in range(129)]
+        body = "# café\r\n# second\rdef f(): pass\n".encode("utf-8")
+        oid = hashlib.sha256(f"blob {len(body)}\0".encode() + body).hexdigest()
+        row = f"{oid} blob {len(body)}\n".encode("ascii") + body + b"\n"
+
+        def batch(_root, *args, input_bytes=None):
+            if args[0] == "ls-tree":
+                return b"".join(f"100644 blob {oid}\t{path}\0".encode() for path in paths)
+            self.assertEqual(("cat-file", "--batch"), args)
+            return row * len(input_bytes.splitlines())
+
+        with mock.patch.object(generated_owner_cache, "_run_git", side_effect=batch) as calls:
+            actual = list(change_impact._base_python_sources(root, "pinned", paths))
+        self.assertEqual([(p, "# café\n# second\ndef f(): pass\n") for p in paths], actual)
+        self.assertEqual([128, 1], [
+            len(c.kwargs["input_bytes"].splitlines()) for c in calls.call_args_list if c.args[1] == "cat-file"
+        ])
+
+    def test_base_source_batch_failure_retries_every_row_with_original_error_handling(self):
+        import hashlib
+        from unittest import mock
+
+        from scripts import change_impact, generated_owner_cache
+
+        root = Path("unused")
+        paths = [f"file{i}.py" for i in range(16)]
+        bodies = [f"original {i}".encode() for i in range(len(paths))]
+        oids = [hashlib.sha1(f"blob {len(b)}\0".encode() + b, usedforsecurity=False).hexdigest()
+                for b in bodies]
+        entries = b"".join(f"100644 blob {oid}\t{p}\0".encode() for oid, p in zip(oids, paths, strict=True))
+        rows = [f"{oid} blob {len(body)}\n".encode() + body + b"\n"
+                for oid, body in zip(oids, bodies, strict=True)]
+
+        def original(_root, action, spec, *, text, encoding):
+            self.assertEqual(("show", True, "utf-8"), (action, text, encoding))
+            if spec == "base:file1.py":
+                raise subprocess.CalledProcessError(128, "git show")
+            if spec == "base:file2.py":
+                return b"\xff".decode(encoding)
+            return spec
+
+        tails = b"".join(rows[2:])
+        failures = {
+            "promised blob missing": rows[0] + b"base:file1.py missing\n",
+            "truncated": rows[0] + b"truncated",
+            "bad UTF-8": rows[0] + f"{oids[1]} blob 1\n".encode() + b"\xff\n" + tails,
+            "negative size": rows[0] + f"{oids[1]} blob -1\n".encode() + tails,
+            "swapped objects": rows[1] + rows[0] + tails,
+            "replaced body": rows[0] + rows[1].replace(b"original 1", b"original 0") + tails,
+        }
+        for reason, failure in failures.items():
+            with self.subTest(reason=reason), mock.patch.object(
+                generated_owner_cache, "_run_git", side_effect=[entries, failure],
+            ), mock.patch.object(change_impact, "run_git", side_effect=original) as scalar:
+                actual = list(change_impact._base_python_sources(root, "base", paths))
+                self.assertEqual([(p, f"base:{p}") for p in paths if p not in paths[1:3]], actual)
+                self.assertEqual(len(paths), scalar.call_count)
+
+        with mock.patch.object(
+            generated_owner_cache, "_run_git",
+            side_effect=[entries, generated_owner_cache.GeneratedOwnerCacheError("promisor fetch failed")],
+        ), mock.patch.object(change_impact, "run_git", side_effect=OSError("Git unavailable")):
+            with self.assertRaisesRegex(OSError, "Git unavailable"):
+                list(change_impact._base_python_sources(root, "base", paths))
+
     def test_persistence_and_projection_still_require_complete_browser(self):
         for path in (
             "quorune/persistence.py",

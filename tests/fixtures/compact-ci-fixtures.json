@@ -4864,6 +4864,28 @@
     },
     {
       "card_names": [
+        "Canyon Slough",
+        "Fetid Pools",
+        "Indatha Triome",
+        "Jetmir's Garden",
+        "Ketria Triome",
+        "Raffine's Tower",
+        "Raugrin Triome",
+        "Savai Triome",
+        "Spara's Headquarters",
+        "Xander's Lounge",
+        "Zagoth Triome",
+        "Ziatora's Proving Ground"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The cycling test looks up the twelve typed lands in its case table to exercise land play, intrinsic mana and cycling from hand.",
+      "source": "tests/test_ordinary_cycling.py",
+      "symbol": "OrdinaryCyclingRuntimeTests.test_typed_cycling_lands_entry_mana_and_hand_only_discard_then_draw"
+    },
+    {
+      "card_names": [
         "Burning Earth",
         "Manabarbs"
       ],
@@ -5078,6 +5100,19 @@
       "rationale": "The suite resolves the pinned original through its shared registration helper.",
       "source": "tests/test_own_turn_opponent_color_extra_turn.py",
       "symbol": "OwnTurnOpponentColorExtraTurnTests.source_programs"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "0bd11d6c-b707-4b37-b49c-a3274b2a5a81",
+        "4df179b4-7c6b-4e63-9d7d-62f4df377989",
+        "5ae50388-7e36-4a83-a618-0148944c5099"
+      ],
+      "rationale": "Every session loads all three records in P2_SB_06_ORACLE_IDS for Shaun, The Motherlode and Admiral Brass before selecting abilities.",
+      "source": "tests/test_p2_sb_06.py",
+      "symbol": "_build_session"
     },
     {
       "card_names": [
@@ -6521,6 +6556,21 @@
       "rationale": "The declared names cover the actual pinned original and control registrations reached by this test.",
       "source": "tests/test_starting_life_half_threshold.py",
       "symbol": "StartingLifeHalfThresholdTests.programs"
+    },
+    {
+      "card_names": [
+        "Elegant Parlor",
+        "Raucous Theater",
+        "Shadowy Backstreet",
+        "Thundering Falls",
+        "Underground Mortuary"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The surveil test looks up the five typed dual lands in its case table to exercise private surveil choices and both intrinsic mana abilities.",
+      "source": "tests/test_surveil_rules.py",
+      "symbol": "FixedSurveilRuntimeTests.test_typed_dual_entry_surveys_one_privately_then_each_intrinsic_mana_option"
     },
     {
       "card_names": [

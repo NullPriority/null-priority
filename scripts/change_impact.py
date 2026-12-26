@@ -4,12 +4,13 @@ import ast
 from dataclasses import asdict, dataclass
 from fnmatch import fnmatchcase
 import hashlib
+from itertools import batched
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Iterable, Sequence
+from typing import Iterable, Iterator, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,6 +163,65 @@ def _symbols_for_ranges(
     return tuple(sorted(selected))
 
 
+def _matches_base_blob(text: str, oid: str) -> bool:
+    # The shared reader decodes strict UTF-8 without newline conversion, so
+    # encoding recovers the original blob bytes. An empty result is ambiguous
+    # with a malformed negative size. Defer it to the scalar reader.
+    if not text or len(oid) not in (40, 64):
+        return False
+    raw = text.encode("utf-8")
+    algorithm = "sha1" if len(oid) == 40 else "sha256"
+    digest = hashlib.new(algorithm, usedforsecurity=False)
+    digest.update(f"blob {len(raw)}\0".encode("ascii"))
+    digest.update(raw)
+    return digest.hexdigest() == oid
+
+
+def _base_python_sources(
+    root: Path, ref: str, paths: Sequence[str],
+) -> Iterator[tuple[str, str]]:
+    """Read ordinary base blobs in batches, retaining per-path Git semantics."""
+    # Avoid walking the full base tree for a small edit. The standalone script
+    # form also works without the repository package on sys.path.
+    entries: dict[str, str] = {}
+    if __package__ and len(paths) >= 16 and "\n" not in ref and "\r" not in ref:
+        from .generated_owner_cache import GeneratedOwnerCacheError, _ref_entries, _ref_text_cache
+
+        try:
+            entries = _ref_entries(root, ref)
+        except (GeneratedOwnerCacheError, ValueError):
+            # An unavailable tree or an unrelated undecodable filename must
+            # not prevent Git from resolving the requested paths individually.
+            pass
+
+    for batch in batched(paths, 128):
+        eligible = [p for p in batch if p in entries and "\n" not in p and "\r" not in p]
+        sources: dict[str, str] = {}
+        if eligible:
+            try:
+                texts = _ref_text_cache(root, ref, eligible)
+                # Check every old path before yielding any part of the batch.
+                if texts.keys() == set(eligible) and all(
+                    _matches_base_blob(texts[path], entries[path]) for path in eligible
+                ):
+                    sources = texts
+            except (GeneratedOwnerCacheError, ValueError):
+                # A missing promised object, malformed framing or bad UTF-8
+                # requires retrying every path through the original reader.
+                pass
+        for relative in batch:
+            if relative in sources:
+                # The strict binary batch reader does not translate newlines
+                # like subprocess.run(text=True) does for git show.
+                yield relative, sources[relative].replace("\r\n", "\n").replace("\r", "\n")
+                continue
+            try:
+                source = run_git(root, "show", f"{ref}:{relative}", text=True, encoding="utf-8")
+            except (subprocess.CalledProcessError, UnicodeDecodeError):
+                continue
+            yield relative, source
+
+
 def changed_python_symbols(
     base: str,
     *,
@@ -170,7 +230,9 @@ def changed_python_symbols(
 ) -> tuple[str, ...]:
     """Map changed Python hunks to their current qualified function owners."""
 
-    run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
+    # Use the same commit for the diff and all historical reads, even for a symbolic ref.
+    base = run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}",
+                   text=True, encoding="ascii", strip=True)
     separator = "" if include_worktree else "...HEAD"
     comparison_base = (
         base
@@ -248,17 +310,10 @@ def changed_python_symbols(
         except (SyntaxError, UnicodeDecodeError):
             continue
         selected.update(f"{relative}:{symbol}" for symbol in symbols)
-    for relative, ranges in old_ranges_by_path.items():
+    for relative, source in _base_python_sources(root, comparison_base, tuple(old_ranges_by_path)):
         try:
-            source = run_git(
-                root,
-                "show",
-                f"{comparison_base}:{relative}",
-                text=True,
-                encoding="utf-8",
-            )
-            symbols = _symbols_for_ranges(source, ranges)
-        except (subprocess.CalledProcessError, SyntaxError, UnicodeDecodeError):
+            symbols = _symbols_for_ranges(source, old_ranges_by_path[relative])
+        except (SyntaxError, UnicodeDecodeError):
             continue
         selected.update(f"{relative}:{symbol}" for symbol in symbols)
     return tuple(sorted(selected))
