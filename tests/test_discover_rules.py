@@ -1409,17 +1409,23 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(event.code == "library.bottom.random" for event in game.state.events))
         self.replay(game, load=True)
 
-        game, source, _ = self._prefix_game(1190403, [])
-        order = tuple(game.state.turn_order)
-        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
-                                   teams=tuple("blue" if seat in "AC" else "red" for seat in order))
-        game.state.config.multiplayer = spec
-        game.state.influence_snapshot = spec.turn_start(order).influence
-        scenario.prepare_checkpoint(self, game, mana={"C": 4})
-        command = self._prefix_action(game, source)
-        self._reject_prefix(game, "A", {**command, "targets": ["C"]})
-        scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": ["D"]})
-        self.assertEqual(["D"], game.state.stack[-1].targets)
+        for opponent in ("C", "D"):
+            with self.subTest(opponent=opponent):
+                game, source, _ = self._prefix_game(1190403, [])
+                order = tuple(game.state.turn_order)
+                self.assertEqual(("A", "B", "C", "D"), order)
+                spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order, teams=("blue", "blue", "red", "red"))
+                roster = spec.turn_start(order)
+                self.assertEqual({"C", "D"}, set(roster.opponents("A")))
+                game.state.config.multiplayer = spec
+                game.state.influence_snapshot = roster.influence
+                scenario.prepare_checkpoint(self, game, mana={"C": 4})
+                command = self._prefix_action(game, source)
+                self._reject_prefix(game, "A", {**command, "targets": ["B"]})
+                scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [opponent]})
+                self.assertEqual([opponent], game.state.stack[-1].targets)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
 
         for tapped, available in ((True, 4), (False, 3)):
             game, source, _ = self._prefix_game(1190404 + available, [], lands=())
@@ -1548,12 +1554,19 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                 current = game.state.cards[card.object_id]
                 self.assertEqual(("C", "exile", False, 1),
                                  (current.owner, current.zone, current.face_down, current.zone_change_counter))
+            journal, = [event for event in game.state.events
+                        if event.code == "replacement.apply" and event.details.get("object") == redirected.ref]
+            self.assertEqual(("exile", "hand"), (journal.details["replaced_destination"], journal.details["destination"]))
+            self.assertCountEqual(["C", "analyst"], journal.visibility)
+            self.assertIn(redirected.ref, str(game.packet("pilot:C", full=True)))
             for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
                 public = str(game.packet(principal, full=True))
                 for card in (first, land, last):
                     self.assertIn(card.ref, public)
                 for card in (secret, redirected):
                     self.assertNotIn(card.ref, public)
+                self.assertNotIn("Blaze", public)
+                self.assertNotIn(redirected.object_id, public)
             self.assertNotIn(other.ref, str(game.packet("pilot:A", full=True)))
             game = self.replay(game, load=True)
             scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
@@ -1561,7 +1574,57 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(suffix, game.state.players["C"].zones["library"][3:])
             self.assertCountEqual([first.object_id, land.object_id, last.object_id],
                                   game.state.players["C"].zones["library"][:3])
-            self.replay(game, load=True)
+            game = self.replay(game, load=True)
+            for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                packet = str(game.packet(principal, full=True))
+                self.assertNotIn(redirected.ref, packet)
+                self.assertNotIn(secret.ref, packet)
+                self.assertNotIn("Blaze", packet)
+
+    def test_library_replacement_journal_follows_the_actual_arrival_audience(self):
+        from unittest.mock import patch
+        from quorune.permissions import is_public_visibility
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for destination, viewers in (("hand", ()), ("hand", ("A",)), ("hand", tuple("ABCD")), ("graveyard", ())):
+            with self.subTest(destination=destination, revealed_to=viewers):
+                game, _, (top, secret) = self._prefix_game(1190421, ["Blaze", "Forest"], supplier="C")
+                for card in (top, secret):
+                    card.known_to.clear()
+                    card.revealed_to.clear()
+                original = zone_replacements.collect_zone_change_replacement_effects
+                redirect = ReplacementEffect(
+                    effect_id="fixture:redirect", source_id="fixture:redirect",
+                    event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+                    conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
+                                "logical_object_id": {"eq": top.logical_object_id}},
+                    operations=(SetField("destination", destination),),
+                )
+
+                def replace_destination(host, **kwargs):
+                    return (*original(host, **kwargs), redirect)
+
+                with patch.object(zone_replacements, "collect_zone_change_replacement_effects", replace_destination):
+                    ZoneTransitionOwner(game.engine).move_card(top.object_id, "exile", reveal_to=viewers,
+                                                             reason="Replacement audience")
+                event, = [e for e in game.state.events
+                          if e.code == "replacement.apply" and e.details.get("object") == top.ref]
+                self.assertEqual(destination, game.state.cards[top.object_id].zone)
+                self.assertEqual(("exile", destination), (event.details["replaced_destination"],
+                                                            event.details["destination"]))
+                self.assertEqual("library", game.state.cards[secret.object_id].zone)
+                public = destination == "graveyard" or viewers == tuple("ABCD")
+                self.assertEqual(public, is_public_visibility(event.visibility, game.engine.seats))
+                if not public:
+                    self.assertCountEqual(["C", "analyst", *viewers], event.visibility)
+                for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = str(game.packet(principal, full=True))
+                    visible = public or principal == "pilot:C" or principal in {"pilot:" + seat for seat in viewers}
+                    self.assertEqual(visible, top.ref in packet, principal)
+                    self.assertNotIn(secret.ref, packet)
 
     def test_opponent_exile_offers_a_single_legal_spell_face_during_resolution(self):
         game, source, (split, modal, permanent, land, spell) = self._prefix_game(
