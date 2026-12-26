@@ -181,6 +181,15 @@ class GravestormNativeFixture(InheritedNativeFixture):
             DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
 
+def _visible_packet(session, viewer):
+    """A random decision token can contain a card ref by chance. Inspect every other field."""
+    import json
+    from common import packet_without_decision_capability
+
+    packet = session.packet("pilot:" + viewer, full=True)
+    return json.dumps(packet_without_decision_capability(packet))
+
+
 class GravestormNativeTests(GravestormNativeFixture,unittest.TestCase):
     def choose_copy(self,s,**response):
         from quorune.record import authoritative_state_hash
@@ -247,7 +256,6 @@ class GravestormNativeTests(GravestormNativeFixture,unittest.TestCase):
                 self.assertFalse(binding['strict'],(cap,binding))
 
     def test_actual_paid_follow_bodies_counts_tokens_and_late_artifact_then_four_uncast_copies_and_printed_clues_privately_replay(self):
-        import json
         s,source,secret=self.prepared_deaths('Follow the Bodies',702690101)
         self.resolve_top(s)
         self.assertEqual(4,sum(item.kind=='spell_copy' for item in s.state.stack))
@@ -256,11 +264,10 @@ class GravestormNativeTests(GravestormNativeFixture,unittest.TestCase):
         clues=[card for card in s.state.cards.values() if card.is_token and card.zone=='battlefield'
             and 'clue' in s.engine._effective_card_data(card)['type_line'].casefold()]
         self.assertEqual(5,len(clues));self.assertTrue(all(card.controller=='A' for card in clues))
-        for viewer in 'ABC':self.assertNotIn(secret.ref,json.dumps(s.packet('pilot:'+viewer,full=True)))
+        for viewer in 'ABC':self.assertNotIn(secret.ref,_visible_packet(s,viewer))
         self.replay(s,load=True)
 
     def test_actual_paid_ominous_harvest_each_copy_chooses_own_target_and_keeps_draw_life_sequence_private_replay(self):
-        import json
         s,source,secret=self.prepared_deaths('Ominous Harvest',702690102)
         self.assertEqual('semantic.choice',self.resolve(s).kind)
         for index,seat in enumerate('ABCD'):
@@ -277,9 +284,9 @@ class GravestormNativeTests(GravestormNativeFixture,unittest.TestCase):
             drawn=set(s.state.players[seat].zones['hand'])-hands[seat]
             for viewer in 'ABCD':
                 if viewer!=seat:
-                    packet=json.dumps(s.packet('pilot:'+viewer,full=True))
+                    packet=_visible_packet(s,viewer)
                     for object_id in drawn:self.assertNotIn(s.state.cards[object_id].ref,packet)
-        for viewer in 'ABC':self.assertNotIn(secret.ref,json.dumps(s.packet('pilot:'+viewer,full=True)))
+        for viewer in 'ABC':self.assertNotIn(secret.ref,_visible_packet(s,viewer))
         self.replay(s,load=True)
 
 

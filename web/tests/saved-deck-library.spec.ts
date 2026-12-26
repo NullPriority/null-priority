@@ -152,12 +152,29 @@ test("@browser-lifecycle restores the exact saved deck row after reload and keep
   await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "true");
   await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("3");
 
-  guestId = "9".repeat(32);
-  await page.reload();
-  await expect(rows.getByRole("button", { name: /First printing/ }).filter({ hasText: "Fixture Lantern" }))
-    .toHaveAttribute("aria-pressed", "true");
+  async function switchOwner(next: string) {
+    const previousKey = "quorune:deck-selection:v1:" + guestId + ":" + deckId;
+    guestId = next;
+    await page.reload();
+    // An authenticated account switch drops both the private route and the
+    // previous selection. Open the same fixture ID as the new owner explicitly.
+    await expect(page.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
+    expect(await page.evaluate(key => ({
+      owner: sessionStorage.getItem("np:active-profile"),
+      selection: sessionStorage.getItem(key),
+      hash: location.hash,
+    }), previousKey)).toEqual({ owner: next, selection: null, hash: "" });
+    await expect(editor).toHaveCount(0);
+    await page.goto(deckUrl);
+    await expect(rows.getByRole("button", { name: /First printing/ }).filter({ hasText: "Fixture Lantern" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "false");
+  }
 
-  guestId = "8".repeat(32);
+  await switchOwner("9".repeat(32));
+  await switchOwner("8".repeat(32));
+  await rows.getByRole("button", { name: /Updated printing/ }).click();
+  await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("3");
   entries = [...entries, { ...selected, tags: ["Ambiguous printing"] }];
   await page.reload();
   await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("1");
