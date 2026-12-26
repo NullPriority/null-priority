@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import (
+    ROOT, assert_fixture_replays, keep_all, load_fixture_decks, make_session,
+    register_current_fixture_programs,
+)
 from common import minimal_card_record
 from quorune.activation_condition_model import (
     ACTIVATION_PUBLIC_QUERY_CAPABILITY,
@@ -37,10 +40,13 @@ from quorune.semantic_runtime.entry_state import (
     FixedEntryConditionReplacementHandler,
 )
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck, write_fixture_card_subset
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import keep_all_and_clear_pending, start_precombat_main
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint, keep_all_and_clear_pending, start_precombat_main,
+)
+from runtime_assertion_support import advance_journey_until
 from stub_state_support import NoRulingsDatabase
 
 
@@ -357,6 +363,78 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
                 )
 
 
+def _entry_actions(session):
+    return session.packet("pilot:A", full=True)["decision"]["legal_actions"]
+
+
+def _deny_unchanged(test, session, seat, **command):
+    before = authoritative_state_hash(session.state)
+    scenario.rejected_action(test, session.act, f"pilot:{seat}", command)
+    test.assertEqual(before, authoritative_state_hash(session.state))
+
+
+def _play_registered_land(test, session, land, colors, *, tapped, trigger=False):
+    from quorune.engine import TURN_STEPS
+
+    engine = session.engine
+    programs = engine.semantics.programs_for_oracle(land.oracle_id)
+    expected = [("static:front:n2", "zone.change")]
+    expected.extend((f"static:front:intrinsic-mana-{t}", "intrinsic_ability") for t in colors)
+    if trigger:
+        expected.append(("trigger:front:n3", "permanent.enter.self"))
+    test.assertCountEqual(expected, [(p.ability_id, p.event) for p in programs])
+    for program in programs:
+        test.assertTrue(engine.semantic_program_is_current_trusted(program), program.key)
+    start_precombat_main(engine)
+    session.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
+    session.state.players["A"].land_plays_remaining = 1
+    grant_priority_and_reset_checkpoint(session, checkpoint_fn=checkpoint_envelope)
+    play, = (a for a in _entry_actions(session) if a["id"] == f"play-land:{land.ref}")
+    scenario.accepted_action(test, session.act, "pilot:A", {"action_id": play["id"]})
+    current = session.state.cards[land.object_id]
+    test.assertEqual(("battlefield", "A", tapped), (current.zone, current.controller, current.tapped))
+    types, subtypes, supertypes = engine._effective_type_parts(current)
+    test.assertEqual({"land"}, set(types))
+    test.assertEqual(set(colors), set(subtypes))
+    test.assertNotIn("basic", supertypes)
+
+
+def _activate_intrinsic(test, session, land, colors, subtype):
+    def offers():
+        return [a for a in _entry_actions(session) if a.get("source") == land.ref]
+
+    test.assertFalse(session.state.stack)
+    test.assertEqual("priority", session.state.pending_decision.kind)
+    if session.state.cards[land.object_id].tapped:
+        test.assertFalse(offers())
+        _deny_unchanged(test, session, "A", action_id=f"activate:{land.ref}:intrinsic_{subtype}")
+        turn = session.state.turn_sequence
+        advance_journey_until(
+            test, session, lambda game: game.state.turn_sequence > turn
+            and game.state.active_player == "A" and game.state.phase == "precombat_main",
+            decision_principal="pilot:A", max_steps=256,
+        )
+    test.assertFalse(session.state.cards[land.object_id].tapped)
+    test.assertFalse(session.state.stack)
+    actions = offers()
+    test.assertCountEqual([f"intrinsic_{t}" for t in colors], [a["ability"] for a in actions])
+    for action in actions:
+        test.assertEqual("activate", action["action"])
+        test.assertTrue(action["mana_ability"])
+    chosen, = (a for a in actions if a["ability"] == f"intrinsic_{subtype}")
+    test.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+    _deny_unchanged(test, session, "B", action_id=chosen["id"])
+    test.assertFalse(any(session.state.players["A"].mana_pool.values()))
+    scenario.accepted_action(test, session.act, "pilot:A", {"action_id": chosen["id"]})
+    test.assertTrue(session.state.cards[land.object_id].tapped)
+    test.assertFalse(session.state.stack)
+    pool = session.state.players["A"].mana_pool
+    test.assertEqual({colors[subtype]: 1}, {k: v for k, v in pool.items() if v})
+    test.assertFalse(offers())
+    for action in actions:
+        _deny_unchanged(test, session, "A", action_id=action["id"])
+
+
 class FixedEntryConditionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -512,6 +590,107 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                 self.add_land(vista.engine, "Canopy Vista", "two-basics"),
             )
         )
+
+    def test_typed_duals_count_only_preexisting_basic_lands_and_activate_intrinsic_mana(self):
+        from capability_registry_support import add_fixture_card
+
+        cases = (
+            ("Vernal Fen", "40544d12-0391-4a61-af95-9b8ec01ed8fc", {"swamp": "B", "forest": "G"}),
+            ("Smoldering Marsh", "390f1b56-264e-4336-83be-dc1fe79bfdcf", {"swamp": "B", "mountain": "R"}),
+            ("Prairie Stream", "5330e24a-8568-446e-840a-594cd08bd1bc", {"plains": "W", "island": "U"}),
+            ("Sunken Hollow", "cd2c90ac-2b04-461c-92f3-939871b6b6a3", {"island": "U", "swamp": "B"}),
+        )
+
+        def add(game, name, ref, *, seat="A", zone="battlefield"):
+            card = add_fixture_card(
+                self.db, game, self.capabilities, self.db.lookup(name, fuzzy=False),
+                seat=seat, zone=zone, ref=ref, card_cls=CardInstance,
+                register_programs=register_current_fixture_programs,
+            )
+            if zone in {"hand", "library"}:
+                card.known_to = [seat] if zone == "hand" else []
+                card.revealed_to = []
+            return card
+
+        exercised = set()
+        for index, (name, oid, colors) in enumerate(cases):
+            for count in (0, 1, 2):
+                with self.subTest(card=name, basics=count):
+                    game = self.session(305620 + index * 3 + count)
+                    source = add(game, name, "conditional-dual", zone="hand")
+                    self.assertEqual(oid, source.oracle_id)
+                    for i in range(count):
+                        add(game, "Forest", f"owned-basic-{i}")
+                    if count < 2:
+                        # Basic land types do not confer the Basic supertype.
+                        add(game, "Contaminated Aquifer", "other-dual-a")
+                        add(game, "Idyllic Beachfront", "other-dual-b")
+                        add(game, "Forest", "foreign-basic-a", seat="B")
+                        add(game, "Island", "foreign-basic-b", seat="B")
+                    _play_registered_land(self, game, source, colors, tapped=count < 2)
+                    if count == 1:
+                        self.assertFalse([a for a in _entry_actions(game) if a.get("source") == source.ref])
+                    else:
+                        subtype = tuple(colors)[int(count == 2)]
+                        _activate_intrinsic(self, game, source, colors, subtype)
+                        exercised.add((source.oracle_id, colors[subtype]))
+                    assert_fixture_replays(self, game, self.db, "basic-count-land")
+
+        self.assertEqual({(oid, color) for _, oid, colors in cases for color in colors.values()}, exercised)
+
+        # B owns the duals and has two basics. Their prospective controller
+        # A has one. The second basic arriving in this batch cannot help.
+        batch = self.session(305640)
+        add(batch, "Swamp", "first-basic")
+        add(batch, "Forest", "owner-basic-a", seat="B")
+        add(batch, "Island", "owner-basic-b", seat="B")
+        incoming = [add(batch, name, f"batch-dual-{i}", seat="B", zone="hand")
+                    for i, (name, _, _) in enumerate(cases)]
+        second = add(batch, "Forest", "second-basic", zone="hand")
+        batch.engine._move_cards_simultaneously(
+            tuple((card.object_id, "battlefield") for card in (second, *incoming)),
+            destination_controllers={card.object_id: "A" for card in incoming},
+            reason="simultaneous basic and conditional lands", log=False,
+        )
+        self.assertEqual(("battlefield", "A", False), (second.zone, second.controller, second.tapped))
+        self.assertEqual({oid for _, oid, _ in cases},
+                         {card.oracle_id for card in incoming
+                          if (card.zone, card.owner, card.controller, card.tapped) == ("battlefield", "B", "A", True)})
+
+        # Search the same set by supertype and by subtype via paid fetch
+        # abilities. The other pilots never receive the library choice.
+        for fetch, eligible in (
+            ("Prismatic Vista", set()),
+            ("Verdant Catacombs", {"Vernal Fen", "Smoldering Marsh", "Sunken Hollow"}),
+            ("Flooded Strand", {"Prairie Stream", "Sunken Hollow"}),
+        ):
+            with self.subTest(search=fetch):
+                game = self.session(305641)
+                source = add(game, fetch, "conditional-fetch")
+                forest = add(game, "Forest", "private-basic", zone="library")
+                lands = {name: add(game, name, f"private-search-{i}", zone="library")
+                         for i, (name, _, _) in enumerate(cases)}
+                start_precombat_main(game.engine)
+                grant_priority_and_reset_checkpoint(game, checkpoint_fn=checkpoint_envelope)
+                ability, = (a for a in _entry_actions(game) if a.get("source") == source.ref)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ability["id"], "pay": "auto"})
+                advance_journey_until(self, game, lambda s: s.state.pending_decision.kind == "search.fetch")
+                prompt = game.packet("pilot:A", full=True)["decision"]
+                offered = {row["id"] for row in prompt["ctx"]["search_cards"]}
+                self.assertEqual(eligible, {name for name, card in lands.items() if card.ref in offered})
+                self.assertEqual(fetch != "Flooded Strand", forest.ref in offered)
+                for seat in "BCD":
+                    packet = game.packet(f"pilot:{seat}", full=True)
+                    self.assertIsNone(packet["decision"])
+                    self.assertNotIn("private-search-", str(packet))
+                if not eligible:
+                    for card in lands.values():
+                        _deny_unchanged(self, game, "A", action_id="choose", search_card=card.ref)
+                chosen = lands[sorted(eligible)[0]] if eligible else forest
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_card": chosen.ref})
+                moved = game.state.cards[chosen.object_id]
+                self.assertEqual(("battlefield", bool(eligible)), (moved.zone, moved.tapped))
+                assert_fixture_replays(self, game, self.db, "conditional-land-search")
 
     def test_player_life_opponent_land_and_permanent_queries_compose(self):
         life = self.session(6141204)
@@ -839,8 +1018,15 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
 
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'entry-library-targets.sqlite3'
+        fixtures = ROOT / "tests/fixtures"
+        island = write_fixture_card_subset(
+            fixtures, path.parent, "typed-land-entry-cards.json", {"Contaminated Aquifer"},
+        )
+        tapped = write_fixture_card_subset(
+            fixtures, path.parent, "external-entry-tapped-cards.json", {"Root Maze"},
+        )
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-                              ROOT/'tests/fixtures/conditional-entry-library-targets.json'],path)
+                              ROOT/'tests/fixtures/conditional-entry-library-targets.json', island, tapped],path)
         cls.db = CardDatabase(path)
         attach_fixture_db_deck(cls, path, 'Entry library targets', land_count=12, db=cls.db)
 
@@ -852,8 +1038,126 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
     ready=_bound.BoundEffectProgramRuntimeTests.ready
     checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
     replay=_bound.BoundEffectProgramRuntimeTests.replay
+    resolve_until_choice = _bound.BoundEffectProgramRuntimeTests.resolve
     import test_counter_placement_events as _counter
     resolve=_counter.CounterPlacementEventRuntimeTests.resolve
+
+    def test_mystic_sanctuary_other_islands_optional_trigger_and_intrinsic_mana(self):
+        oid = "17b60106-a4c7-410a-8ac3-ec8e74e29a7c"
+        colors = {"island": "U"}
+        cases = (
+            ("below", 2, True),
+            ("forced", 3, True),
+            ("no-target", 3, False),
+            ("instant", 3, False),
+            ("sorcery", 3, False),
+            ("decline", 3, False),
+            ("stale", 3, False),
+        )
+        observed = set()
+        for index, (case, count, tapped) in enumerate(cases):
+            with self.subTest(case=case):
+                game = self.session(305650 + index)
+                engine = game.engine
+                source = self.add(engine, "Mystic Sanctuary", zone="hand")
+                self.assertEqual(oid, source.oracle_id)
+                for i in range(count - 1):
+                    self.add(engine, "Island", ref=f"basic-island-{i}")
+                self.add(engine, "Contaminated Aquifer", ref="nonbasic-island")
+                self.add(engine, "Island", seat="B", ref="opponent-island")
+                if case == "forced":
+                    self.add(engine, "Root Maze")
+                creature = self.add(engine, "Grizzly Bears", zone="graveyard")
+                foreign = self.add(engine, "Jump", zone="graveyard", seat="B", ref="foreign-instant")
+                if case != "no-target":
+                    instant = self.add(engine, "Jump", zone="graveyard")
+                    sorcery = self.add(engine, "Raise Dead", zone="graveyard")
+                if case == "stale":
+                    response = self.add(engine, "Cremate", zone="hand")
+                    game.state.players["A"].mana_pool["B"] = 1
+                hidden = self.add(engine, "Forest", zone="library", ref="unseen-library-card")
+                hidden.known_to = []
+                original = tuple(game.state.players["A"].zones["library"])
+                _play_registered_land(self, game, source, colors, tapped=tapped, trigger=True)
+                if tapped or case == "no-target":
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    if case in {"below", "no-target"}:
+                        _activate_intrinsic(self, game, source, colors, "island")
+                    if tapped:
+                        self.assertEqual("graveyard", game.state.cards[instant.object_id].zone)
+                        self.assertEqual("graveyard", game.state.cards[sorcery.object_id].zone)
+                    self.assertFalse(game.state.stack)
+                else:
+                    # The sole target is mandatory on placement. Only moving
+                    # the chosen object is optional when the trigger resolves.
+                    decision = game.packet("pilot:A", full=True)["decision"]
+                    self.assertEqual("semantic.target", decision["kind"])
+                    self.assertCountEqual(
+                        [instant.ref, sorcery.ref], decision["ctx"]["target_schema"]["legal_refs"],
+                    )
+                    target = sorcery if case == "sorcery" else instant
+                    _deny_unchanged(self, game, "B", action_id="choose", targets=[target.ref])
+                    for invalid in ([], [creature.ref], [foreign.ref], [instant.ref, sorcery.ref]):
+                        _deny_unchanged(self, game, "A", action_id="choose", targets=invalid)
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target.ref]})
+                    trigger, = game.state.stack
+                    self.assertEqual(("A", source.object_id, [target.ref]),
+                                     (trigger.controller, trigger.source_object_id, trigger.targets))
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    if case == "stale":
+                        game = self.replay(game, load=True)
+                        cast, = (a for a in _entry_actions(game) if a.get("card") == response.ref)
+                        scenario.accepted_action(self, game.act, "pilot:A", {
+                            "action_id": cast["id"], "targets": [target.ref], "pay": "auto",
+                        })
+                        self.assertIsNone(self.resolve_until_choice(game))
+                        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+                        self.assertEqual("hand", game.state.cards[hidden.object_id].zone)
+                        self.assertEqual(original[:-1], tuple(game.state.players["A"].zones["library"]))
+                    else:
+                        pending = self.resolve_until_choice(game)
+                        self.assertEqual("semantic.choice", pending.kind)
+                        choice = game.packet("pilot:A", full=True)["decision"]
+                        self.assertEqual("offer_optional_effect", choice["ctx"]["operation"])
+                        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                        _deny_unchanged(self, game, "B", action_id="choose", choice="apply")
+                        _deny_unchanged(self, game, "A", action_id="choose", choice="unknown")
+                        if case == "instant":
+                            game = self.replay(game, load=True)
+                        apply = case != "decline"
+                        scenario.accepted_action(self, game.act, "pilot:A", {
+                            "action_id": "choose", "choice": "apply" if apply else "decline",
+                        })
+                        self.assertEqual("library" if apply else "graveyard", game.state.cards[target.object_id].zone)
+                        expected = (*original, target.object_id) if apply else original
+                        self.assertEqual(expected, tuple(game.state.players["A"].zones["library"]))
+                    other = instant if case == "sorcery" else sorcery
+                    self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+                    self.assertFalse(game.state.stack)
+                for seat in "BCD":
+                    private = game.packet(f"pilot:{seat}", full=True)["state"]
+                    self.assertNotIn("lib", private["players"]["A"])
+                    self.assertNotIn(hidden.ref, str(private))
+                self.replay(game)
+                observed.add((source.oracle_id, case))
+        self.assertEqual({(oid, case) for case, _, _ in cases}, observed)
+
+        # A third Island arriving in the same batch cannot satisfy the
+        # threshold, even if it is processed before the Sanctuary.
+        game = self.session(305659)
+        for i in range(2):
+            self.add(game.engine, "Island", ref=f"existing-island-{i}")
+        island = self.add(game.engine, "Island", zone="hand", ref="incoming-island")
+        source = self.add(game.engine, "Mystic Sanctuary", zone="hand")
+        self.add(game.engine, "Jump", zone="graveyard")
+        game.engine._move_cards_simultaneously(
+            ((island.object_id, "battlefield"), (source.object_id, "battlefield")),
+            reason="simultaneous third island", log=False,
+        )
+        self.assertEqual((oid, "battlefield", True), (source.oracle_id, source.zone, source.tapped))
+        self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.pending_trigger_batches)
 
     def test_original_conditional_lands_trigger_only_untapped_and_revalidate_library_targets(self):
         from quorune.card_programs import bind_card_program_runtime
