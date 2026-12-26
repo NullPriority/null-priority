@@ -459,12 +459,15 @@ class BraveTheElementsTests(InheritedNativeFixture, unittest.TestCase):
         for card in (plain, rock, opponent, phased):
             self.assertFalse(self._protection_colors(game, card))
         self.assertEqual(innate | {"R"}, self._protection_colors(game, original))
-        self.cast_for(game, "A", stars, [current.ref])
+        self.cast_for(game, "A", stars, [current.ref], reserve={"W": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"enchantment"}, game.engine._effective_type_parts(game.state.cards[current.object_id])[0])
         self.assertEqual({"R"}, self._protection_colors(game, current))
         old = game.state.cards[blinked.object_id].logical_object_id
+        self.assertEqual(1, game.state.players["A"].mana_pool["W"])
         self.cast_for(game, "A", blink, [blinked.ref])
+        self.assertEqual([blinked.ref], game.state.stack[-1].targets)
+        self.assertEqual(0, game.state.players["A"].mana_pool["W"])
         self.assertIsNone(self.resolve(game))
         self.assertNotEqual(old, game.state.cards[blinked.object_id].logical_object_id)
         self.cast_for(game, "A", later)
