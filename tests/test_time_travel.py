@@ -745,6 +745,7 @@ class ControllerAttackLibrarySuspendTests(InheritedNativeFixture, unittest.TestC
                 reject(self, game, "pilot:A", command)
                 lost.assert_called()
             self.assertEqual(original, [game.state.cards[c.object_id].logical_object_id for c in cards])
+            decision_id = game.state.pending_decision.decision_id
             scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
             actual = self._assert_suspended(game, cards[2], count=6)
@@ -754,9 +755,25 @@ class ControllerAttackLibrarySuspendTests(InheritedNativeFixture, unittest.TestC
             self._hidden(game, cards[-1:])
             reject(self, game, "pilot:A", command)
             digest = authoritative_state_hash(game.state)
-            history = tuple(row.code for row in game.state.events)
+            # The pending checkpoint already has a standard trace. Only the new
+            # private replacement response is omitted on this second save.
+            self.assertEqual("standard", game.state.config.trace_level)
+            response, = [row for row in game.state.events if row.code == "decision.response"]
+            self.assertEqual(("A", decision_id, "choose"),
+                             (response.actor, response.details["decision"], response.details["action"]))
+            self.assertEqual({"A", "analyst"}, set(response.visibility))
+
+            def history(session):
+                return tuple((row.event_id, row.code, row.actor, tuple(row.visibility))
+                             for row in session.state.events)
+
+            live = history(game)
+            persisted = tuple(row for row in live if row[0] != response.event_id)
+            self.assertEqual(len(live) - 1, len(persisted))
             loaded = self.replay(game, load=True)
-            self.assertEqual(history, tuple(row.code for row in loaded.state.events))
+            self.assertEqual(live, history(game))
+            self.assertEqual(persisted, history(loaded))
+            self._hidden(loaded, cards[-1:])
             self.assertEqual(digest, authoritative_state_hash(game.state))
             self.assertEqual(digest, authoritative_state_hash(loaded.state))
 
