@@ -493,6 +493,62 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
         self.assertEqual("hand", game.state.cards[other[0].object_id].zone)
         self.replay(game, load=True)
 
+        # Exercise the registered land counter through the issued two-face offer.
+        # Keep both targets legal and vary only the controlled-land counting function.
+        from quorune.rules import shared_type_library_play as play
+
+        def offered_faces():
+            match, _, revealed, _ = self._revealed_top_scene(
+                436920, "Wear // Tear", lands=("Forest", "Forest"),
+                extras=(("Sol Ring", "B", "battlefield"), ("Impact Tremors", "B", "battlefield"),
+                        ("Swamp", "D", "battlefield")),
+            )
+            return {row["face"] for row in self._revealed_options(match, revealed)}
+
+        def count_without_names(host, actor):
+            return sum(card.zone == "battlefield" and card.controller == actor and not card.phased_out
+                       and "land" in host._effective_type_parts(card)[0] for card in host.state.cards.values())
+
+        self.assertEqual({"Tear"}, offered_faces())
+        with patch.object(play, "controlled_land_name_count", side_effect=count_without_names) as omitted:
+            self.assertEqual({"Tear", "Wear"}, offered_faces())
+            self.assertGreater(omitted.call_count, 0)
+        self.assertEqual({"Tear"}, offered_faces())
+        self._assert_revealed_land_and_draw_omissions()
+
+    def _assert_revealed_land_and_draw_omissions(self):
+        from quorune.semantic_choices import shared_type_library as dispatch
+        from quorune.semantic_choices.model import SemanticChoiceCompletion
+
+        def observe(choice):
+            match, _, land, _ = self._revealed_top_scene(436940, "Forest", via="attack")
+            draws = len(match.state.players["A"].draw_history)
+            self.assertEqual("semantic.choice", self.resolve(match).kind)
+            self.choose(match, choice)
+            self.assertIsNone(self.resolve(match))
+            current = match.state.cards[land.object_id]
+            return current.zone, current.tapped, len(match.state.players["A"].draw_history) - draws
+
+        self.assertEqual(("battlefield", True, 0), observe("put"))
+        with patch.object(dispatch, "complete_revealed_land", return_value=SemanticChoiceCompletion()) as omitted:
+            self.assertEqual(("hand", False, 1), observe("put"))
+            self.assertGreater(omitted.call_count, 0)
+        self.assertEqual(("battlefield", True, 0), observe("put"))
+
+        prepare = dispatch.prepare_revealed_top_followup
+
+        def omit_draw(effect, context):
+            result = prepare(effect, context)
+            if effect["_shared_type_stage"] == "draw_if_still_top":
+                return replace(result, preparation_intents=())
+            return result
+
+        self.assertEqual(("hand", False, 1), observe("decline"))
+        with patch.object(dispatch, "prepare_revealed_top_followup", side_effect=omit_draw) as omitted:
+            self.assertEqual(("library", False, 0), observe("decline"))
+            self.assertGreater(omitted.call_count, 0)
+        self.assertEqual(("hand", False, 1), observe("decline"))
+
     def test_original_requires_matching_result_and_play_authority(self):
         card = self.db.lookup("Leaf-Crowned Elder", fuzzy=False)
         active = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
