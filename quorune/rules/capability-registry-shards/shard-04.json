@@ -3,221 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_63_all_cards_exact_with_caps, test_p2_wire_sa_63_fail_closed_without_caps_or_none, test_p2_wire_sa_63_rulings_angelic_aberration."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens (P2_wire_sa_63_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "combat.attack.vigilance",
-        "combat.block.flying",
-        "token.creation.fixed_definition",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.attack.vigilance, combat.block.flying, token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_63_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_63.is_angelic_aberration_sacrifice_eligible",
-        "quorune.rules.p2_sa_63.resolve_angelic_aberration_etb"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "701.21a",
-        "111.1",
-        "208.4",
-        "208.4b"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_63_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_63_all_cards_exact_with_caps",
-        "test_p2_wire_sa_63_rulings_angelic_aberration"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.secret_opponent_reveal_exile_attacker and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed, test_p2_wire_b23_combat_util_stalking_leonin_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.secret_opponent_reveal_exile_attacker (P2_wire_b23_combat_util_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "activation.usage.once_per_object",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.usage.once_per_object, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b23_combat_util_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
-      "implementation_components": [
-        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
-        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
-        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
-        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
-        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
-        "quorune.compiler.p2_wire_specs.sb_1"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "602.2",
-        "603.2",
-        "603.6a",
-        "701.1"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b23_combat_util_stalking_leonin_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "creatures attacking other players or removed from combat before resolution"
-        ],
-        "inputs": [
-          "resolving Sentry Bot ETB triggered ability stack item"
-        ],
-        "outputs": [
-          "canonical player energy counter gain matching current attacker count"
-        ],
-        "summary": "When Sentry Bot enters, controller gets {E} equal to the number of creatures attacking them as the ability resolves (ruling 66166)."
-      },
-      "blockers": [],
-      "dependencies": [
-        "counter.producer.fixed_player_effect",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_combat_energy_auto_continues_when_below_3_p2_sb_60.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.sentry_bot_energy_per_attacker",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b2_53",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyHandler",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.SentryBotEtbEnergyIntent",
-        "quorune.semantic_runtime.tokens_counters_12_runtime.execute_sentry_bot_etb_energy_intent"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_60.P2Sb60SentryBotTests.test_etb_energy_counts_attackers_at_resolution_p2_sb_60.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "multiplayer_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "negative_tests": [
-        "test_combat_energy_auto_continues_when_below_3_p2_sb_60"
-      ],
-      "official_rules": [
-        "107.14",
-        "122.1c",
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_etb_energy_counts_attackers_at_resolution_p2_sb_60"
-      ],
-      "privacy_tests": [
-        "test_wire_spec_oracle_hashes_and_registry_registration_p2_sb_60"
-      ],
-      "replay_tests": [
-        "test_combat_energy_pay_decline_non_repeatable_and_replay_p2_sb_60"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -5903,6 +5688,98 @@
     {
       "applicability": {
         "exclusions": [
+          "Other Eminence text, static reductions, optional payments and broad zone permissions",
+          "A spell copy not cast or an attacker put directly into combat",
+          "A source that changed zones, even if it returned before resolution"
+        ],
+        "inputs": [
+          "Face-up commander or current battlefield ability with one logical object identity",
+          "Committed spell cast or sealed declared-attack group",
+          "Two exact source programs sharing the original line and event"
+        ],
+        "outputs": [
+          "A single trigger per qualifying event for each source",
+          "One black Vampire token or a private draw followed by a controller discard"
+        ],
+        "summary": "One printed ability observes another controlled Vampire cast or one declaration of controlled Knights from the command zone or battlefield and rechecks the original source before resolving."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.condition.fixed_public_state",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Both exact programs share placement, intervening predicate and event result authority. Each event independently requires its occurrence and all result suppliers. Removing any supplier leaves the paragraph unresolved and prevents strict binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.event.eminence_source_present",
+      "implementation_components": [
+        "quorune.compiler.eminence_event_sources.trigger_node",
+        "quorune.rules.eminence_event_sources.condition",
+        "quorune.rules.eminence_event_sources.effects",
+        "quorune.rules.eminence_event_sources.runtime_dependencies",
+        "quorune.rules.eminence_event_sources.pair_blockers",
+        "quorune.rules.eminence_event_sources.command_attack_sources",
+        "quorune.rules.eminence_event_sources.matches_occurrence",
+        "quorune.rules.eminence_event_sources.recheck"
+      ],
+      "implementation_mutation_rationale": "Withdraw either source view and mutate the event, target, result, coverage and origin. Suppress the actual observer on a registered declaration or cast. Restore it and require the original outcome and replay.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_sidar_paid_strike_and_knight_return",
+        "test_edgar_paid_attack_and_counters",
+        "test_edgar_intervening_and_replay",
+        "test_sidar_dual_zone_incarnation"
+      ],
+      "multiplayer_tests": [
+        "test_edgar_cast_identity_and_zones",
+        "test_sidar_declared_knights"
+      ],
+      "negative_tests": [
+        "test_sidar_omit_restore",
+        "test_edgar_omit_restore",
+        "test_sidar_private_draw_discard_replay"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6b",
+        "400.7",
+        "508.3a",
+        "508.3c",
+        "601.2i",
+        "603.3b",
+        "603.4",
+        "608.2a"
+      ],
+      "positive_tests": [
+        "test_sidar_declared_knights",
+        "test_edgar_cast_identity_and_zones"
+      ],
+      "privacy_tests": [
+        "test_sidar_private_draw_discard_replay"
+      ],
+      "replay_tests": [
+        "test_edgar_intervening_and_replay",
+        "test_sidar_private_draw_discard_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Other land subtypes",
           "Targeted or mandatory counter placement",
           "Different counter or damage amounts"
@@ -10568,6 +10445,115 @@
     {
       "applicability": {
         "exclusions": [
+          "Copies placed directly on the stack, noncasts, same object, other casters and spells without convoke",
+          "Payment counts or convoking creatures as a proxy for the ability",
+          "Multi-event subscriptions, changed controller or result, revealed cards and player or battle damage"
+        ],
+        "inputs": [
+          "A current battlefield trigger fragment and an original single spell.cast subscription",
+          "The committed spell identity, caster and effective keyword set including applicable grants",
+          "The exact fixed controller sequence and private library decision"
+        ],
+        "outputs": [
+          "One untargeted trigger per qualifying spell, independent of creature taps",
+          "A private scry of up to the top two cards followed by one private draw"
+        ],
+        "summary": "On each other spell its controller casts with convoke, scry two and then draw a card for the trigger controller."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_spell_cast",
+        "trigger.event.spell_cast_keyword",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "resolution.effect_sequence.fixed_controller",
+        "library.scry.fixed_controller",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Block every real supplier in turn while retaining unrelated graph edges. Omit each requested dependency on the concrete program and require binding denial. Reject changed actor, source, event, payload and sequence.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.event.other_convoke_cast_scry_draw",
+      "implementation_components": [
+        "quorune.compiler.convoke_cast_triggers.trigger_node",
+        "quorune.rules.convoke_cast_triggers.condition",
+        "quorune.rules.convoke_cast_triggers.is_scry_then_draw",
+        "quorune.rules.convoke_cast_triggers.runtime_dependencies",
+        "quorune.rules.convoke_cast_triggers.committed_keywords",
+        "quorune.rules.spell_cast_events.spell_cast_event_runtime_dependencies",
+        "quorune.rules.casting.commit._dispatch_cast_events"
+      ],
+      "implementation_mutation_rationale": "Withdrawing the actual producer must leave only the printed cast trigger unresolved. Withholding the live grant must suppress the mana-paid witness until restored.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kasla_combat_keywords",
+        "test_kasla_other_identity_and_copies",
+        "test_kasla_zero_and_paid_convokers",
+        "test_kasla_private_scry_then_draw"
+      ],
+      "multiplayer_tests": [
+        "test_kasla_other_identity_and_copies",
+        "test_kasla_private_scry_then_draw"
+      ],
+      "negative_tests": [
+        "test_kasla_rollback_and_neighbors",
+        "test_kasla_omit_restore",
+        "test_kasla_other_identity_and_copies"
+      ],
+      "official_rules": [
+        "101.4",
+        "121.1",
+        "401.4",
+        "405.4",
+        "601.2f",
+        "601.2g",
+        "601.2h",
+        "601.2i",
+        "603.2",
+        "603.3",
+        "603.3b",
+        "608.2c",
+        "611.3a",
+        "701.22a",
+        "701.22b",
+        "702.51a",
+        "702.51b",
+        "702.51c",
+        "702.51d",
+        "707.10"
+      ],
+      "positive_tests": [
+        "test_kasla_cast_payments",
+        "test_kasla_zero_and_paid_convokers",
+        "test_kasla_private_scry_then_draw"
+      ],
+      "privacy_tests": [
+        "test_kasla_private_scry_then_draw"
+      ],
+      "replay_tests": [
+        "test_kasla_private_scry_then_draw",
+        "test_kasla_zero_and_paid_convokers",
+        "test_kasla_other_identity_and_copies",
+        "test_kasla_combat_keywords"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "land arrivals performed by an effect",
           "other players' plays or a source's own play",
           "further result clauses and other sacrifice subjects"
@@ -13431,6 +13417,102 @@
         "test_actual_token_sacrifice_cost_triggers_bats_and_token_death_does_not",
         "test_actual_additional_mixed_token_result_filters_after_the_complete_creation",
         "test_actual_changed_control_uses_creator_and_current_controller_instead_of_card_owner"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Zero, prevented, noncombat and nonplayer damage, other-player dealers and unrelated creatures",
+          "Grouped damage, attack declarations, damage to permanents, nontoken riders, intervening conditions and other token shapes"
+        ],
+        "inputs": [
+          "A committed positive combat damage occurrence with a player recipient and the actual dealer incarnation",
+          "A current battlefield observer, its controller, the dealer controller and effective subtypes captured for this damage event"
+        ],
+        "outputs": [
+          "One independent trigger for each qualifying dealer and player hit, regardless of the amount",
+          "A single fixed blue Tyranid Gargoyle token with flying under the trigger controller when that trigger resolves"
+        ],
+        "summary": "When this creature or another Tyranid its controller controls deals combat damage to a player, create one 1/1 blue Tyranid Gargoyle creature token with flying."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.block.flying",
+        "token.creation.fixed_definition",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Require the current singular normalized occurrence, APNAP placement, fixed result, exact token definition and flying authority. Check the original event predicate and typed payload independently from declarations. Withdraw each supplier and bind versions missing the concrete runtime dependency.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.event.tribal_self_or_other_combat_hit",
+      "implementation_components": [
+        "quorune.compiler.tribal_combat_hit_triggers.trigger_node",
+        "quorune.rules.tribal_combat_hit_triggers.runtime_dependencies",
+        "quorune.rules.tribal_combat_hit_triggers.matches_occurrence",
+        "quorune.rules.tribal_combat_hit_triggers.combat_hit_condition",
+        "quorune.rules.tribal_combat_hit_triggers.fixed_result"
+      ],
+      "implementation_mutation_rationale": "Remove the printed trigger compiler, then deny the occurrence validator on the real original. Refuse a grouped trigger, missing controller scope, changed recipient, malformed quantity and missing flying. Restore the rule and exercise a real four-point hit followed by one token.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_harridan_controller_and_type",
+        "test_harridan_two_dealers_and_steps",
+        "test_harridan_token_replay_and_response"
+      ],
+      "multiplayer_tests": [
+        "test_harridan_two_dealers_and_steps",
+        "test_harridan_controller_and_type"
+      ],
+      "negative_tests": [
+        "test_harridan_wrong_damage_and_prevention",
+        "test_harridan_omit_restore",
+        "test_harridan_self_or_other_identity"
+      ],
+      "official_rules": [
+        "111.2",
+        "111.3",
+        "120.3",
+        "120.8",
+        "201.5",
+        "400.7",
+        "510.2",
+        "510.4",
+        "603.2",
+        "603.3a",
+        "603.3b",
+        "603.10",
+        "701.6",
+        "702.9b"
+      ],
+      "positive_tests": [
+        "test_harridan_paid_cast_flying_ward",
+        "test_harridan_self_or_other_identity",
+        "test_harridan_token_replay_and_response"
+      ],
+      "privacy_tests": [
+        "test_harridan_token_replay_and_response",
+        "test_harridan_paid_cast_flying_ward"
+      ],
+      "replay_tests": [
+        "test_harridan_two_dealers_and_steps",
+        "test_harridan_token_replay_and_response",
+        "test_harridan_paid_cast_flying_ward"
       ],
       "required_evidence": [
         "positive",
@@ -34166,6 +34248,122 @@
       ],
       "replay_tests": [
         "test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Hand, battlefield, face-down, departed, zero-time, ambiguous, substituted or newly exiled sources",
+          "Uncommitted spell attempts, activated abilities, noncast copies, teammates, tokens and non-graveyard destinations",
+          "Direct casting, general counter manipulation, copied or granted source declarations and removal as an activation cost"
+        ],
+        "inputs": [
+          "A complete printed trigger on a currently suspended, face-up exile card with positive time counters",
+          "A committed spell.cast with an opposing caster or card.enter_graveyard with an opposing destination owner",
+          "A resolving source occurrence with retained logical identity and controller, plus the optional actor choice only for the graveyard event"
+        ],
+        "outputs": [
+          "An independent APNAP stack occurrence per event and source with no targets",
+          "One requested removal through the public exile counter transaction after the intervening recheck, or no change on decline or prohibition",
+          "Only the existing suspend lifecycle queues a final-counter play trigger when appropriate"
+        ],
+        "summary": "One public, suspended card observes either an opponent casting a spell for mandatory removal or a physical card entering an opponent's graveyard for optional removal. Recheck that same exile incarnation and remove one time counter through the ordinary transaction."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap",
+        "casting.lifecycle.fixed_public",
+        "casting.lifecycle.fixed_zone_cast",
+        "counter.removal.rule_generated",
+        "trigger.effect.fixed_event"
+      ],
+      "dependency_fail_closed_rationale": "Recover the complete event and removal pairing at strict binding. Require the common lifecycle and removal owners and the appropriate event supplier, together with the optional choice only for physical graveyard arrivals. Omit declarations independently and exercise actual provider withdrawal.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.suspended_source.remove_time_counter",
+      "implementation_components": [
+        "quorune.compiler.suspended_time_triggers.suspended_time_trigger_node",
+        "quorune.rules.suspended_time_triggers.runtime_dependencies",
+        "quorune.rules.suspended_time_triggers.intervening_holds",
+        "quorune.rules.suspended_time_triggers.remove_one_time_counter",
+        "quorune.rules.suspended_time_triggers.observes",
+        "quorune.rules.suspended_time_triggers.check_choice",
+        "quorune.semantic_runtime.stack_instruction_preparation._prepare_marker_and_emblem_effect",
+        "quorune.trigger_discovery.semantic_event_matches",
+        "quorune.rules.event_subscriptions.source_event_intervening_recheck",
+        "quorune.suspend.suspended_card_spec",
+        "quorune.counter_removal.plan_counter_removal_effect",
+        "quorune.counter_removal.commit_counter_removal_effect",
+        "quorune.suspend.suspend_last_counter_trigger_items"
+      ],
+      "implementation_mutation_rationale": "Omit the real producer and one-counter transaction independently. Verify n1 and n2 remain available on producer omission and the timer stays unchanged when removal is absent. Restore the ordinary implementation for positive command paths.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_kraken_batch_and_stack_order",
+        "test_kraken_final_counter",
+        "test_nihilith_batch_and_stack_order",
+        "test_nihilith_final_counter"
+      ],
+      "multiplayer_tests": [
+        "test_kraken_occurrences_and_opponents",
+        "test_kraken_batch_and_stack_order",
+        "test_nihilith_occurrences_and_opponents",
+        "test_nihilith_batch_and_stack_order"
+      ],
+      "negative_tests": [
+        "test_kraken_closure_and_omission",
+        "test_kraken_intervening_and_incarnation",
+        "test_nihilith_closure_and_omission",
+        "test_nihilith_intervening_and_incarnation"
+      ],
+      "official_rules": [
+        "122.1",
+        "400.7",
+        "601.2i",
+        "603.3b",
+        "603.4",
+        "608.2a",
+        "702.36a",
+        "702.36b",
+        "702.62a",
+        "702.62b",
+        "702.62c"
+      ],
+      "positive_tests": [
+        "test_kraken_printed_and_normal_cast",
+        "test_kraken_suspend_and_upkeep",
+        "test_kraken_occurrences_and_opponents",
+        "test_nihilith_printed_and_normal_cast",
+        "test_nihilith_suspend_and_upkeep",
+        "test_nihilith_occurrences_and_opponents"
+      ],
+      "privacy_tests": [
+        "test_kraken_suspend_and_upkeep",
+        "test_kraken_removal_and_replay",
+        "test_nihilith_suspend_and_upkeep",
+        "test_nihilith_removal_and_replay"
+      ],
+      "replay_tests": [
+        "test_kraken_removal_and_replay",
+        "test_kraken_final_counter",
+        "test_kraken_suspend_and_upkeep",
+        "test_nihilith_removal_and_replay",
+        "test_nihilith_final_counter",
+        "test_nihilith_suspend_and_upkeep"
       ],
       "required_evidence": [
         "positive",

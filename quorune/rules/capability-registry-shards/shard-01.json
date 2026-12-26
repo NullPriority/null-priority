@@ -31484,6 +31484,109 @@
     {
       "applicability": {
         "exclusions": [
+          "Other colors or amounts, combined groups, controller or target restrictions, excluded sources and additional predicates.",
+          "Player damage, phased-out cards, white multicolored creatures and an automatic price or trigger."
+        ],
+        "inputs": [
+          "One fixed damage source, a three-point assignment and a singleton public battlefield creature set excluding W.",
+          "The original source incarnation or its last known characteristics and a legal resolution context."
+        ],
+        "outputs": [
+          "A simultaneous noncombat assignment to each qualifying creature, including colorless creatures. Apply replacements and prevention before committing the batch."
+        ],
+        "summary": "Resolve a single untargeted three-damage batch against all battlefield creatures without white among their current colors."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.batch.fixed_set",
+        "damage.result.multitype_permanent",
+        "damage.source.stack_current_or_lki",
+        "state_query.permanent.negative_color",
+        "target.permanent.characteristic_predicate"
+      ],
+      "dependency_fail_closed_rationale": "Withdraw the result authority and its public predicate, batch or controller payment suppliers independently. The original printed second ability cannot lower as complete. Require restored admission with both printed abilities.",
+      "dependency_fail_closed_status": "passed",
+      "id": "damage.batch.nonwhite_creatures",
+      "implementation_components": [
+        "quorune.compiler.damage_templates._fixed_damage_instruction_template",
+        "quorune.fixed_damage_set_model.nonwhite_creature_query",
+        "quorune.fixed_damage_set_model.PermanentDamageGroup",
+        "quorune.fixed_damage_set_model.FixedDamageSetSpec",
+        "quorune.rules.damage_capability_shapes._fixed_set_damage_capabilities",
+        "quorune.rules.damage_capability_shapes._uses_characteristic_predicate",
+        "quorune.semantic_runtime.fixed_damage_set_handlers.FixedDamageSetHandler.lower",
+        "quorune.fixed_damage_set.snapshot_fixed_damage_set",
+        "quorune.fixed_damage_set.resolve_fixed_damage_set"
+      ],
+      "implementation_mutation_rationale": "Remove only fixed instruction production and require the printed trigger to fail. Change the target, amount, white exclusion, filter, controller or group count independently. Verify one batch with actual damage on an unaffected control and a protected permanent before and after resuming a replacement decision.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_oros_batch_and_replacements",
+        "test_oros_lki_and_source_change",
+        "test_oros_empty_set_and_source_color",
+        "test_oros_resume_replay_and_denial"
+      ],
+      "multiplayer_tests": [
+        "test_oros_nonwhite_live_membership",
+        "test_oros_payment_resolution_and_controller",
+        "test_oros_event_boundaries_and_two_steps"
+      ],
+      "negative_tests": [
+        "test_oros_descriptor_mutations",
+        "test_oros_decline_wrong_color_and_stale",
+        "test_oros_event_boundaries_and_two_steps"
+      ],
+      "official_rules": [
+        "105.2",
+        "105.2b",
+        "105.2c",
+        "113.7a",
+        "118.12",
+        "120.3",
+        "120.4",
+        "603.2",
+        "608.2d",
+        "608.2h",
+        "615.1",
+        "616.1",
+        "704.5g"
+      ],
+      "positive_tests": [
+        "test_oros_flying_and_dealt_damage",
+        "test_oros_nonwhite_live_membership",
+        "test_oros_empty_set_and_source_color",
+        "test_oros_batch_and_replacements"
+      ],
+      "privacy_tests": [
+        "test_oros_payment_resolution_and_controller",
+        "test_oros_resume_replay_and_denial",
+        "test_oros_nonwhite_live_membership"
+      ],
+      "replay_tests": [
+        "test_oros_resume_replay_and_denial",
+        "test_oros_batch_and_replacements",
+        "test_oros_lki_and_source_change"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unknown/raw bound/mixed quantity versions or controller/target/arbitrary recipient expressions",
           "Mixed material instructions, price payloads or target variants outside separately represented frames",
           "No reinterpretation of old per-player public-count damage version1"
@@ -43431,57 +43534,64 @@
     {
       "applicability": {
         "exclusions": [
-          "activated mana abilities (CR 605.1a)",
-          "activations when the Equipment is unequipped, phased out, attached to a non-creature permanent, or sacrificed/detached as an activation cost",
-          "spells and triggered abilities (only activated abilities of the equipped creature trigger)"
+          "Mana activations, spells, triggered abilities, copies and detached or phased-out observers at commitment",
+          "Controller-only two-mana copies, free equipped copies, unsupported prices and caller-specified modes or X",
+          "New activation, repayment of original costs and magecraft from copying an ability"
         ],
         "inputs": [
-          "an activated non-mana ability of the creature equipped by Battlemage's Bracers",
-          "optional {1} generic mana payment choice by the Equipment's controller on resolution",
-          "optional new target selection when the copied ability has targets"
+          "Committed nonmana activation after costs, exact attachment to the source creature and current Equipment",
+          "Retained activated stack object and original trigger controller",
+          "Fixed one-mana ordinary payment and canonical target choices"
         ],
         "outputs": [
-          "optional deduction of {1} generic mana from the Equipment controller's mana pool",
-          "one copied activated_ability stack item preserving source object, semantic key, modes, X value, and announced context, controlled by the Equipment's controller",
-          "privacy-safe public event and stats record"
+          "One optional triggered ability controlled by the Equipment controller, independently of the activator",
+          "At most one payment and one ability copy, retaining all other announced choices and original costs already paid"
         ],
-        "summary": "Battlemage's Bracers equipped non-mana activated ability trigger: when an ability of equipped creature that isn't a mana ability is activated, the Equipment's controller may pay {1} on resolution to copy that ability and optionally choose new targets for the copy."
+        "summary": "When a current equipped creature activates a nonmana ability, the Equipment trigger controller may pay one generic mana on resolution. Payment copies the retained activation with its chosen X and modes and permits legal target changes."
       },
       "blockers": [],
       "dependencies": [
-        "effect.choice.optional_fixed",
+        "effect.choice.optional_fixed_mana_payment",
         "stack.copy.attached_nonmana_activation",
+        "stack.copy.fixed_qualified_target",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "Battlemage's Bracers carries dependency_contract residuals under compile_oracle_card() when equipment.battlemages_bracers.paid_copy_nonmana_activation or its dependencies are absent or blocked, while haste and Equip {2} siblings remain exact.",
+      "dependency_fail_closed_rationale": "The emitted condition, price, nested copy, scope and current parent must match the original event contract. Independently withdraw the observer, payment, retargeting, trigger and placement suppliers. Keep both unrelated copy contracts distinct.",
       "dependency_fail_closed_status": "passed",
       "id": "equipment.battlemages_bracers.paid_copy_nonmana_activation",
       "implementation_components": [
-        "quorune.semantic_runtime.battlemages_bracers.can_trigger_battlemages_bracers",
-        "quorune.semantic_runtime.battlemages_bracers.copy_activated_ability_item",
-        "quorune.semantic_runtime.battlemages_bracers.execute_battlemages_bracers_intent",
-        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersEntryChoiceHandler",
-        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersPaymentChoiceHandler",
-        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersRetargetChoiceHandler"
+        "quorune.compiler.nonmana_activation_copy.nonmana_activation_copy_binding",
+        "quorune.compiler.nonmana_activation_copy.nonmana_activation_copy_result",
+        "quorune.rules.nonmana_activation_copy.paid_equipped_copy_payment",
+        "quorune.rules.nonmana_activation_copy.validate_equipped_copy_payment",
+        "quorune.rules.nonmana_activation_copy.equipped_activation_condition_holds",
+        "quorune.rules.nonmana_activation_copy.equipped_copy_scope",
+        "quorune.rules.nonmana_activation_copy.nonmana_activation_copy_runtime_dependencies",
+        "quorune.rules.nonmana_activation_copy.retained_nonmana_activation_context",
+        "quorune.semantic_choices.nonmana_activation_copy._equipped_price",
+        "quorune.semantic_choices.nonmana_activation_copy.prepare_nonmana_activation_copy_payment",
+        "quorune.semantic_choices.nonmana_activation_copy.complete_nonmana_activation_copy_payment",
+        "quorune.semantic_choices.fixed_effect_payment.prepare_fixed_payment_cost",
+        "quorune.semantic_choices.fixed_effect_payment.complete_fixed_payment_cost",
+        "quorune.semantic_choices.stack_targets.StackTargetChoiceHandler.complete",
+        "quorune.rules.event_spell_copy.resolve_event_spell_copy_source"
       ],
-      "implementation_mutation_rationale": "Strict unittest suite verifies mana-ability exclusion, unequipped and non-creature/departed-equipment exclusion, decline {1}, unpayable {1} auto-continue, pay {1} copy with retarget and retained targets, untargeted copy preserving modes and X, multiplayer controller ownership, privacy-safe public events, deterministic replay, and fail-closed compiler gating.",
+      "implementation_mutation_rationale": "Withdraw the compiler recognizer, then suppress only the post-payment instruction on the production response path. Payment and the original activation remain. Require a second damage result only when the ordinary copy is restored.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_copies_and_retargets_targeted_ability",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_retains_original_targets_when_omitted",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_untargeted_ability_copies_without_retarget_prompt"
+        "test_equipped_activation_observer_and_departure",
+        "test_copy_keeps_x_modes_targets_and_replay"
       ],
       "multiplayer_tests": [
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_multiplayer_equipment_controller_controls_copy_and_pays"
+        "test_copy_keeps_x_modes_targets_and_replay",
+        "test_equipment_controller_pays_and_owns_copy"
       ],
       "negative_tests": [
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_mana_ability_excluded",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_unequipped_and_non_creature_and_phased_out_excluded",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_decline_pay_one_leaves_mana_and_stack_unchanged",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_unpayable_cost_auto_continues_without_copy",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_rejects_illegal_and_wrong_count_copy_targets",
-        "tests.test_battlemages_bracers.BattlemagesBracersRegistrationAndCompilerTests.test_compiler_fails_closed_without_fragment_capability"
+        "test_optional_one_mana_payment_and_rollback",
+        "test_price_source_withdrawal_and_observed_omission"
       ],
       "official_rules": [
         "113.8",
@@ -43500,16 +43610,23 @@
         "707.10c"
       ],
       "positive_tests": [
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_copies_and_retargets_targeted_ability",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_retains_original_targets_when_omitted",
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_untargeted_ability_copies_without_retarget_prompt",
-        "tests.test_battlemages_bracers.BattlemagesBracersRegistrationAndCompilerTests.test_compiler_exact_with_fragment_capability"
+        "test_registered_haste_equip_and_attack",
+        "test_equipped_activation_observer_and_departure",
+        "test_optional_one_mana_payment_and_rollback",
+        "test_copy_keeps_x_modes_targets_and_replay"
       ],
       "privacy_tests": [
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_privacy_events_omit_hidden_zone_data"
+        "test_optional_one_mana_payment_and_rollback",
+        "test_copy_keeps_x_modes_targets_and_replay",
+        "test_equipment_controller_pays_and_owns_copy"
       ],
       "replay_tests": [
-        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_deterministic_replay_state_hash"
+        "test_registered_haste_equip_and_attack",
+        "test_equipped_activation_observer_and_departure",
+        "test_optional_one_mana_payment_and_rollback",
+        "test_copy_keeps_x_modes_targets_and_replay",
+        "test_equipment_controller_pays_and_owns_copy",
+        "test_price_source_withdrawal_and_observed_omission"
       ],
       "required_evidence": [
         "positive",
@@ -43525,7 +43642,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -80916,6 +81033,93 @@
         "test_actual_strip_bare_uses_current_attachments_after_a_real_squire_move",
         "test_actual_strip_bare_allows_empty_set_and_rechecks_anchor_hexproof",
         "test_actual_competing_replacements_retain_the_new_set_identity_through_pending_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
+        ],
+        "inputs": [
+          "one authentic resolving item and its controller",
+          "one canonical creature subtype",
+          "the effective type parts of phased-in battlefield creatures"
+        ],
+        "outputs": [
+          "a recorded subtype choice",
+          "an ordinary simultaneous creature destruction",
+          "the existing regeneration, indestructible, and zone-change behavior",
+          "exact v3 choice and result replay"
+        ],
+        "summary": "The resolving controller chooses one existing creature type, then applies ordinary simultaneous destruction to current battlefield creatures of that type or its complement."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.fixed_set"
+      ],
+      "dependency_fail_closed_rationale": "Only the exact typed untargeted choice and two closed result scopes return the independent destruction capability. Malformed dependencies and unsupported neighbors fail before mutation.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.chosen_creature_type_set",
+      "implementation_components": [
+        "quorune.compiler.destruction_templates.destruction_effect_template",
+        "quorune.rules.destruction_result_model.ChosenCreatureTypeDestruction",
+        "quorune.semantic_choices.scalar.ChooseCreatureTypeHandler",
+        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities",
+        "quorune.destruction_sets.resolve_destruction_set"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact compiler grammar restores the sole material spell residual on both complete originals.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "multiplayer_tests": [
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "negative_tests": [
+        "test_wire_is_one_closed_creature_choice_and_ordinary_simultaneous_set",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "official_rules": [
+        "117.2e",
+        "205.3e",
+        "205.3m",
+        "608.2c",
+        "608.2d",
+        "613.1d",
+        "701.8a",
+        "701.8c",
+        "702.12b",
+        "702.26b",
+        "702.73a"
+      ],
+      "positive_tests": [
+        "test_complete_originals_bind_their_own_match_and_complement_with_no_targets",
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "privacy_tests": [
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
+      ],
+      "replay_tests": [
+        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
+        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
       ],
       "required_evidence": [
         "positive",

@@ -3,93 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Multiple choosers, additional effect clauses, regeneration prohibition, targeted destruction, noncreature permanents, and duration or designation choices"
-        ],
-        "inputs": [
-          "one authentic resolving item and its controller",
-          "one canonical creature subtype",
-          "the effective type parts of phased-in battlefield creatures"
-        ],
-        "outputs": [
-          "a recorded subtype choice",
-          "an ordinary simultaneous creature destruction",
-          "the existing regeneration, indestructible, and zone-change behavior",
-          "exact v3 choice and result replay"
-        ],
-        "summary": "The resolving controller chooses one existing creature type, then applies ordinary simultaneous destruction to current battlefield creatures of that type or its complement."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.fixed_set"
-      ],
-      "dependency_fail_closed_rationale": "Only the exact typed untargeted choice and two closed result scopes return the independent destruction capability. Malformed dependencies and unsupported neighbors fail before mutation.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.chosen_creature_type_set",
-      "implementation_components": [
-        "quorune.compiler.destruction_templates.destruction_effect_template",
-        "quorune.rules.destruction_result_model.ChosenCreatureTypeDestruction",
-        "quorune.semantic_choices.scalar.ChooseCreatureTypeHandler",
-        "quorune.rules.destruction_regeneration_capability_shapes.mass_destruction_node_capabilities",
-        "quorune.destruction_sets.resolve_destruction_set"
-      ],
-      "implementation_mutation_rationale": "Omitting the exact compiler grammar restores the sole material spell residual on both complete originals.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "multiplayer_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "negative_tests": [
-        "test_wire_is_one_closed_creature_choice_and_ordinary_simultaneous_set",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "official_rules": [
-        "117.2e",
-        "205.3e",
-        "205.3m",
-        "608.2c",
-        "608.2d",
-        "613.1d",
-        "701.8a",
-        "701.8c",
-        "702.12b",
-        "702.26b",
-        "702.73a"
-      ],
-      "positive_tests": [
-        "test_complete_originals_bind_their_own_match_and_complement_with_no_targets",
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "privacy_tests": [
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "replay_tests": [
-        "test_actual_extinction_destroys_matching_players_creatures_and_regeneration_applies",
-        "test_actual_kindred_dominance_uses_live_creature_types_and_one_choice_before_death_triggers"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "other card types",
           "target announcements",
           "exile effects"
@@ -48454,56 +48367,99 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Announced energy as a cost of casting, other prices, second targets or a reflexive stack child",
+          "A sole illegal target prevents all gain. Unrelated abilities remain separately owned."
         ],
         "inputs": [
-          "Compiled card program node gated by spell.energy.gain_four_pay_mv_gain_control and its trusted dependencies."
+          "One cast artifact or creature target on the battlefield",
+          "The original resolving spell, controller, current target identity, effective mana value and post-placement energy"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b33_control_steal_all_cards_exact_with_caps, test_p2_wire_b33_control_steal_fail_closed_without_caps_or_none, test_p2_wire_b33_control_steal_ruling_confiscation_coup_multiplayer_and_energy."
+          "The paid permanent changes control without untapping or gaining haste.",
+          "Declining preserves gained energy. Accepting a zero price executes the paid result without a debit."
         ],
-        "summary": "Hub-verified P2 wiring capability spell.energy.gain_four_pay_mv_gain_control (P2_wire_b33_control_steal_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Resolve a targeted permanent with four energy before an optional control payment equal to its current mana value."
       },
       "blockers": [],
       "dependencies": [
         "continuous.control.fixed_resolution",
-        "cost.energy.fixed_resolution_payment"
+        "cost.energy.fixed_resolution_payment",
+        "counter.producer.fixed_player_effect",
+        "effect.choice.optional_fixed_mana_payment",
+        "resolution.effect_sequence.fixed_clauses",
+        "target.permanent.characteristic_predicate",
+        "target.revalidate_resolution"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (continuous.control.fixed_resolution, cost.energy.fixed_resolution_payment) are trusted and Hub-verified fail-closed gates passed in P2_wire_b33_control_steal_capabilities.json.",
+      "dependency_fail_closed_rationale": "Reconstruct the exact spell schema and the ordered gain and payment. Check individual direct supplier withdrawals and stripped declarations, retaining the unrelated spell under withdrawal of this result owner.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.energy.gain_four_pay_mv_gain_control",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_1",
-        "quorune.rules.p2_b33_control_steal.resolve_confiscation_coup",
-        "quorune.rules.p2_b33_control_steal.handle_multiplayer_departure_control"
+        "quorune.compiler.fixed_effect_payment_templates.target_value_energy_template",
+        "quorune.compiler.counter_placement_templates.fixed_player_counter_placement_effect_template",
+        "quorune.semantic_runtime.counter_placement_handlers.FixedPlayerCounterPlacementHandler.lower",
+        "quorune.rules.fixed_effect_payment_shapes.fixed_payment_event_player_runtime_dependencies",
+        "quorune.semantic_choices.target_value_energy.spell_parts",
+        "quorune.semantic_choices.target_value_energy.requirements",
+        "quorune.semantic_choices.target_value_energy.runtime_dependencies",
+        "quorune.semantic_choices.target_value_energy.bind",
+        "quorune.semantic_choices.target_value_energy._price",
+        "quorune.semantic_choices.target_value_energy.prepare",
+        "quorune.semantic_choices.target_value_energy.complete",
+        "quorune.semantic_choices.target_value_energy.paid_effects",
+        "quorune.semantic_runtime.resolved_energy_cost.energy_alternative_cost",
+        "quorune.energy_payment.execute_energy_payment",
+        "quorune.compiler.fixed_control_templates.fixed_control_effect_template",
+        "quorune.rules.control_capability_shapes.fixed_control_node_capabilities",
+        "quorune.semantic_runtime.control_handlers.FixedControlHandler.lower"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b33_control_steal_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Remove the whole compiler producer and independently omit the after-payment instruction in an issued game. Compare the unchanged debit with the lost result, then restore the original pending decision and complete the real action.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_b33_control_steal_ruling_confiscation_coup_multiplayer_and_energy"
+        "test_control_gain_decline_or_insufficient",
+        "test_control_indefinite_and_departure",
+        "test_control_live_value_paid_zero_and_copy",
+        "test_control_target_and_resolution_legality"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_b33_control_steal_ruling_confiscation_coup_multiplayer_and_energy"
+        "test_control_indefinite_and_departure",
+        "test_control_live_value_paid_zero_and_copy",
+        "test_control_target_and_resolution_legality",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "negative_tests": [
-        "test_p2_wire_b33_control_steal_fail_closed_without_caps_or_none"
+        "test_control_gain_decline_or_insufficient",
+        "test_control_target_and_resolution_legality",
+        "test_spell_energy_closed_shapes",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "official_rules": [
+        "107.14",
+        "115.1",
+        "118.12",
+        "122.1",
         "202.3",
+        "400.7",
         "608.2b",
+        "608.2c",
         "613.1b",
         "800.4a"
       ],
       "positive_tests": [
-        "test_p2_wire_b33_control_steal_all_cards_exact_with_caps",
-        "test_p2_wire_b33_control_steal_ruling_confiscation_coup_multiplayer_and_energy"
+        "test_control_indefinite_and_departure",
+        "test_control_live_value_paid_zero_and_copy",
+        "test_control_target_and_resolution_legality"
       ],
       "privacy_tests": [
-        "test_p2_wire_b33_control_steal_fail_closed_without_caps_or_none"
+        "test_control_gain_decline_or_insufficient",
+        "test_control_live_value_paid_zero_and_copy",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "replay_tests": [
-        "test_p2_wire_b33_control_steal_all_cards_exact_with_caps",
-        "test_p2_wire_b33_control_steal_ruling_confiscation_coup_multiplayer_and_energy"
+        "test_control_gain_decline_or_insufficient",
+        "test_control_indefinite_and_departure",
+        "test_control_live_value_paid_zero_and_copy",
+        "test_control_target_and_resolution_legality",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "required_evidence": [
         "positive",
@@ -48519,61 +48475,106 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Announced energy as a cost of casting, other prices, second targets or a reflexive stack child",
+          "A sole illegal target prevents all gain. Unrelated abilities remain separately owned."
         ],
         "inputs": [
-          "Compiled card program node gated by spell.energy.jolted_awake_get_two_pay_mv_reanimate and its trusted dependencies."
+          "Zero or one cast artifact or creature card target in the controller's graveyard",
+          "The original resolving spell, controller, current target identity, effective mana value and post-placement energy"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_66_all_cards_exact_with_caps, test_p2_wire_sa_66_fail_closed_without_caps_or_none, test_p2_wire_sa_66_rulings_jolted_awake."
+          "A paid card enters under the original controller through ordinary entry processing. Choosing no card grants only the energy.",
+          "Declining preserves gained energy. Accepting a zero price executes the paid result without a debit."
         ],
-        "summary": "Hub-verified P2 wiring capability spell.energy.jolted_awake_get_two_pay_mv_reanimate (P2_wire_sa_66_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Resolve an optional own-graveyard target with two energy before an optional return payment equal to that card's current mana value."
       },
       "blockers": [],
       "dependencies": [
         "cost.energy.fixed_resolution_payment",
+        "counter.producer.fixed_player_effect",
+        "effect.choice.optional_fixed_mana_payment",
+        "resolution.effect_sequence.fixed_clauses",
+        "target.revalidate_resolution",
         "zone.reanimate.fixed_target"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (cost.energy.fixed_resolution_payment, zone.reanimate.fixed_target) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_66_capabilities.json.",
+      "dependency_fail_closed_rationale": "Reconstruct the exact spell schema and the ordered gain and payment. Check individual direct supplier withdrawals and stripped declarations, retaining the unrelated spell under withdrawal of this result owner.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.energy.jolted_awake_get_two_pay_mv_reanimate",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_57_70",
-        "quorune.rules.p2_sa_66.resolve_jolted_awake"
+        "quorune.compiler.fixed_effect_payment_templates.target_value_energy_template",
+        "quorune.compiler.counter_placement_templates.fixed_player_counter_placement_effect_template",
+        "quorune.semantic_runtime.counter_placement_handlers.FixedPlayerCounterPlacementHandler.lower",
+        "quorune.rules.fixed_effect_payment_shapes.fixed_payment_event_player_runtime_dependencies",
+        "quorune.semantic_choices.target_value_energy.spell_parts",
+        "quorune.semantic_choices.target_value_energy.requirements",
+        "quorune.semantic_choices.target_value_energy.runtime_dependencies",
+        "quorune.semantic_choices.target_value_energy.bind",
+        "quorune.semantic_choices.target_value_energy._price",
+        "quorune.semantic_choices.target_value_energy.prepare",
+        "quorune.semantic_choices.target_value_energy.complete",
+        "quorune.semantic_choices.target_value_energy.paid_effects",
+        "quorune.semantic_runtime.resolved_energy_cost.energy_alternative_cost",
+        "quorune.energy_payment.execute_energy_payment",
+        "quorune.compiler.reanimation_templates.fixed_target_reanimation_effect_template",
+        "quorune.rules.reanimation_capability_shapes.fixed_target_reanimation_node_capabilities",
+        "quorune.effect_runtime.zones_and_attachments._apply_reanimate"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_66_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Remove the whole compiler producer and independently omit the after-payment instruction in an issued game. Compare the unchanged debit with the lost result, then restore the original pending decision and complete the real action.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_66_rulings_jolted_awake"
+        "test_return_entry_replacement_and_resume",
+        "test_return_gain_and_decline",
+        "test_return_live_value_and_paid_zero",
+        "test_return_preserves_cycling",
+        "test_return_zero_or_invalid_target"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_66_rulings_jolted_awake"
+        "test_return_entry_replacement_and_resume",
+        "test_return_zero_or_invalid_target",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_66_fail_closed_without_caps_or_none"
+        "test_return_gain_and_decline",
+        "test_return_zero_or_invalid_target",
+        "test_spell_energy_closed_shapes",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "official_rules": [
+        "107.14",
         "115.1",
         "118.12",
         "122.1",
+        "202.3",
         "202.3e",
-        "608.2b"
+        "400.7",
+        "608.2b",
+        "608.2c",
+        "702.29a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_66_all_cards_exact_with_caps",
-        "test_p2_wire_sa_66_rulings_jolted_awake"
+        "test_return_entry_replacement_and_resume",
+        "test_return_live_value_and_paid_zero",
+        "test_return_preserves_cycling",
+        "test_return_zero_or_invalid_target"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_66_fail_closed_without_caps_or_none"
+        "test_return_entry_replacement_and_resume",
+        "test_return_gain_and_decline",
+        "test_return_live_value_and_paid_zero",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_66_all_cards_exact_with_caps",
-        "test_p2_wire_sa_66_rulings_jolted_awake"
+        "test_return_entry_replacement_and_resume",
+        "test_return_gain_and_decline",
+        "test_return_live_value_and_paid_zero",
+        "test_return_preserves_cycling",
+        "test_return_zero_or_invalid_target",
+        "test_spell_energy_controller_rollback_replay"
       ],
       "required_evidence": [
         "positive",
@@ -48589,7 +48590,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -63528,57 +63529,95 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Targets, optional responses, selectable creatures, noncreatures, phased-out objects and effects with extra clauses",
+          "Casting modes, supplied values or recipients, unsupported prices and enclosing instructions"
         ],
         "inputs": [
-          "Compiled card program node gated by spell.resolution.choose_parity_exile_creatures and its trusted dependencies."
+          "A single unpriced resolution instruction and the current spell or spell copy on the stack",
+          "One controller decision and the ordered public battlefield with effective mana values, object identity and current influence"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_15_all_wired_cards_exact_with_caps, test_p2_wire_sa_15_fail_closed_without_caps_or_none, test_p2_wire_sa_15_ruling_extinction_event."
+          "The odd or even answer followed without priority by one simultaneous exile set or an empty result",
+          "Ordinary zone replacements, composition order, state-based commander choices and resulting triggers"
         ],
-        "summary": "Hub-verified P2 wiring capability spell.resolution.choose_parity_exile_creatures (P2_wire_sa_15_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "When an untargeted spell resolves, its controller chooses odd or even and simultaneously exiles the current creatures with mana value of that parity."
       },
       "blockers": [],
       "dependencies": [
         "permanent.exile.effect",
-        "zone.change.destination_replacement"
+        "zone.change.destination_replacement",
+        "zone.composition.departure_order",
+        "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.exile.effect, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_15_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw each direct authority and independently deny altered controllers, stale incarnations, missing choice handlers, extra targets, costs and nested or malformed instructions. Retain compatible creature-type choices.",
       "dependency_fail_closed_status": "passed",
       "id": "spell.resolution.choose_parity_exile_creatures",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_15_28",
-        "quorune.rules.p2_sa_15.mana_value_from_symbols",
-        "quorune.rules.p2_sa_15.resolve_extinction_event"
+        "quorune.compiler.contextual_spell_faces._creature_parity_exile_face",
+        "quorune.rules.creature_parity_exile.payload_dependencies",
+        "quorune.rules.creature_parity_exile.runtime_dependencies",
+        "quorune.rules.creature_parity_exile.creature_snapshot",
+        "quorune.rules.creature_parity_exile.matching_refs",
+        "quorune.semantic_choices.creature_parity_exile.CreatureParityExileHandler.prepare",
+        "quorune.semantic_choices.creature_parity_exile.CreatureParityExileHandler.complete",
+        "quorune.affected_permanents.select_affected_permanents",
+        "quorune.semantic_choices.apnap_commit.ApnapObjectCommitHandler.prepare",
+        "quorune.semantic_choices.apnap_composition.prepare_apnap_composition_movement",
+        "quorune.semantic_choices.simultaneous_movement.commit_simultaneous_movement"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_15_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Suppress only the selected parity subset after the controller chooses. The matching creature must then survive. Restore the production selector and require its actual exile with the other creature untouched.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_15_ruling_extinction_event"
+        "test_ordinary_cast_and_resolution_choice",
+        "test_copy_token_x_and_creature_land",
+        "test_simultaneous_opposing_exile_and_replacement"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_15_ruling_extinction_event"
+        "test_ordinary_cast_and_resolution_choice",
+        "test_odd_even_zero_and_live_battlefield",
+        "test_simultaneous_opposing_exile_and_replacement",
+        "test_stale_or_foreign_choice_atomicity_and_replay"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_15_fail_closed_without_caps_or_none"
+        "test_ordinary_cast_and_resolution_choice",
+        "test_odd_even_zero_and_live_battlefield",
+        "test_stale_or_foreign_choice_atomicity_and_replay",
+        "test_source_dependencies_and_executor_omission"
       ],
       "official_rules": [
+        "101.4",
+        "111.1",
+        "117.2e",
         "202.3",
         "202.3b",
         "202.3e",
+        "400.7",
         "406.2",
-        "608.2d"
+        "603.3b",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "616.1",
+        "702.26b",
+        "704.5d",
+        "707.10",
+        "903.9a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_15_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_15_ruling_extinction_event"
+        "test_ordinary_cast_and_resolution_choice",
+        "test_odd_even_zero_and_live_battlefield",
+        "test_copy_token_x_and_creature_land",
+        "test_simultaneous_opposing_exile_and_replacement"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_15_fail_closed_without_caps_or_none"
+        "test_stale_or_foreign_choice_atomicity_and_replay"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_15_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_15_ruling_extinction_event"
+        "test_ordinary_cast_and_resolution_choice",
+        "test_odd_even_zero_and_live_battlefield",
+        "test_copy_token_x_and_creature_land",
+        "test_simultaneous_opposing_exile_and_replacement",
+        "test_stale_or_foreign_choice_atomicity_and_replay"
       ],
       "required_evidence": [
         "positive",
@@ -63594,7 +63633,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -70389,6 +70428,216 @@
       ],
       "replay_tests": [
         "test_tricksters_stratagem_tuck_bottom_and_connive_land_no_counter_p2_sb_197"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.truth_or_consequences.secret_council_draw_random_damage"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.truth_or_consequences.secret_council_draw_random_damage"
+        ],
+        "summary": "Stage B verified capability spell.truth_or_consequences.secret_council_draw_random_damage (p2_sb_65)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.batch.fixed_set",
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_65.TestTruthOrConsequencesE2E.test_all_truth_votes_draw_four_and_deal_zero_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.truth_or_consequences.secret_council_draw_random_damage",
+      "implementation_components": [
+        "quorune.semantic_runtime.draw_library_07_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_65.TestTruthOrConsequencesE2E.test_all_consequences_votes_draw_zero_and_deal_twelve_damage.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage",
+        "test_all_truth_votes_draw_four_and_deal_zero_damage",
+        "test_deterministic_rng_same_seed_same_hash"
+      ],
+      "multiplayer_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "negative_tests": [
+        "test_all_truth_votes_draw_four_and_deal_zero_damage"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "privacy_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "replay_tests": [
+        "test_all_consequences_votes_draw_zero_and_deal_twelve_damage"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "does not damage itself, players, or noncreature permanents",
+          "if target leaves battlefield or changes controller before resolution, spell fizzles",
+          "if face-down target cannot turn face up, it stays face down and still deals damage equal to its power"
+        ],
+        "inputs": [
+          "one target creature controlled by caster on the battlefield"
+        ],
+        "outputs": [
+          "turn_face_up + dispatch_permanent_turn_face_up if face down and flippable",
+          "simultaneous resolve_damage_batch from target creature equal to its live power to every other creature on the battlefield"
+        ],
+        "summary": "Instant targeting one creature you control; turns it face up if face down, then it deals damage equal to its power simultaneously to each other creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.face_up.effect",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_21.P2Sb21ShowstoppingSurpriseEngineTests.test_showstopping_surprise_unflippable_face_down_still_deals_2_damage.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_face_up_then_power_damage_each_other_creature",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_06",
+        "quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime.ShowstoppingSurpriseHandler",
+        "quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime.execute_showstopping_surprise_intent",
+        "quorune.damage.resolve_damage_batch"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_21.P2Sb21ShowstoppingSurpriseEngineTests.test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_showstopping_surprise_respects_deathtouch_and_lifelink",
+        "test_showstopping_surprise_triggers_panoptic_projektor_multiplier"
+      ],
+      "multiplayer_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "negative_tests": [
+        "test_showstopping_surprise_unflippable_face_down_still_deals_2_damage",
+        "test_showstopping_surprise_fizzles_if_target_leaves_and_works_on_face_up_creature"
+      ],
+      "official_rules": [
+        "115.1a",
+        "120.1",
+        "608.2b",
+        "708.8"
+      ],
+      "positive_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "privacy_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "replay_tests": [
+        "test_showstopping_surprise_turns_face_up_and_deals_power_damage_to_other_creatures"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.turn_order_choose_creature_you_dont_control_destroy and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_57_all_cards_exact_with_caps, test_p2_wire_sa_57_fail_closed_without_caps_or_none, test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.turn_order_choose_creature_you_dont_control_destroy (P2_wire_sa_57_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.effect"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (permanent.destroy.effect) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_57_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_57_70",
+        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
+        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "101.4",
+        "608.2c",
+        "608.2d",
+        "701.8a",
+        "701.8b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_57_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
       ],
       "required_evidence": [
         "positive",

@@ -80662,6 +80662,144 @@
     {
       "applicability": {
         "exclusions": [
+          "Setting or copying base characteristics, replacing subtypes, hidden or departed links, independent later exiles and transfers to another source incarnation",
+          "Other payments, different targets, extra effects, multiple incoming permanents or a different optional child"
+        ],
+        "inputs": [
+          "A current printed source, an exact self-entry target clause and a corresponding static ability on the same printed face",
+          "A committed public exile identity set, exact current power and toughness and a live source or attachment relation"
+        ],
+        "outputs": [
+          "Optional targeted nontoken exile supplies the current creature cards’ power and toughness in layer 7c",
+          "Zero or one targeted creature supplies the current linked power total in layer 7c for the equipped creature. Menace applies independently in layer 6."
+        ],
+        "summary": "Link a targeted entry exile to a live additive adjustment on that source or on its equipped creature, retaining independent menace and all current public exile incarnations."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.exile.effect",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.composition.departure_order",
+        "zone.exile.linked_ability_pair",
+        "zone.linked_exile_return.fixed"
+      ],
+      "dependency_fail_closed_rationale": "Gate both printed members and independently bind their exact source slots and dependency declarations. Recompute the pair from the genuine Oracle and face identifier. Require each mode’s own target and payment authority and the live registered modifier handler. Deny missing or competing partners and stale merged subjects.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.linked_exile_modifier",
+      "implementation_components": [
+        "quorune.compiler.linked_exile_characteristics.paired_linked_exile_characteristics",
+        "quorune.rules.linked_exile_characteristics.modifier_pair",
+        "quorune.linked_exile_characteristic_model.validate_modifier_effect",
+        "quorune.rules.linked_exile_characteristics.modifier_requirements",
+        "quorune.rules.linked_exile_characteristics.validate_modifier_pair",
+        "quorune.rules.linked_exile_characteristics.matches_optional_exile_order",
+        "quorune.rules.linked_exile_characteristics.face_up_characteristic_links",
+        "quorune.rules.linked_exile_characteristics.linked_modifier_amount",
+        "quorune.semantic_runtime.linked_exile_characteristics.LinkedExileModifierHandler",
+        "quorune.linked_ability_exile_state.resolve_linked_ability_instruction",
+        "quorune.composition_ordering.validate_original_composition_effect",
+        "quorune.continuous_stat_operations.advance_stat_baseline"
+      ],
+      "implementation_mutation_rationale": "Omit the active compiler route, physical exile call, arrival recorder, public reader, continuous component and signed amount calculation separately on the paid sources. Require the expected missing outcome on each branch, restore and replay the ordinary result, and preserve Duplicant’s independent latest-only behavior.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_drach_equip_menace_attachment_and_replay",
+        "test_drach_copied_trigger_link_total_and_departure",
+        "test_ingester_live_exile_stats_and_layer_order",
+        "test_ingester_copied_trigger_composition_and_departure",
+        "test_replaced_exile_source_blink_and_wrong_incarnation",
+        "test_wrong_pair_or_scope_rejected_without_mutation"
+      ],
+      "multiplayer_tests": [
+        "test_drach_paid_cast_target_count_and_revalidation",
+        "test_drach_equip_menace_attachment_and_replay",
+        "test_drach_copied_trigger_link_total_and_departure",
+        "test_ingester_nontoken_target_and_decline_after_priority",
+        "test_public_link_privacy_and_replay"
+      ],
+      "negative_tests": [
+        "test_exact_pairs_withdraw_and_restore_each_supplier",
+        "test_drach_paid_cast_target_count_and_revalidation",
+        "test_ingester_nontoken_target_and_decline_after_priority",
+        "test_wrong_pair_or_scope_rejected_without_mutation"
+      ],
+      "official_rules": [
+        "107.1b",
+        "113.7a",
+        "115.1d",
+        "208.2a",
+        "208.3",
+        "208.4",
+        "400.7",
+        "406.2",
+        "406.3",
+        "603.3d",
+        "603.6a",
+        "604.3",
+        "607.2a",
+        "607.3",
+        "607.5",
+        "608.2b",
+        "608.2c",
+        "611.3a",
+        "613.1f",
+        "613.4a",
+        "613.4b",
+        "613.4c",
+        "613.4d",
+        "614.6",
+        "702.6a",
+        "702.111a",
+        "702.111b",
+        "707.10",
+        "731.3",
+        "731.3b",
+        "731.3c",
+        "903.9a"
+      ],
+      "positive_tests": [
+        "test_exact_pairs_withdraw_and_restore_each_supplier",
+        "test_drach_paid_cast_target_count_and_revalidation",
+        "test_drach_equip_menace_attachment_and_replay",
+        "test_ingester_nontoken_target_and_decline_after_priority",
+        "test_ingester_live_exile_stats_and_layer_order"
+      ],
+      "privacy_tests": [
+        "test_public_link_privacy_and_replay",
+        "test_wrong_pair_or_scope_rejected_without_mutation"
+      ],
+      "replay_tests": [
+        "test_drach_equip_menace_attachment_and_replay",
+        "test_drach_copied_trigger_link_total_and_departure",
+        "test_ingester_nontoken_target_and_decline_after_priority",
+        "test_ingester_live_exile_stats_and_layer_order",
+        "test_ingester_copied_trigger_composition_and_departure",
+        "test_replaced_exile_source_blink_and_wrong_incarnation",
+        "test_public_link_privacy_and_replay",
+        "test_wrong_pair_or_scope_rejected_without_mutation"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Battlefield recipients",
           "Other objects",
           "Unbounded numeric terms",
