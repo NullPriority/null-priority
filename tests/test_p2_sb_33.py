@@ -407,6 +407,14 @@ class P2Sb33GirlInFireplaceTests(InheritedNativeFixture, unittest.TestCase):
         check_views(pending=True)
         scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual([2, 1], [game.state.cards[c.object_id].counters["time"] for c in (clock, other)])
+        current = game.state.cards[noble.object_id]
+        self.assertEqual(("battlefield", 0), (current.zone, current.counters.get("time", 0)))
+        sacrifice, = game.state.stack
+        self.assertEqual((noble.object_id, GIRL_NOBLE_SACRIFICE_KEY, "A"),
+                         (sacrifice.source_object_id, sacrifice.semantic_key, sacrifice.controller))
+        self.assertEqual(("counter.removed", "time", 1, 0), tuple(
+            sacrifice.context[k] for k in ("event", "counter", "counter_before", "counter_after")))
+        game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         departed = game.state.cards.get(noble.object_id)
         self.assertTrue(departed is None or departed.zone != "battlefield")

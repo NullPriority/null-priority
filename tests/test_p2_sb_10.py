@@ -729,7 +729,23 @@ class P2Sb10SynthEradicatorEngineTests(InheritedNativeFixture, unittest.TestCase
         from quorune.semantic_runtime import tokens_counters_08_runtime as owner
         from unittest.mock import patch
 
-        self.assert_shared_capability_required(SYNTH_ORACLE_ID, SYNTH_ATTACK_CAPABILITY)
+        original_ir = self.assert_shared_capability_required(SYNTH_ORACLE_ID, SYNTH_ATTACK_CAPABILITY)
+        record = self.db.by_oracle_id(SYNTH_ORACLE_ID)
+        attack, = [node for node in original_ir.faces[0].nodes if node.event == "creature.attacks"]
+        self.assertTrue(attack.exact and attack.lowerable)
+        self.assertEqual(record.oracle_text.splitlines()[1], attack.text)
+        self.assertEqual("battlefield", attack.active_zone)
+        self.assertEqual({"field": "card", "op": "eq", "value": "$source.ref"}, attack.event_condition)
+        self.assertEqual(({"op": SYNTH_ATTACK_OP, "p2_b1_15_version": 1, "energy": 2},), tuple(attack.effects))
+        self.assertTrue({SYNTH_ATTACK_CAPABILITY, *SYNTH_ATTACK_DEPS} <= set(attack.capability_dependencies))
+        for altered in (attack.text.replace("{E}{E}", "{E}"), attack.text.replace("attacks,", "blocks,"),
+                        attack.text.replace("play that card", "cast that card"), attack.text + " Draw a card."):
+            self.assertNotEqual(attack.text, altered)
+            changed = replace(record, oracle_text=record.oracle_text.replace(attack.text, altered))
+            ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertFalse(any(SYNTH_ATTACK_CAPABILITY in node.capability_dependencies
+                                 or any(effect.get("op") == SYNTH_ATTACK_OP for effect in node.effects)
+                                 for face in ir.faces for node in face.nodes), altered)
         game, top = self._registered_synth_choice(12760220)
         program, = game.engine.semantics.programs_for_oracle(SYNTH_ORACLE_ID, event="creature.attacks")
         self.assertIn(SYNTH_ATTACK_CAPABILITY, exploration_program_dependencies(program))

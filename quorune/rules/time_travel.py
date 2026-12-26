@@ -163,6 +163,7 @@ def execute_time_travel(host, intent):
         CounterPlacementRequest, finish_counter_placement_commit,
         plan_prepared_counter_placement_commit, prepare_counter_placements,
     )
+    from ..counter_removal_events import capture_counter_removal_events, dispatch_counter_removal_events
     from ..counter_state import CounterChange, CounterStatePlan, commit_counter_changes, plan_counter_changes
     from ..suspend import suspend_last_counter_trigger_items
     from ..trigger_processing import enqueue_trigger_batch
@@ -189,7 +190,9 @@ def execute_time_travel(host, intent):
     placement = plan_prepared_counter_placement_commit(host, prepared)
     removed = plan_counter_changes(host, removals).transitions
     placed = placement.state_plan.transitions
-    commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
+    committed = commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
+    # Observe battlefield removals after all simultaneous changes, before stabilization.
+    dispatch_counter_removal_events(host, capture_counter_removal_events(host, committed))
     finish_counter_placement_commit(host, placement, placed, reason="Time travel")
     from ..semantic_runtime.tokens_counters_07_runtime import exile_time_counter_removed_trigger_items
     triggers = (

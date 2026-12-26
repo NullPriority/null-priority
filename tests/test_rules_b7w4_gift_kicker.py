@@ -459,9 +459,20 @@ class PromisedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 if mode == "counter":
                     self.cast(game, "C", counter, [game.state.stack[-1].ref])
                 elif mode == "departure":
-                    item = game.state.stack[-1]
-                    copied = replace(item, kind="spell_copy", controller="D")
-                    self.assertEqual("B", permanent_gift_promise_for_stack_item(game.engine, copied).recipient)
+                    # Exercise the engine copy on an isolated branch so departure still replays the original cast.
+                    branch = self.replay(game, load=True)
+                    item = branch.state.stack[-1]
+                    copied = branch.engine._copy_stack_item(
+                        controller="D", target=item, targets=[], target_groups={}, reason="Octomancer Gift",
+                    )
+                    self.assertEqual(("spell_copy", "D"), (copied.kind, copied.controller))
+                    self.assertNotEqual(item.card_object_id, copied.card_object_id)
+                    self.assertIsNone(copied.mana_spent_counts)
+                    self.assertEqual((), copied.mana_colors_spent)
+                    self.assertIsNotNone(item.mana_spent_counts)
+                    self.assertEqual(game.state.stack[-1].mana_spent_counts, item.mana_spent_counts)
+                    self.assertEqual(game.state.stack[-1].mana_colors_spent, item.mana_colors_spent)
+                    self.assertEqual("B", permanent_gift_promise_for_stack_item(branch.engine, copied).recipient)
                     self.resolve_top(game)
                     self.priority(game, "B")
                     scenario.accepted_action(self, game.act, "pilot:B",

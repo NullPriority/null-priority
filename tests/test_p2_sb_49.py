@@ -291,8 +291,9 @@ class P2Sb49RamirezTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
-    def _registered_pirate_combat(self, *, split=False):
-        game = self.session(12760310 + split)
+    def _registered_pirate_combat(self, *, split=False, game=None):
+        if game is None:
+            game = self.session(12760310 + split)
         source = self.add(game.engine, RAMIREZ_NAME)
         pirates = [self.add(game.engine, "Wily Goblin", ref=f"pirate-{i}") for i in range(2)]
         for p in pirates:
@@ -342,26 +343,85 @@ class P2Sb49RamirezTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_registered_pirate_permission_survives_source_not_exile_identity(self):
-        game, source, prize = self._registered_pirate_combat()
+        game = self.session(12760310)
+        removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+        reexile = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        other_bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="owner-bolt")
+        for i in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"removal-mana-{i}")
+        self.add(game.engine, "Mountain", seat="B", ref="owner-red")
+        self.add(game.engine, "Mountain", ref="spare-red")
+        game, source, prize = self._registered_pirate_combat(game=game)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[prize.object_id]
         self.assertTrue(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=False))
         self.assertFalse(ramirez_can_cast_exiled(game.engine, current, "B", is_land_card=False))
         self.assertFalse(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=True))
         self.assertEqual("B", current.owner)
-        game.engine.move_card(source.object_id, "graveyard", log=False)
+        grant_id = current.logical_object_id
+        self.assertEqual(grant_id, current.annotations["temporary_play_permission"]["linked_play_incarnation"])
+        self.priority(game, "A")
+        original = self.action(game, "A", current)
+        self.assertEqual("exile", original["from"])
+        self.assertIn(source.ref, original["target_schema"]["legal_refs"])
+
+        # A paid removal closes the existing priority window. The Bolt's
+        # next offer must reflect the changed battlefield.
+        self.cast(game, "B", removal, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        current = game.state.cards[prize.object_id]
+        self.assertEqual(grant_id, current.logical_object_id)
         self.assertTrue(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=False))
-        self.checkpoint(game)
-        command = {"action_id": "cast:" + current.ref, "targets": ["C"], "pay": "auto"}
+        self.priority(game, "A")
+        refreshed = self.action(game, "A", current)
+        self.assertNotIn(source.ref, refreshed["target_schema"]["legal_refs"])
+        self.assertIn("C", refreshed["target_schema"]["legal_refs"])
+
+        # The grant survives a turn change. B owns both Bolts and has red
+        # mana, but may cast only the one in hand.
+        turn = game.state.turn_sequence
+        self.until(game, lambda s: s.state.turn_sequence > turn and s.state.phase == "precombat_main")
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ids = {row["id"] for row in actions}
+        self.assertIn("cast:" + other_bolt.ref, ids)
+        self.assertNotIn("cast:" + current.ref, ids)
+        self.priority(game, "A")
+        game = self.replay(game, load=True)
+        current = game.state.cards[prize.object_id]
+        self.assertEqual(grant_id, current.logical_object_id)
+        offer = self.action(game, "A", current)
+        self.assertEqual(("exile", "{R}"), (offer["from"], offer["cost"]))
+        command = {"action_id": offer["id"], "targets": ["C"], "pay": "auto"}
         assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
-        self.cast(game, "A", current, ["C"])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": [source.ref]})
+        self.assertEqual(grant_id, game.state.cards[prize.object_id].logical_object_id)
+        self.cast(game, "A", game.state.cards[prize.object_id], ["C"])
+        item, = game.state.stack
+        self.assertEqual(("A", prize.object_id, ["C"]), (item.controller, item.card_object_id, item.targets))
+        self.assertEqual(1, sum(c.tapped for c in game.state.cards.values()
+                                if c.controller == "A" and c.zone == "battlefield" and c.printed_name == "Mountain"))
         self.assertIsNone(self.resolve(game))
         self.assertEqual(37, game.state.players["C"].life)
-        self.assertEqual("graveyard", game.state.cards[prize.object_id].zone)
+        spent = game.state.cards[prize.object_id]
+        self.assertEqual(("B", "graveyard"), (spent.owner, spent.zone))
+        self.assertIn(prize.object_id, game.state.players["B"].zones["graveyard"])
+
+        self.cast(game, "B", reexile, [spent.ref])
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
         game = self.replay(game, load=True)
-        game.engine.move_card(prize.object_id, "exile", log=False)
-        self.assertFalse(ramirez_can_cast_exiled(game.engine, game.state.cards[prize.object_id], "A",
-                                                is_land_card=False))
+        returned = game.state.cards[prize.object_id]
+        self.assertEqual("exile", returned.zone)
+        self.assertNotEqual(grant_id, returned.logical_object_id)
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, returned, "A", is_land_card=False))
+        self.assertTrue(any(not c.tapped and c.controller == "A" and c.zone == "battlefield"
+                            and c.printed_name == "Mountain" for c in game.state.cards.values()))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn("cast:" + returned.ref, {row["id"] for row in actions})
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.replay(game, load=True)
 
     def test_pirate_access_denies_adjacent_shapes_and_missing_batch_producer(self):
         from dataclasses import replace

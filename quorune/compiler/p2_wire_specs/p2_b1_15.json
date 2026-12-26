@@ -228,7 +228,7 @@
       "nodes": [
         {
           "match": {
-            "exact_material": "Whenever this creature attacks, exile the top card of your library. You may get {E}{E}. If you don't, you may play that card this turn."
+            "equals": "Whenever this creature attacks, exile the top card of your library. You may get {E}{E} (two energy counters). If you don't, you may play that card this turn."
           },
           "node_index": 1,
           "kind": "triggered_ability",
