@@ -7,6 +7,7 @@ from .entry_designations import (
     CHOSEN_COLOR_TARGET_PREDICATE, CHOSEN_CREATURE_TYPE_TARGET_PREDICATE, EntryDesignationKind, validate_designation,
 )
 from .damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
+from .errors import GameRuleError
 from .object_query import ObjectQuerySpec, validate_chosen_damage_source_predicate
 
 DESIGNATION_PREVENTION_CAPABILITY='damage.prevention.source_entry_designation'
@@ -81,11 +82,19 @@ def capture_designation_information(source, effects):
 def capture_program_designation_information(source, program):
     if program is None:
         return None
-    result = capture_designation_information(source, (program.effects, program.target_schema))
+    needs_color = any(SACRIFICED_COLOR_PROTECTION in effect for effect in program.effects)
+    try:
+        result = capture_designation_information(source, (program.effects, program.target_schema))
+    except ValueError as exc:
+        if needs_color:
+            raise GameRuleError("Sacrifice requires the original chosen color") from exc
+        raise
     from .rules.chosen_color_target_shapes import current_linked_entry_color, uses_source_color_target
 
     if result is not None and uses_source_color_target(program.target_schema):
         result["values"]["color"] = current_linked_entry_color(source, program_key=program.key)
+    if needs_color and (result is None or result["values"].get("color") is None):
+        raise GameRuleError("Sacrifice requires the original chosen color")
     return result
 
 

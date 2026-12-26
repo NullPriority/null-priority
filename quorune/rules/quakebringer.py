@@ -54,6 +54,7 @@ def runtime_dependencies(program) -> tuple[str, ...]:
         return ()
     zone = program.active_zone
     if (program.provenance.get("template_id") != TEMPLATE_ID or MECHANIC not in program.coverage
+            or "intervening_condition" in program.coverage
             or zone not in ACTIVE_ZONES or not program.ability_id.endswith(f":active-zone:{zone}")
             or program.event != "step.begin" or program.handlers or program.target_schema is not None
             or program.cost_schema is not None or program.trigger_limit is not None

@@ -187,6 +187,55 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
                     )
                     self.assertEqual(expected, result["strict"], result["blockers"])
 
+    def test_upkeep_binding_rejects_an_injected_resolution_recheck(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game = self.session(6031505)
+        source = self.add(game.engine, "Quakebringer")
+        triggers = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "step.begin"]
+        self.assertCountEqual(["battlefield", "graveyard"], [p.active_zone for p in triggers])
+        for program in triggers:
+            with self.subTest(zone=program.active_zone):
+                self.assertNotIn("intervening_condition", program.coverage)
+                injected = replace(program, coverage=[*program.coverage, "intervening_condition"])
+                result = bind_semantic_program_runtime(
+                    injected, capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertFalse(result["strict"])
+                self.assertTrue(any(reason.startswith("runtime_multizone_upkeep_damage:invalid:")
+                                    for reason in result["blockers"]), result["blockers"])
+
+    def test_required_entry_color_is_checked_before_sacrifice(self):
+        from quorune.designation_prevention import capture_program_designation_information
+        from quorune.errors import GameRuleError
+
+        game = self.session(7021605)
+        aura = self.add(game.engine, "Floating Shield")
+        activation, = (p for p in game.engine.semantics.programs_for_oracle(aura.oracle_id)
+                       if p.event == "activate" and p.effects)
+        for annotations in ({}, {"chosen_color": "C"}):
+            with self.subTest(annotations=annotations):
+                aura.annotations = annotations
+                before = authoritative_state_hash(game.state)
+                with self.assertRaisesRegex(GameRuleError, "original chosen color"):
+                    capture_program_designation_information(aura, activation)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertEqual("battlefield", aura.zone)
+        aura.annotations = {"chosen_color": "G"}
+        snapshot = capture_program_designation_information(aura, activation)
+        self.assertEqual((aura.object_id, aura.logical_object_id, "G"),
+                         (snapshot["source_object_id"], snapshot["source_logical_object_id"], snapshot["values"]["color"]))
+
+    def test_zone_subscription_keys_preserve_unqualified_identities(self):
+        from quorune.compiler.generated_program_identity import generated_ability_id
+
+        trigger = dict(kind="triggered_ability", face_id="front", line=2, static_declaration=False)
+        for zone in ("battlefield", "graveyard", "exile"):
+            self.assertEqual(f"trigger:front:n2:active-zone:{zone}",
+                             generated_ability_id(**trigger, node_id=f"front:n2:active-zone:{zone}"))
+        self.assertEqual("trigger:front:n2", generated_ability_id(**trigger, node_id="front:n2"))
+        self.assertEqual("trigger:front:n2", generated_ability_id(**trigger, node_id="front:n2:active-zone:hand"))
+
     def test_p1_10_quakebringer_compiles_all_three_nodes_exact_with_extended_registry(self):
         record = self.db.lookup("Quakebringer", fuzzy=False)
         compiled = compile_oracle_card(
