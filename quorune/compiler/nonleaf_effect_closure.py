@@ -208,6 +208,9 @@ def _direct_action_program_is_closed(program):
         return True
     from ..rules.gift_counter_spells import is_closed_gift_counter_spell
     from ..rules.gift_graveyard_spells import is_closed as is_closed_gift_graveyard_spell
+    from ..rules.creature_parity_exile import closed as closed_parity_exile
+    if closed_parity_exile(program):
+        return True
     from ..rules.exile_count_reveal import closed as closed_exile_reveal
     if closed_exile_reveal(program):
         return True

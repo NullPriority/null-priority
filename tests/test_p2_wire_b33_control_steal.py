@@ -10,12 +10,10 @@ from capability_registry_support import registry_without_cap, build_wired_capabi
 # Constants migrated from retired quorune.compiler.p2_wire_b33_control_steal to p2_wire_specs/sb_1.json.
 _SB1_B33_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 VEDALKEN_HUMILIATOR_CAPABILITY = "trigger.attack.metalcraft_opponents_creatures_humiliate"
-CONFISCATION_COUP_CAPABILITY = "spell.energy.gain_four_pay_mv_gain_control"
 DISORDER_IN_THE_COURT_CAPABILITY = "spell.exile_x.investigate_x_delayed_tapped_return"
 DOMINEERING_WILL_CAPABILITY = "spell.control.target_player_three_nonattacking_untap_block"
 ESPERS_TO_MAGICITE_CAPABILITY = "spell.graveyard_exile.reflexive_artifact_only_copy_token"
 VEDALKEN_HUMILIATOR_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-vedalken-humiliator"]["nodes"][0]["capability_deps"])
-CONFISCATION_COUP_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-confiscation-coup"]["nodes"][0]["capability_deps"])
 DISORDER_IN_THE_COURT_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-disorder-in-the-court"]["nodes"][0]["capability_deps"])
 DOMINEERING_WILL_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-domineering-will"]["nodes"][0]["capability_deps"])
 ESPERS_TO_MAGICITE_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-espers-to-magicite"]["nodes"][0]["capability_deps"])
@@ -50,11 +48,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Vedalken Humiliator",
         VEDALKEN_HUMILIATOR_CAPABILITY,
         tuple(c for c in VEDALKEN_HUMILIATOR_CAPS if c != VEDALKEN_HUMILIATOR_CAPABILITY),
-    ),
-    (
-        "Confiscation Coup",
-        CONFISCATION_COUP_CAPABILITY,
-        tuple(c for c in CONFISCATION_COUP_CAPS if c != CONFISCATION_COUP_CAPABILITY),
     ),
     (
         "Disorder in the Court",
@@ -112,7 +105,6 @@ class P2WireB33ControlStealCompilerTests(unittest.TestCase):
             claimed,
             {
                 "Vedalken Humiliator",
-                "Confiscation Coup",
                 "Disorder in the Court",
                 "Domineering Will",
                 "Espers to Magicite",
@@ -120,7 +112,9 @@ class P2WireB33ControlStealCompilerTests(unittest.TestCase):
         )
 
     def test_p2_wire_b33_control_steal_all_cards_exact_with_caps(self) -> None:
-        for card_name in FAMILY_CARDS:
+        self.assertEqual(set(FAMILY_CARDS), {name for name, _, _ in _WIRED_CAP_SPECS} | {"Confiscation Coup"})
+        self.assertNotIn("b33-confiscation-coup", _SB1_B33_HANDLERS)
+        for card_name, _, _ in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 assert_wire_card_complete(

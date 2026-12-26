@@ -1045,7 +1045,10 @@ def _cast_prefix_dependencies(program, subscriptions):
 
 
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
+    from .convoke_cast_triggers import runtime_dependencies as convoke_cast_dependencies
+
     if deps := _require_single_cast_deps(program, subscriptions, (
+        (convoke_cast_dependencies, "The convoke scry requires one original cast subscription"),
         (shortfall_dependencies, "Cast shortfall requires one original cast subscription"),
         (_off_turn_opponent_token_program_dependencies, "Off-turn opponent tokens need exactly one original cast subscription"),
         (off_turn_cast_damage_program_dependencies, "Off-turn caster damage needs one original cast subscription"),

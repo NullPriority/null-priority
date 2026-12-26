@@ -331,6 +331,18 @@ def _single_effect_component_route(effects, target_schema, mechanics):
         return library_top_life_play_turn_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
+    if effect.get("op") == "set_public_tap_state":
+        from .paid_attacking_extra_combat import ENERGY_COMBAT
+
+        if ENERGY_COMBAT in mechanics:
+            from ..extra_combat_model import ExtraCombatUntap, extra_combat_effect
+            from ..replacement.immutable import immutable_fingerprint
+
+            if immutable_fingerprint(effect) != immutable_fingerprint(extra_combat_effect(ExtraCombatUntap.CONTROLLED_CREATURES)):
+                return ()
+            return extra_combat_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            )
     if uses_paid_attacking_combat(effect):
         return extra_combat_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -506,6 +518,12 @@ def _dispatch_optional_mana_payment(effects, target_schema, mechanic_ids, deps):
          )),
         (lambda: any(uses_life_gain_life_draw(e) for e in effects),
          lambda: life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)),
+        (lambda: any("target_value_energy" in e or (
+            e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION and e.get("schema_version") == 64
+        ) for e in effects),
+         lambda: _lazy_attr("..semantic_choices.target_value_energy", "requirements")(
+             effects, target_schema, mechanic_ids,
+         )),
         (lambda: any("energy_result" in e for e in effects),
          lambda: _lazy_attr("..semantic_choices.energy_entry", "requirements")(effects, target_schema)),
         (lambda: any(e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION and e.get("schema_version") == 63 for e in effects),
@@ -982,6 +1000,12 @@ def _exact_clause_sequence_capabilities(effects, thawed, target_schema, mechanic
     from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
     from .spell_cast_events import creature_growth_cast_effects
 
+    if (len(effects) == 2 and effects[0].get("op") == "place_player_counters"
+            and effects[1].get("op") == "offer_optional_mana_payment"):
+        from .paid_attacking_extra_combat import energy_combat_dependencies
+
+        if required := energy_combat_dependencies(effects, target_schema, mechanic_ids):
+            return required
     if (
         len(effects) == 2
         and isinstance(target_schema, Mapping)

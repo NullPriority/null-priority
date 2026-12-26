@@ -686,6 +686,14 @@ def semantic_event_matches(
         trigger_controller = str(context["previous_controller"])
     if trigger_controller not in host.active_seats:
         return False
+    from .rules.eminence_event_sources import CAPABILITY as DUAL_ZONE_EVENT, matches_occurrence
+
+    if DUAL_ZONE_EVENT in getattr(program, "capability_dependencies", ()):
+        try:
+            if not matches_occurrence(host, source, program, context):
+                return False
+        except (ValueError, KeyError, TypeError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if "historic-entry-other-controlled-minimum-mana-value" in getattr(program, "coverage", ()):
         from .rules.historic_entry import matches_historic_entry
         return matches_historic_entry(host, source, event, context)

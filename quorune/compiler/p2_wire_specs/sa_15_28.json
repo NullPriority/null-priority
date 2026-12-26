@@ -312,53 +312,6 @@
       "source": "p2_wire_sa_15"
     },
     {
-      "handler_id": "sa-15-extinction-event",
-      "card_name": "Extinction Event",
-      "face_name": "Extinction Event",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Choose odd or even. Exile each creature with mana value of the chosen quality. (Zero is even.)"
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "p2-sa-15-extinction-event-v1",
-          "effects": [
-            {
-              "op": "extinction_event_parity_exile",
-              "p2_sa_15_version": 1,
-              "choices": [
-                "odd",
-                "even"
-              ],
-              "zero_is_even": true
-            }
-          ],
-          "mechanics": [
-            "spell_ability",
-            "choose_parity",
-            "mass_exile"
-          ],
-          "capability_deps": [
-            "permanent.exile.effect",
-            "spell.resolution.choose_parity_exile_creatures",
-            "zone.change.destination_replacement"
-          ],
-          "lowerable": false,
-          "reason": "Extinction Event requires trusted sa-15 capability closure.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ],
-      "source": "p2_wire_sa_15"
-    },
-    {
       "handler_id": "sa-16-fatespinner",
       "card_name": "Fatespinner",
       "face_name": "Fatespinner",

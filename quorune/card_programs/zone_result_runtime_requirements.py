@@ -14,6 +14,13 @@ from ..rules.spell_self_exile import (
 
 
 def collect_additional_zone_runtime_requirements(program, required, blockers):
+    from ..rules.creature_parity_exile import runtime_dependencies as parity_exile_dependencies
+
+    try:
+        required.update(parity_exile_dependencies(program))
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_creature_parity_exile:invalid:{exc}")
+
     from ..rules.casting.spell_context import cast_locked_program_dependencies
     from ..rules.snow_mana_search_life import runtime_dependencies as snow_search_life_dependencies
     from ..rules.one_revealed_card_placement import scry_revealed_land_or_draw_runtime_dependencies

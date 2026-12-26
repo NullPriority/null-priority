@@ -11,15 +11,6 @@ from capability_registry_support import (
     build_registry_with_cap_entries,
 )
 from wire_assertion_support import assert_expected_node_capability_dependencies
-JOLTED_AWAKE_CAPS: tuple[str, ...] = (
-    'cost.energy.fixed_resolution_payment',
-    'spell.energy.jolted_awake_get_two_pay_mv_reanimate',
-    'zone.reanimate.fixed_target',
-)
-JOLTED_AWAKE_DEPS: tuple[str, ...] = (
-    'cost.energy.fixed_resolution_payment',
-    'zone.reanimate.fixed_target',
-)
 KOZILEKS_RETURN_CAPS: tuple[str, ...] = (
     'cost.exile.owned_graveyard_resolution',
     'damage.amount.positive',
@@ -118,7 +109,6 @@ from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_66 import (
-    CAPABILITY_JOLTED_AWAKE,
     CAPABILITY_KOZILEKS_RETURN,
     CAPABILITY_LOCALIZED_DESTRUCTION,
     CAPABILITY_MARCH_FROM_VELIS_VEL,
@@ -145,12 +135,6 @@ _DEFAULT_REGISTRY_PATH = (
 )
 
 _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "Jolted Awake",
-        CAPABILITY_JOLTED_AWAKE,
-        JOLTED_AWAKE_DEPS,
-        ("115.1", "118.12", "122.1", "202.3e", "608.2b"),
-    ),
     (
         "Kozilek's Return",
         CAPABILITY_KOZILEKS_RETURN,
@@ -250,11 +234,10 @@ class P2WireSA66Tests(unittest.TestCase):
         claimed = {
             name for h in handlers if h.source == "p2_wire_sa_66" for name in h.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Jolted Awake"})
 
     def test_p2_wire_sa_66_all_cards_exact_with_caps(self) -> None:
         expected_caps = {
-            "Jolted Awake": (0, JOLTED_AWAKE_CAPS),
             "Kozilek's Return": (2, KOZILEKS_RETURN_CAPS),
             "Localized Destruction": (0, LOCALIZED_DESTRUCTION_CAPS),
             "March from Velis Vel": (0, MARCH_FROM_VELIS_VEL_CAPS),
@@ -289,7 +272,6 @@ class P2WireSA66Tests(unittest.TestCase):
 
     def test_p2_wire_sa_66_fail_closed_without_caps_or_none(self) -> None:
         checks = (
-            ("Jolted Awake", CAPABILITY_JOLTED_AWAKE, JOLTED_AWAKE_CAPS),
             ("Kozilek's Return", CAPABILITY_KOZILEKS_RETURN, KOZILEKS_RETURN_CAPS),
             (
                 "Localized Destruction",

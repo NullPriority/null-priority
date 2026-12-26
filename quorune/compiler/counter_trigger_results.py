@@ -118,6 +118,11 @@ def accepts_counter_binding_result(
             return any(owner in result and matches_binding(binding, owner) for owner in REQUIRED)
     if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
         return is_single_experience_reward(effects, target_schema)
+    if binding.variant == "source_attacks" and len(effects) == 2 and effects[0].get("op") == "place_player_counters":
+        from ..rules.paid_attacking_extra_combat import energy_attack_binding, energy_combat_dependencies
+
+        if energy_attack_binding(binding) and energy_combat_dependencies(effects, target_schema, body_mechanics):
+            return True
     from ..rules.rottenmouth_viper import uses_blight_punisher
     if binding.variant == "source_enters_or_attacks" and len(effects) == 2 and uses_blight_punisher(effects[1]):
         return True

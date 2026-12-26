@@ -12,8 +12,6 @@ from capability_registry_support import registry_without_cap_transitive, build_w
 # Constants migrated from retired quorune.compiler.p2_wire_b39 handlers to p2_wire_specs/sb_2.json.
 OONA_CAPABILITY = 'activation.x_hybrid.choose_color_exile_top_faerie_tokens'
 OONA_CAPS = ('activation.mana_cost.announced_x', 'activation.x_hybrid.choose_color_exile_top_faerie_tokens', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
-OROS_CAPABILITY = 'trigger.combat_damage.optional_pay_nonwhite_creature_sweep'
-OROS_CAPS = ('trigger.combat_damage.optional_pay_nonwhite_creature_sweep', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 PARAPET_THRASHER_CAPABILITY = 'trigger.combat_damage.dragon_modal_once_per_turn_three_modes'
 PARAPET_THRASHER_CAPS = ('permanent.destroy.effect', 'trigger.combat_damage.dragon_modal_once_per_turn_three_modes', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 PARTING_THOUGHTS_CAPABILITY = 'spell.destroy_creature.draw_and_lose_life_per_counter'
@@ -58,11 +56,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Oona, Queen of the Fae",
         OONA_CAPABILITY,
         tuple(c for c in OONA_CAPS if c != OONA_CAPABILITY),
-    ),
-    (
-        "Oros, the Avenger",
-        OROS_CAPABILITY,
-        tuple(c for c in OROS_CAPS if c != OROS_CAPABILITY),
     ),
     (
         "Parapet Thrasher",
@@ -252,7 +245,6 @@ class P2WireB39CompilerTests(unittest.TestCase):
             claimed,
             {
                 "Oona, Queen of the Fae",
-                "Oros, the Avenger",
                 "Parapet Thrasher",
                 "Parting Thoughts",
                 "Praetor's Counsel",

@@ -145,6 +145,7 @@ from .fixed_library_selection import (
 )
 from .payments import PAYMENT_CHOICE_HANDLERS
 from .public_selection import PUBLIC_SELECTION_CHOICE_HANDLERS
+from .creature_parity_exile import CreatureParityExileHandler
 from .scalar import SCALAR_CHOICE_HANDLERS
 from .stack_targets import STACK_TARGET_CHOICE_HANDLERS
 from .token_and_copy import TOKEN_AND_COPY_CHOICE_HANDLERS
@@ -375,6 +376,7 @@ def _board_and_counter_choice_handlers():
     """Register scalar, library, battlefield, stack, token, and counter choice handlers."""
     return (
         *SCALAR_CHOICE_HANDLERS,
+        CreatureParityExileHandler(),
         *OBJECT_SELECTION_HANDLERS,
         PrivateHandCollectionHandler(),
         NamedZoneSearchChoiceHandler(),

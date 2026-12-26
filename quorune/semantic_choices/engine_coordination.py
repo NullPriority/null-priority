@@ -321,6 +321,8 @@ class SemanticChoiceCoordinationMixin(
             effect = bind_entrant_x_payment(self, item, bind_capped_life_gain_draw(self, item, effect))
             from .energy_entry import bind as bind_energy_entry
             effect = bind_energy_entry(self, item, effect)
+            from .target_value_energy import bind as bind_target_value_energy
+            effect = bind_target_value_energy(self, item, effect)
             from .energy_source_maintenance import bind as bind_energy_source_maintenance
             effect = bind_energy_source_maintenance(self, item, effect)
             effect = bind_departure_x_choice(self, item, effect)
@@ -526,6 +528,8 @@ class SemanticChoiceCoordinationMixin(
                 from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
                 require_entry_tap_proliferate(self, item, continuation.effect, resuming_actor=seat)
                 bind_event_player_payment_choice(item, continuation.effect, resuming_actor=seat)
+                from .target_value_energy import bind as bind_target_value_energy
+                bind_target_value_energy(self, item, continuation.effect, resuming_actor=seat)
                 from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, bind_owned_land_mill_choice
 
                 if OWNED_LAND_CHOICE_FIELD in continuation.effect:

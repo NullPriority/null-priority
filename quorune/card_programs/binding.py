@@ -587,6 +587,8 @@ def bind_card_program_runtime(
     }
     from ..rules.communicator_attack import pair_blockers as communicator_pair_blockers
     blockers.update(communicator_pair_blockers(card_program.abilities))
+    from ..rules.eminence_event_sources import pair_blockers as eminence_pair_blockers
+    blockers.update(eminence_pair_blockers(card_program.abilities))
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
     blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
     from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers

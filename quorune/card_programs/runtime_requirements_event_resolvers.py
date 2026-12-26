@@ -233,7 +233,13 @@ def collect_source_event_requirements(program: Any, required: set[str], blockers
         required.update(suspended_time_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_suspended_time:invalid:{exc}")
+    from ..rules.eminence_event_sources import runtime_dependencies as eminence_event_dependencies
     from ..rules.goad_capability_shapes import goaded_damage_treasure_dependencies
+
+    try:
+        required.update(eminence_event_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_eminence_event:invalid:{exc}")
 
     try:
         required.update(goaded_damage_treasure_dependencies(program))
@@ -243,6 +249,12 @@ def collect_source_event_requirements(program: Any, required: set[str], blockers
         required.update(mods["_m2_rules_extra_turn_shapes"].compensated_turn_control_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_compensated_turn_control:invalid:{exc}")
+    from ..rules.tribal_combat_hit_triggers import runtime_dependencies as tribal_hit_dependencies
+
+    try:
+        required.update(tribal_hit_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_tribal_combat_hit:invalid:{exc}")
     try:required.update(mods["_m2_rules_token_creation_capability_shapes"].entry_x_program_runtime_dependencies(program))
     except (ValueError,TypeError) as exc:blockers.add(f'runtime_entry_x_amount:invalid:{exc}')
     try:

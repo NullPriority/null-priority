@@ -13,6 +13,10 @@ from .effect_shape_walkers import contains_nested_key, nested_effects
 from .spell_closure_common import is_unconditional_direct_spell_program
 from ..native_rules import native as _native_codecs
 from .rdup_5_common import is_closed_native_program
+from .reveal_until_library_selection_shapes import (
+    REVEAL_SUSPEND_CAPABILITY, REVEAL_SUSPEND_MECHANICS, REVEAL_SUSPEND_VERSION,
+    require_reveal_suspension_program, reveal_suspension_capabilities, reveal_suspension_effect,
+)
 
 
 
@@ -117,7 +121,9 @@ def hand_mana_suspend_shape():
 ATTACK_EXILE_VERSION = 3
 LIBRARY_EXILE_VERSION = 4
 CONTROLLER_LIBRARY_EXILE_VERSION = 5
-EXTERNAL_VERSIONS = (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION)
+EXTERNAL_VERSIONS = (
+    ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION, REVEAL_SUSPEND_VERSION,
+)
 CONTROLLER_LIBRARY_EXILE_CAPABILITY = "trigger.attack.exile_until_nonland_suspend_three"
 ATTACK_EXILE_CAPABILITY = "trigger.attack.graveyard_nonland_exile_two_time_suspend"
 LIBRARY_EXILE_CAPABILITY = "trigger.enter_or_attack.exile_until_nonland_suspend_two"
@@ -152,10 +158,14 @@ def suspension_result(version):
         return ({"op": "exile", FIELD: version, "until": "nonland", "then_time_counters": 2}, None)
     if type(version) is int and version == CONTROLLER_LIBRARY_EXILE_VERSION:
         return ({"op": "exile", FIELD: version, "until": "nonland", "then_time_counters": 3}, None)
+    if type(version) is int and version == REVEAL_SUSPEND_VERSION:
+        return reveal_suspension_effect(), None
     raise ValueError("Unknown external suspension instruction")
 
 
 def suspension_trigger(version):
+    if type(version) is int and version == REVEAL_SUSPEND_VERSION:
+        return "permanent.enter.self", None
     if type(version) is not int or version not in EXTERNAL_VERSIONS:
         raise ValueError("Unknown external suspension trigger")
     if version in (ATTACK_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION):
@@ -205,6 +215,10 @@ def _external_program_requirements(program, required):
 
 
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
+    if (REVEAL_SUSPEND_MECHANICS[-1] in mechanics or any(
+            row.get(FIELD) == REVEAL_SUSPEND_VERSION or "reveal_until" in row and FIELD in row
+            for row in nested_effects(effects))):
+        return reveal_suspension_capabilities(effects, target_schema, mechanics)
     if (contains_nested_key(effects, "then_time_counters")
             or any(row.get(FIELD) in EXTERNAL_VERSIONS for row in nested_effects(effects))):
         if (len(effects) == 1 and effects[0].get(FIELD) == CONTROLLER_LIBRARY_EXILE_VERSION
@@ -257,6 +271,11 @@ def cast_spell_suspend_runtime_dependencies(program):
     )
     external = {ATTACK_EXILE_CAPABILITY, LIBRARY_EXILE_CAPABILITY, CONTROLLER_LIBRARY_EXILE_CAPABILITY}
     declared = external.intersection(getattr(program, "capability_dependencies", ()))
+    if (REVEAL_SUSPEND_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or required and REVEAL_SUSPEND_CAPABILITY in required):
+        if declared:
+            raise ValueError("The reveal and attack grants require different movements")
+        return require_reveal_suspension_program(program, required)
     if required and external.intersection(required):
         if declared - set(required):
             raise ValueError("External suspension authorities cannot be substituted")

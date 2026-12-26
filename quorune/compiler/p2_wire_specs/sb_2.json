@@ -1453,49 +1453,6 @@
       ]
     },
     {
-      "handler_id": "b39-oros-the-avenger",
-      "card_name": "Oros, the Avenger",
-      "face_name": "Oros, the Avenger",
-      "source": "p2_wire_b39",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Oros deals combat damage to a player, you may pay {2}{W}. If you do, Oros deals 3 damage to each nonwhite creature."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b39-oros-the-avenger-v1",
-          "effects": [
-            {
-              "op": "p2_b39_oros_trigger",
-              "p2_b39_version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.combat_damage.optional_pay_nonwhite_creature_sweep",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Oros, the Avenger requires a combat-damage-to-player trigger with an optional {2}{W} payment dealing 3 damage to each nonwhite creature.",
-          "event": "damage.dealt.self",
-          "mechanics": [
-            "p2-b39-oros-combat-damage-optional-sweep",
-            "cr-120-3-damage",
-            "cr-603-2-triggered-ability",
-            "cr-603-5-optional-cost-on-resolution"
-          ],
-          "node_id": "front:n2",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "b39-parapet-thrasher",
       "card_name": "Parapet Thrasher",
       "face_name": "Parapet Thrasher",

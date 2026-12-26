@@ -137,7 +137,8 @@ class P2WireSa15CompilerTests(unittest.TestCase):
         for handler in handlers:
             if handler.source == "p2_wire_sa_15":
                 discovered_faces.update(handler.face_names)
-        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS))
+        self.assertNotIn("Extinction Event", discovered_faces)
+        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {"Extinction Event"})
         for exact_card in P2_SA_15_ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, discovered_faces)
 
@@ -162,6 +163,12 @@ class P2WireSa15CompilerTests(unittest.TestCase):
                 for node in face.nodes
                 for dep in node.capability_dependencies
             }
+            if cap_id == EXTINCTION_EVENT_CAPABILITY:
+                from quorune.rules.creature_parity_exile import TEMPLATE, instruction
+
+                spell, = ir.faces[0].nodes
+                self.assertTrue(spell.lowerable)
+                self.assertEqual((TEMPLATE, (instruction(),)), (spell.template_id, spell.effects))
             self.assertIn(cap_id, all_deps, card_name)
 
     def test_p2_wire_sa_15_preserves_omnath_and_venser_flash(self) -> None:

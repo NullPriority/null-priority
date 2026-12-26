@@ -419,5 +419,353 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
 
 
 
+class CreatureManaParityExileTests(InheritedNativeFixture, unittest.TestCase):
+    """Resolve the pinned parity spell through ordinary actions and the movement owner."""
+
+    from native_database_fixture import native_database_teardown
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+    oracle_id = "0a11a3a8-ee5f-4caf-bf84-c8248e07c825"
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from fixture_db_support import attach_fixture_db_deck
+
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Mana parity",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=30)
+
+    def _game(self, seed):
+        game = self.session(seed)
+        spell = self.add(game.engine, "Extinction Event", zone="hand", ref="parity-spell")
+        self.assertEqual(self.oracle_id, spell.oracle_id)
+        self.assert_closed(game, spell)
+        return game, spell
+
+    def _cast(self, game, spell):
+        self.priority(game, "A")
+        action = self.action(game, "A", spell)
+        self.assertEqual("cast:" + spell.ref, action["id"])
+        command = {"action_id": action["id"], "pay": "manual", "payment": {"C": 3, "B": 1}}
+        self._reject(game, "B", command)
+        self._reject(game, "A", {**command, "payment": {"C": 3}})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        item, = game.state.stack
+        self.assertEqual(self.oracle_id + ":spell:front", item.semantic_key)
+        self.assertFalse(item.targets)
+        self.assertFalse(item.modes)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        return item.ref
+
+    def _prompt(self, game, seat="A"):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
+        decision = game.packet("pilot:" + seat, full=True)["decision"]
+        action, = decision["legal_actions"]
+        self.assertEqual("choose", action["id"])
+        self.assertEqual({"field": "choice", "legal_values": ["odd", "even"]}, action["choice_schema"])
+        for principal in ["spectator", *("pilot:" + s for s in "ABCD" if s != seat)]:
+            self.assertIsNone(game.packet(principal, full=True)["decision"])
+
+    def _reject(self, game, seat, command):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def _choose(self, game, parity, seat="A"):
+        scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": parity})
+
+    @staticmethod
+    def _zones(game, *cards):
+        return [game.state.cards[c.object_id].zone for c in cards]
+
+    def test_ordinary_cast_and_resolution_choice(self):
+        game, spell = self._game(7462101)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 1})
+        self._cast(game, spell)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self._prompt(game)
+        self._choose(game, "odd")
+        self.assertEqual(["graveyard"], self._zones(game, spell))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+        for index, answer in enumerate(("Counterspell", "Twincast")):
+            with self.subTest(answer=answer):
+                game, spell = self._game(7462110 + index)
+                reply = self.add(game.engine, answer, seat="B", zone="hand")
+                odd = self.add(game.engine, "Centaur Courser", seat="C")
+                even = self.add(game.engine, "Grizzly Bears")
+                game.state.players["B"].mana_pool["U"] = 2
+                scenario.prepare_checkpoint(self, game, spell, reply, mana={"C": 3, "B": 1})
+                original = self._cast(game, spell)
+                self.cast_for(game, "B", reply, [original])
+                if answer == "Counterspell":
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(["battlefield", "battlefield"], self._zones(game, odd, even))
+                    self.assertFalse(any(row.code == "choice.exile" for row in game.state.events))
+                else:
+                    self._prompt(game, "B")
+                    self.assertEqual("spell_copy", game.state.stack[-1].kind)
+                    self._choose(game, "even", "B")
+                    self.assertEqual(["battlefield", "exile"], self._zones(game, odd, even))
+                    self._prompt(game)
+                    self.assertEqual(original, game.state.stack[-1].ref)
+                    self._choose(game, "odd")
+                    self.assertEqual(["exile", "exile"], self._zones(game, odd, even))
+                self.assertEqual(["graveyard"], self._zones(game, spell))
+                self.replay(game, load=True)
+
+    def test_odd_even_zero_and_live_battlefield(self):
+        for index, parity in enumerate(("odd", "even")):
+            with self.subTest(parity=parity):
+                game, spell = self._game(7462120 + index)
+                zero = self.add(game.engine, "Ornithopter")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                solid = self.add(game.engine, "Darksteel Myr", seat="C")
+                shroud = self.add(game.engine, "Inkwell Leviathan", seat="D")
+                rock = self.add(game.engine, "Sol Ring")
+                hidden = self.add(game.engine, "Centaur Courser", seat="C", ref="phased-out")
+                hidden.phased_out = True
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                gone = self.add(game.engine, "Hill Giant", seat="B")
+                game.state.players["B"].mana_pool["U"] = 1
+                scenario.prepare_checkpoint(self, game, spell, bounce, mana={"C": 3, "B": 1})
+                self._cast(game, spell)
+                self.cast_for(game, "B", bounce, [gone.ref])
+                self._prompt(game)
+                self.assertEqual(["hand"], self._zones(game, gone))
+                self.assertEqual(["battlefield"] * 4, self._zones(game, zero, bear, solid, shroud))
+                self._choose(game, parity)
+                matching, remaining = ((solid, shroud), (zero, bear)) if index == 0 else ((zero, bear), (solid, shroud))
+                self.assertEqual(["exile"] * 2, self._zones(game, *matching))
+                self.assertEqual(["battlefield"] * 4, self._zones(game, *remaining, rock, hidden))
+                self.assertEqual(["hand", "graveyard"], self._zones(game, gone, spell))
+                self.assertFalse(any(row.code == "effect.permanent.destroy_set" for row in game.state.events))
+                self.replay(game, load=True)
+
+    def test_copy_token_x_and_creature_land(self):
+        game, spell = self._game(7462130)
+        land = self.add(game.engine, "Mutavault")
+        model = self.add(game.engine, "Llanowar Elves", seat="B")
+        copy_ref, = game.engine.create_token("C", name="Llanowar Elves", copy_of=model.ref)
+        copied = next(c for c in game.state.cards.values() if c.ref == copy_ref)
+        alarm = self.add(game.engine, "Raise the Alarm", zone="hand")
+        serpent = self.add(game.engine, "Stonecoil Serpent", zone="hand")
+        scenario.prepare_checkpoint(self, game, spell, alarm, serpent, land, mana={"C": 8, "B": 1, "W": 1})
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": self.action(game, "A", alarm)["id"], "pay": "manual", "payment": {"W": 1, "C": 1},
+        })
+        self.assertIsNone(self.resolve(game))
+        soldiers = [c for c in game.state.cards.values() if c.is_token and c.controller == "A" and c.zone == "battlefield"]
+        self.assertEqual(2, len(soldiers))
+        self.priority(game, "A")
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": self.action(game, "A", serpent)["id"], "x": 3,
+            "pay": "manual", "payment": {"C": 3},
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, game.state.cards[serpent.object_id].counters["+1/+1"])
+        animation, = [a for a in game.engine._activated_abilities(land) if a.cost_text == "{1}"]
+        self.priority(game, "A")
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": f"activate:{land.ref}:{animation.ability_id}", "pay": "manual", "payment": {"C": 1},
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("creature", game.engine._effective_type_parts(game.state.cards[land.object_id])[0])
+        self._cast(game, spell)
+        self._prompt(game)
+        self._choose(game, "even")
+        self.assertEqual(["exile", "exile"], self._zones(game, land, serpent))
+        self.assertEqual(["battlefield", "battlefield"], self._zones(game, copied, model))
+        self.assertEqual(["outside", "outside"], self._zones(game, *soldiers))
+        self.replay(game, load=True)
+
+    def test_simultaneous_opposing_exile_and_replacement(self):
+        from quorune.semantic_choices.apnap_composition import APNAP_PHYSICAL_ORDER_FIELD, ApnapCompositionOrder
+
+        game, spell = self._game(7462140)
+        first = self.add(game.engine, "Aven Riftwatcher", ref="active-watcher")
+        second = self.add(game.engine, "Aven Riftwatcher", seat="C", ref="other-watcher")
+        borrowed = self.add(game.engine, "Llanowar Elves", seat="B", ref="borrowed")
+        game.engine.change_control(borrowed.object_id, "D", reason="Owner and controller differ")
+        scenario.prepare_checkpoint(self, game, spell, first, second, mana={"C": 3, "B": 1})
+        self._cast(game, spell)
+        self._prompt(game)
+        self._choose(game, "odd")
+        self.assertEqual(["exile"] * 3, self._zones(game, first, second, borrowed))
+        self.assertIn(borrowed.object_id, game.state.players["B"].zones["exile"])
+        self.assertEqual(["graveyard"], self._zones(game, spell))
+        self.assertEqual(["A", "C"], [item.controller for item in game.state.stack])
+        self.assertEqual([40, 40], [game.state.players[s].life for s in "AC"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([42, 42], [game.state.players[s].life for s in "AC"])
+        self.replay(game, load=True)
+
+        # A merged creature and its ordinary neighbor must depart together.
+        game, spell = self._game(7462141)
+        root = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Walking Corpse", seat="B")
+        mutant = self.add(game.engine, "Sea-Dasher Octopus", zone="hand")
+        scenario.prepare_checkpoint(self, game, spell, mutant, mana={"C": 4, "B": 1, "U": 1})
+        offer = self.action(game, "A", mutant)
+        option, = [row["id"] for row in offer["cost_options"] if row["id"].startswith("mutate")]
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "cost_option": option, "targets": [root.ref], "pay": "manual",
+            "payment": {"C": 1, "U": 1},
+        })
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self._choose(game, "bottom")
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(game.state.cards[root.object_id].permanent_composition)
+        self._cast(game, spell)
+        self._prompt(game)
+        self._choose(game, "even")
+        pending = game.state.pending_decision
+        self.assertEqual(("permanent.composition_order", ["A"]), (pending.kind, pending.actors))
+        frame = ApnapCompositionOrder.from_dict(pending.continuation[APNAP_PHYSICAL_ORDER_FIELD])
+        self.assertEqual("exile", frame.continuation.effect["destination"])
+        self.assertCountEqual([root.ref, other.ref], frame.continuation.effect["object_refs"])
+        self.assertEqual(["battlefield", "battlefield"], self._zones(game, root, other))
+        refs = [row["id"] for row in pending.payload_by_actor["A"]["cards"]]
+        self.assertIn(mutant.ref, refs)
+        self.assertIn(root.ref, refs)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        game = self.replay(game, load=True)
+        command = {"action_id": "order", "cards": list(reversed(refs))}
+        self._reject(game, "B", command)
+        self._reject(game, "A", {"action_id": "order", "cards": [root.ref, root.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["exile"] * 3, self._zones(game, root, other, mutant))
+        self.assertEqual(1, sum(e.code == "composition.departure" for e in game.state.events))
+        self.replay(game, load=True)
+
+        # Commander choice follows exile and does not replace the original move.
+        game, spell = self._game(7462142)
+        commander, = [c for c in game.state.cards.values() if c.is_commander and c.owner == "A"]
+        rival = self.add(game.engine, "Darksteel Myr", seat="D")
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "W": 1, "B": 1})
+        self.cast_for(game, "A", commander, reserve={"C": 3, "B": 1})
+        self.assertIsNone(self.resolve(game))
+        self._cast(game, spell)
+        self._prompt(game)
+        self._choose(game, "odd")
+        self.assertEqual("state.commander_zone", self.resolve(game).kind)
+        self.assertEqual(["graveyard", "exile", "exile"], self._zones(game, spell, commander, rival))
+        game = self.replay(game, load=True)
+        command = {"action_id": "command", "choice": "command"}
+        self._reject(game, "C", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(["command", "exile"], self._zones(game, commander, rival))
+        self.replay(game, load=True)
+
+    def test_stale_or_foreign_choice_atomicity_and_replay(self):
+        from dataclasses import replace
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        game, spell = self._game(7462150)
+        victim = self.add(game.engine, "Grizzly Bears", seat="C")
+        private = self.add(game.engine, "Hill Giant", seat="D", zone="hand", ref="private-hand-identity")
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 1})
+        self._cast(game, spell)
+        self._prompt(game)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        game = self.replay(game, load=True)
+        command = {"action_id": "choose", "choice": "even"}
+        self._reject(game, "B", command)
+        for bad in ({}, {"choice": True}, {"choice": "both"}, {"choice": ["even", "odd"]},
+                    {"choice": "even", "objects": [victim.ref]}):
+            with self.subTest(invalid=bad):
+                self._reject(game, "A", {"action_id": "choose", **bad})
+        handler, pending = default_semantic_choice_registry().decode_continuation(game.state.pending_decision.continuation)
+        query = game.engine._semantic_choice_query("A", effect=pending.effect, stack_item=game.state.stack[-1])
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(replace(pending, effect={**pending.effect, "creatures": []}), {"choice": "even"}, query)
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(replace(pending, stack_ref="stale"), {"choice": "even"}, query)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self._choose(game, "even")
+        self.assertEqual(["graveyard", "exile", "hand"], self._zones(game, spell, victim, private))
+        self._reject(game, "A", command)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.replay(game, load=True)
+
+    def test_source_dependencies_and_executor_omission(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules import creature_parity_exile as owner
+        from quorune.semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+
+        record = self.db.by_oracle_id(self.oracle_id)
+        report, registry = register_card(self.db, self.registry, record.name)
+        program, = registry.programs_for_oracle(self.oracle_id)
+
+        def strict(value):
+            return bind_semantic_program_runtime(value, capability_registry=self.registry, profile=PROFILE)["strict"]
+
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        self.assertEqual("capability_closed", report["trust_basis"])
+        self.assertTrue(owner.closed(program))
+        self.assertTrue(strict(program))
+        self.assertEqual([owner.instruction()], list(program.effects))
+        self.assertEqual(set(owner.DEPENDENCIES), set(program.capability_dependencies))
+        for dep in owner.DEPENDENCIES:
+            with self.subTest(withheld=dep):
+                self.assert_shared_capability_required(self.oracle_id, dep)
+                remaining = [x for x in program.capability_dependencies if x != dep]
+                changed = replace(program, capability_dependencies=remaining,
+                                  capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+                self.assertFalse(owner.closed(changed))
+                self.assertFalse(strict(changed))
+        for value in (True, "1", 1.0, 2):
+            with self.assertRaises(ValueError):
+                owner.payload_dependencies({**owner.instruction(), "schema_version": value})
+        for invalid in ({"choice": "even"}, {"objects": []}, {"player": "B"}, {"filter": {}}, {"optional": True}):
+            with self.assertRaises(ValueError):
+                owner.payload_dependencies({**owner.instruction(), **invalid})
+        for altered in (replace(program, effects=[]), replace(program, effects=[{**owner.instruction(), "choice": "odd"}]),
+                        replace(program, target_schema={"count": 1}), replace(program, event="permanent.enter"),
+                        replace(program, key="foreign"), replace(program, destination="exile"),
+                        replace(program, provenance={**program.provenance, "template_id": "foreign"})):
+            self.assertFalse(owner.closed(altered))
+            self.assertFalse(strict(altered))
+        for old, new in (("odd or even", "even"), ("each creature", "each permanent"),
+                         ("Exile", "Destroy"), ("each creature", "target creature")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertNotIn(owner.TEMPLATE, [n.template_id for f in ir.faces for n in f.nodes])
+        choices = default_semantic_choice_registry()
+        for key in (owner.OPERATION, APNAP_OBJECT_COMMIT_OPERATION):
+            smaller = {k: v for k, v in choices._by_operation.items() if k != key}
+            self.assertEqual(len(choices._by_operation) - 1, len(smaller))
+            with patch.object(choices, "_by_operation", smaller):
+                self.assertFalse(owner.closed(program))
+                self.assertFalse(strict(program))
+            self.assertTrue(owner.closed(program))
+            self.assertTrue(strict(program))
+
+        def observe(omit):
+            game, spell = self._game(7462160)
+            bear = self.add(game.engine, "Grizzly Bears", seat="B")
+            elf = self.add(game.engine, "Llanowar Elves", seat="D")
+            scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 1})
+            self._cast(game, spell)
+            self._prompt(game)
+            if omit:
+                with patch.object(owner, "matching_refs", return_value=()) as missing:
+                    self._choose(game, "even")
+                    missing.assert_called_once()
+            else:
+                self._choose(game, "even")
+            self.assertFalse(game.state.stack)
+            self.assertEqual(["graveyard", "battlefield"], self._zones(game, spell, elf))
+            return game.state.cards[bear.object_id].zone
+
+        self.assertEqual(["exile", "battlefield", "exile"], [observe(omit) for omit in (False, True, False)])
+
+
 if __name__ == "__main__":
     unittest.main()

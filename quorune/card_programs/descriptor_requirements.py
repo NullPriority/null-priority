@@ -572,6 +572,9 @@ def _movement_result_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
     if not _MODS_LOADED:
         _load_lazy_modules()
 
+    from ..rules.creature_parity_exile import payload_dependencies as parity_exile_dependencies
+    if required := parity_exile_dependencies(value):
+        return required
     if value.get("handler_id") == _m_opponent_discard_entry_model.OPPONENT_DISCARD_ENTRY_HANDLER:
         return _m_opponent_discard_entry_model.OpponentDiscardEntrySpec.from_descriptor(value).dependencies
 

@@ -1015,11 +1015,13 @@
     {
       "families": [
         "F02",
+        "F07",
         "F08",
         "F12",
-        "F13"
+        "F13",
+        "F35"
       ],
-      "evidence": "Payment branches combine optional mana controls, hand or permanent reference costs, zero-or-unit-size selection and an independent bottom ordering. Preserve cost dependencies.",
+      "evidence": "Payment branches combine optional mana controls, hand or permanent reference costs, zero-or-unit-size selection and an independent bottom ordering. Preserve cost dependencies. The target-value energy branch accepts only a boolean pay after target announcement, including a zero price. The fixed attack branch offers a separate eight-energy payment after the gain.",
       "operations": [
         "offer_optional_mana_payment"
       ]

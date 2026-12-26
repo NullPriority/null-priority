@@ -5548,6 +5548,17 @@
     },
     {
       "card_names": [
+        "Sibylline Soothsayer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Compare Sibylline Soothsayer in the selected catalog and focused support fixture through lookup and registration.",
+      "source": "tests/test_reveal_until_library_selection.py",
+      "symbol": "RevealUntilSuspensionTests._catalog"
+    },
+    {
+      "card_names": [
         "Dark Confidant",
         "Dark Tutelage",
         "Pain Seer"
@@ -10153,6 +10164,7 @@
     "tests/fixtures/controller-turn-basic-land-threshold-power-cards.json",
     "tests/fixtures/controller-turn-opponent-spell-surcharge-cards.json",
     "tests/fixtures/controller-turn-player-and-source-hexproof-cards.json",
+    "tests/fixtures/convoke-cast-triggers-cards.json",
     "tests/fixtures/copiable-entry-ability-grant-cards.json",
     "tests/fixtures/copied-aura-token-entry-cards.json",
     "tests/fixtures/copied-self-entry-counter-cards.json",
@@ -10318,6 +10330,7 @@
     "tests/fixtures/echo-rules-cards.json",
     "tests/fixtures/eladamri-korvecdal-cards.json",
     "tests/fixtures/elspeth-tirel-cards.json",
+    "tests/fixtures/eminence-event-sources-cards.json",
     "tests/fixtures/empty-battlefield-condition-cards.json",
     "tests/fixtures/empty-fixed-target-batch-cards.json",
     "tests/fixtures/empty-library-win-draw-cards.json",
@@ -11502,6 +11515,7 @@
     "tests/fixtures/toughness-assignment-cards.json",
     "tests/fixtures/transforming-saga-return-cards.json",
     "tests/fixtures/transmute-cards.json",
+    "tests/fixtures/tribal-combat-hit-triggers-cards.json",
     "tests/fixtures/tribute-cards.json",
     "tests/fixtures/trigger-view-equivalence-cards.json",
     "tests/fixtures/triggered-graveyard-battlefield-cards.json",

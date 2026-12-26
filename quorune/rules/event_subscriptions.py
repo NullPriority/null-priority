@@ -1202,7 +1202,11 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     if SUSPENDED_TIME in program.coverage:
         return intervening_holds(host, program, context=context, controller=controller,
                                  source_object_id=source_object_id)
+    from .eminence_event_sources import CAPABILITY as DUAL_ZONE_EVENT, recheck as recheck_source
     from .turned_face_up_fight import COVERAGE as TURN_UP_FIGHT, still_a_creature
+
+    if DUAL_ZONE_EVENT in program.capability_dependencies:
+        return recheck_source(host, program, context=context, controller=controller, source_object_id=source_object_id)
 
     if TURN_UP_FIGHT in program.coverage:
         return still_a_creature(host, context)

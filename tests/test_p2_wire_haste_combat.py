@@ -18,7 +18,6 @@ CAP_CHAOS_DRAGON = 'trigger.combat_begin.each_player_d20_highest_opponent_cant_a
 CAP_CLOUD_EX_SOLDIER = 'trigger.attack.draw_per_equipped_attacker_power_threshold_treasures'
 CAP_GARNA = 'trigger.etb.return_graveyard_creatures_put_this_turn_to_hand'
 CAP_HOSTILITY = 'replacement.damage.prevent_spell_to_opponent_create_elemental_shaman_tokens'
-CAP_LIGHTNING_RUNNER = 'trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat'
 CAP_SKULLBRIAR = 'static.zone_change.retain_counters_except_hand_library'
 CAP_TERRITORIAL_HELLKITE = 'trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap'
 CHAOS_DRAGON_DEPS = ('combat.declaration.typed_components', 'trigger.combat_begin.each_player_d20_highest_opponent_cant_attack', 'trigger.placement.apnap')
@@ -29,8 +28,6 @@ GARNA_DEPS = ('trigger.etb.return_graveyard_creatures_put_this_turn_to_hand', 't
 GARNA_TEMPLATE = 'p2-garna-etb-graveyard-return-v1'
 HOSTILITY_DEPS = ('combat.attack.haste', 'damage.prevention.aftermath.token_creation', 'replacement.damage.prevent_spell_to_opponent_create_elemental_shaman_tokens')
 HOSTILITY_TEMPLATE = 'p2-hostility-spell-damage-prevention-tokens-v1'
-LIGHTNING_RUNNER_DEPS = ('cost.energy.fixed_resolution_payment', 'trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'turn.phase.extra_combat_after_current')
-LIGHTNING_RUNNER_TEMPLATE = 'p2-lightning-runner-attack-energy-extra-combat-v1'
 SKULLBRIAR_DEPS = ('counter.producer.fixed_effect', 'static.zone_change.retain_counters_except_hand_library', 'trigger.event.normalized_zone_change')
 SKULLBRIAR_TEMPLATE = 'p2-skullbriar-retain-counters-zone-change-v1'
 TERRITORIAL_HELLKITE_DEPS = ('combat.declaration.typed_components', 'trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap', 'trigger.placement.apnap')
@@ -111,15 +108,6 @@ CARD_SPECS: tuple[tuple[str, str, int, tuple[str, ...], str, int, int], ...] = (
         HOSTILITY_TEMPLATE,
         3,
         2,
-    ),
-    (
-        "Lightning Runner",
-        CAP_LIGHTNING_RUNNER,
-        1,
-        LIGHTNING_RUNNER_DEPS,
-        LIGHTNING_RUNNER_TEMPLATE,
-        2,
-        1,
     ),
     (
         "Skullbriar, the Walking Grave",
@@ -246,6 +234,19 @@ class P2WireHasteCombatTests(unittest.TestCase):
                 )
                 self.assertNotEqual("exact", ir_none.status)
                 self.assertTrue(ir_none.material_residuals)
+
+    def test_energy_attack_uses_the_registered_counter_trigger(self) -> None:
+        card = self.db.lookup("Lightning Runner", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        keywords, attack = ir.faces[0].nodes
+        self.assertTrue(keywords.lowerable and attack.lowerable)
+        self.assertEqual("fixed-counter-source-attacks-trigger-v1", attack.template_id)
+        self.assertIn("trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat", attack.capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual(2, len(programs))
+        self.assertFalse(any(card.name in h.face_names for h in discover_p2_face_handlers(refresh=True)))
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE).status)
 
     def test_p2_wire_haste_combat_scryfall_rulings_inventory(self) -> None:
         total = 0

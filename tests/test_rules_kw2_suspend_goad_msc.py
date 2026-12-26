@@ -228,6 +228,17 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
             self.assertEqual("time-travel-3-v1", travel.template_id)
             self.assertFalse(compile_oracle_card(doctor, capability_registry=None).faces[0].nodes[0].exact)
 
+            reveal = db.lookup("Sibylline Soothsayer", fuzzy=False)
+            ir = compile_oracle_card(reveal, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertEqual("permanent.enter.self", node.event)
+            self.assertEqual(3, node.effects[0]["with_time_counters"])
+            self.assertIn("trigger.enter.reveal_nonland_mana_value_three_suspend", node.capability_dependencies)
+            self.assertNotIn(CAP_SUSPEND_EXTERNAL_GRANT, node.capability_dependencies)
+            self.assertFalse(compile_oracle_card(reveal, capability_registry=None).faces[0].nodes[0].exact)
+
             # Keep every other staged external suspend authority closed.
             for name in (
                 "Clockspinning", "Fury Charm", "Dust of Moments", "Timecrafting", "Timebender",
@@ -244,7 +255,7 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
             for name in (
                 "Jhoira of the Ghitu", "The Face of Boe", "Rory Williams",
                 "Sinister Concierge", "Gandalf of the Secret Fire", "Alaundo the Seer",
-                "The Eleventh Doctor", "Sibylline Soothsayer",
+                "The Eleventh Doctor",
             ):
                 with self.subTest(card=name):
                     rec = db.lookup(name)

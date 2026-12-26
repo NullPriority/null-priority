@@ -2630,41 +2630,6 @@
       ]
     },
     {
-      "handler_id": "sa-66-jolted-awake",
-      "card_name": "Jolted Awake",
-      "face_name": "Jolted Awake",
-      "source": "p2_wire_sa_66",
-      "require_all_specs_matched": false,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Choose up to one target artifact or creature card in your graveyard. You get {E}{E} (two energy counters). Then you may pay an amount of {E} equal to that card's mana value. If you do, return it from your graveyard to the battlefield."
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "template_id": "p2-sa-66-jolted-awake-v1",
-          "effects": [
-            {
-              "op": "p2_sa_66_jolted_awake",
-              "p2_sa_66_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-66-energy-pay-mv-reanimate",
-            "cr-118-12",
-            "cr-122-1",
-            "cr-202-3e"
-          ],
-          "capability_deps": [
-            "cost.energy.fixed_resolution_payment",
-            "spell.energy.jolted_awake_get_two_pay_mv_reanimate",
-            "zone.reanimate.fixed_target"
-          ],
-          "reason": "Jolted Awake requires up to one target artifact/creature in graveyard, gain two energy counters, and optional payment equal to target mana value to return it to the battlefield."
-        }
-      ]
-    },
-    {
       "handler_id": "sa-66-kozilek-s-return",
       "card_name": "Kozilek's Return",
       "face_name": "Kozilek's Return",

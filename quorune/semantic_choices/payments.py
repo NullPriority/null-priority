@@ -616,6 +616,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if effect.get('schema_version')==5:
             from .commander_learn import prepare_commander_learn
             return prepare_commander_learn(effect,context)
+        if "target_value_energy" in effect:
+            from .target_value_energy import prepare
+            return prepare(effect, context)
         if effect.get("schema_version") == 61:
             from .energy_entry import prepare
             return prepare(effect, context)
@@ -691,6 +694,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if continuation.effect.get('schema_version')==5:
             from .commander_learn import complete_commander_learn
             return complete_commander_learn(continuation,response,query)
+        if "target_value_energy" in continuation.effect:
+            from .target_value_energy import complete
+            return complete(continuation, response, query)
         if continuation.effect.get("schema_version") == 61:
             from .energy_entry import complete
             return complete(continuation, response, query)

@@ -200,6 +200,11 @@ def _contextual_library_result(
 
 
 def _contextual_payment_result(text, *, compile_atomic, compile_payment, source_is_permanent):
+    if text.casefold().startswith("choose "):
+        from .fixed_effect_payment_templates import target_value_energy_template
+
+        if resolved := target_value_energy_template(text, source_is_permanent=source_is_permanent):
+            return resolved
     # Keep the certified version-one payment before the typed alternatives.
     legacy_payment = fixed_optional_mana_payment_template(text, compile_effect=compile_atomic)
     if legacy_payment is not None:

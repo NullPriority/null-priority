@@ -300,9 +300,22 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         )
         if node is not None:
             return node
+    if "this creature or another" in material_line.casefold():
+        from .tribal_combat_hit_triggers import trigger_node
+
+        if node := trigger_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        ):
+            return node
     ordered = _ordered_typed_event_builders()
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    if "reveal a nonland card" in material_line.casefold():
+        from .reveal_until_library_selection_templates import reveal_suspension_entry_node
+
+        if node := reveal_suspension_entry_node(**source):
+            return node
     for build, needs_name in ordered:
         arguments = {**source, "card_name": card_name} if needs_name else source
         if node := build(**arguments):
@@ -380,6 +393,7 @@ def _ordered_typed_event_builders():
     from .source_sacrifice_templates import death_source_sacrifice_token_node
 
     from .command_source_triggers import command_source_upkeep_node
+    from .convoke_cast_triggers import trigger_node as convoke_cast_trigger_node
 
     # The first exact producer owns the original clause.
     return (
@@ -421,6 +435,7 @@ def _ordered_typed_event_builders():
         (_first_occurrence_result_node, False),
         (cast_spell_color_counter_node, True),
         (first_multicolored_cast_draw_node, False),
+        (convoke_cast_trigger_node, False),
         (treasure_paid_cast_node, False),
         (paired_kicker_trigger_node, False),
         (cast_creature_discover_node, False),

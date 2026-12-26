@@ -5078,7 +5078,12 @@
         "quorune/source_maintenance.py",
         "quorune/compiler/source_maintenance_nodes.py",
         "quorune/semantic_choices/source_maintenance.py",
-        "tests/test_source_maintenance.py"
+        "tests/test_source_maintenance.py",
+        "quorune/compiler/damage_templates.py",
+        "quorune/compiler/p2_wire_specs/sb_2.json",
+        "quorune/fixed_damage_set_model.py",
+        "quorune/rules/damage_capability_shapes.py",
+        "tests/test_p2_wire_b39.py"
       ],
       "test_modules": [
         "test_fixed_counter_event_triggers",
@@ -5088,7 +5093,9 @@
         "test_choice_forms",
         "test_semantic_choice_model",
         "test_semantic_choice_characterization",
-        "test_source_maintenance"
+        "test_source_maintenance",
+        "test_fixed_damage_effect_clauses",
+        "test_p2_wire_b39"
       ]
     },
     {
@@ -5366,6 +5373,30 @@
         "test_semantic_searches",
         "test_storm_rules",
         "test_typecycling"
+      ]
+    },
+    {
+      "id": "convoke-cast-triggers",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiled_cast_costs.py",
+        "quorune/compiler/convoke_cast_triggers.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/fixed_controller_effect_sequences.py",
+        "quorune/rules/casting/commit.py",
+        "quorune/rules/convoke_cast_triggers.py",
+        "quorune/rules/fixed_controller_effect_shapes.py",
+        "quorune/rules/spell_cast_events.py",
+        "quorune/semantic_choices/scry.py",
+        "quorune/semantic_runtime/spell_payment_grants.py",
+        "tests/fixtures/convoke-cast-triggers-cards.json",
+        "tests/test_convoke_cast_triggers.py"
+      ],
+      "test_modules": [
+        "test_casting_payment_keywords",
+        "test_convoke_cast_triggers",
+        "test_convoke_rules",
+        "test_spell_cast_characteristic_disjunction"
       ]
     },
     {
@@ -7141,6 +7172,31 @@
         "test_optional_counter_payments",
         "test_p2_wire_sa_62",
         "test_p2_wire_sa_75"
+      ]
+    },
+    {
+      "id": "target-value-energy-spells",
+      "patterns": [
+        "quorune/compiler/effect_template_composition.py",
+        "quorune/compiler/fixed_effect_payment_templates.py",
+        "quorune/compiler/p2_wire_specs/sa_57_70.json",
+        "quorune/compiler/p2_wire_specs/sb_1.json",
+        "quorune/rules/fixed_effect_clause_shapes.py",
+        "quorune/rules/fixed_effect_payment_shapes.py",
+        "quorune/semantic_choices/engine_coordination.py",
+        "quorune/semantic_choices/payments.py",
+        "quorune/semantic_choices/target_value_energy.py",
+        "tests/test_p2_wire_b33_control_steal.py",
+        "tests/test_p2_wire_sa_66.py",
+        "tests/test_resolved_energy_cost.py"
+      ],
+      "test_modules": [
+        "test_fixed_control_effects",
+        "test_fixed_energy_payments",
+        "test_fixed_target_reanimation",
+        "test_p2_wire_b33_control_steal",
+        "test_p2_wire_sa_66",
+        "test_resolved_energy_cost"
       ]
     },
     {
@@ -11788,6 +11844,34 @@
         "test_attached_destruction_sets",
         "test_next_end_step_destruction",
         "test_chosen_creature_type_destruction"
+      ]
+    },
+    {
+      "id": "resolving-creature-mana-parity-exile",
+      "patterns": [
+        "quorune/affected_permanents.py",
+        "quorune/card_programs/descriptor_requirements.py",
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "quorune/compiler/contextual_spell_faces.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/compiler/p2_wire_specs/sa_15_28.json",
+        "quorune/rules/creature_parity_exile.py",
+        "quorune/rules/symbol_mana_value.py",
+        "quorune/semantic_choices/apnap_commit.py",
+        "quorune/semantic_choices/apnap_composition.py",
+        "quorune/semantic_choices/creature_parity_exile.py",
+        "quorune/semantic_choices/defaults.py",
+        "quorune/semantic_choices/simultaneous_movement.py",
+        "tests/test_chosen_creature_type_destruction.py",
+        "tests/test_p2_wire_sa_15.py"
+      ],
+      "test_modules": [
+        "test_apnap_composed_departures",
+        "test_chosen_creature_type_destruction",
+        "test_exile_count_reveal",
+        "test_fixed_affected_player_sacrifices",
+        "test_mana_value_destruction",
+        "test_p2_wire_sa_15"
       ]
     },
     {
@@ -17745,6 +17829,30 @@
       ]
     },
     {
+      "id": "eminence-event-sources",
+      "patterns": [
+        "quorune/attack_transition_engine_adapter.py",
+        "quorune/card_programs/binding.py",
+        "quorune/card_programs/runtime_requirements_event_resolvers.py",
+        "quorune/compiler/attached_granted_ability_nodes.py",
+        "quorune/compiler/eminence_event_sources.py",
+        "quorune/compiler/generated_program_identity.py",
+        "quorune/rules/eminence_event_sources.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/trigger_discovery.py",
+        "tests/fixtures/eminence-event-sources-cards.json",
+        "tests/test_eminence_event_sources.py"
+      ],
+      "test_modules": [
+        "test_command_zone_commander_return",
+        "test_eminence_event_sources",
+        "test_eminence_sphinx_cost",
+        "test_p1_w2_quake_shield",
+        "test_qualified_attack_batches",
+        "test_spell_cast_characteristic_disjunction"
+      ]
+    },
+    {
       "id": "qualified-attack-batches",
       "patterns": [
         "quorune/attack_batch_model.py",
@@ -19938,7 +20046,12 @@
         "quorune/rules/reveal_until_reflexive.py",
         "quorune/rules/reflexive_triggers.py",
         "tests/test_reveal_until_reflexive.py",
-        "tests/fixtures/reveal-until-reflexive-cards.json"
+        "tests/fixtures/reveal-until-reflexive-cards.json",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/p2_wire_specs/kw.json",
+        "quorune/effect_runtime/cast_spell_suspend.py",
+        "quorune/rules/cast_spell_suspend.py",
+        "tests/test_rules_kw2_suspend_goad_msc.py"
       ],
       "test_modules": [
         "test_reveal_until_library_selection",
@@ -19948,7 +20061,15 @@
         "test_variable_library_selection",
         "test_card_program_trust",
         "test_game_record_v3",
-        "test_reveal_until_reflexive"
+        "test_reveal_until_reflexive",
+        "test_cast_spell_suspend",
+        "test_rules_kw2_suspend_goad_msc",
+        "test_shuffled_nonland_reveal",
+        "test_suspend_intervening_condition",
+        "test_suspend_lifecycle_authority",
+        "test_suspend_rules",
+        "test_suspended_time_triggers",
+        "test_time_travel"
       ]
     },
     {
@@ -35427,6 +35548,23 @@
       ]
     },
     {
+      "id": "individual-tribal-combat-hit-tokens",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements_event_resolvers.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/tribal_combat_hit_triggers.py",
+        "quorune/rules/tribal_combat_hit_triggers.py",
+        "tests/fixtures/tribal-combat-hit-triggers-cards.json",
+        "tests/test_tribal_combat_hit_triggers.py"
+      ],
+      "test_modules": [
+        "test_controlled_subtype_damage_batch",
+        "test_grouped_trample_damage",
+        "test_source_combat_damage_or_death_proliferate",
+        "test_tribal_combat_hit_triggers"
+      ]
+    },
+    {
       "id": "controlled-subtype-opponents-damage-batch",
       "patterns": [
         "quorune/compiler/controlled_subtype_damage_batch.py",
@@ -37289,7 +37427,12 @@
         "tests/test_controlled_creature_combat_activation.py",
         "tests/test_paid_attacking_extra_combat.py",
         "tests/fixtures/controlled-creature-combat-cards.json",
-        "tests/fixtures/paid-attacking-extra-combat-cards.json"
+        "tests/fixtures/paid-attacking-extra-combat-cards.json",
+        "quorune/compiler/bound_trigger_result_templates.py",
+        "quorune/compiler/counter_trigger_results.py",
+        "quorune/compiler/p2_wire_specs/sb_3.json",
+        "quorune/rules/fixed_effect_payment_shapes.py",
+        "tests/test_p2_wire_haste_combat.py"
       ],
       "test_modules": [
         "test_controlled_creature_combat_activation",
@@ -37297,7 +37440,9 @@
         "test_damage_triggered_extra_combat",
         "test_fixed_optional_mana_payment_triggers",
         "test_fixed_counter_event_triggers",
-        "test_card_program_trust"
+        "test_card_program_trust",
+        "test_fixed_energy_payments",
+        "test_p2_wire_haste_combat"
       ]
     },
     {

@@ -1050,6 +1050,15 @@ def compile_early_material_nodes(
     if cast_linked is not None:
         return cast_linked
 
+    from .eminence_event_sources import trigger_node as dual_zone_event
+
+    views = dual_zone_event(
+        node_id=node_id, line=line, span=span, source_name=source_name, printed_card_types=printed_card_types,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if views is not None:
+        return views
+
     split_zone = split_zone_trigger_nodes(
         node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
         printed_card_types=printed_card_types, effect_template=effect_template, trigger_node=trigger_node,

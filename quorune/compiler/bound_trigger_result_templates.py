@@ -422,6 +422,8 @@ def _bound_cast_and_library_result(binding, body, *, card_name, effect_template,
             and binding.variant == "source_attacks" and body == binding.body):
         from .target_recipient_results import controlled_artifact_draw_template
 
+        if energy := energy_attack_extra_combat_template(binding, body):
+            return energy, True
         result = (paid_attack_extra_combat_template(body)
                   or controlled_artifact_draw_template(body, compile_component=lambda text: effect_template(text, card_name=card_name)))
         if result is not None:
@@ -445,6 +447,23 @@ def _bound_library_event_result(binding, body, card_name, effect_template, sourc
         binding, body, card_name=card_name, effect_template=effect_template,
         source_counter_variants=source_counter_variants,
     )
+
+
+def energy_attack_extra_combat_template(binding, body):
+    from ..rules.paid_attacking_extra_combat import (
+        ENERGY_MECHANICS, energy_attack_binding, energy_combat_dependencies, energy_combat_effects,
+    )
+
+    if not energy_attack_binding(binding) or not re.fullmatch(
+        r"you get \{e\}\{e\}(?: \(two energy counters\))?\s*, then you may pay eight \{e\}\. "
+        r"if you pay, untap all creatures you control, and after this phase, there is an additional combat phase\.",
+        " ".join(body.casefold().split()),
+    ):
+        return None
+    effects = energy_combat_effects()
+    if energy_combat_dependencies(effects, None, ENERGY_MECHANICS):
+        return "energy-self-attack-extra-combat-v1", effects, None, ENERGY_MECHANICS
+    return None
 
 
 def paid_attack_extra_combat_template(body):

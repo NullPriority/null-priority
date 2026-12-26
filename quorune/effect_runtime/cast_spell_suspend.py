@@ -2,6 +2,10 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..semantic_choices.reveal_until_library_selection import RevealedSuspension
 
 from ..continuous_effect_state import ResolutionEffectSource
 from ..counter_placement import (
@@ -17,6 +21,7 @@ from ..rules.cast_spell_suspend import (
     is_closed_cast_spell_suspend_program,
 )
 from ..rules.counter_spell_suspend import counter_suspend_runtime_dependencies
+from ..rules.reveal_until_library_selection_shapes import REVEAL_SUSPEND_VERSION, matches_reveal_suspension
 from ..rules.event_spell_copy import decode_event_spell_copy_source
 from ..suspend import record_cast_suspension
 from ..zone_trigger_events import ZoneTransitionKind
@@ -186,13 +191,14 @@ def _place_exile_time_counters(host, card, *, actor, amount, selections, event_i
 
 @dataclass(frozen=True, slots=True)
 class SuspensionArrival:
-    """A single counter placement belonging to the incoming graveyard card."""
+    """One placement on the original graveyard target or the revealed stopping card."""
 
     stack_ref: str
     actor: str
     object_id: str
     origin_identity: str
     selections: tuple
+    reveal: "RevealedSuspension | None" = None
 
 
 def _external_trigger(host, item, actor, version):
@@ -205,6 +211,16 @@ def _external_trigger(host, item, actor, version):
             or not is_closed_cast_spell_suspend_program(program)
             or program.effects[0].get(FIELD) != version):
         raise GameRuleError("External suspension requires its original resolving trigger")
+    if version == REVEAL_SUSPEND_VERSION:
+        source_card = host.state.cards.get(item.source_object_id)
+        if (item.context.get("event") != "permanent.enter" or item.targets or source_card is None
+                or item.context.get("card") != source_card.ref or item.context.get("source_zone") != "battlefield"
+                or not item.context.get("source_logical_object_id")
+                or item.kind == "triggered_ability_copy" and (
+                    type(item.context.get("copied_from_stack")) is not str
+                    or item.context["copied_from_stack"] in ("", item.ref))):
+            raise GameRuleError("The public reveal lost its original self-entry")
+        return
     events = {"permanent.enter", "creature.attacks"} if version == LIBRARY_EXILE_VERSION else {"creature.attacks"}
     if (item.context.get("event") not in events
             or len(item.targets) != int(version == ATTACK_EXILE_VERSION)):
@@ -259,6 +275,12 @@ def bind_suspension_counter_choice(host, item, effect, selection, events):
             or event.payload.get("target_logical_object_id") == card.logical_object_id
             or version == ATTACK_EXILE_VERSION and tuple(item.targets) != (card.ref,)):
         raise CounterPlacementError("Suspension counter lost its original movement")
+    if version == REVEAL_SUSPEND_VERSION:
+        from ..semantic_choices.reveal_until_library_selection import prepare_revealed_suspension
+
+        match = prepare_revealed_suspension(host, item).stopping_card
+        if match is None or (match.object_id, match.logical_object_id) != (card.object_id, card.logical_object_id):
+            raise CounterPlacementError("The pending placement lost its revealed stopping card")
     return {**selection, "_suspension_counter": event.to_dict()}
 
 
@@ -293,23 +315,37 @@ def _exile_counter_selections(host, request, event_id, selections):
 
 def commit_suspension_arrival(host, arrival, *, card, origin, origin_identity, reason):
     """Commit before arrival observers, then publish with the same zone-trigger batch."""
-    if (type(arrival) is not SuspensionArrival or origin != "graveyard" or card.zone != "exile"
+    if (type(arrival) is not SuspensionArrival or card.zone != "exile"
             or card.owner != arrival.actor or card.object_id != arrival.object_id
             or origin_identity != arrival.origin_identity or card.logical_object_id == origin_identity
             or card.object_kind != "card" or card.face_down):
-        raise GameRuleError("The time counters require their original graveyard-to-exile movement")
+        raise GameRuleError("The time counters require their original exile movement")
     item = next((row for row in host.state.stack if row.ref == arrival.stack_ref), None)
-    _external_trigger(host, item, arrival.actor, ATTACK_EXILE_VERSION)
-    if item.targets[0] != card.ref:
-        raise GameRuleError("The time counters belong to a different graveyard target")
+    if arrival.reveal is None:
+        _external_trigger(host, item, arrival.actor, ATTACK_EXILE_VERSION)
+        if origin != "graveyard" or item.targets[0] != card.ref:
+            raise GameRuleError("The time counters belong to a different graveyard target")
+        amount = 2
+    else:
+        from ..semantic_choices.reveal_until_library_selection import RevealedSuspension
+
+        _external_trigger(host, item, arrival.actor, REVEAL_SUSPEND_VERSION)
+        reveal = arrival.reveal
+        if (origin != "library" or type(reveal) is not RevealedSuspension
+                or reveal.actor != arrival.actor or reveal.stack_ref != item.ref
+                or reveal.stopping_card is None or reveal.stopping_card.ref != card.ref
+                or reveal.stopping_card.object_id != card.object_id
+                or reveal.stopping_card.logical_object_id != origin_identity):
+            raise GameRuleError("The time counters belong to a different revealed card")
+        amount = 3
     return _place_exile_time_counters(
-        host, card, actor=arrival.actor, amount=2, selections=arrival.selections,
+        host, card, actor=arrival.actor, amount=amount, selections=arrival.selections,
         event_id=_event_id("counter.place", arrival.stack_ref, origin_identity),
         reason=reason, dispatch_events=False,
     )
 
 
-def _move_for_suspension(host, item, card, selections, *, with_counters, reason, then_count=None):
+def _move_for_suspension(host, item, card, selections, *, with_counters, reason, reveal=None, then_count=None):
     from ..semantic_runtime.zone_replacements import (
         capture_zone_change_replacement_snapshot, prepare_zone_change_replacement_snapshot,
     )
@@ -328,7 +364,7 @@ def _move_for_suspension(host, item, card, selections, *, with_counters, reason,
     arrival = None
     if with_counters and prepared.destination == "exile":
         arrival = SuspensionArrival(item.ref, item.controller, card.object_id, identity,
-                                    tuple(selections.pop(counter, ())))
+                                    tuple(selections.pop(counter, ())), reveal)
     ZoneTransitionOwner(host).move_card(
         card.object_id, "exile", semantic_events=True, reason=reason, prepared_replacement=prepared,
         suspension_arrival=arrival,
@@ -349,6 +385,47 @@ def _move_for_suspension(host, item, card, selections, *, with_counters, reason,
     return card
 
 
+def _resolve_revealed_suspension(host, item, selections, reason):
+    from ..rules.library_selection import commit_random_library_bottom_order
+    from ..semantic_choices.reveal_until_library_selection import prepare_revealed_suspension
+    from ..semantic_runtime.intents import RevealLibraryCardsIntent
+
+    actor = item.controller
+    try:
+        reveal = prepare_revealed_suspension(host, item)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise GameRuleError("The reveal needs the current library and its off-stack values") from exc
+    if not reveal.revealed:
+        return None
+    host.reveal_library_cards_intent(RevealLibraryCardsIntent(
+        actor, actor, actor, tuple(row.ref for row in reveal.revealed), reason,
+        public=True, announce_public_prefix=True,
+    ))
+    result = None
+    match = reveal.stopping_card
+    if match is not None:
+        card = host.state.cards.get(match.object_id)
+        if card is None or card.zone != "library" or card.logical_object_id != match.logical_object_id:
+            raise GameRuleError("The revealed stopping card changed before exile")
+        result = _move_for_suspension(
+            host, item, card, selections, with_counters=True, reason=reason, reveal=reveal,
+        )
+
+    # A redirected match still ended the reveal. Never include it in the random pile.
+    remainder = []
+    for row in reveal.remainder:
+        card = host.state.cards.get(row.object_id)
+        if (card is not None and card.zone == "library" and card.owner == actor
+                and card.ref == row.ref and card.logical_object_id == row.logical_object_id):
+            remainder.append(card)
+    if remainder:
+        commit_random_library_bottom_order(host, actor, item.ref, remainder, looked_are_public=True)
+        host._log(actor, "library.revealed_remainder_bottom",
+                  f"{actor} put {len(remainder)} revealed card(s) on the bottom in a random order.",
+                  {"count": len(remainder)}, changed_players=[actor], importance=1)
+    return result
+
+
 def _apply_external_suspension(host, effect, *, actor, reason):
     from ..rules.target_graveyard_escape import resolving_graveyard_grant_target
 
@@ -363,6 +440,11 @@ def _apply_external_suspension(host, effect, *, actor, reason):
             if source.to_dict() != semantic_source_context(item, host.state.cards).to_dict():
                 raise ValueError("The controller scan lost its original resolving source")
         expected, _ = suspension_result(version)
+        if version == REVEAL_SUSPEND_VERSION:
+            from ..semantic_runtime.context import semantic_source_context
+
+            if source.to_dict() != semantic_source_context(item, host.state.cards).to_dict():
+                raise ValueError("The self-entry reveal lost its original resolving source")
         target = None
         if version == ATTACK_EXILE_VERSION:
             _, _, target = resolving_graveyard_grant_target(
@@ -373,8 +455,9 @@ def _apply_external_suspension(host, effect, *, actor, reason):
             expected["card"] = target.ref
         instruction = {key: value for key, value in effect.items()
                        if key not in {"_runtime_source", "_replacement_selections", "reason"}}
-        amount = "with_time_counters" if target is not None else "then_time_counters"
-        if instruction != expected or type(instruction[amount]) is not int:
+        amount = "with_time_counters" if "with_time_counters" in expected else "then_time_counters"
+        if (instruction != expected or type(instruction[amount]) is not int
+                or version == REVEAL_SUSPEND_VERSION and not matches_reveal_suspension(instruction)):
             raise ValueError("The suspension changed its card or counter timing")
         selections = {}
         for row in effect.get("_replacement_selections", ()):
@@ -391,7 +474,9 @@ def _apply_external_suspension(host, effect, *, actor, reason):
     # A later replacement question rolls the entire instruction back. Rebuild
     # each prefix using only the choices pinned to that exact incarnation.
     with host.transaction():
-        if target is not None:
+        if version == REVEAL_SUSPEND_VERSION:
+            result = _resolve_revealed_suspension(host, item, selections, reason)
+        elif target is not None:
             result = _move_for_suspension(host, item, target, selections, with_counters=True, reason=reason)
         else:
             result = None

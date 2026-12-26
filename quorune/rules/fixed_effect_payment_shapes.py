@@ -127,7 +127,12 @@ def _mandatory_prefix_spell_dependencies(program) -> tuple[str, ...]:
 
 
 def fixed_payment_event_player_runtime_dependencies(program):
+    from ..semantic_choices.target_value_energy import runtime_dependencies as target_value_dependencies
+
     required = FixedPaymentShapes.runtime(program)
+    targeted = target_value_dependencies(program)
+    if targeted:
+        return tuple(sorted({*required, *targeted}))
     if (UPKEEP_COUNTER_IMPULSE in getattr(program, "capability_dependencies", ())
             or any(_counter_impulse_pair(effect) for effect in program.effects)):
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
