@@ -313,6 +313,66 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
     return _scheduled_upkeep_and_clause_result(binding, body, result, effect_template=effect_template, card_name=card_name)
 
 
+def _each_player_upkeep_result(binding, body):
+    if binding.variant != "each_player_upkeep" or body != binding.body:
+        return None
+    if " ".join(body.casefold().split()) == (
+        "that player may choose any number of tapped creatures without flying they control and pay {2} "
+        "for each creature chosen this way. if the player does, untap those creatures."
+    ):
+        from ..rules.paid_upkeep_untap import MECHANIC as PAID_MECHANIC, effect as paid_untap
+        return ("scheduled-paid-untap-nonfliers-v1", (paid_untap(),), None,
+                (SCHEDULED_PLAYER_MECHANIC, PAID_MECHANIC, "tap-and-untap")), True
+    from ..native_rules import native
+    EventPlayerTargets = native.EventPlayerTargets
+
+    if EventPlayerTargets.upkeep_random_discard_text(body):
+        from ..random_discard import RANDOM_DISCARD_MECHANIC
+        from ..rules.scheduled_player_shapes import upkeep_random_discard_effect
+
+        return (
+            ("scheduled-upkeep-random-discard-v1", (upkeep_random_discard_effect(),), None,
+             (SCHEDULED_PLAYER_MECHANIC, RANDOM_DISCARD_MECHANIC, "cr-402-hand")),
+            True,
+        )
+    if creature_return := _scheduled_creature_return_result(binding, body):
+        return creature_return
+    if re.fullmatch(r"That player draws a card for each \+1/\+1 counter on this creature\.", body, re.I):
+        return ("scheduled-upkeep-source-counter-draw-v1", (upkeep_source_counter_draw_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC,)), True
+    if re.fullmatch(r"That player mills X cards, where X is the number of cards in their hand\.", body, re.I):
+        from ..rules.scheduled_player_shapes import upkeep_hand_count_mill_effect
+
+        return ("scheduled-upkeep-hand-count-mill-v1", (upkeep_hand_count_mill_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC,)), True
+    if re.fullmatch(r"That player sacrifices a permanent of their choice for each soot counter on this artifact\.", body, re.I):
+        from ..rules.upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_effect
+
+        return ("upkeep-source-counter-sacrifice-v1", (upkeep_source_counter_sacrifice_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC, FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice")), True
+    if re.fullmatch(
+        r"That player taps an untapped artifact, creature, or land they control for each fade counter on this artifact\.",
+        body, re.I,
+    ):
+        from ..rules.upkeep_fade_counter_tap import (
+            UPKEEP_FADE_TAP_TEMPLATE,
+            upkeep_fade_tap_effect,
+        )
+
+        return (
+            UPKEEP_FADE_TAP_TEMPLATE,
+            (upkeep_fade_tap_effect(),),
+            None,
+            (SCHEDULED_PLAYER_MECHANIC, "tap-and-untap"),
+        ), True
+    if body.casefold() == "that player untaps a land they control.":
+        from ..untargeted_untap_model import UNTARGETED_UNTAP_MECHANIC, scheduled_land_untap_effect
+
+        return ("scheduled-player-land-untap-v2", (scheduled_land_untap_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC, UNTARGETED_UNTAP_MECHANIC, "tap-and-untap")), True
+    return None
+
+
 def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_template, card_name):
     from .oracle_source_text import without_parenthetical_reminder
     if (binding.active_zone == "battlefield" and binding.event.value == "step.begin" and binding.variant == "your end step" and body == binding.body
@@ -368,66 +428,8 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
             )
             if compiled[0] is not None:
                 return compiled, False
-    if binding.variant == "each_player_upkeep" and body == binding.body:
-        if " ".join(body.casefold().split()) == (
-            "that player may choose any number of tapped creatures without flying they control and pay {2} "
-            "for each creature chosen this way. if the player does, untap those creatures."
-        ):
-            from ..rules.paid_upkeep_untap import MECHANIC as PAID_MECHANIC, effect as paid_untap
-            return ("scheduled-paid-untap-nonfliers-v1", (paid_untap(),), None,
-                    (SCHEDULED_PLAYER_MECHANIC, PAID_MECHANIC, "tap-and-untap")), True
-        from ..native_rules import native
-        EventPlayerTargets = native.EventPlayerTargets
-
-        if EventPlayerTargets.upkeep_random_discard_text(body):
-            from ..random_discard import RANDOM_DISCARD_MECHANIC
-            from ..rules.scheduled_player_shapes import upkeep_random_discard_effect
-
-            return (
-                ("scheduled-upkeep-random-discard-v1", (upkeep_random_discard_effect(),), None,
-                 (SCHEDULED_PLAYER_MECHANIC, RANDOM_DISCARD_MECHANIC, "cr-402-hand")),
-                True,
-            )
-    if creature_return := _scheduled_creature_return_result(binding, body):
-        return creature_return
-    if (binding.variant == "each_player_upkeep" and body == binding.body and re.fullmatch(
-            r"That player draws a card for each \+1/\+1 counter on this creature\.", body, re.I)):
-        return ("scheduled-upkeep-source-counter-draw-v1", (upkeep_source_counter_draw_effect(),), None,
-                (SCHEDULED_PLAYER_MECHANIC,)), True
-    if (binding.variant == "each_player_upkeep" and body == binding.body and re.fullmatch(
-            r"That player mills X cards, where X is the number of cards in their hand\.", body, re.I)):
-        from ..rules.scheduled_player_shapes import upkeep_hand_count_mill_effect
-
-        return ("scheduled-upkeep-hand-count-mill-v1", (upkeep_hand_count_mill_effect(),), None,
-                (SCHEDULED_PLAYER_MECHANIC,)), True
-    if (binding.variant == "each_player_upkeep" and body == binding.body
-            and re.fullmatch(r"That player sacrifices a permanent of their choice for each soot counter on this artifact\.", body, re.I)):
-        from ..rules.upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_effect
-
-        return ("upkeep-source-counter-sacrifice-v1", (upkeep_source_counter_sacrifice_effect(),), None,
-                (SCHEDULED_PLAYER_MECHANIC, FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice")), True
-    if (binding.variant == "each_player_upkeep" and body == binding.body
-            and re.fullmatch(
-                r"That player taps an untapped artifact, creature, or land they control for each fade counter on this artifact\.",
-                body, re.I,
-            )):
-        from ..rules.upkeep_fade_counter_tap import (
-            UPKEEP_FADE_TAP_TEMPLATE,
-            upkeep_fade_tap_effect,
-        )
-
-        return (
-            UPKEEP_FADE_TAP_TEMPLATE,
-            (upkeep_fade_tap_effect(),),
-            None,
-            (SCHEDULED_PLAYER_MECHANIC, "tap-and-untap"),
-        ), True
-    if (binding.variant == "each_player_upkeep" and body == binding.body
-            and body.casefold() == "that player untaps a land they control."):
-        from ..untargeted_untap_model import UNTARGETED_UNTAP_MECHANIC, scheduled_land_untap_effect
-
-        return ("scheduled-player-land-untap-v2", (scheduled_land_untap_effect(),), None,
-                (SCHEDULED_PLAYER_MECHANIC, UNTARGETED_UNTAP_MECHANIC, "tap-and-untap")), True
+    if each_upkeep := _each_player_upkeep_result(binding, body):
+        return each_upkeep
     from .scheduled_life_return import scheduled_life_return_result
     if life_return := scheduled_life_return_result(binding, body):
         return life_return

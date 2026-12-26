@@ -76,47 +76,42 @@ def save_library_deck(
         )
 
 
-def save_library_deck_tx(
+def _load_previous_library_deck(
+    connection: sqlite3.Connection,
+    guest_id: str,
+    previous_id: str | None,
+) -> sqlite3.Row | None:
+    if not previous_id:
+        return None
+    previous = connection.execute(
+        """SELECT deck_id, name, definition_json, preflight_json, library_public FROM decks
+           WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL""",
+        (previous_id, guest_id),
+    ).fetchone()
+    if previous is None:
+        raise StoreNotFound(
+            "Saved revision is no longer available. Reopen the library to get the latest revision."
+        )
+    return previous
+
+
+def _insert_library_draft(
     connection: sqlite3.Connection,
     guest_id: str,
     deck: DeckDefinition,
     *,
+    definition: str,
     fingerprint: str,
+    previous: sqlite3.Row | None,
     previous_id: str | None,
-    public: bool | None,
-    artwork_carry: ArtworkCarry | None = None,
-    publication: DeckPublicationEdit | None = None,
-    bracket: int | None = None,
-    update_bracket: bool = False,
-    primer: DeckPrimer | None = None,
+    prior_revision: dict[str, Any] | None,
+    listing: dict[str, Any] | None,
+    bracket: int | None,
+    visible: bool,
+    artwork_carry: ArtworkCarry | None,
+    primer: DeckPrimer | None,
 ) -> dict[str, Any]:
     from . import store as _store
-
-    definition = json.dumps(deck.to_dict(), sort_keys=True)
-    previous = None
-    if previous_id:
-        previous = connection.execute(
-            """SELECT deck_id, name, definition_json, preflight_json, library_public FROM decks
-               WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL""",
-            (previous_id, guest_id),
-        ).fetchone()
-        if previous is None:
-            raise StoreNotFound(
-                "Saved revision is no longer available. Reopen the library to get the latest revision."
-            )
-    prior_revision, listing = library_draft_metadata(previous, publication)
-    if not update_bracket and previous is not None:
-        bracket = json.loads(previous["preflight_json"]).get("library_bracket")
-    visible = public if public is not None else bool(previous and previous["library_public"])
-    if previous is not None and previous["definition_json"] == definition:
-        if artwork_carry is not None:
-            raise ArtworkConflict("Make a deck change before carrying artwork to a new revision.")
-        # A frozen submission needs its own draft before it can carry publication settings.
-        if prior_revision is not None or (not visible and listing is None):
-            if primer is not None:
-                write_primer(connection, previous_id, primer)
-            summary = update_library_publication(connection, previous, visible, listing, bracket)
-            return {**summary, **revision_counts(connection, previous["deck_id"])}
 
     draft = {
         "revision": prior_revision["revision"] + 1 if prior_revision else 1,
@@ -168,6 +163,53 @@ def save_library_deck_tx(
         **({"publication": listing} if listing is not None else {}),
         **({"artwork_carry": outcome} if outcome is not None else {}),
     }
+
+
+def save_library_deck_tx(
+    connection: sqlite3.Connection,
+    guest_id: str,
+    deck: DeckDefinition,
+    *,
+    fingerprint: str,
+    previous_id: str | None,
+    public: bool | None,
+    artwork_carry: ArtworkCarry | None = None,
+    publication: DeckPublicationEdit | None = None,
+    bracket: int | None = None,
+    update_bracket: bool = False,
+    primer: DeckPrimer | None = None,
+) -> dict[str, Any]:
+    definition = json.dumps(deck.to_dict(), sort_keys=True)
+    previous = _load_previous_library_deck(connection, guest_id, previous_id)
+    prior_revision, listing = library_draft_metadata(previous, publication)
+    if not update_bracket and previous is not None:
+        bracket = json.loads(previous["preflight_json"]).get("library_bracket")
+    visible = public if public is not None else bool(previous and previous["library_public"])
+    if previous is not None and previous["definition_json"] == definition:
+        if artwork_carry is not None:
+            raise ArtworkConflict("Make a deck change before carrying artwork to a new revision.")
+        # A frozen submission needs its own draft before it can carry publication settings.
+        if prior_revision is not None or (not visible and listing is None):
+            if primer is not None:
+                write_primer(connection, previous_id, primer)
+            summary = update_library_publication(connection, previous, visible, listing, bracket)
+            return {**summary, **revision_counts(connection, previous["deck_id"])}
+
+    return _insert_library_draft(
+        connection,
+        guest_id,
+        deck,
+        definition=definition,
+        fingerprint=fingerprint,
+        previous=previous,
+        previous_id=previous_id,
+        prior_revision=prior_revision,
+        listing=listing,
+        bracket=bracket,
+        visible=visible,
+        artwork_carry=artwork_carry,
+        primer=primer,
+    )
 
 
 def saved_deck_primer(

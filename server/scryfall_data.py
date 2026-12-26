@@ -194,6 +194,47 @@ class ManagedScryfallData:
             except TimeoutError:
                 pass
 
+    @staticmethod
+    def _matches_manifest(metadata: dict[str, str], items: dict[str, Any]) -> bool:
+        return (
+            metadata.get("scryfall_oracle_updated_at") == items["oracle_cards"].updated_at
+            and metadata.get("scryfall_rulings_updated_at") == items["rulings"].updated_at
+        )
+
+    async def _build_and_finalize(self, had_database: bool) -> None:
+        self.phase = "building"
+        self.detail = "Downloading exports and building an indexed SQLite database."
+        destination = self.pending_database if had_database else self.database
+        await asyncio.to_thread(
+            self._refresh_scryfall_database,
+            destination,
+            download_dir=self.download_dir,
+            manifest_url=self.manifest_url,
+            timeout=120,
+        )
+        built_metadata = await asyncio.to_thread(self._read_metadata, destination)
+        if had_database:
+            if not self._ready_notified:
+                await asyncio.to_thread(self._activate_pending)
+                self.metadata = await asyncio.to_thread(
+                    self._read_metadata, self.database
+                )
+                self.ready = True
+                self.restart_required = False
+                self.phase = "ready"
+                self.detail = "Updated card database is ready."
+                await self._notify_ready()
+            else:
+                self.restart_required = True
+                self.phase = "update_ready"
+                self.detail = "A newer card database is ready and will activate on the next server restart."
+        else:
+            self.metadata = built_metadata
+            self.ready = True
+            self.phase = "ready"
+            self.detail = "Card database is ready."
+            await self._notify_ready()
+
     async def refresh(self) -> None:
         if not self.enabled:
             return
@@ -219,11 +260,7 @@ class ManagedScryfallData:
                         "Scryfall manifest omitted required bulk item(s): " + ", ".join(missing)
                     )
                 existing = self.metadata if had_database else {}
-                current = (
-                    existing.get("scryfall_oracle_updated_at") == items["oracle_cards"].updated_at
-                    and existing.get("scryfall_rulings_updated_at") == items["rulings"].updated_at
-                )
-                if current:
+                if self._matches_manifest(existing, items):
                     self.phase = "ready"
                     self.detail = "Card database is current."
                     self.ready = True
@@ -233,50 +270,12 @@ class ManagedScryfallData:
                     pending_metadata = await asyncio.to_thread(
                         self._read_metadata, self.pending_database
                     )
-                    pending_current = (
-                        pending_metadata.get("scryfall_oracle_updated_at")
-                        == items["oracle_cards"].updated_at
-                        and pending_metadata.get("scryfall_rulings_updated_at")
-                        == items["rulings"].updated_at
-                    )
-                    if pending_current:
+                    if self._matches_manifest(pending_metadata, items):
                         self.restart_required = True
                         self.phase = "update_ready"
                         self.detail = "A newer card database is ready and will activate on the next server restart."
                         return
-
-                self.phase = "building"
-                self.detail = "Downloading exports and building an indexed SQLite database."
-                destination = self.pending_database if had_database else self.database
-                await asyncio.to_thread(
-                    self._refresh_scryfall_database,
-                    destination,
-                    download_dir=self.download_dir,
-                    manifest_url=self.manifest_url,
-                    timeout=120,
-                )
-                built_metadata = await asyncio.to_thread(self._read_metadata, destination)
-                if had_database:
-                    if not self._ready_notified:
-                        await asyncio.to_thread(self._activate_pending)
-                        self.metadata = await asyncio.to_thread(
-                            self._read_metadata, self.database
-                        )
-                        self.ready = True
-                        self.restart_required = False
-                        self.phase = "ready"
-                        self.detail = "Updated card database is ready."
-                        await self._notify_ready()
-                    else:
-                        self.restart_required = True
-                        self.phase = "update_ready"
-                        self.detail = "A newer card database is ready and will activate on the next server restart."
-                else:
-                    self.metadata = built_metadata
-                    self.ready = True
-                    self.phase = "ready"
-                    self.detail = "Card database is ready."
-                    await self._notify_ready()
+                await self._build_and_finalize(had_database)
             except Exception as exc:
                 self.last_error = str(exc)
                 if had_database:

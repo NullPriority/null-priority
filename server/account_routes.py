@@ -95,6 +95,62 @@ class GuestRequest(StrictModel):
         return normalized
 
 
+async def _complete_discord_callback(request: Request, resolved: AccountRouteSettings) -> Response:
+    oauth = resolved.discord_oauth
+    if oauth is None:
+        return _discord_callback_error(request, 404, "Discord sign-in is unavailable", "unavailable")
+    query = request.query_params
+    state, code, issuer = query.get("state"), query.get("code"), query.get("iss")
+    if (any(len(query.getlist(key)) > 1 for key in ("state", "code", "iss", "error"))
+            or issuer not in (None, DISCORD_ISSUER) or state is None or not _DISCORD_STATE_RE.fullmatch(state)
+            or (code is not None and not 1 <= len(code) <= 512)):
+        return _discord_callback_error(request, 422, "Invalid Discord sign-in response", "invalid")
+    try:
+        runtime = _runtime(request)
+    except HTTPException as exc:
+        return _discord_callback_error(request, exc.status_code, exc.detail, "unavailable")
+    binding = runtime.store.discord_attempt_binding(state)
+    if binding is None or not TAB_ID_RE.fullmatch(binding[0]):
+        return _discord_callback_error(request, 400, "Discord sign-in expired. Try again.", "expired")
+    tab_id, expected_proof = binding
+    cookie_name = _discord_tab_cookie(tab_id) if expected_proof is not None else _DISCORD_LEGACY_COOKIE
+    cookie = request.cookies.get(cookie_name, "")
+    if not cookie.isascii() or not hmac.compare_digest(cookie, expected_proof or state):
+        return _discord_callback_error(request, 400, "Discord sign-in expired. Try again.", "expired")
+    try:
+        attempt = runtime.store.consume_discord_attempt(state)
+    except StoreForbidden as exc:
+        return _discord_callback_error(request, 400, str(exc), "expired")
+    provider_error = query.get("error")
+    if code is None:
+        if provider_error in (None, "access_denied"):
+            return _discord_callback_error(request, 400, "Discord sign-in was canceled", "canceled")
+        return _discord_callback_error(request, 502, "Discord sign-in could not be verified", "provider")
+    if provider_error is not None:
+        return _discord_callback_error(request, 422, "Invalid Discord sign-in response", "invalid")
+    try:
+        identity = await asyncio.to_thread(
+            exchange_discord_identity, oauth, code=code, verifier=attempt.verifier,
+        )
+        token = runtime.store.discord_guest(identity, attempt=attempt)
+    except DiscordOAuthFailure as exc:
+        return _discord_callback_error(request, 502, str(exc), "provider")
+    except DiscordAttemptExpired as exc:
+        return _discord_callback_error(request, 400, str(exc), "expired")
+    except (StoreConflict, StoreForbidden) as exc:
+        error = _translate_store_error(exc)
+        return _discord_callback_error(request, error.status_code, error.detail, "account")
+    response = RedirectResponse("/", status_code=303, headers=_DISCORD_CALLBACK_HEADERS)
+    if cookie_name == _DISCORD_LEGACY_COOKIE:
+        response.delete_cookie(cookie_name, path=DISCORD_CALLBACK_PATH)
+    remembered_name, secure = _discord_session_cookie(resolved)
+    cookie_options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": _DISCORD_SESSION_MAX_AGE}
+    response.set_cookie(_tab_cookie_name(attempt.tab_id), token, httponly=True, **cookie_options)
+    response.set_cookie(remembered_name, token, httponly=True, **cookie_options)
+    response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **cookie_options)
+    return response
+
+
 def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> None:
     @app.get("/api/v1/auth/providers")
     async def authentication_providers(response: Response) -> dict[str, bool]:
@@ -136,59 +192,7 @@ def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> No
 
     @app.get(DISCORD_CALLBACK_PATH)
     async def complete_discord_sign_in(request: Request) -> Response:
-        oauth = resolved.discord_oauth
-        if oauth is None:
-            return _discord_callback_error(request, 404, "Discord sign-in is unavailable", "unavailable")
-        query = request.query_params
-        state, code, issuer = query.get("state"), query.get("code"), query.get("iss")
-        if (any(len(query.getlist(key)) > 1 for key in ("state", "code", "iss", "error"))
-                or issuer not in (None, DISCORD_ISSUER) or state is None or not _DISCORD_STATE_RE.fullmatch(state)
-                or (code is not None and not 1 <= len(code) <= 512)):
-            return _discord_callback_error(request, 422, "Invalid Discord sign-in response", "invalid")
-        try:
-            runtime = _runtime(request)
-        except HTTPException as exc:
-            return _discord_callback_error(request, exc.status_code, exc.detail, "unavailable")
-        binding = runtime.store.discord_attempt_binding(state)
-        if binding is None or not TAB_ID_RE.fullmatch(binding[0]):
-            return _discord_callback_error(request, 400, "Discord sign-in expired. Try again.", "expired")
-        tab_id, expected_proof = binding
-        cookie_name = _discord_tab_cookie(tab_id) if expected_proof is not None else _DISCORD_LEGACY_COOKIE
-        cookie = request.cookies.get(cookie_name, "")
-        if not cookie.isascii() or not hmac.compare_digest(cookie, expected_proof or state):
-            return _discord_callback_error(request, 400, "Discord sign-in expired. Try again.", "expired")
-        try:
-            attempt = runtime.store.consume_discord_attempt(state)
-        except StoreForbidden as exc:
-            return _discord_callback_error(request, 400, str(exc), "expired")
-        provider_error = query.get("error")
-        if code is None:
-            if provider_error in (None, "access_denied"):
-                return _discord_callback_error(request, 400, "Discord sign-in was canceled", "canceled")
-            return _discord_callback_error(request, 502, "Discord sign-in could not be verified", "provider")
-        if provider_error is not None:
-            return _discord_callback_error(request, 422, "Invalid Discord sign-in response", "invalid")
-        try:
-            identity = await asyncio.to_thread(
-                exchange_discord_identity, oauth, code=code, verifier=attempt.verifier,
-            )
-            token = runtime.store.discord_guest(identity, attempt=attempt)
-        except DiscordOAuthFailure as exc:
-            return _discord_callback_error(request, 502, str(exc), "provider")
-        except DiscordAttemptExpired as exc:
-            return _discord_callback_error(request, 400, str(exc), "expired")
-        except (StoreConflict, StoreForbidden) as exc:
-            error = _translate_store_error(exc)
-            return _discord_callback_error(request, error.status_code, error.detail, "account")
-        response = RedirectResponse("/", status_code=303, headers=_DISCORD_CALLBACK_HEADERS)
-        if cookie_name == _DISCORD_LEGACY_COOKIE:
-            response.delete_cookie(cookie_name, path=DISCORD_CALLBACK_PATH)
-        remembered_name, secure = _discord_session_cookie(resolved)
-        cookie_options = {"secure": secure, "samesite": "strict", "path": "/", "max_age": _DISCORD_SESSION_MAX_AGE}
-        response.set_cookie(_tab_cookie_name(attempt.tab_id), token, httponly=True, **cookie_options)
-        response.set_cookie(remembered_name, token, httponly=True, **cookie_options)
-        response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **cookie_options)
-        return response
+        return await _complete_discord_callback(request, resolved)
 
 
 def _register_table_preference_routes(app: FastAPI) -> None:

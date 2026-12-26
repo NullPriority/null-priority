@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { Sculpt, metal, satin, gold, shine, tau, type V, type Paint, type Section } from "../../characters/sculpt.ts";
+import { Sculpt, metal, satin, gold, shine, type V, type Paint, type Section } from "../../characters/sculpt.ts";
 import type { TableRelic } from "../relicTypes.ts";
 
 export type Pose = TableRelic["pose"];

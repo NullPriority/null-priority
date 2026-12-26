@@ -300,6 +300,40 @@ def _assemble_preview_plan(
     return plan_wire, opt_costs
 
 
+def _resolve_preview_solver_inputs(
+    host: Any,
+    seat: str,
+    state: Any,
+    offer: Mapping[str, Any],
+    action_id: str,
+    spend_ctx: str | None,
+    excluded_sources: list[str] | None,
+) -> tuple[tuple[Any, ...], Any, Any, Any, bool, Any, Any, bool]:
+    excluded = set(excluded_sources or ())
+    all_sources = tuple(available_mana_sources(host, seat, spend_context=spend_ctx))
+    exclude_oids = {
+        src.object_id for src in all_sources
+        if src.ref in excluded or src.object_id in excluded
+    }
+    sources = tuple(
+        src for src in all_sources
+        if src.ref not in excluded and src.object_id not in excluded
+    )
+    starting_pool = host._spendable_mana_pool(seat, spend_ctx)
+    starting_snow = host._snow_mana_pool(seat, spend_ctx)
+    extort_specs = extort_followup_specs(host, seat)
+    preference_version = getattr(state, "mana_auto_payment_preference_version", None)
+    use_unified = bool(
+        preference_version is not None
+        and preference_version >= MANA_AUTO_PAYMENT_PREFERENCE_VERSION
+    )
+    is_spell = is_spell_mana_spend_context(spend_ctx) or offer.get("action") == "cast" or action_id.startswith("cast:")
+    followups = build_solver_followups(host, seat, exclude_oids, ()) if (use_unified and is_spell) else ()
+    funding = _plan_funding(host, seat, sources, spend_ctx)
+    prefer_lower_life = preference_version in (1, 2, MANA_AUTO_PAYMENT_PREFERENCE_VERSION)
+    return sources, starting_pool, starting_snow, extort_specs, use_unified, followups, funding, prefer_lower_life
+
+
 def compute_mana_preview(
     host: Any,
     seat: str,
@@ -333,51 +367,24 @@ def compute_mana_preview(
             "available_optional_costs": [],
         }
 
-    excluded = set(excluded_sources or ())
-    all_sources = tuple(available_mana_sources(host, seat, spend_context=spend_ctx))
-    exclude_oids = {
-        src.object_id for src in all_sources
-        if src.ref in excluded or src.object_id in excluded
-    }
-    sources = tuple(
-        src for src in all_sources
-        if src.ref not in excluded and src.object_id not in excluded
-    )
-    starting_pool = host._spendable_mana_pool(seat, spend_ctx)
-    starting_snow = host._snow_mana_pool(seat, spend_ctx)
     enabled_map = dict(optional_payments or {})
-    extort_specs = extort_followup_specs(host, seat)
-    preference_version = getattr(state, "mana_auto_payment_preference_version", None)
-    use_unified = bool(
-        preference_version is not None
-        and preference_version >= MANA_AUTO_PAYMENT_PREFERENCE_VERSION
-    )
-    is_spell = is_spell_mana_spend_context(spend_ctx) or offer.get("action") == "cast" or action_id.startswith("cast:")
-    followups = build_solver_followups(host, seat, exclude_oids, ()) if (use_unified and is_spell) else ()
-    funding = _plan_funding(host, seat, sources, spend_ctx)
-    prefer_lower_life = preference_version in (1, 2, MANA_AUTO_PAYMENT_PREFERENCE_VERSION)
+    (
+        sources, starting_pool, starting_snow, extort_specs,
+        use_unified, followups, funding, prefer_lower_life,
+    ) = _resolve_preview_solver_inputs(host, seat, state, offer, action_id, spend_ctx, excluded_sources)
 
     try:
         plan = auto_plan_payment(
-            reqs,
-            sources,
-            starting_pool=starting_pool,
-            snow_required=snow_req,
-            starting_snow_pool=starting_snow,
-            funding=funding,
-            prefer_lower_life_cost=prefer_lower_life,
-            use_unified_solver=use_unified,
-            followups=followups,
+            reqs, sources, starting_pool=starting_pool,
+            snow_required=snow_req, starting_snow_pool=starting_snow,
+            funding=funding, prefer_lower_life_cost=prefer_lower_life,
+            use_unified_solver=use_unified, followups=followups,
             preferred_sources=preferred_sources or (),
         )
     except ManaPlanError as exc:
         return _preview_error(
-            "unpayable",
-            state.revision,
-            decision_id,
-            action_id,
-            str(exc),
-            _build_optional_costs(host, seat, enabled_map, False),
+            "unpayable", state.revision, decision_id, action_id,
+            str(exc), _build_optional_costs(host, seat, enabled_map, False),
         )
 
     plan_wire, opt_costs = _assemble_preview_plan(

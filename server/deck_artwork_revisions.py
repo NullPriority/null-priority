@@ -133,6 +133,58 @@ def begin_generation(
     return candidate, 1, theme, reference, subject
 
 
+def _replace_selected_copy_face(
+    db: sqlite3.Connection,
+    store: ArtworkStore,
+    deck: ArtworkDeck,
+    revision: str | None,
+    edited: sqlite3.Row | None,
+    oracle: str,
+    face: int,
+    face_digest: str,
+    name: str,
+    copy_number: int,
+    indexed: dict,
+    frame,
+) -> str | None:
+    prior_copy = db.execute(
+        "SELECT asset FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
+        (revision, oracle, face, copy_number),
+    ).fetchone()
+    if edited is None and prior_copy is None:
+        return revision
+    updated = store.write_revision(db, deck, name, list(indexed.values()), frame=frame, copy_from=revision)
+    if edited is None:
+        db.execute(
+            "DELETE FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
+            (updated, oracle, face, copy_number),
+        )
+    else:
+        db.execute(
+            "INSERT OR REPLACE INTO art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                updated,
+                oracle,
+                face,
+                copy_number,
+                edited["asset"],
+                edited["presentation_kind"],
+                face_digest,
+                edited["display_name"],
+                edited["crop_specification"],
+                store._revision_recipe(edited),
+            ),
+        )
+    if not indexed and not db.execute(
+        "SELECT 1 FROM art_revision_copy_faces WHERE revision=?",
+        (updated,),
+    ).fetchone():
+        db.execute("DELETE FROM art_revisions WHERE id=?", (updated,))
+        updated = None
+    store._write_selection(db, deck, updated)
+    return updated
+
+
 def replace_selected_face(
     store: ArtworkStore,
     deck: ArtworkDeck,
@@ -166,42 +218,9 @@ def replace_selected_face(
         indexed = store._selected_faces(db, revision)
         frame = store._revision_frame(db, revision) if revision else None
         if copy_number is not None:
-            prior_copy = db.execute(
-                "SELECT asset FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
-                (revision, oracle, face, copy_number),
-            ).fetchone()
-            if edited is None and prior_copy is None:
-                return revision
-            updated = store.write_revision(db, deck, name, list(indexed.values()), frame=frame, copy_from=revision)
-            if edited is None:
-                db.execute(
-                    "DELETE FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
-                    (updated, oracle, face, copy_number),
-                )
-            else:
-                db.execute(
-                    "INSERT OR REPLACE INTO art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        updated,
-                        oracle,
-                        face,
-                        copy_number,
-                        edited["asset"],
-                        edited["presentation_kind"],
-                        face_digest,
-                        edited["display_name"],
-                        edited["crop_specification"],
-                        store._revision_recipe(edited),
-                    ),
-                )
-            if not indexed and not db.execute(
-                "SELECT 1 FROM art_revision_copy_faces WHERE revision=?",
-                (updated,),
-            ).fetchone():
-                db.execute("DELETE FROM art_revisions WHERE id=?", (updated,))
-                updated = None
-            store._write_selection(db, deck, updated)
-            return updated
+            return _replace_selected_copy_face(
+                db, store, deck, revision, edited, oracle, face, face_digest, name, copy_number, indexed, frame,
+            )
         original = indexed.get((oracle, face))
         if original is None:
             if edits_only:

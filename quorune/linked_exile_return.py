@@ -506,8 +506,9 @@ def _exclusive_arrivals(journal, binding_id, binding):
     return arrivals
 
 
-def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter):
-    item = _source_item(host, effect)
+def _validate_linked_exile_or_return(
+    host, item, effect, *, actor, binding_id, combined_entry, phase, spec, subtype_counter,
+):
     if spec.timing == "opponent_monarch":
         if (binding_id != "blink:opponent-monarch" or item.kind != "triggered_ability"
                 or actor != item.controller or actor not in host.active_seats
@@ -518,7 +519,7 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
         raise GameRuleError("Linked exile must resolve for its stack controller")
     library_top = spec.schema_version == CONTROLLER_LIBRARY_TOP_HAND_VERSION
     from .rules.linked_return_subtype_draw import (
-        record_linked_subtype_draw_arrivals, require_linked_subtype_draw_source, uses_linked_subtype_draw,
+        require_linked_subtype_draw_source, uses_linked_subtype_draw,
     )
 
     subtype_draw = uses_linked_subtype_draw(effect)
@@ -544,6 +545,7 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
         targets = [target for target in item.targets if target is not None]
         if actor != item.controller or (phase == "exile" and effect["cards"] != targets):
             raise GameRuleError("Combined entry changed its original linked exile targets")
+    source = None
     if spec.timing == "source_departure":
         from .conditional_exile_return import conditional_exile_source
 
@@ -559,44 +561,88 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
     selected_scope = spec.selected_departure_scope
     if selected_scope is not None and (binding_id != selected_scope.binding_id or actor != item.controller):
         raise GameRuleError("Conditional exile selection does not belong to this resolving instruction")
-    if phase == "exile":
-        if binding_id in journal:
-            raise GameRuleError("Linked exile instruction has already committed")
-        if spec.timing == 'source_departure':
-            from .conditional_exile_model import conditional_source_remains
-            if not conditional_source_remains(source, host.state.cards):
-                journal[binding_id] = {"spec": spec.to_dict(), "objects": [], "completed": False}
-                if selected_scope is not None:
-                    journal[binding_id]["committed_exile_count"] = 0
-                item.context["linked_exile_returns"] = journal
-                return []
-        if library_top:
-            moved = _move_controller_library_top_to_exile(host, actor, effect, reason)
-        else:
-            cards = (_selected_conditional_cards(host, effect["cards"], scope=selected_scope, actor=actor, source=source)
-                     if selected_scope is not None else _linked_exile_cards(host, effect["cards"], spec, actor))
-            if any(card.phased_out for card in cards):
-                raise GameRuleError("Linked exile target is phased out")
-            if spec.same_name_scope is not None:
-                cards = _same_name_exile_cards(host, cards, actor=actor, scope=spec.same_name_scope)
-            from .semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause
+    return library_top, subtype_draw, source, journal, selected_scope
 
-            require_linked_subjects(host, cards)
-            cause = capture_triggered_token_move_cause(host, item, actor)
-            moved = (
-                ZoneTransitionOwner(host).move_cards_simultaneously(
-                    tuple((card.object_id, "exile") for card in cards), reason=reason, log=True,
-                    triggered_movement_cause=cause,
-                    replacement_selections=tuple(effect.get("_replacement_selections") or ()),
-                )
-                if cards else ()
+
+def _commit_linked_exile_phase(
+    host, item, effect, journal, *, actor, binding_id, reason, spec, library_top, source, selected_scope,
+):
+    if binding_id in journal:
+        raise GameRuleError("Linked exile instruction has already committed")
+    if spec.timing == 'source_departure':
+        from .conditional_exile_model import conditional_source_remains
+        if not conditional_source_remains(source, host.state.cards):
+            journal[binding_id] = {"spec": spec.to_dict(), "objects": [], "completed": False}
+            if selected_scope is not None:
+                journal[binding_id]["committed_exile_count"] = 0
+            item.context["linked_exile_returns"] = journal
+            return []
+    if library_top:
+        moved = _move_controller_library_top_to_exile(host, actor, effect, reason)
+    else:
+        cards = (_selected_conditional_cards(host, effect["cards"], scope=selected_scope, actor=actor, source=source)
+                 if selected_scope is not None else _linked_exile_cards(host, effect["cards"], spec, actor))
+        if any(card.phased_out for card in cards):
+            raise GameRuleError("Linked exile target is phased out")
+        if spec.same_name_scope is not None:
+            cards = _same_name_exile_cards(host, cards, actor=actor, scope=spec.same_name_scope)
+        from .semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause
+
+        require_linked_subjects(host, cards)
+        cause = capture_triggered_token_move_cause(host, item, actor)
+        moved = (
+            ZoneTransitionOwner(host).move_cards_simultaneously(
+                tuple((card.object_id, "exile") for card in cards), reason=reason, log=True,
+                triggered_movement_cause=cause,
+                replacement_selections=tuple(effect.get("_replacement_selections") or ()),
             )
-        objects = [identity.to_dict() for identity in linked_arrivals(moved)]
-        journal[binding_id] = {"spec": spec.to_dict(), "objects": objects, "completed": False}
-        if selected_scope is not None:
-            journal[binding_id]["committed_exile_count"] = sum(card.zone == "exile" for card in moved)
-        item.context["linked_exile_returns"] = journal
-        return [] if library_top else [card.ref for card in moved]
+            if cards else ()
+        )
+    objects = [identity.to_dict() for identity in linked_arrivals(moved)]
+    journal[binding_id] = {"spec": spec.to_dict(), "objects": objects, "completed": False}
+    if selected_scope is not None:
+        journal[binding_id]["committed_exile_count"] = sum(card.zone == "exile" for card in moved)
+    item.context["linked_exile_returns"] = journal
+    return [] if library_top else [card.ref for card in moved]
+
+
+def _schedule_delayed_linked_return(host, item, effect, objects, *, actor, spec, library_top):
+    condition = {"phase": "combat", "step": "beginning_combat"} if spec.timing == "next_combat" else {"step": "end_step"}
+    original_owner = actor if library_top else None
+    if spec.timing == OWNER_NEXT_END_STEP_TIMING:
+        if len(objects) != 1:
+            raise GameRuleError("The owner-timed return requires one committed exile incarnation")
+        card = host.state.cards[objects[0]["object_id"]]
+        original_owner = card.owner
+        condition["player"] = original_owner
+    elif spec.timing == "controller_next_end_step":
+        condition["player"] = actor
+    source = effect["_runtime_source"]
+    schedule_delayed_trigger(
+        host, controller=actor, label="Return linked exiled objects",
+        event_kind="step.begin", condition=condition,
+        stack_template={"context": {"dynamic_effects": [
+            {"op": LINKED_RETURN_OPERATION, "objects": objects, "spec": spec.to_dict(),
+             **({"original_owner": original_owner} if original_owner is not None else {})}
+        ]}},
+        source_object_id=source.get("object_id"),
+        source_logical_object_id=item.context.get("source_logical_object_id") if library_top else None,
+        referred_object_ids=tuple(identity["object_id"] for identity in objects),
+        once=True,
+    )
+
+
+def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter):
+    item = _source_item(host, effect)
+    library_top, subtype_draw, source, journal, selected_scope = _validate_linked_exile_or_return(
+        host, item, effect, actor=actor, binding_id=binding_id,
+        combined_entry=combined_entry, phase=phase, spec=spec, subtype_counter=subtype_counter,
+    )
+    if phase == "exile":
+        return _commit_linked_exile_phase(
+            host, item, effect, journal, actor=actor, binding_id=binding_id,
+            reason=reason, spec=spec, library_top=library_top, source=source, selected_scope=selected_scope,
+        )
     binding = journal.get(binding_id)
     if subtype_counter and phase == LINKED_RETURN_SUBTYPE_COUNTER_PHASE:
         from .rules.linked_return_subtype_counter import commit_linked_subtype_counter
@@ -635,30 +681,12 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
     else:
         result = []
         if objects or spec.public_set_scope is not None or library_top:
-            condition = {"phase": "combat", "step": "beginning_combat"} if spec.timing == "next_combat" else {"step": "end_step"}
-            original_owner = actor if library_top else None
-            if spec.timing == OWNER_NEXT_END_STEP_TIMING:
-                if len(objects) != 1:
-                    raise GameRuleError("The owner-timed return requires one committed exile incarnation")
-                card = host.state.cards[objects[0]["object_id"]]
-                original_owner = card.owner
-                condition["player"] = original_owner
-            elif spec.timing == "controller_next_end_step":
-                condition["player"] = actor
-            source = effect["_runtime_source"]
-            schedule_delayed_trigger(
-                host, controller=actor, label="Return linked exiled objects",
-                event_kind="step.begin", condition=condition,
-                stack_template={"context": {"dynamic_effects": [
-                    {"op": LINKED_RETURN_OPERATION, "objects": objects, "spec": spec.to_dict(),
-                     **({"original_owner": original_owner} if original_owner is not None else {})}
-                ]}},
-                source_object_id=source.get("object_id"),
-                source_logical_object_id=item.context.get("source_logical_object_id") if library_top else None,
-                referred_object_ids=tuple(identity["object_id"] for identity in objects),
-                once=True,
+            _schedule_delayed_linked_return(
+                host, item, effect, objects, actor=actor, spec=spec, library_top=library_top,
             )
     if subtype_draw:
+        from .rules.linked_return_subtype_draw import record_linked_subtype_draw_arrivals
+
         record_linked_subtype_draw_arrivals(host, binding, result)
     if subtype_counter:
         from .rules.linked_return_subtype_counter import record_linked_subtype_counter_arrival
