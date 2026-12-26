@@ -4657,18 +4657,28 @@ test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with m
   const canvas=field.locator("[data-field-paint] canvas").first();
   await expect(canvas).toHaveAttribute("data-environment","voyage");
   await expect(canvas).toHaveAttribute("data-relic-box",/.+/);
-  await page.clock.pauseAt(await page.evaluate(()=>Date.now()+3000));
+  // Pin the wall clock before pausing, as in T34. A slow render between
+  // sampling the page time and pausing must not move the deadline behind us.
+  const readyAt = Date.now();
+  await page.clock.setFixedTime(readyAt);
+  await page.clock.pauseAt(readyAt);
+  await page.clock.setSystemTime(readyAt);
+  await page.clock.fastForward(3_000);
   const [x,y]=JSON.parse((await canvas.getAttribute("data-relic-box"))!);
   await canvas.click({position:{x,y}});
   await expect(canvas).toHaveAttribute("data-relic-active","edge");
   await canvas.evaluate(n=>n.dispatchEvent(new Event("meridian-card-action")));
   await expect(canvas).toHaveAttribute("data-relic-active","edge");
-  await page.clock.resume();
+  // Let the media query stop the edge response, not 3.22 s of wall time.
   await page.emulateMedia({reducedMotion:"reduce"});
+  await page.clock.runFor(16);
+  await expect(field).toHaveAttribute("data-static-scene","true");
   await expect(canvas).not.toHaveAttribute("data-relic-active",/.+/);
   await expect(canvas).not.toHaveAttribute("data-environment-active",/.+/);
   await expect(canvas).toHaveAttribute("data-surface-model","relief");
   await page.emulateMedia({reducedMotion:"no-preference"});
+  await expect(field).not.toHaveAttribute("data-static-scene","true");
+  await page.clock.runFor(16);
   const signal=field.getByRole("button",{name:"Cloud Harbor · Signal the harbor"});
   await signal.focus();
   await signal.press("Enter");
@@ -4683,17 +4693,18 @@ test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with m
   if(!await settings.evaluate((n:HTMLDetailsElement)=>n.open))await settings.locator(":scope > summary").click();
   const option=settings.getByLabel("Table environment");
   for(const name of ["hive","clock","forge","reef","eclipse"]){
-    // Read the synchronous signal in the same task, before slow shader
-    // compilation or a delayed automation round trip can age out the wake.
-    await expect.poll(() => canvas.evaluate(n => {
+    // Keep the old surface awake through the real settings change. Use
+    // the original canvas for input and the live locator for the result.
+    await expect.poll(() => first!.evaluate(n => {
       n.dispatchEvent(new Event("meridian-explore"));
       return n.getAttribute("data-environment-active");
     })).toBe("touch");
     await option.selectOption(name);
-    // Sample one frame per probe. Retry only the model change, so a stale
-    // wake on the new model cannot pass by expiring between browser reads.
+    // The relic publishes on mount, the surface only after a WebGL draw.
+    // Drive one frame per probe. Retry the model pair, never its wake state.
     let snapshot: unknown;
     await expect.poll(async () => {
+      await page.clock.runFor(16);
       const { environment, relic, ...state } = await canvas.evaluate((node, original) => ({
         environment: node.getAttribute("data-environment"),
         relic: node.getAttribute("data-relic"),
@@ -4707,6 +4718,7 @@ test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with m
     expect(snapshot).toEqual({ sameCanvas: true, environmentActive: null, relicActive: null });
   }
   await menu.click();
+  await page.clock.resume();
   expect(fixture.commands).toHaveLength(0);
 });
 
@@ -8563,6 +8575,7 @@ test("@browser-lifecycle @T35 fits a field preview beside its source and outside
 });
 
 test("@browser-lifecycle @T35 Escape dismisses a preview and restores the pinned viewer without moving focus", async ({ page }) => {
+  await quietTable(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const cards = [
