@@ -673,7 +673,8 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.assertIsNotNone(offer)
         self.assertEqual(command["action_id"], offer["id"])
         self.assertFalse(offer.get("mana_ability"))
-        self.assertIsNotNone(self.offered(game, land, "intrinsic_plains" if color == "W" else "intrinsic_swamp"))
+        subtype = {"W": "plains", "B": "swamp", "G": "forest"}[color]
+        self.assertIsNotNone(self.offered(game, land, f"intrinsic_{subtype}"))
         if color == "W":
             self.assertEqual([target.ref], offer["target_schema"]["legal_refs"])
             reject_unchanged(self, game, "pilot:A", {**command, "targets": [foreign.ref]})
