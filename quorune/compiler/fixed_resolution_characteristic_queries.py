@@ -12,6 +12,19 @@ from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
     zones=("battlefield",), controller="$controller", types_all=("creature",), keywords_all=("flying",),
 )
+SOURCE_ATTACK_SET = "source-attack-resolution-set"
+CONTROLLED_MODIFIED_ATTACKERS = ObjectQuerySpec(
+    zones=("battlefield",), controller="$controller", types_all=("creature",),
+    state_predicate=PermanentStatePredicateSpec(attacking=True, modified=True),
+)
+OTHER_MODIFIED_ATTACKERS = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), exclude_ref="$source.zone_object",
+    state_predicate=PermanentStatePredicateSpec(attacking=True, modified=True),
+)
+ATTACKING_FLYERS = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), keywords_all=("flying",),
+    state_predicate=PermanentStatePredicateSpec(attacking=True),
+)
 OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
     zones=("battlefield",),
     controller="$controller",
