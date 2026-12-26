@@ -509,6 +509,77 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
                 auto_plan_payment({"GENERIC": 12, "R": 2}, sources, funding=funding)
         auto_plan_payment({"GENERIC": 11, "R": 2}, sources, funding=funding)
 
+    def test_source_count_budget_proves_unreachable_prices_and_keeps_reachable_chains(self):
+        from quorune import mana_planning as planner
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaPlanError, ManaSource, auto_plan_payment
+        from quorune.mana_provenance import PlanningManaPool
+
+        def filter_source(name, cost, output):
+            price = ManaModePrice(name, ActivationManaCostOption(name, cost), "activation", None)
+            return ManaSource(name, name, name, (ManaMode(output, price=price),))
+
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={}, stats={}))
+        blue = filter_source("blue", {"U": 1}, {"C": 3})
+        for count in (12, 30):
+            candidates = [ManaSource(str(i), str(i), "Artifact", (ManaMode({"C": 1}),))
+                          for i in range(count)]
+            ids = frozenset(s.object_id for s in candidates)
+            maximum = count // 2 - 1
+            funding = planner.ManaPlanFunding(pool, lambda *_: True, None, source_budget=(ids, maximum))
+            with self.subTest(count=count), patch.object(
+                planner, "_pool_after_step", side_effect=AssertionError("unreachable blue filter entered search"),
+            ), self.assertRaises(ManaPlanError):
+                auto_plan_payment({"GENERIC": maximum + 2}, [*candidates, blue], funding=funding)
+            # A single object cannot make U with one mode and then
+            # spend that U on its own alternative three-mana mode.
+            for choices in ((ManaMode({"U": 1}), *blue.modes), (*blue.modes, ManaMode({"U": 1}))):
+                dual = ManaSource("dual", "dual", "Dual", choices)
+                with self.subTest(self_seed=count), patch.object(
+                    planner, "_pool_after_step", side_effect=AssertionError("alternative funded its own price"),
+                ), self.assertRaises(ManaPlanError):
+                    auto_plan_payment({"GENERIC": maximum + 2}, [*candidates, dual], funding=funding)
+                external = ManaSource("external", "external", "External", (ManaMode({"U": 1}),))
+                result = auto_plan_payment({"GENERIC": maximum + 3}, [*candidates, dual, external], funding=funding)
+                paid = [step["source"] for step in result.activations]
+                self.assertLess(paid.index("external"), paid.index("dual"))
+                self.assertEqual(maximum, len(set(paid) & ids))
+                self.assertEqual(len(paid), len(set(paid)))
+        black = filter_source("black", {"B": 1}, {"U": 1})
+        seed = ManaSource("seed", "seed", "Seed", (ManaMode({"B": 1}),))
+        result = auto_plan_payment({"GENERIC": 3}, [blue, black, seed], funding=funding)
+        self.assertEqual(["seed", "black", "blue"], [step["source"] for step in result.activations])
+        with self.assertRaises(ManaPlanError):
+            auto_plan_payment({"GENERIC": 3}, [blue, black], funding=funding)
+
+    def test_source_budget_and_life_budget_are_independent(self):
+        from quorune.mana import ManaMode, ManaPlanError, ManaSource, auto_plan_payment
+        from quorune.mana_planning import ManaPlanFunding
+        from quorune.mana_provenance import PlanningManaPool
+
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={}, stats={}))
+        free = ManaSource("other", "other", "Other", (ManaMode({"R": 1}),))
+        paid = ManaSource("payer", "payer", "Payer",
+                          (ManaMode({"C": 2}, side_effects=({"op": "pay_life", "amount": 2},)),))
+        ids = frozenset({"payer"})
+
+        def funding(quota, life):
+            return ManaPlanFunding(pool, lambda *_: True, None, life_budget=life, source_budget=(ids, quota))
+
+        for invalid in (-1, True, 2):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                funding(invalid, 2)
+        for quota, life in ((1, 1), (0, 2)):
+            with self.subTest(quota=quota, life=life), self.assertRaises(ManaPlanError):
+                auto_plan_payment({"GENERIC": 3}, [free, paid], funding=funding(quota, life))
+        result = auto_plan_payment({"GENERIC": 3}, [free, paid], funding=funding(1, 2))
+        self.assertEqual({"other", "payer"}, {step["source"] for step in result.activations})
+        alternate = auto_plan_payment({"GENERIC": 1}, [paid, free], funding=funding(0, 2))
+        self.assertEqual(["other"], [step["source"] for step in alternate.activations])
+        with self.assertRaises(ManaPlanError):
+            auto_plan_payment({"GENERIC": 3}, [paid, paid], funding=funding(1, 4))
+        self.assertFalse(any(pool.mana_pool.values()))
+
     def test_native_and_host_mana_plans_keep_life_for_a_later_activation_price(self):
         from quorune import mana_planning as planner
         from quorune.activation_mana_cost import ActivationManaCostOption

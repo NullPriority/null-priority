@@ -1133,7 +1133,10 @@ def auto_plan_payment(
                 ),
             )
         )
-    if (use_unified_solver or followups) and spending_policy is None and snow_required == 0:
+    source_budget = getattr(funding, 'source_budget', None)
+    if source_budget is not None and len({source.object_id for source in sources}) != len(sources):
+        raise ManaPlanError("A source-count quote requires distinct physical payers")
+    if source_budget is None and (use_unified_solver or followups) and spending_policy is None and snow_required == 0:
         unified = _try_unified_rust_solver(
             sources,
             starting_pool=starting_pool,
@@ -1218,6 +1221,10 @@ def auto_plan_payment(
         spending_policy=spending_policy,
         prefer_lower_life_cost=prefer_lower_life_cost,
     )
+    if best is not None and source_budget is not None:
+        candidates, maximum = source_budget
+        if sum(source.object_id in candidates for source, _ in best) > maximum:
+            best = None
     if (best is not None and funding is not None and funding.life_budget is not None
             and sum(funding.life_debit(mode) for _, mode in best) > funding.life_budget):
         best = None
@@ -1247,6 +1254,15 @@ def auto_plan_payment(
     else:
         pool, snow_pool = _planned_output_pools(best, starting_pool, starting_snow_pool)
         steps = [(source, mode, {}) for source, mode in best]
+    if source_budget is not None:
+        candidates, maximum = source_budget
+        paid_ids = {source.object_id for source, _, _ in steps}
+        if len(paid_ids) != len(steps) or len(paid_ids & candidates) > maximum:
+            raise ManaPlanError("Selected mana plan exceeds the available source count")
+        if funding.life_budget is not None and sum(
+            funding.life_debit(mode) for _, mode, _ in steps
+        ) > funding.life_budget:
+            raise ManaPlanError("Selected mana plan exceeds the available life")
     activations = _mana_plan_steps(steps)
 
     snow_payment = _snow_payment_option(

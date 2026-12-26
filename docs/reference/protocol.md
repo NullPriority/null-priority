@@ -816,6 +816,12 @@ names. Forms cover scalar, object, ordering, mode, target, grouped, assignment,
 payment, private search, and delegated rules choices. Unknown fields and
 unknown form versions fail closed.
 
+An issued `refs` field may include `mana_value_budget`. Its `maximum` is the
+combined ceiling and `values` maps eligible references to mana values.
+For an optional graveyard return, submit `cards` as a list of distinct
+references or an empty list. The server rechecks the selected cards and
+their total against the current graveyard.
+
 A cast target form may include `schema.damage_allocation` with `schema_version`
 set to `1` and a positive integer `total`. Submit `choices.damage_allocation`
 as an object keyed by the chosen target references. Each target must receive a

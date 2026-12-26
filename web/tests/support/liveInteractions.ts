@@ -10,7 +10,7 @@ type Scene = "overflow" | "overflow-2000" | "dice" | "coin" | "vote" | "secret" 
   | "delayed-secret" | "modes" | "balor" | "replacement" | "search-election" | "entry-name" | "siege" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
   | "cleanup" | "trigger" | "assist" | "battle" | "transform" | "ignored"
   | "permission" | "companion" | "method" | "mulligan" | "cost" | "vocabulary" | "resolution" | "commander" | "faces" | "attachment" | "stonehewer" | "state" | "special" | "prevention" | "fights" | "repeat" | "roles" | "foreign-roles"
-  | "combat" | "payment" | "map" | "integer" | "boolean"
+  | "combat" | "payment" | "artifact-tap" | "artifact-return" | "map" | "integer" | "boolean"
   | "contract" | "search-decline" | "search-empty" | "search-one" | "myriad" | "public-piles" | "manifest-zero" | "manifest-creature" | "manifest-noncreature" | "manifest-two";
 const seats = ["A", "B", "C", "D"] as const;
 export type LiveGame = { pages: Record<typeof seats[number], Page>; spectator: Page; gameId: string };

@@ -30,7 +30,8 @@ from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
 def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE
     from ..rules.landfall_plains_return import LANDFALL_DAMAGE_MANA_TEMPLATE
-    from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE
+    from ..rules.milled_creature_land_to_hand import MILL_ATTACK_ARTIFACT_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE
+    from ..rules.milled_creature_tokens import PUBLIC_CREATURE_TOKEN_TEMPLATE
     from ..rules.attachment_actions import ENTRY_AURA_REATTACHMENT_TEMPLATE
     from ..rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_TEMPLATE
     from ..rules.first_main_named_copy import TEMPLATE as FIRST_MAIN_NAMED_COPY
@@ -40,6 +41,7 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     if OWNED_SUBTYPE_DEATH_DRAW in binding.public_capabilities:
         return True
     if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,
+                    MILL_ATTACK_ARTIFACT_TEMPLATE, PUBLIC_CREATURE_TOKEN_TEMPLATE,
                     FIRST_MAIN_NAMED_COPY, "end-step-poison-private-exile-v1",
                     "protected-target-counter-unless-pay-v2", LANDFALL_DAMAGE_MANA_TEMPLATE,
                     OWN_COMBAT_HAND_CAST_TEMPLATE, ENTRY_AURA_REATTACHMENT_TEMPLATE, LEGENDARY_ATTACK_TOKEN_TEMPLATE}:
@@ -61,9 +63,9 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
         DECLARED_ATTACK_DAMAGE_TEMPLATE, OPPONENT_DEATH_EXILE_COUNTER_TEMPLATE,
     }:
         return True
-    from ..rules.reflexive_payment_shapes import BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
+    from ..rules.reflexive_payment_shapes import BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
 
-    if template == BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE:
+    if template in {BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE}:
         return True
     from ..rules.keep_three_sacrifice import KEEP_UP_TO_TWO_TEMPLATE
     from ..rules.combat_keyword_share import TEMPLATE as COMBAT_KEYWORD_SHARE_TEMPLATE

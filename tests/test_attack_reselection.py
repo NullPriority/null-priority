@@ -11,6 +11,7 @@ from unittest.mock import patch
 from common import ROOT
 import test_attacking_card_entry as entry
 from quorune.attack_reselection import ReselectAttackIntent, commit_reselection
+from quorune.combat_relationship_state import previous_defender, sealed_attack_recipient
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
@@ -75,7 +76,16 @@ class ReselectionTests(unittest.TestCase):
             self.assertEqual(expected, game.state.combat.attackers[attacker.object_id])
             self.assertEqual(expected, game.state.combat.attack_target_context[attacker.object_id]["defending_player"])
             self.assertEqual(history, game.state.combat.declared_player_attacks)
-            self.replay(game)
+            game = self.replay(game, load=True)
+            combat = game.state.combat
+            current = game.state.cards[attacker.object_id]
+            last = combat.last_attacks[current.object_id]
+            self.assertEqual((current.logical_object_id, expected, expected),
+                             (last["attacker"], last["target"], last["defending_player"]))
+            self.assertTrue(sealed_attack_recipient(
+                game.engine, current.object_id, expected, combat.attack_target_context[current.object_id],
+            ))
+            self.assertEqual(expected, previous_defender(game.engine, current.object_id, expected))
 
     def test_reselection_outside_step_and_stale_identity(self):
         game = self.session(508702)

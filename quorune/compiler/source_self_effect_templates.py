@@ -208,7 +208,11 @@ def _source_death_result(body, *, card_name, effect_template):
 
 
 def _unconditional_entry_mill_or_discard(body):
+    from .occurrence_object_results import entry_destroy_mill_result
     from ..rules.scoped_committed_mill import scoped_committed_mill_entry_template
+
+    if grouped := entry_destroy_mill_result(body):
+        return (*grouped, None)
 
     if committed_play := scoped_committed_mill_entry_template(body):
         return committed_play

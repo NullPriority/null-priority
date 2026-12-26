@@ -156,7 +156,11 @@ def _semantic_program_requirements(program):
 
 
 def _add_program_specific_dependencies(program, required, blockers):
-    from ..activation_x import source_discard_activation_x_program_dependencies
+    from ..activation_x import announced_artifact_tap_dependencies, source_discard_activation_x_program_dependencies
+    try:
+        required.update(announced_artifact_tap_dependencies(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(f"runtime_announced_artifact_tap:invalid:{exc}")
     from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
     from ..rules.target_library_inspection import target_library_order_program_dependencies
     from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
@@ -344,7 +348,9 @@ def _bind_program_handlers(
             from ..power_up_model import POWER_UP_CAPABILITY
             required.add(POWER_UP_CAPABILITY)
         if handler_id == 'activation.catalog.pinned.v1' and not is_structural_activated_ability_catalog_program(program) and descriptor.get('ability',{}).get('announced_x_symbols') is not None:
-            from ..activation_x import CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities
+            from ..activation_x import (
+                CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities, announced_artifact_tap_dependencies,
+            )
             from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
             from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
             from ..rules import paid_x_combination_mana
@@ -353,7 +359,8 @@ def _bind_program_handlers(
             if ability.get("dynamic_mana_output") == paid_x_combination_mana.OUTPUT:
                 required.add(paid_x_combination_mana.CAPABILITY)
             try:
-                scoped = (variable_cycling_payment_program_dependencies(program)
+                scoped = (announced_artifact_tap_dependencies(program)
+                          or variable_cycling_payment_program_dependencies(program)
                           or paid_graveyard_copy_program_dependencies(program))
             except (ValueError, TypeError, KeyError) as exc:
                 blockers.add(f"runtime_variable_cycling:invalid:{exc}")

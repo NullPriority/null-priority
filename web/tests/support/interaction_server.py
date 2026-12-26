@@ -48,6 +48,8 @@ SCENE_BUILDERS = {
     "myriad": ("myriad_scene", "build_myriad_scene"),
     "nomination": ("nomination_scene", "build_nomination_scene"),
     "payment": ("payment_scene", "build_payment_scene"),
+    "artifact-tap": ("payment_scene", "build_artifact_tap_scene"),
+    "artifact-return": ("payment_scene", "build_artifact_return_scene"),
     "permission": ("permission_scene", "build_permission_scene"),
     "pile": ("pile_scene", "build_pile_scene"),
     "prevention": ("test_ui_prevention", "build_prevention_scene"),

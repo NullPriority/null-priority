@@ -1392,7 +1392,9 @@ class TargetSelectionOwnerMixin:
             override = item.context["target_schema_override"]
             if not isinstance(override, Mapping):
                 raise GameRuleError("Stack target schema override must be a mapping")
-            schema = dict(override)
+            from ..rules.reflexive_triggers import recheck_reflexive_defender
+
+            schema = recheck_reflexive_defender(self, item, dict(override))
         else:
             from ..rules.event_player_targets import bound_event_player_controller_schema
             schema=bound_event_player_controller_schema(program.target_schema,item.context) if program is not None else None

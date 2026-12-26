@@ -940,8 +940,8 @@ def _trigger_node(
         target_schema=target_schema,
         event_condition=event_condition,
         runtime_coverage=(*source_entry_cast_runtime_coverage(event_condition),
-            *(("current_ability_fragment_required",)
-              if template == "source-entry-greater-power-exile-color-protection-v1" else ())),
+            *(("current_ability_fragment_required",) if template in {
+                "source-entry-greater-power-exile-color-protection-v1", "entry-optional-destruction-target-mill-v1"} else ())),
         mechanics=dependencies,
         residual_ids=residual_ids,
         **gate.node_capabilities(closure_is_not_none=True),

@@ -785,6 +785,132 @@ class CommanderPairingTests(unittest.TestCase):
                     self.assertEqual([f"commander:{seat}:1", f"commander:{seat}:2"],
                                      [card.commander_designation_id for card in cards])
 
+    def _draft_copies(self, name):
+        from quorune.commander_pairing import DraftPoolPolicy
+
+        card = self.db.lookup(name, fuzzy=False)
+        land = self.db.lookup("Harbor Reach", fuzzy=False)
+        deck = pairing_deck(name, name)
+        deck.entries.append(DeckEntry(land.name, 58))
+        pool = DraftPoolPolicy(frozenset({"cmr"}), (card.oracle_id,) * 2 + (land.oracle_id,) * 58)
+        return deck, pool
+
+    def test_draft_duplicate_requires_two_current_plain_partner_copies(self):
+        from quorune.commander import initial_review_state
+        from quorune.commander_pairing import validated_commander_counts
+        from quorune.deck import DeckLoader
+
+        name = "Thrasios, Triton Hero"
+        registry = self.registry_for(name)
+        card = self.db.lookup(name)
+        deck, pool = self._draft_copies(name)
+        before = deck.to_dict()
+        fingerprints = registry.card_program_fingerprints()
+        self.assertEqual({name: 2}, validated_commander_counts(self.db, registry, deck, draft_pool=pool))
+        self.assertEqual([], DeckLoader(self.db).validate_commander_deck(deck, draft_pool=pool, registry=registry))
+        with self.assertRaises(CommanderPairingError):
+            validate_commander_pair(self.db, registry, (card, card))
+        with self.assertRaises(CommanderPairingError):
+            validated_commander_counts(self.db, registry, deck)
+        with self.assertRaisesRegex(ValueError, "restricted"):
+            validated_commander_counts(self.db, registry, deck, strict_profile="commander_review", draft_pool=pool)
+        short = replace(pool, picks=pool.picks[1:])
+        with self.assertRaisesRegex(ValueError, "exceeds the drafted pool"):
+            validated_commander_counts(self.db, registry, deck, draft_pool=short)
+        with self.assertRaisesRegex(ValueError, "at least 60"):
+            small = replace(deck, entries=[*deck.entries[:2], DeckEntry("Harbor Reach", 57)])
+            validated_commander_counts(self.db, registry, small, draft_pool=pool)
+        off_color = self.db.lookup("Flaming Fist")
+        invalid = replace(deck, entries=[*deck.entries, DeckEntry(off_color.name)])
+        with self.assertRaisesRegex(ValueError, "color identity"):
+            validated_commander_counts(self.db, registry, invalid,
+                                       draft_pool=replace(pool, picks=(*pool.picks, off_color.oracle_id)))
+        mixed = replace(deck, entries=[deck.entries[0], DeckEntry(name), deck.entries[2]])
+        self.assertEqual({name: 1}, validated_commander_counts(
+            self.db, registry, mixed, draft_pool=pool, mainboard_only=True,
+        ))
+        decks = {seat: mixed for seat in "ABCD"}
+        pools = {seat: pool for seat in decks}
+        events = []
+        with self.assertRaisesRegex(ValueError, "exceeds the drafted pool"):
+            initial_review_state(self.db, decks, config=GameConfig(seed=9031306), first_player="A",
+                                 semantics=registry, draft_pools={**pools, "D": short}, review_events=events)
+        self.assertEqual([], events)
+        state = initial_review_state(self.db, decks, config=GameConfig(seed=9031306), first_player="A",
+                                     semantics=registry, draft_pools=pools)
+        for seat, player in state.players.items():
+            leaders = [state.cards[oid] for oid in player.zones["command"]]
+            self.assertEqual([card.oracle_id, card.oracle_id], [c.oracle_id for c in leaders])
+            self.assertEqual([f"commander:{seat}:1", f"commander:{seat}:2"],
+                             [c.commander_designation_id for c in leaders])
+            self.assertEqual(58, len(player.zones["library"]))
+        self.assertEqual(before, deck.to_dict())
+        self.assertEqual(fingerprints, registry.card_program_fingerprints())
+        declaration = commander_pairing_declaration(self.db, registry, card)
+        self.assertIsNotNone(declaration)
+        registry.remove(declaration.program_key)
+        with self.assertRaises(CommanderPairingError):
+            validated_commander_counts(self.db, registry, deck, draft_pool=pool)
+        self.assertEqual(before, deck.to_dict())
+
+    def test_draft_duplicates_keep_each_pairing_family_separate(self):
+        from quorune.commander_pairing import validated_commander_counts
+
+        kind = CommanderPairingKind
+        tagged = "Bjorna, Nightfall Alchemist"
+        wrong = (
+            ("Wilson, Refined Grizzly", kind.CHOOSE_A_BACKGROUND),
+            ("Toothy, Imaginary Friend", kind.PARTNER_WITH),
+            ("Rose Tyler", kind.DOCTORS_COMPANION),
+            (tagged, kind.PARTNER),
+            ("Thrasios, Triton Hero", kind.PARTNER_WITH),
+        )
+        registry = self.registry_for(*(name for name, _ in wrong))
+        for name, choice in wrong:
+            with self.subTest(card=name, choice=choice):
+                deck, pool = self._draft_copies(name)
+                deck.commander_pairing = choice
+                before = deck.to_dict()
+                with self.assertRaises(CommanderPairingError):
+                    validated_commander_counts(self.db, registry, deck, draft_pool=pool)
+                self.assertEqual(before, deck.to_dict())
+        deck, pool = self._draft_copies(tagged)
+        for choice in (None, kind.PARTNER_FRIENDS_FOREVER):
+            selected = replace(deck, commander_pairing=choice)
+            self.assertEqual({tagged: 2}, validated_commander_counts(self.db, registry, selected, draft_pool=pool))
+            with self.assertRaises(CommanderPairingError):
+                validated_commander_counts(self.db, registry, selected)
+
+    def test_draft_duplicate_dual_permissions_require_a_current_choice(self):
+        from quorune.commander_pairing import validated_commander_counts
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        # Compile two genuine, independently bound declarations on one fixture card.
+        name = "Draft Route Fixture"
+        fixture = read_card_fixture(PAIRING_FIXTURE)
+        base = next(c for c in fixture["cards"] if c["name"] == "Thrasios, Triton Hero")
+        source = dict(base, name=name, oracle_id="d7216ffc-bf70-4505-a0f4-f57b5feb03ab",
+                      oracle_text="Partner\nPartner—Survivors", keywords=["Partner"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dual.json"
+            path.write_text(json.dumps({"schema_version": 1, "cards": [source], "rulings": []}), encoding="utf8")
+            dbpath = Path(tmp) / "dual.sqlite3"
+            build_fixture_database([PAIRING_FIXTURE, path], dbpath)
+            with CardDatabase(dbpath) as db, patch.object(self, "db", db):
+                registry = self.registry_for(name)
+                deck, pool = self._draft_copies(name)
+                fingerprints = registry.card_program_fingerprints()
+                with self.assertRaisesRegex(CommanderPairingError, "require a choice"):
+                    validated_commander_counts(db, registry, deck, draft_pool=pool)
+                for choice in (CommanderPairingKind.PARTNER, CommanderPairingKind.PARTNER_SURVIVORS):
+                    selected = replace(deck, commander_pairing=choice)
+                    self.assertEqual({name: 2}, validated_commander_counts(db, registry, selected, draft_pool=pool))
+                unrelated = replace(deck, commander_pairing=CommanderPairingKind.DOCTORS_COMPANION)
+                with self.assertRaises(CommanderPairingError):
+                    validated_commander_counts(db, registry, unrelated, draft_pool=pool)
+                self.assertIsNone(deck.commander_pairing)
+                self.assertEqual(fingerprints, registry.card_program_fingerprints())
+
     def test_partner_pair_is_designated_in_four_player_public_state_and_round_trips(self):
         cases = (
             ("Thrasios, Triton Hero", "Tymna the Weaver"),

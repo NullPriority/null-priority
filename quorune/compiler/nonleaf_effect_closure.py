@@ -60,6 +60,14 @@ def _is_closed_typed_combat_or_loyalty_result(program):
 
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
+    from ..activation_x import announced_artifact_tap_dependencies
+
+    try:
+        selected_tap = announced_artifact_tap_dependencies(program)
+    except (ValueError, TypeError, KeyError):
+        return False
+    if selected_tap:
+        return set(selected_tap) <= set(program.capability_dependencies)
     from ..rules.same_turn_life_gain_loss import is_closed as is_closed_life_gain_loss
 
     from ..rules.source_time_reward import program_dependencies as time_reward_dependencies
