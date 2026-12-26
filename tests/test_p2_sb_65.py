@@ -532,7 +532,10 @@ class TestTraverseEternityE2E(InheritedNativeFixture, unittest.TestCase):
         original, = program.effects
         for key in sorted(required):
             with self.subTest(withdrawn=key):
-                self.assert_requires_capability(TRAVERSE_ETERNITY_ORACLE_ID, key)
+                if key == "zone.draw.library_to_hand":
+                    self.assert_shared_capability_required(TRAVERSE_ETERNITY_ORACLE_ID, key)
+                else:
+                    self.assert_requires_capability(TRAVERSE_ETERNITY_ORACLE_ID, key)
                 remaining = tuple(sorted(required - {key}))
                 stripped = replace(program, capability_dependencies=remaining,
                                    capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
