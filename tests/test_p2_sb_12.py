@@ -26,7 +26,6 @@ from __future__ import annotations
 
 from tests import p2_session_fixture as p2_session
 
-import copy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -51,6 +50,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
+    load_default_capability_registry,
     read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -109,20 +109,19 @@ _ABILITY_IDS_BY_ORACLE = {
 }
 
 
-def _cloned_registry_with_sb12_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    template = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (NUKA_NUKE_CAPABILITY, list(NUKA_NUKE_RUNTIME_DEPS)),
-        (PRE_WAR_CAPABILITY, list(PRE_WAR_RUNTIME_DEPS)),
-        (T45_CAPABILITY, list(T45_RUNTIME_DEPS)),
-    ):
-        if any(existing["id"] == cap_id for existing in raw["capabilities"]):
-            continue
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _formalwear_probe_registry() -> CapabilityRegistry:
+    """Keep the historical Formalwear-only probe isolated from registered Equipment."""
+    from capability_registry_support import extend_registry_with_templates
+
+    registry = load_default_capability_registry()
+    if registry.capability(PRE_WAR_CAPABILITY) is not None:
+        return registry
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(PRE_WAR_CAPABILITY, "token.creation.fixed_definition",
+          {"dependencies": list(PRE_WAR_RUNTIME_DEPS), "status": "trusted", "blockers": []})],
+        deep_copy=True,
+    )
 
 
 def _build_session(
@@ -130,9 +129,11 @@ def _build_session(
     seed: int,
     *,
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
+    formalwear: bool = False,
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    cap_reg = _cloned_registry_with_sb12_trusted()
-    records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+    cap_reg = _formalwear_probe_registry() if formalwear else load_default_capability_registry()
+    oracle_ids = (PRE_WAR_ORACLE_ID,) if formalwear else (NUKA_NUKE_ORACLE_ID, T45_ORACLE_ID)
+    records = [db.by_oracle_id(oid) for oid in oracle_ids]
 
     def _provenance(prog, _closure):
         provenance = dict(prog.provenance or {})
@@ -271,13 +272,17 @@ class P2Sb12WiringAndCompileTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_compile_oracle_card_wires_all_three_cards_with_zero_fallbacks(self) -> None:
-        cap_reg = _cloned_registry_with_sb12_trusted()
+        production = load_default_capability_registry()
+        formalwear = _formalwear_probe_registry()
+        sem = SemanticRegistry()
         expected = {
             NUKA_NUKE_ORACLE_ID: (1, NUKA_NUKE_ARM_TEMPLATE_ID, NUKA_NUKE_CAPABILITY),
             PRE_WAR_ORACLE_ID: (0, PRE_WAR_ETB_TEMPLATE_ID, PRE_WAR_CAPABILITY),
             T45_ORACLE_ID: (2, T45_UPKEEP_TEMPLATE_ID, T45_CAPABILITY),
         }
+        self.assertEqual(set(_TARGET_ORACLE_IDS), set(expected))
         for oid, (node_index, template_id, cap_id) in expected.items():
+            cap_reg = formalwear if oid == PRE_WAR_ORACLE_ID else production
             record = self.db.by_oracle_id(oid)
             compiled = compile_oracle_card(
                 record,
@@ -288,6 +293,11 @@ class P2Sb12WiringAndCompileTests(unittest.TestCase):
             self.assertTrue(node.lowerable, f"{record.name} node {node_index} must be lowerable")
             self.assertEqual(node.template_id, template_id)
             self.assertIn(cap_id, node.capability_dependencies)
+            self.assertTrue(node.exact, (record.name, node.residual_ids))
+            register_generated_programs(
+                self.db, sem, [record], trust_level="provisional",
+                capability_registry=cap_reg, capability_profile="commander_review",
+            )
 
         handler_reg = default_semantic_handler_registry()
         handler_ids = {row["handler_id"] for row in handler_reg.inventory()}
@@ -302,17 +312,8 @@ class P2Sb12WiringAndCompileTests(unittest.TestCase):
             T45_UPKEEP_HANDLER_ID,
         )
 
-        sem = SemanticRegistry()
-        records = [self.db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-        register_generated_programs(
-            self.db,
-            sem,
-            records,
-            trust_level="provisional",
-            capability_registry=cap_reg,
-            capability_profile="commander_review",
-        )
         for oid, ability_id in _ABILITY_IDS_BY_ORACLE.items():
+            cap_reg = formalwear if oid == PRE_WAR_ORACLE_ID else production
             matching = [p for p in sem.programs_for_oracle(oid) if p.ability_id == ability_id]
             self.assertEqual(len(matching), 1, f"Expected 1 generated program for {oid}:{ability_id}")
             prog = matching[0]
@@ -361,8 +362,6 @@ class _RegisteredEquipment(InheritedNativeFixture):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
-
         cls.db = CardDatabase(DB_PATH)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Equipment", [
@@ -916,35 +915,38 @@ class P2Sb12NukaNukeLauncherEngineTests(_RegisteredEquipment, unittest.TestCase)
         self.assertIn("intimidate", keywords)
 
     def test_nuka_nuke_multiplayer_expires_only_on_defending_seat_next_turn(self) -> None:
-        session, _ = _build_session(self.db, seed=1204, seats=("A", "B", "C", "D"))
-        engine = session.engine
-        launcher = _attach_card(engine, self.db.by_oracle_id(NUKA_NUKE_ORACLE_ID), "A", "battlefield")
-        attacker = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "battlefield")
-        _equip_onto(engine, launcher, attacker)
-        c_spell = _attach_card(engine, self.db.lookup("Swords to Plowshares"), "C", "hand")
+        game, attacker, (launcher,) = self.launch(1204)
+        other = self.add(game.engine, "Shock", seat="B", zone="hand", ref="intervening-spell")
+        self.add(game.engine, "Mountain", seat="B")
+        spell = self.add(game.engine, "Shock", seat="C", zone="hand", ref="defender-spell")
+        self.add(game.engine, "Mountain", seat="C")
+        scenario.prepare_checkpoint(self, game, other, spell)
+        self.attack(game, [(attacker, "C")])
+        self.assertEqual(1, self.trigger_count(game, launcher))
+        self.assertIsNone(self.resolve(game))
+        watch, = self.watches(game)
+        self.assertEqual("C", watch.condition["watched_player"])
 
-        arm_item = _push_trigger_item(
-            engine,
-            source=launcher,
-            controller="A",
-            event="creature.attacks",
-            effect={"op": NUKA_NUKE_ARM_OP, "p2_b1_17_version": 1, "rad_amount": 2},
-            label=NUKA_NUKE_NAME,
-            extra_context={"card": attacker.ref, "object_id": attacker.object_id, "defending_player": "C"},
-        )
-        self.assertIsNone(_resolve_item_via_session(session, arm_item))
-        watch = next(t for t in engine.state.delayed_triggers if t.condition.get(NUKA_RAD_WATCH_FIELD) == 1)
-
-        # Seat B's turn passes -> watch for seat C MUST stay active!
-        engine.state.turn_sequence += 1
-        expire_nuka_nuke_rad_triggers(engine, active_player="B")
-        self.assertTrue(watch.active)
-        self.assertTrue(nuka_rad_watch_matches(watch, _spell_cast_context("C", c_spell, "S-c-bturn")))
-
-        # Seat C's turn ends -> watch expires!
-        engine.state.turn_sequence += 1
-        expire_nuka_nuke_rad_triggers(engine, active_player="C")
-        self.assertFalse(watch.active)
+        # B is the next player, but only C defended this attack.
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "end_step")
+        self.cast(game, "B", other, ["D"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((0, 0), (_rad(game.engine, "B"), _rad(game.engine, "C")))
+        self.discard_at_cleanup(game, "B")
+        self.until(game, lambda g: g.state.active_player == "C" and g.state.step == "upkeep")
+        watch, = self.watches(game)
+        self.assertTrue(nuka_rad_watch_matches(watch, _spell_cast_context("C", spell, "S-c-after-b")))
+        game = self.replay(game, load=True)
+        self.until(game, lambda g: g.state.active_player == "C" and g.state.step == "end_step")
+        self.assertEqual(1, len(self.watches(game)))
+        self.cast(game, "C", spell, ["D"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((0, 2), (_rad(game.engine, "B"), _rad(game.engine, "C")))
+        self.assertEqual(1, len(self.watches(game)))
+        self.discard_at_cleanup(game, "C")
+        self.until(game, lambda g: g.state.active_player == "D" and g.state.step == "upkeep")
+        self.assertFalse(self.watches(game))
+        self.replay(game, load=True)
 
 
 class P2Sb12PreWarFormalwearEngineTests(unittest.TestCase):
@@ -953,7 +955,7 @@ class P2Sb12PreWarFormalwearEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_pre_war_formalwear_reanimates_mv3_creature_and_attaches(self) -> None:
-        session, _ = _build_session(self.db, seed=1211)
+        session, _ = _build_session(self.db, seed=1211, formalwear=True)
         engine = session.engine
         formalwear = _attach_card(engine, self.db.by_oracle_id(PRE_WAR_ORACLE_ID), "A", "battlefield")
         bear = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "graveyard")
@@ -979,7 +981,7 @@ class P2Sb12PreWarFormalwearEngineTests(unittest.TestCase):
         self.assertIsInstance(authoritative_state_hash(engine.state), str)
 
     def test_pre_war_formalwear_rejects_mv4_and_revalidates_missing_target(self) -> None:
-        session, _ = _build_session(self.db, seed=1212)
+        session, _ = _build_session(self.db, seed=1212, formalwear=True)
         engine = session.engine
         formalwear = _attach_card(engine, self.db.by_oracle_id(PRE_WAR_ORACLE_ID), "A", "battlefield")
         mv4 = _attach_card(engine, self.db.lookup("Hill Giant"), "A", "graveyard")
@@ -1014,7 +1016,7 @@ class P2Sb12PreWarFormalwearEngineTests(unittest.TestCase):
         self.assertIsNone(current_attached_object_ref(engine.state.cards, formalwear))
 
     def test_pre_war_formalwear_remains_unattached_when_source_left_or_not_creature(self) -> None:
-        session, _ = _build_session(self.db, seed=1213)
+        session, _ = _build_session(self.db, seed=1213, formalwear=True)
         engine = session.engine
         formalwear = _attach_card(engine, self.db.by_oracle_id(PRE_WAR_ORACLE_ID), "A", "battlefield")
         bear = _attach_card(engine, self.db.lookup("Grizzly Bears"), "A", "graveyard")
