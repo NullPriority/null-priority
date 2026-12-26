@@ -568,9 +568,18 @@ class SelfExileReturnTests(InheritedNativeFixture, unittest.TestCase):
         return child
 
     def _reject(self, game, seat, **values):
-        before = {who: game.packet(who, full=True) for who in ("pilot:A", "pilot:B", "spectator")}
+        def views():
+            # Each full projection must start at the same event and packet cursor.
+            packets = {}
+            for who in ("pilot:A", "pilot:B", "spectator"):
+                key = "butler-rejection:" + who
+                game.drop_projection_cursor(key)
+                packets[who] = game.packet(who, full=True, cursor_key=key)
+            return packets
+
+        before = views()
         assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": "choose", **values})
-        self.assertEqual(before, {who: game.packet(who, full=True) for who in before})
+        self.assertEqual(before, views())
 
     def _registered(self):
         from test_controller_creature_keyword_absence import register_card
@@ -634,10 +643,8 @@ class SelfExileReturnTests(InheritedNativeFixture, unittest.TestCase):
                 result = bind(altered)
                 self.assertFalse(result["strict"], result)
                 self.assertIn("capability:undeclared_runtime_dependency:" + capability, result["blockers"])
-                without = _registry_without(self.registry, capability)
-                missing = compile_oracle_card(record, capability_registry=without, capability_profile=self.REVIEW)
-                self.assertNotEqual("exact", missing.status)
-                self.assertTrue(missing.material_residuals)
+                # Withdraw authority without leaving dangling aggregate members.
+                self.assert_shared_capability_required(self.OID, capability)
         for key, value in (("event", "creature.dies"), ("active_zone", "graveyard"),
                            ("cost_schema", {"mana": "{1}"}), ("target_schema", {"count": 1})):
             with self.subTest(parent=key):
