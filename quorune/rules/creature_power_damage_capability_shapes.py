@@ -138,6 +138,8 @@ _ATTACHED_CREATURE = {
 
 
 def _creature_group(group: object, *, group_id: str, allow_subtype_only: bool = False) -> bool:
+    from ..targets import OPPOSING_CONTROLLER_RELATION
+
     if not isinstance(group, Mapping):
         return False
     value = dict(group)
@@ -151,6 +153,8 @@ def _creature_group(group: object, *, group_id: str, allow_subtype_only: bool = 
     if types != ["creature"] and (types is not None or not allow_subtype_only):
         return False
     relation = value.pop("controller_relation", None)
+    if relation == OPPOSING_CONTROLLER_RELATION:
+        return group_id == "opponent" and types == ["creature"] and value == {"count": 1} and type(value["count"]) is int
     if relation not in {
         "any",
         "opponent",

@@ -877,6 +877,7 @@ class FixedCreaturePowerDamageRuntimeTests(InheritedNativeFixture, unittest.Test
         game, source, first, _ = self._entry_fight_game(70114961, rival=None)
         ally = self.add(game.engine, "Grizzly Bears", seat="B", ref="ally")
         rival = self.add(game.engine, "Grizzly Bears", seat="C", ref="rival")
+        other = self.add(game.engine, "Grizzly Bears", seat="D", ref="other-rival")
         order = tuple(game.state.turn_order)
         self.assertEqual(("A", "B", "C", "D"), order)
         variant = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
@@ -890,6 +891,8 @@ class FixedCreaturePowerDamageRuntimeTests(InheritedNativeFixture, unittest.Test
         self.assertNotIn(source.ref, own_group["legal_refs"])
         self.assertNotIn(ally.ref, own_group["legal_refs"])
         self.assertIn(rival.ref, opposing_group["legal_refs"])
+        self.assertIn(other.ref, opposing_group["legal_refs"])
+        self.assertNotIn(first.ref, opposing_group["legal_refs"])
         self.assertNotIn(ally.ref, opposing_group["legal_refs"])
         for pair in ([first.ref, ally.ref], [ally.ref, rival.ref]):
             assert_rejected_action_preserves_state_hash(
@@ -975,12 +978,23 @@ class FixedCreaturePowerDamageRuntimeTests(InheritedNativeFixture, unittest.Test
         self.replay(game)
 
     def test_fight_watch_denies_integer_substitution_for_required_creature(self):
+        from dataclasses import replace
+
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.creature_power_damage_capability_shapes import entry_fight_draw_program_dependencies
 
         game, source, _, _ = self._entry_fight_game(70114964)
         program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
         self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertEqual("opposing_controller", program.target_schema["groups"][1]["controller_relation"])
+        altered = copy.deepcopy(program.target_schema)
+        altered["groups"][1]["controller_relation"] = "opponent"
+        different_controller = replace(program, target_schema=altered)
+        with self.assertRaises(ValueError):
+            entry_fight_draw_program_dependencies(different_controller)
+        self.assertFalse(bind_semantic_program_runtime(
+            different_controller, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
         changed = copy.deepcopy(program.effects)
         changed[0]["effects"][0]["target_must_be_creature"] = 1
         invalid = replace(program, effects=changed)
@@ -989,6 +1003,31 @@ class FixedCreaturePowerDamageRuntimeTests(InheritedNativeFixture, unittest.Test
         report = bind_semantic_program_runtime(invalid, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(report["strict"])
         self.assertTrue(report["blockers"])
+
+    def test_fight_loses_the_opposing_target_if_a_teammate_takes_control(self):
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        game, source, first, _ = self._entry_fight_game(70114965, rival=None)
+        rival = self.add(game.engine, "Grizzly Bears", seat="C", ref="rival")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        steal = self.add(game.engine, "Confiscate", seat="B", zone="hand")
+        order = tuple(game.state.turn_order)
+        self.assertEqual(("A", "B", "C", "D"), order)
+        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order, teams=("blue", "blue", "red", "red"))
+        game.state.config.multiplayer = spec
+        game.state.influence_snapshot = spec.turn_start(order).influence
+        self._enter_fight(game, source, pair=(first, rival))
+        self.cast_for(game, "B", steal, [rival.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[rival.object_id].controller)
+        if self.resolve_all(game) is not None:
+            self._fight_choice(game)
+        self.assertIsNone(self.resolve_all(game))
+        self.assertFalse(self._fight_watches(game))
+        for card in (first, rival):
+            current = game.state.cards[card.object_id]
+            self.assertEqual(("battlefield", 0), (current.zone, current.marked_damage))
+        self.replay(game)
 
     def test_source_death_trigger_captures_power_and_damage_lki(self):
         session = self.session(40208, card_name="Death Archer")

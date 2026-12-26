@@ -303,9 +303,11 @@ _ENTRY_FIGHT_DRAW = re.compile(
 
 def entry_fight_draw_template():
     """Both targets are required at placement. Only the fight is optional."""
+    from ..targets import OPPOSING_CONTROLLER_RELATION
+
     return _optional(_paired_fight(
         _creature_group(group_id="fighter", quality="creature", relation="you", source_exclusion=True),
-        _creature_group(group_id="opponent", quality="creature", relation="opponent"),
+        _creature_group(group_id="opponent", quality="creature", relation=OPPOSING_CONTROLLER_RELATION),
     ))
 
 
