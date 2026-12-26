@@ -261,6 +261,14 @@ def validate_semantic_intent_identity(
         return _validate_surveil_intent_identity(value)
     if kind == "library_selection":
         return _validate_library_selection_intent_identity(value)
+    return _validate_zone_change_continuation(kind, value)
+
+
+def _validate_zone_change_continuation(
+    kind: str,
+    value: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Validate specialized zone changes before accepting a plain zone move."""
     from ..semantic_runtime.opponent_land_prefix_intent import INTENT_KIND, OpponentLandPrefixMoveIntent
 
     if kind == INTENT_KIND:
