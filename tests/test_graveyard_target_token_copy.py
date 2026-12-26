@@ -348,7 +348,7 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
     def test_hour_simultaneous_copy_entry(self):
         from quorune import token_creation
         from quorune.replacement.model import ReplacementClass, ReplacementEffect
-        from quorune.replacement.operations import SetField
+        from quorune.replacement.operations import ReplaceCreatureTokenDefinition
 
         game, spell, models = self._hour_game(70791230, "Phyrexian Revoker", "Elvish Visionary")
         observer = self.add(game.engine, "Soul Warden", seat="B")
@@ -401,6 +401,23 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn("haste", game.engine._combat_keywords(token))
         self.replay(game, load=True)
 
+        # A registered definition replacement supersedes both copies and their draw abilities.
+        game, spell, models = self._hour_game(70791233, "Elvish Visionary", "Runeclaw Bear")
+        visitation = self.add(game.engine, "Divine Visitation")
+        scenario.prepare_checkpoint(self, game, visitation, mana={"C": 4, "U": 3})
+        self._hour_cast(game, spell, models)
+        before = len(game.state.players["A"].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["exile", "exile"], [game.state.cards[card.object_id].zone for card in models])
+        angels = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(["Angel Token", "Angel Token"], [card.printed_name for card in angels])
+        self.assertEqual(1, len({card.zone_timestamp for card in angels}))
+        batch, = [event for event in game.state.events if event.code == "token.create"]
+        self.assertEqual(2, batch.details["base_quantity"])
+        self.assertCountEqual([card.ref for card in angels], batch.details["objects"])
+        self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
         game, spell, models = self._hour_game(70791231, "Elvish Visionary")
         scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 3})
         self._hour_cast(game, spell, models)
@@ -408,7 +425,12 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
         prevent = ReplacementEffect(
             effect_id="fixture:hour:no-tokens", source_id="fixture:hour:prevent", event_kind="token.create",
             replacement_class=ReplacementClass.OTHER, conditions={"event_controller": {"eq": "A"}},
-            operations=(SetField("tokens", []),),
+            # A typed replacement can change a creature token's definition.
+            # Include an instant type to exercise the real final type check (CR 111.5).
+            operations=(ReplaceCreatureTokenDefinition(
+                "Forbidden", {"type_line": "Token Instant Creature — Shapeshifter", "power": "1", "toughness": "1"},
+                "fixture:hour:definition", "fixture:hour:prevent",
+            ),),
         )
         collect = token_creation._token_replacement_effects
 
@@ -416,7 +438,11 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
             return (*collect(*args), prevent)
 
         with patch.object(token_creation, "_token_replacement_effects", side_effect=no_creation):
-            self.assertIsNone(self.resolve(game))
+            with patch.object(token_creation, "_prohibited_token_types", wraps=token_creation._prohibited_token_types) as gate:
+                self.assertIsNone(self.resolve(game))
+            self.assertTrue(any({"instant", "creature"} <= set(row.args[0]) for row in gate.call_args_list))
+            self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+            self.assertFalse(any(event.code == "token.create" for event in game.state.events))
             self.assertEqual("exile", game.state.cards[models[0].object_id].zone)
             self.assertFalse(self.tokens_for(game, models[0]))
             self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
