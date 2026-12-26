@@ -4,11 +4,15 @@ import json
 from pathlib import Path
 import unittest
 
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.semantic_runtime.combat_metadata import active_goading_players
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
 PUPPET_MASTER_CAPABILITY = 'trigger.combat_damage_opponent.one_or_more_goaded_create_treasure'
-PUPPET_MASTER_CAPS: tuple[str, ...] = ('combat.goad.fixed_instruction', 'trigger.combat_damage_opponent.one_or_more_goaded_create_treasure', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 RESCUE_PEPPER_POTTS_CAPABILITY = 'trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact'
 RESCUE_PEPPER_POTTS_CAPS: tuple[str, ...] = ('trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 SCARLET_WITCH_CAPABILITY = 'trigger.combat_damage_player.exile_top_two_face_down_cast_hero_or_noncreature_free'
@@ -43,11 +47,6 @@ _DEFAULT_REGISTRY_PATH = (
 _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_27_capabilities.json")
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    (
-        "Puppet Master, String Puller",
-        PUPPET_MASTER_CAPABILITY,
-        tuple(c for c in PUPPET_MASTER_CAPS if c != PUPPET_MASTER_CAPABILITY),
-    ),
     (
         "Rescue, Pepper Potts",
         RESCUE_PEPPER_POTTS_CAPABILITY,
@@ -104,7 +103,8 @@ class P2WireSA27CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_27_handlers_discovered(self) -> None:
         assert_p2_wire_handlers_discovered(
-            self, "p2_wire_sa_27", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+            self, "p2_wire_sa_27", tuple(name for name in FAMILY_CARDS if name != "Puppet Master, String Puller"),
+            (*ALREADY_EXACT_CARDS, "Puppet Master, String Puller"), discover_fn=discover_p2_face_handlers,
         )
 
     def test_p2_wire_sa_27_all_cards_exact_with_caps(self) -> None:
@@ -135,6 +135,8 @@ class P2WireSA27CompilerTests(unittest.TestCase):
             "fixed-typed-effect-public-attack-trigger-v1",
         )
         self.assertTrue(puppet_ir.faces[0].nodes[0].lowerable)
+        self.assertEqual("goaded-combat-damage-per-opponent-treasure-v1", puppet_ir.faces[0].nodes[1].template_id)
+        self.assertTrue(puppet_ir.faces[0].nodes[1].lowerable)
 
         rescue_ir = compile_oracle_card(
             self.db.lookup("Rescue, Pepper Potts"),
@@ -164,7 +166,9 @@ class P2WireSA27CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_27_fail_closed_without_caps_or_none(self) -> None:
         assert_p2_wire_fail_closed_without_caps(
             self,
-            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS]
+            + [("Puppet Master, String Puller", self.db.lookup("Puppet Master, String Puller"),
+                PUPPET_MASTER_CAPABILITY)],
             _DEFAULT_REGISTRY_PATH,
             compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
         )
@@ -323,3 +327,462 @@ class P2WireSA27RulesTests(unittest.TestCase):
             blocker_count=0,
         )
         self.assertFalse(unblocked.triggered)
+
+
+class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Puppet Master, String Puller"
+    source_id = "376c6257-4a1a-42d4-8931-72068f38727f"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Goaded combat", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _act(self, game, seat, **command):
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+
+    def _advance(self, game, stop):
+        for _ in range(8):
+            self.until(game, lambda g: stop(g) or g.state.pending_decision.kind == "cleanup.discard")
+            if stop(game):
+                return
+            principal, = game.pending_principals()
+            ctx = game.packet(principal, full=True)["decision"]["ctx"]
+            refs = [c["id"] for c in ctx["hand"][:ctx["count"]]]
+            scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": refs})
+        self.fail("Expected combat window")
+
+    def _declare(self, game, seat, pairs):
+        self._advance(game, lambda g: g.state.active_player == seat
+                      and g.state.pending_decision.kind == "combat.attackers")
+        self._act(game, seat, action_id="attack", attackers={c.ref: dst for c, dst in pairs})
+
+    def _attacker(self, game, name, seat, ref):
+        body = self.add(game.engine, name, seat=seat, ref=ref)
+        body.acquired_control_turn_count = -1
+        return body
+
+    def _teams(self, game):
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        order = tuple(game.state.turn_order)
+        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
+                                   teams=tuple("blue" if s in "AC" else "red" for s in order))
+        game.state.config.multiplayer = spec
+        game.state.influence_snapshot = spec.turn_start(order).influence
+
+    def _tokens(self, game, seat="A", subtype="Treasure"):
+        return [card for card in game.state.cards.values() if card.is_token and card.controller == seat
+                and card.zone == "battlefield" and subtype in game.engine._effective_card_data(card)["type_line"]]
+
+    def _observed(self, game, source):
+        return [item for item in game.state.stack if item.source_object_id == source.object_id
+                and item.kind == "triggered_ability" and item.context.get("event") == "damage.dealt"]
+
+    def _damage_window(self, game):
+        self.until(game, lambda s: s.state.phase == "postcombat_main"
+                   or (s.state.pending_decision.kind == "priority" and any(
+                       i.context.get("event") == "damage.dealt" for i in s.state.stack)))
+
+    def _combat(self, seed, *, count=1, dealer="Grizzly Bears", mode="ordinary"):
+        game = self.session(seed)
+        if mode == "team":
+            self._teams(game)
+        engine = game.engine
+        source = self.add(engine, self.source_name, zone="hand")
+        spell = self.add(engine, "Disrupt Decorum", zone="hand")
+        dealers = [self._attacker(game, dealer, "B", f"dealer-{i}") for i in range(count)]
+        if mode == "throne":
+            throne = self.add(engine, "Roaming Throne")
+            throne.annotations.update(chosen_creature_type="human", chosen_creature_type_adds_subtype=True)
+        if mode == "extra":
+            self.add(engine, "Relentless Assault", seat="B", zone="hand", ref="extra-combat")
+            for i in range(4):
+                self.add(engine, "Mountain", seat="B", ref=f"assault-{i}")
+        if mode == "double":
+            self.add(engine, "Parallel Lives")
+        if mode == "rani":
+            self.add(engine, "The Rani", seat="D")
+        if mode == "redirect":
+            walker = self.add(engine, "Elspeth, Sun's Champion", seat="C", ref="redirect-walker")
+            walker.annotations["loyalty_initialized"] = True
+            walker.counters["loyalty"] = 4
+        response = {"redirect": ("Gideon's Sacrifice", "Plains"), "prevent": ("Fog", "Forest"),
+                    "counter": ("Stifle", "Island"), "bounce": ("Unsummon", "Island")}
+        answer = None
+        if mode in response:
+            name, land = response[mode]
+            answer = self.add(engine, name, seat="C", zone="hand")
+            self.add(engine, land, seat="C", ref="answer-land")
+        self.add(engine, "Mountain", seat="D", zone="hand", ref="private-test-mountain")
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"C": 4, "R": 3})
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self._advance(game, lambda g: g.state.active_player == "B"
+                      and g.state.pending_decision.kind == "combat.attackers")
+        for body in dealers:
+            self.assertEqual(("A",), active_goading_players(game.engine, game.state.cards[body.object_id]))
+        return game, source, dealers, answer
+
+    def test_goadtreasure_complete(self):
+        from quorune.rules.goad_capability_shapes import (
+            GOADED_DAMAGE_DEPENDENCIES, GOADED_DAMAGE_TEMPLATE, goaded_damage_treasure_dependencies,
+        )
+
+        game = self.session(12781001)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        self.assertEqual(self.source_id, source.oracle_id)
+        self.assert_closed(game, source)
+        card = self.db.by_oracle_id(self.source_id)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual(("exact", ()), (ir.status, ir.material_residuals))
+        first, second = ir.faces[0].nodes
+        self.assertEqual("fixed-typed-effect-public-attack-trigger-v1", first.template_id)
+        self.assertEqual(GOADED_DAMAGE_TEMPLATE, second.template_id)
+        self.assertTrue(first.lowerable and second.lowerable)
+        attack, hit = sorted(game.engine.semantics.programs_for_oracle(self.source_id), key=lambda p: p.event)
+        self.assertEqual(("creature.attacks", "damage.dealt"), (attack.event, hit.event))
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in (attack, hit)))
+        self.assertEqual(GOADED_DAMAGE_DEPENDENCIES, goaded_damage_treasure_dependencies(hit))
+        self.assertIsNone(hit.target_schema)
+        self.assertIn("one_or_more_event_batch", hit.coverage)
+        self.assertEqual("Treasure Token", hit.effects[0]["name"])
+        self.assertEqual(1, hit.effects[0]["quantity"])
+
+    def _attack_game(self, *, team=False, vigilance=False):
+        game = self.session(12781002 + int(team))
+        if team:
+            self._teams(game)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        first = self._attacker(game, "Grizzly Bears", "A", "first")
+        second = self._attacker(game, "Grizzly Bears", "A", "second")
+        body = self._attacker(game, "Serra Angel" if vigilance else "Grizzly Bears", "B", "victim")
+        self._attacker(game, "Grizzly Bears", "B", "spare")
+        self._attacker(game, "Grizzly Bears", "C", "ally")
+        self.add(game.engine, "Plains", seat="B", ref="response-land")
+        blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "R": 1})
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.attack(game, [(first, "B"), (second, "D")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.target")
+        return game, source, first, body, blink
+
+    def test_goadtreasure_attack_batch(self):
+        game, source, first, body, blink = self._attack_game(team=True)
+        for illegal in ([], [first.ref], ["ally"], ["response-land"], [body.ref, "spare"]):
+            with self.subTest(targets=illegal):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "targets": illegal})
+        self.target(game, "A", [body.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        prior = body.logical_object_id
+        self.cast(game, "B", blink, [body.ref])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        self.assertNotEqual(prior, game.state.cards[body.object_id].logical_object_id)
+        self.resolve_top(game)
+        self.assertFalse(game.state.cards[body.object_id].goaded_by)
+        self.assertFalse(game.state.cards["fixture:spare"].goaded_by)
+        self.replay(game, load=True)
+
+    def test_goadtreasure_timing(self):
+        game, source, first, body, _ = self._attack_game(vigilance=True)
+        self.target(game, "A", [body.ref])
+        self.assertFalse(active_goading_players(game.engine, body))
+        self.resolve_top(game)
+        self.assertEqual(("A",), active_goading_players(game.engine, game.state.cards[body.object_id]))
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers"
+                   and "pilot:B" in g.pending_principals())
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "block", "blocks": {body.ref: first.ref}})
+        self._act(game, "B", action_id="block", blocks={})
+        self._advance(game, lambda g: g.state.active_player == "B"
+                      and g.state.pending_decision.kind == "combat.attackers")
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "attack", "attackers": {body.ref: "A"}})
+        self._act(game, "B", action_id="attack", attackers={body.ref: "C"})
+        self._damage_window(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        ally = game.state.cards["fixture:ally"]
+        self._declare(game, "C", [(ally, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        self._act(game, "B", action_id="block", blocks={body.ref: ally.ref})
+        self.assertEqual(("A",), active_goading_players(game.engine, game.state.cards[body.object_id]))
+        self._advance(game, lambda g: g.state.active_player == "A")
+        self.assertFalse(active_goading_players(game.engine, game.state.cards[body.object_id]))
+        self.replay(game, load=True)
+
+    def test_goadtreasure_dealer(self):
+        # A supplies the attachment, B deals damage, C is damaged and D observes.
+        for remove in ("before", "after", "self"):
+            with self.subTest(remove=remove):
+                game = self.session(12781010 + int(remove == "after"))
+                source = self.add(game.engine, self.source_name, seat="D")
+                body = self._attacker(game, "Grizzly Bears", "B", "foreign-dealer")
+                other = self._attacker(game, "Grizzly Bears", "B", "ordinary-dealer")
+                aura = self.add(game.engine, "Shiny Impetus", zone="hand")
+                remove_aura = self.add(game.engine, "Disenchant", seat="C", zone="hand")
+                self.add(game.engine, "Plains", seat="C")
+                self.add(game.engine, "Wastes", seat="C")
+                scenario.prepare_checkpoint(self, game, source, aura, mana={"C": 2, "R": 1})
+                self.cast(game, "A", aura, [body.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(("A",), active_goading_players(game.engine, game.state.cards[body.object_id]))
+                self._declare(game, "B", [(body, "D" if remove == "self" else "C"), (other, "A")])
+                if remove == "self":
+                    self._damage_window(game)
+                    self.assertLess(game.state.players["D"].life, 40)
+                    self.assertFalse(self._observed(game, source))
+                    self.replay(game, load=True)
+                    continue
+                if remove == "after":
+                    self._damage_window(game)
+                    self.assertEqual(1, self.trigger_count(game, source))
+                self.cast(game, "C", remove_aura, [aura.ref])
+                self.resolve_top(game)
+                self.assertFalse(active_goading_players(game.engine, game.state.cards[body.object_id]))
+                if remove == "before":
+                    self._damage_window(game)
+                self.assertEqual(int(remove == "after"), self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(int(remove == "after"), len(self._tokens(game, "D")))
+                self.replay(game, load=True)
+
+    def test_goadtreasure_recipient(self):
+        for n, mode in enumerate(("team", "prevent", "redirect")):
+            with self.subTest(mode=mode):
+                game, source, bodies, answer = self._combat(12781020 + n, mode=mode)
+                self._declare(game, "B", [(bodies[0], "C")])
+                if answer is not None:
+                    self.cast(game, "C", answer)
+                    if mode == "redirect":
+                        self.assertIsNotNone(self.resolve(game))
+                        self._act(game, "C", action_id="choose", objects=["redirect-walker"])
+                    self.assertIsNone(self.resolve(game))
+                self._damage_window(game)
+                self.assertEqual(38 if mode == "team" else 40, game.state.players["C"].life)
+                if mode == "redirect":
+                    self.assertEqual(2, game.state.cards["fixture:redirect-walker"].counters["loyalty"])
+                self.assertFalse(self._observed(game, source))
+                self.assertFalse(self._tokens(game))
+                self.replay(game, load=True)
+        game = self.session(12781024)
+        source = self.add(game.engine, self.source_name, seat="D")
+        body = self._attacker(game, "Prodigal Pyromancer", "B", "pinger")
+        spell = self.add(game.engine, "Disrupt Decorum", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"C": 2, "R": 2})
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ping, = [x for x in actions if x["id"].startswith(f"activate:{body.ref}:")]
+        self._act(game, "B", action_id=ping["id"], pay="auto", targets=["C"])
+        self.resolve_top(game)
+        self.assertEqual(39, game.state.players["C"].life)
+        self.assertFalse(self._observed(game, source))
+        self.assertFalse(self._tokens(game, "D"))
+        self.replay(game, load=True)
+
+    def test_goadtreasure_grouping(self):
+        for n, (mode, recipients, expected) in enumerate((
+                ("ordinary", "CC", 1), ("counter", "CD", 2), ("throne", "CC", 2))):
+            with self.subTest(mode=mode):
+                game, source, bodies, answer = self._combat(12781030 + n, count=2, mode=mode)
+                self._declare(game, "B", list(zip(bodies, recipients)))
+                self._damage_window(game)
+                items = self._observed(game, source)
+                self.assertEqual(expected, len(items))
+                self.assertEqual(set(recipients), {i.context["player"] for i in items})
+                self.assertEqual(1, len({i.context["event_id"] for i in items}))
+                self.assertEqual(len(set(recipients)), len({i.context["one_or_more_aggregation_id"] for i in items}))
+                self.assertFalse(self._tokens(game))
+                if mode == "counter":
+                    self.cast(game, "C", answer, [items[-1].ref])
+                    self.resolve_top(game)
+                    self.assertEqual([items[0].ref], [i.ref for i in game.state.stack])
+                    expected -= 1
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected, len(self._tokens(game)))
+                self.replay(game, load=True)
+        game, source, bodies, _ = self._combat(12781033, dealer="Fencing Ace")
+        self._declare(game, "B", [(bodies[0], "C")])
+        batches = set()
+        for count in (1, 2):
+            self._damage_window(game)
+            hit, = self._observed(game, source)
+            batches.add(hit.context["event_id"])
+            self.resolve_top(game)
+            self.assertEqual(count, len(self._tokens(game)))
+        self.assertEqual(2, len(batches))
+        self.replay(game, load=True)
+        game, source, bodies, _ = self._combat(12781034, mode="extra")
+        self._declare(game, "B", [(bodies[0], "C")])
+        self._damage_window(game)
+        first, = self._observed(game, source)
+        self.resolve_top(game)
+        self.until(game, lambda g: g.state.phase == "postcombat_main"
+                   and g.state.pending_decision.kind == "priority")
+        self.cast(game, "B", game.state.cards["fixture:extra-combat"])
+        self.assertIsNone(self.resolve(game))
+        self._declare(game, "B", [(bodies[0], "C")])
+        self._damage_window(game)
+        second, = self._observed(game, source)
+        self.assertNotEqual(first.context["event_id"], second.context["event_id"])
+        self.resolve_top(game)
+        self.assertEqual(2, len(self._tokens(game)))
+        self.replay(game, load=True)
+
+    def test_goadtreasure_treasure(self):
+        for i, mode in enumerate(("ordinary", "double")):
+            with self.subTest(mode=mode):
+                game, source, bodies, _ = self._combat(12781040 + i, mode=mode)
+                self._declare(game, "B", [(bodies[0], "C")])
+                self._damage_window(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertFalse(self._tokens(game))
+                self.resolve_top(game)
+                tokens = self._tokens(game)
+                self.assertEqual(i + 1, len(tokens))
+                self.assertTrue(all(t.owner == "A" and not t.tapped for t in tokens))
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ability, = [a for a in actions if a["id"].startswith("activate:" + tokens[0].ref + ":")]
+                self.assertTrue(ability["mana_ability"])
+                self._act(game, "A", action_id=ability["id"], pay="auto", mana_output={"G": 1})
+                self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+                self.assertEqual(i, len(self._tokens(game)))
+                self.replay(game, load=True)
+
+    def test_goadtreasure_rani(self):
+        game, source, bodies, _ = self._combat(12781050, count=2, mode="rani")
+        self._declare(game, "B", [(body, "C") for body in bodies])
+        self._damage_window(game)
+        # B is active. D's separate investigations precede A's aggregate on the stack.
+        self.assertEqual(["D", "D", "A"], [i.controller for i in game.state.stack])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertTrue(all(i.context["goaded_creature_hit_opponent"] is True for i in game.state.stack))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self._tokens(game)))
+        self.assertEqual(2, len(self._tokens(game, "D", "Clue")))
+        self.replay(game, load=True)
+
+    def test_goadtreasure_replay(self):
+        game, source, bodies, bounce = self._combat(12781060, mode="bounce")
+        game = self.replay(game, load=True)
+        command = {"action_id": "attack", "attackers": {bodies[0].ref: "C"}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        self._act(game, "B", **command)
+        self._damage_window(game)
+        item, = self._observed(game, source)
+        self.assertEqual(("A", "C", []), (item.controller, item.context["player"], list(item.targets)))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        self.cast(game, "C", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertEqual([item.ref], [i.ref for i in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual(1, len(self._tokens(game)))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn("private-test-mountain", json.dumps(game.packet(viewer, full=True)))
+        self.assertIn("private-test-mountain", json.dumps(game.packet("pilot:D", full=True)))
+        self.replay(game, load=True)
+
+    def test_goadtreasure_closure(self):
+        import copy
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from capability_evidence_support import build_verified_capability_registry
+        from common import ROOT
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.rules.goad_capability_shapes import GOADED_DAMAGE_DEPENDENCIES
+        from quorune.semantics import SemanticRegistry
+        from scripts.update_capability_evidence import discover_tests
+
+        profile = "commander_review"
+        card = self.db.by_oracle_id(self.source_id)
+        template = "goaded-combat-damage-per-opponent-treasure-v1"
+        for old, new in (("one or more goaded", "one or more attacking"),
+                         ("combat damage", "damage"), ("your opponents", "the players"),
+                         ("a Treasure token", "two Treasure tokens")):
+            with self.subTest(change=new):
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=profile)
+                self.assertNotIn(template, [n.template_id for n in ir.faces[0].nodes])
+
+        game, source, bodies, _ = self._combat(12781077)
+        hit, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                if p.event == "damage.dealt"]
+        for changes in ({"event": "creature.attacks"},
+                        {"coverage": [v for v in hit.coverage if v != "one_or_more_event_batch"]},
+                        {"event_condition": {"field": "combat", "op": "eq", "value": True}},
+                        {"effects": [{**hit.effects[0], "quantity": 2}]},
+                        {"effects": [{**hit.effects[0], "controller": "$target.0"}]}):
+            with self.subTest(change=changes):
+                result = bind_semantic_program_runtime(replace(hit, **changes),
+                                                       capability_registry=self.registry, profile=profile)
+                self.assertFalse(result["strict"])
+                self.assertTrue(any("runtime_goaded_damage_treasure:invalid" in b for b in result["blockers"]),
+                                result["blockers"])
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        investigation = "trigger.the_rani.goaded_combat_damage_investigate"
+        for capability in (*GOADED_DAMAGE_DEPENDENCIES, investigation):
+            with self.subTest(withdrawn=capability):
+                withdrawn = copy.deepcopy(raw)
+                row, = [r for r in withdrawn["capabilities"] if r["id"] == capability]
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withheld in goaded damage test"],
+                           dependency_fail_closed_status="not_run")
+                registry = build_verified_capability_registry(
+                    withdrawn, declaration_source=declarations, discovered_test_ids=known)
+                ir = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
+                blockers = [b for r in ir.material_residuals if r.span.line == 2 for b in r.blockers]
+                program = compile_best_available_card_program(
+                    self.db, card, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile=profile)
+                binding = bind_card_program_runtime(program, capability_registry=registry, profile=profile)
+                if capability == investigation:
+                    self.assertFalse(blockers)
+                    self.assertTrue(binding["strict_capability_ready"])
+                    continue
+                self.assertTrue(any("status:" + capability + ":blocked" in b for b in blockers), blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers))
+                self.assertFalse(binding["strict_capability_ready"])
+                if capability == PUPPET_MASTER_CAPABILITY:
+                    self.assertTrue(ir.faces[0].nodes[0].lowerable and ir.faces[0].nodes[0].exact)
+                    self.assertTrue(registry.closure((investigation,), profile=profile).trusted)
+
+        def observe(session):
+            self._declare(session, "B", [(bodies[0], "C")])
+            self._damage_window(session)
+            self.assertEqual(38, session.state.players["C"].life)
+            self.assertIsNone(self.resolve(session))
+            return len(self._tokens(session))
+
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+        self.assertEqual(1, observe(game))
+        with patch("quorune.semantic_runtime.combat_triggers_06_runtime.goaded_combat_hit",
+                   return_value=False):
+            self.assertEqual(0, observe(omitted))
+        self.assertEqual(1, observe(restored))
+        self.replay(restored, load=True)

@@ -48,3 +48,32 @@ def fixed_goad_effect_template(text):
     if excluded:query=replace(query,exclude_ref='$source')
     if not fixed_resolution_characteristic_query_is_closed(query,target_schema=None):return None
     return ('fixed-goad-public-set-v2',({'op':'goad','schema_version':2,'predicate':query.to_dict()},),None,(GOAD_MECHANIC,))
+
+
+def goaded_damage_treasure_node(*, node_id, line, material_line, span, capability_registry,
+                                capability_profile, residuals):
+    """Match one or more dealers per damaged opponent, without choosing a target."""
+    if not re.fullmatch(
+        r"Whenever one or more goaded creatures deal combat damage to one of your opponents, "
+        r"create a Treasure token\.", material_line.strip(), re.IGNORECASE,
+    ):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.goad_capability_shapes import (
+        GOADED_DAMAGE_DEPENDENCIES, GOADED_DAMAGE_TEMPLATE, goaded_damage_condition,
+    )
+    from .gated_node import build_gated_triggered_node
+    from .token_templates import fixed_token_creation_effect_template
+
+    token = fixed_token_creation_effect_template("Create a Treasure token.")
+    if token is None:
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        template_id=GOADED_DAMAGE_TEMPLATE, dependencies=GOADED_DAMAGE_DEPENDENCIES,
+        event="damage.dealt", event_condition=goaded_damage_condition(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),
+        effects=(token.effect,), mechanics=(GOAD_MECHANIC, *token.mechanics),
+        reason="Goaded combat damage requires one Treasure per damaged opponent and event",
+    )
