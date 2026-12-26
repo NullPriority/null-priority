@@ -99,6 +99,39 @@ def graveyard_return_subtype_draw_node_capabilities(
     )
 
 
+def graveyard_return_subtype_draw_runtime_dependencies(program) -> tuple[str, ...]:
+    """Bind the complete printed spell, independently of its declared dependencies."""
+    from .effect_shape_walkers import nested_effects
+
+    source = getattr(program, "provenance", {}) or {}
+    if source.get("template_id") != TEMPLATE and not any(FIELD in e for e in nested_effects(program.effects)):
+        return ()
+    required = graveyard_return_subtype_draw_node_capabilities(
+        program.effects, program.target_schema, program.coverage,
+    )
+    # The generic descriptor codec also supports resolved references and other
+    # subtypes. Only the reviewed Zombie result is closed for a printed spell.
+    if (not required or source.get("template_id") != TEMPLATE or source.get("face_id") != "front"
+            or "components" in source or getattr(program, "ability_id", None) != "spell:front"
+            or (program.event, program.active_zone, program.destination) != ("resolve", "stack", "graveyard")
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None
+            or program.trigger_limit is not None or "spell_resolution" not in program.coverage
+            or type(program.target_schema["count"]) is not int
+            or dict(program.effects[0]) != graveyard_return_subtype_draw_effect("zombie")):
+        raise ValueError("Subtype draw requires the complete owned creature return and Zombie condition")
+    return required
+
+
+def is_closed_graveyard_return_subtype_draw_program(program) -> bool:
+    if (getattr(program, "provenance", {}) or {}).get("template_id") != TEMPLATE:
+        return False
+    try:
+        required = graveyard_return_subtype_draw_runtime_dependencies(program)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return bool(required) and set(required) == set(program.capability_dependencies)
+
+
 @dataclass(frozen=True, slots=True)
 class ReturnGraveyardCardSubtypeDrawIntent(ReturnGraveyardCardToOwnerHandIntent):
     draw_if_subtype: str = ""
