@@ -48,7 +48,12 @@ def _copy_after_payment(effect, actor, query, stack_ref, program_key, *, complet
             price = PAYMENT
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return price, FrozenMap({"op": "copy_stack_item", "stack": original.ref, "copy_source": source.to_dict()})
+    # The next instruction is bound on the observer's stack item. Fetch its
+    # retained activation atomically, without resolving nested mode effects
+    # (including unchosen attachment references) against the observer.
+    return price, FrozenMap({
+        "op": "copy_stack_item", "stack": original.ref, "copy_source": "$context." + ACTIVATION_COPY_CONTEXT,
+    })
 
 
 def prepare_nonmana_activation_copy_payment(effect, context):

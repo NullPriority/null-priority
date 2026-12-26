@@ -9,7 +9,6 @@ from unittest.mock import patch
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from attachment_damage_fixture import AttachmentDamageFixture
-from capability_registry_support import registry_without_cap_transitive
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.rules import nonmana_activation_copy as rules
@@ -992,6 +991,10 @@ class PaidEquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[gear.object_id].zone)
         game = self._retarget(self._payment(game), original, [other.ref])
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [row.ref for row in game.state.stack])
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertFalse(game.state.cards[other.object_id].tapped)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(0, game.state.cards[jitte.object_id].counters.get("charge", 0))
         self.assertFalse(any(game.state.cards[c.object_id].tapped for c in (land, other)))
@@ -1135,6 +1138,16 @@ class PaidEquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase
                 self.assertFalse(self._strict(replace(program, **{field: value})))
 
     def _withdraw(self, record, program):
+        from copy import deepcopy
+
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        discovered = set(discover_tests(ROOT).values())
         required = {*rules.PAID_EQUIPPED_DEPENDENCIES, "trigger.event.normalized_public_action",
                     "trigger.effect.fixed_event", "trigger.placement.apnap"}
         self.assertLessEqual({BATTLEMAGES_BRACERS_CAPABILITY, "stack.copy.attached_nonmana_activation",
@@ -1144,10 +1157,21 @@ class PaidEquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase
         completed = set()
         for cap in sorted(required):
             with self.subTest(capability=cap):
-                registry = registry_without_cap_transitive(ROOT / "quorune/rules/capability-registry.json", cap)
+                # Keep shared aggregate membership intact. Block only this supplier.
+                altered = deepcopy(document)
+                row, = [entry for entry in altered["capabilities"] if entry["id"] == cap]
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withheld equipped activation copy supplier"])
+                registry = build_verified_capability_registry(
+                    altered, declaration_source=declarations, discovered_test_ids=discovered,
+                )
                 ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+                self.assertFalse(ir.faces[0].nodes[1].exact)
+                blockers = {b for residual in ir.material_residuals for b in residual.blockers}
+                self.assertIn(f"capability:status:{cap}:blocked", blockers)
+                self.assertFalse(any("unverified" in blocker for blocker in blockers))
                 remaining = [d for d in program.capability_dependencies if d != cap]
                 broken = replace(program, capability_dependencies=remaining,
                                  capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
