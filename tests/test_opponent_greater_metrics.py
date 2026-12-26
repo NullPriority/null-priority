@@ -12,6 +12,8 @@ import test_fixed_creature_power_damage as records
 import test_recipient_control as recipients
 import test_player_maximum_control as maximum_fixtures
 from inherited_composition_fixture import InheritedNativeFixture
+import scenario_protocol_fixture as scenario
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 
@@ -71,8 +73,38 @@ class OpponentGreaterMetricModelCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
 
+PRIEST = "Priest of the Blessed Graf"
+PRIEST_ID = "726dbbce-cd5e-4605-aa1d-ae5ec80cc8cf"
+
+
 class OpponentGreaterMetricNativeTests(InheritedNativeFixture,unittest.TestCase):
-    setUpClass=classmethod(recipients.RecipientControlNativeTests.setUpClass.__func__)
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        path = folder / "opponent-metrics.sqlite3"
+        subset = [
+            write_fixture_card_subset(fixtures, folder, file, names)
+            for file, names in (
+                ("bound-effect-program-cards.json", {"Generic Bound Plains"}),
+                ("p2-support-catalog.json", {PRIEST, "Promise of Bunrei"}),
+                ("shared-card-records.json", {"Stifle", "Time Warp", "Dryad Arbor", "Soul Warden", "Parallel Lives",
+                                              "Vedalken Orrery"}),
+                ("counter-then-phase-out-cards.json", {"Slip Out the Back"}),
+                ("additional-end-step-cards.json", {"Y'shtola Rhul"}),
+            )
+        ]
+        build_fixture_database([fixtures / "recipient-control-cards.json", *subset], path)
+        finish_native_database(cls, path, deck_name="Control recipient roles", commander="Sliver Hivelord",
+                               land="Generic Bound Plains")
     scene=recipients.RecipientControlNativeTests.scene
     reject=recipients.RecipientControlNativeTests.reject
     finish=recipients.RecipientControlNativeTests.finish
@@ -81,6 +113,291 @@ class OpponentGreaterMetricNativeTests(InheritedNativeFixture,unittest.TestCase)
     def prepare(self,s,*,mana):
         if getattr(self,'late_setup',False):maximum_fixtures.PlayerMaximumNativeTests.prepare(self,s,mana=mana)
         else:InheritedNativeFixture.prepare(self,s,mana=mana)
+
+    def _priest_board(self, counts, *, seed=812100, late=False, mountains=0):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, PRIEST, zone="hand" if late else "battlefield")
+        self.assertEqual(PRIEST_ID, source.oracle_id)
+        self.assert_closed(game, source)
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="kept-private-C")
+        lands = {}
+        for seat, count in zip("ABCD", counts):
+            lands[seat] = [self.add(game.engine, "Mountain" if seat == "B" and i < mountains else "Island",
+                                    seat=seat, ref=f"graf-{seat}-{i}") for i in range(count)]
+        return game, source, lands, private
+
+    def _enter_end_step(self, game, *, warp=None):
+        from quorune.engine import TURN_STEPS
+
+        self.prepare(game, mana={"C": 3, "U": 2} if warp else {})
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.phase, game.state.step = "postcombat_main", "main"
+        game.state.phase_index = TURN_STEPS.index(("postcombat_main", "main"))
+        game.state.priority_passes = []
+        game.engine._grant_priority("A")
+        game.engine.pump()
+        self.checkpoint(game)
+        if warp:
+            self.cast_for(game, "A", warp, ["A"])
+            self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.step == "end_step")
+
+    def _tap_lands(self, game, seat, lands):
+        self.priority(game, seat)
+        for land in lands:
+            card = game.state.cards[land.object_id]
+            ability, = game.engine._activated_abilities(card)
+            scenario.accepted_action(self, game.act, "pilot:" + seat,
+                                     {"action_id": f"activate:{card.ref}:{ability.ability_id}"})
+
+    @staticmethod
+    def _graf_tokens(game):
+        return [card for card in game.state.cards.values()
+                if card.zone == "battlefield" and card.is_token and "spirit" in game.engine._effective_type_parts(card)[1]]
+
+    def test_end_step_land_comparison_triggers_before_any_count(self):
+        for response in (None, "Unsummon", "Turn Against", "Stifle"):
+            with self.subTest(response=response):
+                game, source, lands, private = self._priest_board(
+                    (0, 5 if response else 0, 0, 0), mountains=int(response == "Turn Against"),
+                )
+                if response:
+                    reply = self.add(game.engine, response, seat="B", zone="hand")
+                self._enter_end_step(game)
+                trigger, = game.state.stack
+                self.assertEqual((1, "A"), (self.trigger_count(game, source), trigger.controller))
+                self.assertFalse(trigger.targets)
+                if response:
+                    self._tap_lands(game, "B", lands["B"][:5 if response == "Turn Against" else 1])
+                    self.cast_for(game, "B", reply, [trigger.ref if response == "Stifle" else source.ref])
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertEqual(int(response != "Stifle"), self.trigger_count(game, source))
+                    if response == "Turn Against":
+                        self.assertEqual("B", game.state.cards[source.object_id].controller)
+                    if response == "Unsummon":
+                        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(["A"] * int(response in ("Unsummon", "Turn Against")),
+                                 [token.controller for token in self._graf_tokens(game)])
+                self.finish(game, private)
+
+        # Flash in after the boundary. There is no retroactive trigger or opponent-end-step trigger.
+        game, source, lands, private = self._priest_board((2, 3, 0, 0), late=True)
+        self.add(game.engine, "Vedalken Orrery")
+        plains = self.add(game.engine, "Generic Bound Plains")
+        self._enter_end_step(game)
+        self._tap_lands(game, "A", [plains, *lands["A"]])
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "end_step")
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.finish(game, private)
+
+        game, source, _, private = self._priest_board((0, 1, 0, 0))
+        warp = self.add(game.engine, "Time Warp", zone="hand")
+        self._enter_end_step(game, warp=warp)
+        sequence = game.state.turn_sequence
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.turn_sequence > sequence and s.state.step == "end_step")
+        self.assertEqual(("A", 1), (game.state.active_player, self.trigger_count(game, source)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, len(self._graf_tokens(game)))
+        self.finish(game, private)
+
+        from quorune.additional_end_step_model import current_end_step
+
+        game, source, _, private = self._priest_board((0, 1, 0, 0))
+        druid = self.add(game.engine, "Y'shtola Rhul")
+        self._enter_end_step(game)
+        turn = game.state.turn_sequence
+        for ordinal in (1, 2):
+            self.until(game, lambda s: (step := current_end_step(s.state)) is not None and step.ordinal == ordinal)
+            self.until(game, lambda s: s.state.pending_decision.kind == "semantic.target")
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [druid.ref]})
+            self.until(game, lambda s: s.state.pending_decision.kind == "priority")
+            self.assertEqual((turn, 1), (game.state.turn_sequence, self.trigger_count(game, source)))
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(ordinal, len(self._graf_tokens(game)))
+            druid = game.state.cards[druid.object_id]
+        self.finish(game, private)
+
+    def test_spirit_quantity_counts_current_opponents_strictly_ahead(self):
+        for counts, expected in (((2, 2, 1, 0), 0), ((2, 5, 2, 0), 1), ((2, 3, 3, 1), 2), ((2, 4, 3, 4), 3)):
+            with self.subTest(counts=counts):
+                game, source, lands, private = self._priest_board(counts)
+                self._enter_end_step(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected, len(self._graf_tokens(game)))
+                self.finish(game, private)
+
+        for change, expected in (("unchanged", 3), ("bounce", 2), ("phased", 2), ("departure", 2)):
+            with self.subTest(change=change):
+                game, source, lands, private = self._priest_board((2, 3, 2, 2))
+                lands["B"][0].owner = "A"
+                tree = self.add(game.engine, "Dryad Arbor", seat="C")
+                game.engine.create_token("D", name="Forest Token", characteristics={"type_line": "Token Land — Forest"})
+                if change in ("bounce", "phased"):
+                    spell = self.add(game.engine, "Boomerang" if change == "bounce" else "Slip Out the Back",
+                                     seat="B", zone="hand")
+                self._enter_end_step(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                if change == "departure":
+                    scenario.accepted_action(self, game.act, "pilot:D",
+                                             {"action_id": "concede", "choices": {"confirm_concede": True}})
+                    self.assertFalse(game.state.players["D"].in_game)
+                if change in ("bounce", "phased"):
+                    self._tap_lands(game, "B", lands["B"][:2 if change == "bounce" else 1])
+                    self.cast_for(game, "B", spell, [tree.ref if change == "phased" else lands["B"][2].ref])
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    if change == "phased":
+                        self.assertTrue(game.state.cards[tree.object_id].phased_out)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected, len(self._graf_tokens(game)))
+                if change == "departure":
+                    self.replay(game, load=True)
+                else:
+                    self.finish(game, private)
+
+        from quorune.player_maximum import count_opponents_with_more_lands
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        game, _, _, _ = self._priest_board((1, 2, 5, 3))
+        game.state.config.multiplayer = VariantSpec.resolve(
+            Variant.ALTERNATING_TEAMS, tuple("ABCD"), teams=tuple("xyxy"), radius=None,
+        )
+        self.assertEqual(2, count_opponents_with_more_lands(
+            game.state, "A", public_object_resolver=game.engine._public_object_query_result,
+        ))
+
+    def test_end_step_spirits_are_white_flying_and_enter_as_one_group(self):
+        for doubled in (False, True):
+            with self.subTest(doubled=doubled):
+                game, source, _, private = self._priest_board((0, 1, 1, 0))
+                observer = self.add(game.engine, "Soul Warden", seat="B")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                warp = self.add(game.engine, "Time Warp", zone="hand")
+                if doubled:
+                    self.add(game.engine, "Parallel Lives")
+                self._enter_end_step(game, warp=warp)
+                self.assertEqual(1, self.trigger_count(game, source))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": "pass"})
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "quantity": 17},
+                )
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                tokens = self._graf_tokens(game)
+                count = 4 if doubled else 2
+                self.assertEqual(count, len(tokens))
+                self.assertEqual(1, len({token.zone_timestamp for token in tokens}))
+                for token in tokens:
+                    self.assertEqual(("A", "A"), (token.controller, token.owner))
+                    self.assertEqual({"W"}, set(game.engine._effective_card_data(token)["colors"]))
+                    self.assertIn("flying", game.engine._combat_keywords(token))
+                    self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                                  for stat in ("power", "toughness")))
+                self.until(game, lambda s: s.state.pending_decision.kind == "priority")
+                self.assertEqual(count, self.trigger_count(game, observer))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40 + count, game.state.players["B"].life)
+                self.attack(game, [(tokens[0], "B")])
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:B", {"action_id": "block", "blocks": {bear.ref: tokens[0].ref}},
+                )
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {}})
+                self.until(game, lambda s: s.state.players["B"].life == 39 + count)
+                self.finish(game, private)
+
+    def test_spirit_trigger_pair_rejects_crossed_definitions_and_missing_producers(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.scheduled_player_shapes import LAND_LEAD_TOKEN_CAPABILITY, land_lead_token_effect
+        from quorune.source_sacrifice_model import (
+            SACRIFICE_TOKEN_CAPABILITY, fixed_source_sacrifice_effect, sacrifice_for_spirits_effect,
+        )
+
+        def strict(program):
+            return bind_semantic_program_runtime(
+                program, capability_registry=self.registry, profile="commander_review",
+            )["strict"]
+
+        game, priest, _, _ = self._priest_board((0, 1, 0, 0))
+        promise = self.add(game.engine, "Promise of Bunrei")
+        self.assertEqual("6158ab85-a929-472c-9618-8e76d2d4b228", promise.oracle_id)
+        self.assert_closed(game, promise)
+        flying = land_lead_token_effect()
+        sacrifice = sacrifice_for_spirits_effect()
+        wrong_colors = {**flying, "characteristics": {**flying["characteristics"], "colors": []}}
+        grounded = {**flying, "characteristics": {k: v for k, v in flying["characteristics"].items() if k != "keywords"}}
+        for card, capability, effect, malformed in (
+            (priest, LAND_LEAD_TOKEN_CAPABILITY, flying,
+             (sacrifice, wrong_colors, grounded, {**flying, "quantity": 4})),
+            (promise, SACRIFICE_TOKEN_CAPABILITY, sacrifice, (flying, fixed_source_sacrifice_effect())),
+        ):
+            with self.subTest(card=card.oracle_id):
+                ability, = game.engine.semantics.programs_for_oracle(card.oracle_id)
+                self.assertTrue(strict(ability))
+                self.assertIn(capability, ability.capability_dependencies)
+                self.assertEqual([effect], [thaw_value(value) for value in ability.effects])
+                self.assertFalse(strict(replace(ability, event_condition=None)))
+                for changed in malformed:
+                    self.assertFalse(strict(replace(ability, effects=(changed,))))
+                for dependency in ability.capability_dependencies:
+                    self.assert_shared_capability_required(card.oracle_id, dependency)
+                remaining = tuple(key for key in ability.capability_dependencies if key != capability)
+                self.assertFalse(strict(replace(
+                    ability, capability_dependencies=remaining, coverage=(),
+                    capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict(),
+                )))
+                original = self.db.by_oracle_id(card.oracle_id)
+                for text in (original.oracle_text + " Then survey the moon.",
+                             original.oracle_text.split(", where X")[0] + "." if card is priest
+                             else original.oracle_text.replace("sacrifice this enchantment.", "")):
+                    altered = replace(original, oracle_text=text, raw={**original.raw, "oracle_text": text},
+                                      faces=tuple({**face, "oracle_text": text} for face in original.faces))
+                    result = compile_oracle_card(altered, capability_registry=self.registry,
+                                                 capability_profile="commander_review")
+                    self.assertNotEqual("exact", result.status)
+
+        # Run independent branches from the same recorded state, keeping the other producer live.
+        for missing, expected in (
+            ("quorune.rules.counted_sacrifice_tokens.committed_sacrifice_count", (0, 1)),
+            ("quorune.player_maximum.count_opponents_with_more_lands", (4, 0)),
+        ):
+            with self.subTest(missing=missing):
+                game, priest, _, private = self._priest_board((0, 1, 0, 0))
+                promise = self.add(game.engine, "Promise of Bunrei")
+                bear = self.add(game.engine, "Grizzly Bears")
+                kill = self.add(game.engine, "Murder", zone="hand")
+                scenario.prepare_checkpoint(self, game, priest, promise, kill, mana={"C": 1, "B": 2})
+                self.cast_for(game, "A", kill, [bear.ref])
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, promise))
+                restored = self.replay(game, load=True)
+
+                def results(branch):
+                    self.assertIsNone(self.resolve(branch))
+                    self.assertEqual("graveyard", branch.state.cards[promise.object_id].zone)
+                    first = len(self._graf_tokens(branch))
+                    self.until(branch, lambda s: s.state.step == "end_step")
+                    self.assertEqual(1, self.trigger_count(branch, priest))
+                    self.assertIsNone(self.resolve(branch))
+                    return first, len(self._graf_tokens(branch)) - first
+
+                with patch(missing, return_value=0) as omitted:
+                    self.assertEqual(expected, results(game))
+                    omitted.assert_called()
+                self.assertEqual((4, 1), results(restored))
+                self.finish(restored, private)
 
     def board(self,name,*,opponent=4,zone='hand',late=False):
         self.late_setup=late

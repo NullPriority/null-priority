@@ -12,19 +12,15 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
+from quorune.oracle_ir import compile_oracle_card
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-)
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -33,12 +29,10 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.tokens_counters_01_runtime import (
     P2_B4_04_OPS,
-    PRIEST_OF_THE_BLESSED_GRAF_CAPABILITY,
     PRIEST_OF_THE_BLESSED_GRAF_EVENT,
     PRIEST_OF_THE_BLESSED_GRAF_NAME,
     PRIEST_OF_THE_BLESSED_GRAF_OP,
     PRIEST_OF_THE_BLESSED_GRAF_ORACLE_ID,
-    PROMISE_OF_BUNREI_CAPABILITY,
     PROMISE_OF_BUNREI_EVENT,
     PROMISE_OF_BUNREI_NAME,
     PROMISE_OF_BUNREI_OP,
@@ -50,23 +44,8 @@ from quorune.semantic_runtime.tokens_counters_01_runtime import (
 )
 from session_fixture_support import create_uniform_commander_engine
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
-from capability_registry_support import extend_registry_with_templates
-
-_ROOT = Path(__file__).resolve().parents[1]
-_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-_WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_04.json"
 
 _PLAINS_ORACLE_ID = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
-
-
-def _cloned_registry_with_sb124_trusted() -> CapabilityRegistry:
-    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
-    return extend_registry_with_templates(
-        _REGISTRY_PATH,
-        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (PRIEST_OF_THE_BLESSED_GRAF_CAPABILITY, PROMISE_OF_BUNREI_CAPABILITY)],
-        deep_copy=True,
-        verify_evidence=False,
-    )
 
 
 def _build_engine(
@@ -80,7 +59,7 @@ def _build_engine(
         deck_name="P2 SB124 Test",
         seats=seats,
         seed=seed,
-        capability_registry=_cloned_registry_with_sb124_trusted(),
+        capability_registry=load_default_capability_registry(),
         attach_capabilities=True,
         ensure_semantics=True,
     )
@@ -126,35 +105,21 @@ class TestP2SB124(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_wire_spec_and_handlers_registered_p2_sb_124(self) -> None:
-        raw = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(raw["schema_version"], 1)
-        handler_ids = {h["handler_id"] for h in raw["handlers"]}
-        self.assertEqual(
-            handler_ids,
-            {
-                "p2-b4-04-priest-of-the-blessed-graf",
-                "p2-b4-04-promise-of-bunrei",
-            },
-        )
-        for h in raw["handlers"]:
-            self.assertNotIn("oracle_id", h)
-            self.assertNotIn("oracle_text_hash", h)
-
         # Verify DB oracle_ids match constants.
         priest_rec = self.db.lookup(PRIEST_OF_THE_BLESSED_GRAF_NAME)
         bunrei_rec = self.db.lookup(PROMISE_OF_BUNREI_NAME)
         self.assertEqual(priest_rec.oracle_id, PRIEST_OF_THE_BLESSED_GRAF_ORACLE_ID)
         self.assertEqual(bunrei_rec.oracle_id, PROMISE_OF_BUNREI_ORACLE_ID)
 
-        # Verify wire spec loader sees both faces.
-        loaded = load_p2_wire_spec_handlers()
-        face_names = set()
-        for handler in loaded:
-            face_names.update(handler.face_names)
-        self.assertIn(PRIEST_OF_THE_BLESSED_GRAF_NAME, face_names)
-        self.assertIn(PROMISE_OF_BUNREI_NAME, face_names)
+        for record, operation in ((priest_rec, "create_token"), (bunrei_rec, "self_zone_move")):
+            ir = compile_oracle_card(record, capability_registry=load_default_capability_registry(),
+                                     capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertTrue(node.lowerable)
+            self.assertEqual([operation], [effect["op"] for effect in node.effects])
 
-        # Verify choice handlers registered and binder binds both ops.
+        # Old descriptor readers stay available, but no fresh program emits these operations.
         registry = default_semantic_choice_registry()
         for op in P2_B4_04_OPS:
             handler = registry.handler_for_operation(op)

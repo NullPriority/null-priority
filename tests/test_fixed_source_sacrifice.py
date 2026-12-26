@@ -139,6 +139,9 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
+import scenario_protocol_fixture as scenario
+from fixture_db_support import write_fixture_card_subset
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -152,12 +155,28 @@ ORIGINALS = ('Skittering Horror', 'Skittering Skirge', 'Skittering Monstrosity',
              'Straw Golem', 'Illusory Demon', 'Spiritual Asylum', 'Sleep Magic', 'Energy Field')
 
 
+PROMISE = "Promise of Bunrei"
+PROMISE_ID = "6158ab85-a929-472c-9618-8e76d2d4b228"
+
+
 class _SourceSacrificeFixture:
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(); path = Path(cls.temp.name)/'source-sacrifice.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/fixed-source-sacrifice-cards.json'], path)
+        fixtures = ROOT / "tests/fixtures"
+        subset = [
+            write_fixture_card_subset(fixtures, cls.temp.name, file, names)
+            for file, names in (
+                ("p2-support-catalog.json", {PROMISE}),
+                ("shared-card-records.json", {"Flicker of Fate", "Rest in Peace", "Day of Judgment", "Stifle",
+                                              "Soul Warden", "Act of Treason", "Parallel Lives"}),
+                ("inherited-rule-composition-cards.json", {"Dingus Staff"}),
+                ("source-excluded-sacrifice-cards.json", {"Korvold, Fae-Cursed King"}),
+                ("attachment-death-transform-cards.json", {"Planar Cleansing"}),
+            )
+        ]
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "fixed-source-sacrifice-cards.json", *subset], path)
         finish_bound_native_database(cls, path, deck_name='Source sacrifice witnesses', land_count=20)
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
@@ -215,6 +234,190 @@ class FixedSourceSacrificeNativeTests(_SourceSacrificeFixture, InheritedNativeFi
         private = self.add(s.engine, 'Counterspell', seat='C', zone='hand')
         self.assert_closed(s, source); self.assert_closed(s, cast)
         return s, source, cast, private
+
+    def _promise_start(self, seed, *, victim_seat="A"):
+        game = self.session(seed)
+        promise = self.add(game.engine, PROMISE, ref="promise")
+        self.assertEqual(PROMISE_ID, promise.oracle_id)
+        self.assert_closed(game, promise)
+        body = self.add(game.engine, "Grizzly Bears", seat=victim_seat, ref="dying-creature")
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        return game, promise, body, bolt
+
+    @staticmethod
+    def _spirits(game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token
+                and "spirit" in game.engine._effective_type_parts(card)[1]]
+
+    def _order_deaths(self, game):
+        for _ in range(4):
+            if game.state.pending_decision.kind != "trigger.order":
+                return
+            decision = game.state.pending_decision
+            actor, = decision.actors
+            rows = decision.payload_by_actor[actor]["triggers"]
+            command = {"action_id": "order", "triggers": [row["id"] for row in reversed(rows)]}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + actor, {"action_id": "order", "triggers": ["unknown-trigger"]},
+            )
+            scenario.accepted_action(self, game.act, "pilot:" + actor, command)
+        self.fail("Unexpected additional death trigger order")
+
+    def test_controlled_deaths_queue_one_sacrifice_per_creature(self):
+        for mode in ("own", "foreign", "borrowed", "token", "bounce", "exiled"):
+            with self.subTest(mode=mode):
+                game, source, body, spell = self._promise_start(
+                    812001, victim_seat="B" if mode in ("foreign", "borrowed") else "A",
+                )
+                if mode == "token":
+                    ref, = game.engine.create_token("A", name="Observer", characteristics={
+                        "type_line": "Token Creature — Soldier", "power": "1", "toughness": "1", "colors": ["W"],
+                    })
+                    body = game.engine._resolve_object("A", ref, zones={"battlefield"})
+                if mode == "borrowed":
+                    steal = self.add(game.engine, "Act of Treason", zone="hand")
+                if mode == "exiled":
+                    self.add(game.engine, "Rest in Peace")
+                if mode == "bounce":
+                    spell = self.add(game.engine, "Unsummon", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, spell, mana={"C": 2, "R": 2, "U": 1})
+                if mode == "borrowed":
+                    self.cast_for(game, "A", steal, [body.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(("B", "A"), (body.owner, game.state.cards[body.object_id].controller))
+                self.cast_for(game, "A", spell, [body.ref])
+                self.resolve_top(game)
+                dies = mode in ("own", "borrowed", "token")
+                self.assertEqual(int(dies), len(self.source_items(game, source)))
+                if mode == "exiled":
+                    self.assertEqual("exile", game.state.cards[body.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(4 if dies else 0, len(self._spirits(game)))
+                self.assertEqual("graveyard" if dies else "battlefield", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+        game, source, body, _ = self._promise_start(812002)
+        sweep = self.add(game.engine, "Planar Cleansing", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, sweep, mana={"C": 3, "W": 3})
+        self.cast_for(game, "A", sweep)
+        self.resolve_top(game)
+        self.assertEqual(["graveyard", "graveyard"], [game.state.cards[c.object_id].zone for c in (body, source)])
+        self.assertEqual(1, len(self.source_items(game, source)))
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self._spirits(game))
+        self.replay(game, load=True)
+
+    def test_spirit_result_requires_a_committed_source_sacrifice(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.continuous_effect_state import commit_continuous_effect
+        from quorune.sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+        for mode, name in (("prohibited", None), ("blink", "Flicker of Fate"), ("control", "Donate"),
+                           ("removed", "Disenchant"), ("indestructible", "Heroic Intervention"),
+                           ("redirected", "Rest in Peace")):
+            with self.subTest(mode=mode):
+                game, source, body, bolt = self._promise_start(812003)
+                original = source.logical_object_id
+                if mode == "prohibited":
+                    commit_continuous_effect(game.state, ResolvedSacrificeProhibition(
+                        "no-sacrifice", game.engine._next_zone_timestamp(),
+                        ContinuousObjectIdentity(source.object_id, original),
+                    ))
+                else:
+                    response = self.add(game.engine, name, zone="hand")
+                    if mode in ("control", "redirected"):
+                        self.add(game.engine, "Vedalken Orrery")
+                scenario.prepare_checkpoint(self, game, source, mana={"R": 1, "C": 3, "U": 1, "W": 1, "G": 1})
+                self.cast_for(game, "A", bolt, [body.ref])
+                self.resolve_top(game)
+                trigger, = self.source_items(game, source)
+                self.assertFalse(trigger.targets)
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "source": body.ref, "quantity": 8},
+                )
+                if name:
+                    targets = {"control": ["B", source.ref], "indestructible": [], "redirected": []}
+                    self.cast_for(game, "A", response, targets.get(mode, [source.ref]))
+                    self.resolve_top(game)
+                if mode == "blink":
+                    self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                if mode == "control":
+                    self.assertEqual("B", game.state.cards[source.object_id].controller)
+                if mode == "indestructible":
+                    self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[source.object_id]))
+                self.assertIsNone(self.resolve(game))
+                expected_zone = {"removed": "graveyard", "indestructible": "graveyard", "redirected": "exile"}
+                self.assertEqual(expected_zone.get(mode, "battlefield"), game.state.cards[source.object_id].zone)
+                self.assertEqual(4 if mode in ("indestructible", "redirected") else 0, len(self._spirits(game)))
+                self.replay(game, load=True)
+
+    def test_simultaneous_deaths_create_only_one_group_for_each_sacrificed_source(self):
+        for sources in (1, 2):
+            with self.subTest(sources=sources):
+                game, first, _, _ = self._promise_start(812004)
+                promises = [first]
+                if sources == 2:
+                    promises.append(self.add(game.engine, PROMISE, ref="second-promise"))
+                self.add(game.engine, "Grizzly Bears", ref="second-victim")
+                staff = self.add(game.engine, "Dingus Staff", seat="B")
+                sweep = self.add(game.engine, "Day of Judgment", zone="hand")
+                stifle = self.add(game.engine, "Stifle", zone="hand")
+                scenario.prepare_checkpoint(self, game, *promises, sweep, staff, mana={"C": 2, "W": 2, "U": 1})
+                self.cast_for(game, "A", sweep)
+                self.resolve_top(game)
+                self._order_deaths(game)
+                self.assertEqual(["A"] * (2 * sources) + ["B", "B"], [i.controller for i in game.state.stack])
+                for card in promises:
+                    self.assertEqual(2, len(self.source_items(game, card)))
+                game = self.replay(game, load=True)
+                if sources == 2:
+                    self.cast_for(game, "A", stifle, [self.source_items(game, first)[0].ref])
+                    self.resolve_top(game)
+                    self.assertEqual(1, len(self.source_items(game, first)))
+                for _ in range(2):
+                    self.resolve_top(game)
+                self.assertFalse(self._spirits(game))
+                self.resolve_top(game)
+                self.assertEqual(4, len(self._spirits(game)))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(4 * sources, len(self._spirits(game)))
+                self.assertTrue(all(game.state.cards[p.object_id].zone == "graveyard" for p in promises))
+                self.replay(game, load=True)
+
+    def test_sacrificed_source_creates_four_colorless_spirits_in_one_batch(self):
+        for doubled in (False, True):
+            with self.subTest(doubled=doubled):
+                game, source, body, bolt = self._promise_start(812005 + doubled)
+                observer = self.add(game.engine, "Korvold, Fae-Cursed King")
+                warden = self.add(game.engine, "Soul Warden")
+                if doubled:
+                    self.add(game.engine, "Parallel Lives")
+                private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="private-spirit-control")
+                scenario.prepare_checkpoint(self, game, source, observer, warden, mana={"R": 1})
+                self.cast_for(game, "A", bolt, [body.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                tokens = self._spirits(game)
+                amount = 8 if doubled else 4
+                self.assertEqual(amount, len(tokens))
+                self.assertEqual(1, len({t.zone_timestamp for t in tokens}))
+                for token in tokens:
+                    self.assertEqual(("A", "A"), (token.owner, token.controller))
+                    self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, k)
+                                                  for k in ("power", "toughness")))
+                    self.assertFalse(game.engine._effective_card_data(token).get("colors"))
+                    self.assertNotIn("flying", game.engine._combat_keywords(token))
+                self._order_deaths(game)
+                self.assertEqual(1, len(self.source_items(game, observer)))
+                self.assertEqual(amount, len(self.source_items(game, warden)))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, game.state.cards[observer.object_id].counters.get("+1/+1"))
+                self.assertEqual(40 + amount, game.state.players["A"].life)
+                self.assertEqual([40, 40, 40], [game.state.players[seat].life for seat in "BCD"])
+                self.finish(game, private)
+
 
     def test_original_own_cast_triggers_sacrifice_the_source_as_an_effect_to_its_owner(self):
         for number, name in enumerate(('Skittering Horror', 'Skittering Skirge',

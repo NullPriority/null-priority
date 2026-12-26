@@ -63,6 +63,31 @@ _OPPONENT_MAIN_MANA = re.compile(
 )
 
 
+def end_step_greater_land_tokens_node(*, node_id, line, material_line, span, capability_registry,
+                                      capability_profile, residuals):
+    """Check the controller's end step now, and the land comparison only on resolution."""
+    if " ".join(material_line.split()).casefold() != (
+        "at the beginning of your end step, create x 1/1 white spirit creature tokens with flying, "
+        "where x is the number of opponents who control more lands than you."
+    ):
+        return None
+    from ..rules.condition_schema_common import controller_step_condition
+    from ..rules.scheduled_player_shapes import (
+        LAND_LEAD_TOKEN_TEMPLATE, land_lead_token_effect, land_lead_token_dependencies,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    effect = land_lead_token_effect()
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals, event="step.begin",
+        event_condition=controller_step_condition("end_step"), effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens"),
+        template_id=LAND_LEAD_TOKEN_TEMPLATE, dependencies=land_lead_token_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        reason="End-step token count requires each current opponent's land count and a fixed flying token",
+    )
+
+
 def main_phase_opponent_mana_node(*, node_id, line, material_line, span, card_name,
                                   capability_registry, capability_profile, residuals):
     match = _OPPONENT_MAIN_MANA.fullmatch(material_line.strip())

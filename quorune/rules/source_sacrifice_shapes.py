@@ -4,11 +4,42 @@ from collections.abc import Mapping
 from ..source_sacrifice_model import (
     CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, FORMER_ATTACHMENT_SACRIFICE_VERSION,
     ESCAPE_ENTRY_SACRIFICE_VERSION, sacrifice_unless_escaped_effect,
-    PAID_ENTRY_SACRIFICE_VERSION,
+    PAID_ENTRY_SACRIFICE_VERSION, SACRIFICE_TOKEN_CAPABILITY, SACRIFICE_TOKEN_VERSION,
+    sacrifice_for_spirits_effect, sacrifice_spirit_group,
     REFLEXIVE_SEARCH_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, SOURCE_SACRIFICE_MECHANIC,
     UNATTACHMENT_EVENT, fixed_source_sacrifice_dependencies,
 )
 from .rdup_5_common import controller_upkeep_condition
+
+
+def controlled_creature_death_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "types", "op": "contains_any", "value": ["creature"]},
+    ]}
+
+
+def sacrifice_token_dependencies():
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities, token_creation_component_mechanics
+
+    effects = (sacrifice_spirit_group(),)
+    mechanics = token_creation_component_mechanics(effects, set())
+    token = fixed_token_creation_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics)
+    if "token.creation.fixed_definition" not in token:
+        raise ValueError("The sacrifice result requires its complete token definition")
+    return tuple(dict.fromkeys((*fixed_source_sacrifice_dependencies(sacrifice_for_spirits_effect()), *token)))
+
+
+def _check_sacrifice_token_program(program):
+    from ..replacement.immutable import FrozenMap
+
+    if ((program.event, program.active_zone) != ("permanent.graveyard", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(controlled_creature_death_condition())
+            or program.handlers or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or FrozenMap(program.effects[0]) != FrozenMap(sacrifice_for_spirits_effect())):
+        raise ValueError("The source sacrifice and fixed token group require each controlled creature death")
+    return sacrifice_token_dependencies()
 
 
 def fixed_source_sacrifice_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -101,6 +132,8 @@ def fixed_source_sacrifice_runtime_dependencies(program):
             for child in value:
                 visit(child)
     visit((program.effects, program.handlers))
+    if SACRIFICE_TOKEN_VERSION in versions or SACRIFICE_TOKEN_CAPABILITY in getattr(program, "capability_dependencies", ()):
+        required.update(_check_sacrifice_token_program(program))
     if required and program.active_zone != 'battlefield':
         raise ValueError('Fixed source sacrifice requires its represented battlefield source')
     from ..source_entry_cast_information import PAID_COLOR_SACRIFICE_MECHANIC
@@ -144,7 +177,7 @@ def is_closed_fixed_source_sacrifice_program(program):
     required = fixed_source_sacrifice_node_capabilities(effects=program.effects,
         target_schema=program.target_schema, mechanic_ids=program.coverage)
     if required and program.effects[0].get(SOURCE_SACRIFICE_FIELD) in {
-        CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, REFLEXIVE_SEARCH_SACRIFICE_VERSION,
+        CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, REFLEXIVE_SEARCH_SACRIFICE_VERSION, SACRIFICE_TOKEN_VERSION,
     }:
         try:
             fixed_source_sacrifice_runtime_dependencies(program)

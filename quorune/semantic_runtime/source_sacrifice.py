@@ -7,6 +7,7 @@ from ..source_sacrifice_model import (
     CAST_PARTICIPANT_FIELD, ESCAPE_ENTRY_SACRIFICE_VERSION,
     FORMER_ATTACHMENT_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, UNATTACHMENT_SNAPSHOT,
     FixedSourceSacrificeIntent, fixed_source_sacrifice_dependencies,
+    SACRIFICE_TOKEN_VERSION, sacrifice_spirit_group,
 )
 from .context import SemanticNodeError
 from .intents import IntentPlan, MoveObjectsSimultaneouslyIntent
@@ -44,7 +45,8 @@ def lower_fixed_source_sacrifice(effect, context, *, handler_id):
             context.default_reason, tuple(effect.get('_replacement_selections', ())), cast_participant=participant,
             reflexive_child=FrozenMap(effect[FIELD]) if FIELD in effect else None,
             escape_entry_guard=effect[SOURCE_SACRIFICE_FIELD] == ESCAPE_ENTRY_SACRIFICE_VERSION,
-            unless_paid=effect.get("unless_paid"))
+            unless_paid=effect.get("unless_paid"),
+            create_spirits=effect[SOURCE_SACRIFICE_FIELD] == SACRIFICE_TOKEN_VERSION)
     except (TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return IntentPlan(operation='self_zone_move', handler_id=handler_id, intents=(intent,))
@@ -67,15 +69,44 @@ def _original_entry_exception(host, intent):
     return bool(info.cast and info.cast.escaped)
 
 
+def _require_sacrifice_token_source(host, intent):
+    from ..errors import GameRuleError
+    from ..rules.source_sacrifice_shapes import fixed_source_sacrifice_runtime_dependencies
+    from ..source_sacrifice_model import SACRIFICE_TOKEN_CAPABILITY
+    from ..target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
+
+    item = next((row for row in host.state.stack if row.ref == intent.source_stack_ref), None)
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != intent.actor or item.source_object_id != intent.object_id
+            or item.context.get("currently_resolving") is not True or not item.semantic_key
+            or item.context.get("event") != "permanent.graveyard"):
+        raise GameRuleError("The sacrifice result lost its original resolving trigger")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or SACRIFICE_TOKEN_CAPABILITY not in fixed_source_sacrifice_runtime_dependencies(program)):
+        raise GameRuleError("The sacrifice result requires its registered creature-death source")
+    if TARGETING_SOURCE_CONTEXT in item.context:
+        original = TargetingSourceBinding.from_dict(item.context[TARGETING_SOURCE_CONTEXT])
+        if original.object_id != intent.object_id or original.object_ref != intent.card_ref:
+            raise GameRuleError("The source sacrifice lost its original permanent")
+        return original.logical_object_id == intent.logical_object_id
+    identity = item.context.get("source_logical_object_id")
+    if not identity:
+        raise GameRuleError("The source sacrifice requires an original incarnation")
+    return identity == intent.logical_object_id
+
+
 def apply_fixed_source_sacrifice(host, intent):
     if not isinstance(intent, FixedSourceSacrificeIntent):
         raise ValueError('Source sacrifice requires its immutable source intent')
     intent.__post_init__()
+    if intent.create_spirits and not _require_sacrifice_token_source(host, intent):
+        return CommittedQuantityFollowup(())
     card = host.state.cards.get(intent.object_id)
     if (card is None or card.ref != intent.card_ref
             or card.logical_object_id != intent.logical_object_id
             or card.zone != 'battlefield' or card.phased_out or card.controller != intent.actor):
-        return None if intent.cast_participant is None else CommittedQuantityFollowup(())
+        return CommittedQuantityFollowup(()) if intent.create_spirits or intent.cast_participant is not None else None
     if (intent.escape_entry_guard or intent.unless_paid is not None) and _original_entry_exception(host, intent):
         return None
     from .triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
@@ -83,7 +114,12 @@ def apply_fixed_source_sacrifice(host, intent):
     item = next((value for value in host.state.stack if value.ref == intent.source_stack_ref), None)
     cause = capture_triggered_token_move_cause(host, item, intent.actor)
     if denies_triggered_token_move(host, card, "graveyard", ZoneTransitionKind.SACRIFICE, cause):
-        return None if intent.cast_participant is None else CommittedQuantityFollowup(())
+        return CommittedQuantityFollowup(()) if intent.create_spirits or intent.cast_participant is not None else None
+    if intent.create_spirits:
+        from ..sacrifice_prohibition_model import sacrifice_is_prohibited
+
+        if sacrifice_is_prohibited(host.state, card):
+            return CommittedQuantityFollowup(())
     reflexive = None
     if intent.reflexive_child is not None:
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
@@ -95,6 +131,14 @@ def apply_fixed_source_sacrifice(host, intent):
         actor=intent.actor, object_refs=(card.ref,), expected_zones=('battlefield',),
         destination='graveyard', reason=intent.reason, transition_kind=ZoneTransitionKind.SACRIFICE,
         controlled_only=True, replacement_selections=intent.replacement_selections, triggered_movement_cause=cause))
+    if intent.create_spirits:
+        from ..rules.counted_sacrifice_tokens import committed_sacrifice_count
+
+        # A replaced destination still pays the sacrifice. A different or unchanged
+        # incarnation cannot contribute on a later trigger for the same death batch.
+        if not committed_sacrifice_count(host, ((intent.object_id, intent.logical_object_id),)):
+            return CommittedQuantityFollowup(())
+        return CommittedQuantityFollowup((FrozenMap({**sacrifice_spirit_group(), "controller": intent.actor}),))
     if reflexive is not None:
         departed = host.state.cards.get(intent.object_id)
         if departed is None or (departed.zone != "battlefield" and departed.logical_object_id != intent.logical_object_id):
