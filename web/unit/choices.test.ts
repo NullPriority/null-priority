@@ -460,6 +460,19 @@ test("Reference forms enforce the issued combined mana value over every selected
   const choice = form([{ name: "cards", control: "refs", distinct: true, required: false,
     minimum: 0, maximum: 5, options: Object.keys(costs).map((value) => ({ value })),
     mana_value_budget: { maximum: 6, values: costs } }]);
+  assert.deepEqual(validateChoices(choice, {}), []);
+  assert.deepEqual(executableChoices(choice, {}), {});
+  for (const cards of ["first", { first: true }, [true], [1], ["first", null]]) {
+    assert.match(validateChoices(choice, { cards }).join(" "), /list of card references/);
+  }
+  const single = form([{ name: "cards", control: "refs", minimum: 0, maximum: 1,
+    required: false, options: [{ value: "first" }], mana_value_budget: { maximum: 6, values: costs } }]);
+  assert.deepEqual(validateChoices(single, { cards: ["first"] }), []);
+  assert.deepEqual(executableChoices(single, { cards: ["first"], card: "second" }), { cards: ["first"] });
+  assert.ok(validateChoices(single, { cards: "first" }).length);
+  const scalar = form([{ name: "card", control: "ref", required: false, options: [{ value: "first" }] }]);
+  assert.deepEqual(validateChoices(scalar, { card: "first" }), []);
+  assert.deepEqual(executableChoices(scalar, { card: "first" }), { card: "first" });
   for (const cards of [[], ["first", "second", "fourth", "extra"], ["second", "third"]]) {
     assert.deepEqual(validateChoices(choice, { cards }), []);
     assert.deepEqual(executableChoices(choice, { cards }), { cards });

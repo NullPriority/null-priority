@@ -1631,8 +1631,14 @@ fn complete_owned<'py>(
         );
     }
     if attr_bool(&selection, "combined_mana_value_return")? {
-        let selected = bare_empty_list(response, "cards")?;
         let artifacts = attr_bool(&selection, "artifact_creature_return")?;
+        if artifacts
+            && (!map(response)?
+                || !subset_fields(response, &["action", "action_id", "choice_schema", "cards"])?)
+        {
+            return Err(error(py, "Use only the offered artifact creature card list"));
+        }
+        let selected = bare_empty_list(response, "cards")?;
         let limit = if artifacts { refs.len()? } else { 2 };
         if !valid_selection_vector(&selected, &identities, limit, None)? {
             return Err(error(

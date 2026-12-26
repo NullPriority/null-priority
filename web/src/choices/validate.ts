@@ -174,6 +174,10 @@ export function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibil
       errors.push(`${label} must be at most ${field.maximum}.`);
     }
   } else if (control === "refs") {
+    if (field.mana_value_budget !== undefined && value !== undefined
+        && (!Array.isArray(value) || value.some((ref) => typeof ref !== "string" || !ref))) {
+      return [`${label} requires a list of card references.`];
+    }
     const selected = list(value).map(String);
     const count = selected.length;
     const cardinalities = list(field.allowed_cardinalities);

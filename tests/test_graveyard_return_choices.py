@@ -1602,7 +1602,8 @@ class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
                 if case == 3:
                     self.assertIsNone(self.resolve(game))
                 else:
-                    self.offer(game)
+                    field = self.offer(game)
+                    self.assertEqual(1, field["maximum"])
                     self.assertEqual({old.ref}, self.options(game))
                     self.select(game, [] if case == 1 else [old.ref])
                     self.assertEqual("graveyard" if case == 1 else "battlefield", game.state.cards[old.object_id].zone)
@@ -1633,6 +1634,8 @@ class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_issued_budget_visibility_denials_and_stale_recovery(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
         game, source, (three, two, another) = self.scene(
             60821321, ("Sliver Construct", "Ornithopter of Paradise", "Coretapper"),
         )
@@ -1648,6 +1651,17 @@ class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(field["distinct"])
         self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
         self.reject_cards(game, [two.ref], actor="B")
+        for wrong_fields in (
+            {"card": three.ref},
+            {"objects": [two.ref]},
+            {"cards": [two.ref], "card": three.ref},
+            {"cards": [two.ref], "objects": [another.ref]},
+            {"cards": [three.ref, two.ref, another.ref], "mana_value_budget": {"maximum": 99}},
+        ):
+            with self.subTest(wrong_fields=wrong_fields):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", **wrong_fields},
+                )
         for refs in ([three.ref, two.ref, another.ref], [three.ref, three.ref], [foreign.ref],
                      [hidden.ref], [artifact.ref], [creature.ref], [over.ref], [source.ref],
                      ["stale"], [True], three.ref):
@@ -1655,6 +1669,7 @@ class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.players["A"].zones["library"])
         self.assertEqual({three.ref, two.ref, another.ref}, self.options(game))
         game = self.replay(game, load=True)
+        self.assertEqual(field, self.offer(game))
         self.select(game, [two.ref, three.ref])
         self.assertEqual("battlefield", game.state.cards[three.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[another.object_id].zone)
@@ -1732,6 +1747,11 @@ class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         refs = tuple(card.ref for card in rows)
         prepared = handler.prepare(effect, context(rows, refs))
         saved = SimpleNamespace(effect=prepared.continuation_effect)
+        for empty in ({}, {"cards": []}):
+            self.assertFalse(handler.complete(saved, empty, query(rows, refs)).intents)
+        for malformed in ({"card": refs[0]}, {"cards": [refs[0]], "card": refs[1]}):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(saved, malformed, query(rows, refs))
         for bad in (replace(rows[0], logical_object_id="object:artifact-0@2"),
                     replace(rows[0], physical_card=False), replace(rows[0], token=True),
                     replace(rows[0], types=("creature",)), replace(rows[0], types=("artifact",)),
