@@ -11,13 +11,10 @@ from dataclasses import dataclass
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
+from .event_logging import emit_log_or_emit_with_flat_annotation as _emit_log_or_emit_with_flat_annotation_helper
 def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
 def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
     src_oid = str(getattr(item, "source_object_id", None) or "")
     src_lid = str(
@@ -42,30 +39,14 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     actor: str | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            importance=2,
-            changed_players=list(changed_players),
-        )
-        return
-    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
-    if callable(emit):
-        try:
-            emit(code, summary, details, changed_players=list(changed_players))
-            return
-        except TypeError:
-            try:
-                emit(code, summary, details)
-                return
-            except TypeError:
-                pass
-    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
-        sink.state.annotations.append({"code": code, "actor": actor, **details})
+    _emit_log_or_emit_with_flat_annotation_helper(
+        sink,
+        code,
+        summary,
+        details,
+        changed_players=changed_players,
+        actor=actor,
+    )
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 

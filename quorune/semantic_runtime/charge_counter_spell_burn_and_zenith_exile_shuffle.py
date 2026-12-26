@@ -42,19 +42,11 @@ def _player_state(state: Any, seat: str) -> Any | None:
     return None
 
 
+from .card_value_helpers import game_seed_host_or_state as _shared_game_seed_host_or_state
+
+
 def _game_seed(host: Any) -> Any:
-    config = getattr(host, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    state = getattr(host, "state", None)
-    if state is not None:
-        cfg = getattr(state, "config", None)
-        if cfg is not None and getattr(cfg, "seed", None) is not None:
-            return cfg.seed
-        seed = getattr(state, "seed", None)
-        if seed is not None:
-            return seed
-    return 0
+    return _shared_game_seed_host_or_state(host)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

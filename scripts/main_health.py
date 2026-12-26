@@ -586,33 +586,12 @@ def _generated_outputs_for_recovery(
     return automatic, tuple(sorted(outputs))
 
 
-def verify_recovery_route(
-    *,
-    runs: Any,
-    jobs: Any,
-    results_dir: Path,
-    base_sha: str,
-    head_sha: str,
-    root: Path = ROOT,
-) -> dict[str, Any]:
+def _failed_python_test_identifiers(
+    python_jobs: Sequence[FailedPythonJob],
+    documents: Sequence[tuple[Path, dict[str, Any]]],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     from scripts.shard_result_validation import validate_result_document
 
-    latest = latest_completed_main_broad(runs)
-    if latest is None or latest.get("conclusion") != "failure":
-        raise MainHealthError("recovery requires the latest failed main broad run")
-    main_head = latest.get("head_sha")
-    if (
-        not isinstance(main_head, str)
-        or not _SHA.fullmatch(main_head)
-        or main_head != base_sha
-    ):
-        raise MainHealthError(
-            "recovery branch base does not exactly match the failed main source tree"
-        )
-    if not _SHA.fullmatch(head_sha):
-        raise MainHealthError("recovery head must be a full Git SHA")
-    python_jobs, browser_jobs = failed_main_recovery_jobs(jobs)
-    documents = _json_documents(results_dir)
     python_documents = [
         document
         for _, document in documents
@@ -656,30 +635,30 @@ def verify_recovery_route(
             }
         )
     )
-    if python_jobs and (not modules or any(
-        not identifier.startswith(tuple(f"tests.{module}." for module in modules))
-        for identifier in python_identifiers
-    )):
+    if python_jobs and (
+        not modules
+        or any(
+            not identifier.startswith(tuple(f"tests.{module}." for module in modules))
+            for identifier in python_identifiers
+        )
+    ):
         raise MainHealthError("failed shard artifact has invalid canonical test ids")
-    browser_failures = browser_failures_from_reports(
-        jobs=browser_jobs,
-        documents=documents,
-        main_head=main_head,
-    )
-    browser_identifiers = tuple(
-        failure.identifier for failure in browser_failures
-    )
-    identifiers = tuple(sorted((*python_identifiers, *browser_identifiers)))
-    test_paths = {f"tests/{module}.py" for module in modules}
-    browser_test_paths = {failure.path for failure in browser_failures}
-    browser_harness_paths = {
-        path
-        for failure in browser_failures
-        for path in failure.harness_paths
-    }
-    owners, generated_outputs = _generated_outputs_for_recovery(
-        root=root, base_ref=base_sha
-    )
+    return python_identifiers, modules
+
+
+def _validate_recovery_changed_files(
+    *,
+    root: Path,
+    base_sha: str,
+    head_sha: str,
+    main_run_id: int,
+    main_head: str,
+    python_identifiers: Sequence[str],
+    test_paths: set[str],
+    browser_test_paths: set[str],
+    browser_harness_paths: set[str],
+    generated_outputs: Sequence[str],
+) -> tuple[set[str], tuple[str, ...]]:
     changed = set(_changed_paths(root, base_sha, head_sha))
     allowed = (
         test_paths
@@ -732,9 +711,71 @@ def verify_recovery_route(
             head_source=(root / RECOVERY_INCIDENT_SOURCE).read_text(
                 encoding="utf-8"
             ),
-            main_run_id=int(latest["id"]),
+            main_run_id=main_run_id,
             main_head=main_head,
         )
+    return changed, changed_modules
+
+
+def verify_recovery_route(
+    *,
+    runs: Any,
+    jobs: Any,
+    results_dir: Path,
+    base_sha: str,
+    head_sha: str,
+    root: Path = ROOT,
+) -> dict[str, Any]:
+    latest = latest_completed_main_broad(runs)
+    if latest is None or latest.get("conclusion") != "failure":
+        raise MainHealthError("recovery requires the latest failed main broad run")
+    main_head = latest.get("head_sha")
+    if (
+        not isinstance(main_head, str)
+        or not _SHA.fullmatch(main_head)
+        or main_head != base_sha
+    ):
+        raise MainHealthError(
+            "recovery branch base does not exactly match the failed main source tree"
+        )
+    if not _SHA.fullmatch(head_sha):
+        raise MainHealthError("recovery head must be a full Git SHA")
+    python_jobs, browser_jobs = failed_main_recovery_jobs(jobs)
+    documents = _json_documents(results_dir)
+    python_identifiers, modules = _failed_python_test_identifiers(
+        python_jobs, documents
+    )
+    browser_failures = browser_failures_from_reports(
+        jobs=browser_jobs,
+        documents=documents,
+        main_head=main_head,
+    )
+    browser_identifiers = tuple(
+        failure.identifier for failure in browser_failures
+    )
+    identifiers = tuple(sorted((*python_identifiers, *browser_identifiers)))
+    test_paths = {f"tests/{module}.py" for module in modules}
+    browser_test_paths = {failure.path for failure in browser_failures}
+    browser_harness_paths = {
+        path
+        for failure in browser_failures
+        for path in failure.harness_paths
+    }
+    owners, generated_outputs = _generated_outputs_for_recovery(
+        root=root, base_ref=base_sha
+    )
+    changed, changed_modules = _validate_recovery_changed_files(
+        root=root,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        main_run_id=int(latest["id"]),
+        main_head=main_head,
+        python_identifiers=python_identifiers,
+        test_paths=test_paths,
+        browser_test_paths=browser_test_paths,
+        browser_harness_paths=browser_harness_paths,
+        generated_outputs=generated_outputs,
+    )
     return {
         "schema_version": 2,
         "main_run_id": int(latest["id"]),

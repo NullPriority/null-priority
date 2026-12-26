@@ -25,6 +25,7 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from .event_logging import emit_log_or_emit_with_flat_annotation as _emit_log_or_emit_with_flat_annotation_helper
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -128,30 +129,14 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     actor: str | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            importance=2,
-            changed_players=list(changed_players),
-        )
-        return
-    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
-    if callable(emit):
-        try:
-            emit(code, summary, details, changed_players=list(changed_players))
-            return
-        except TypeError:
-            try:
-                emit(code, summary, details)
-                return
-            except TypeError:
-                pass
-    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
-        sink.state.annotations.append({"code": code, "actor": actor, **details})
+    _emit_log_or_emit_with_flat_annotation_helper(
+        sink,
+        code,
+        summary,
+        details,
+        changed_players=changed_players,
+        actor=actor,
+    )
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 

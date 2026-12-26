@@ -242,6 +242,184 @@ class BoneyardParleyChoiceHandler:
     replay_fixture: str = "boneyard_parley_piles"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_151",)
 
+    def _prepare_init(
+        self, effect: Mapping[str, Any], host: Any, controller: str
+    ) -> SemanticChoicePreparation:
+        if host is None:
+            raise SemanticChoiceError("Boneyard Parley init phase requires host context")
+        legal_targets = graveyard_creature_refs(host)
+        opponents = ordered_opponents(host, controller)
+        if not legal_targets or not opponents:
+            return automatic_preparation(
+                reason="boneyard_parley_no_targets_or_opponents",
+                continuation_effect=None,
+            )
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "player": controller,
+                "_actor": controller,
+                "_phase": "target",
+                "_legal_targets": legal_targets,
+                "_opponents": opponents,
+            }
+        )
+        return automatic_preparation(
+            reason="boneyard_parley_begin_targeting",
+            prepend_effects=(continuation,),
+            continuation_effect=continuation,
+        )
+
+    def _prepare_target(
+        self, effect: Mapping[str, Any], controller: str
+    ) -> SemanticChoicePreparation:
+        legal_targets = tuple(effect.get("_legal_targets") or ())
+        if not legal_targets:
+            return automatic_preparation(
+                reason="boneyard_parley_no_targets",
+                continuation_effect=None,
+            )
+        max_targets = min(BONEYARD_PARLEY_MAX_TARGETS, len(legal_targets))
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "player": controller,
+                "_actor": controller,
+                "_phase": "target",
+                "_legal_targets": legal_targets,
+            }
+        )
+        return requested_preparation(
+            prompt=(
+                f"{BONEYARD_PARLEY_NAME}: Exile up to {max_targets} target creature card(s) "
+                "from graveyards."
+            ),
+            choice=ObjectChoice(
+                field_name="targets",
+                legal_refs=legal_targets,
+                zones=("graveyard",),
+                minimum=0,
+                maximum=max_targets,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BONEYARD_PARLEY_NAME,
+                    "phase": "target",
+                    "legal_refs": legal_targets,
+                }
+            ),
+            continuation_effect=continuation,
+        )
+
+    def _prepare_choose_opponent(
+        self, effect: Mapping[str, Any], controller: str
+    ) -> SemanticChoicePreparation:
+        opponents = tuple(effect.get("_opponents") or ())
+        if not opponents:
+            raise SemanticChoiceError("Boneyard Parley choose_opponent has no opponents")
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "player": controller,
+                "_actor": controller,
+                "_phase": "choose_opponent",
+            }
+        )
+        return requested_preparation(
+            prompt=f"{BONEYARD_PARLEY_NAME}: Choose an opponent to separate the cards into two piles.",
+            choice=ScalarChoice(
+                field_name="opponent",
+                legal_values=opponents,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BONEYARD_PARLEY_NAME,
+                    "phase": "choose_opponent",
+                    "opponents": opponents,
+                }
+            ),
+            continuation_effect=continuation,
+        )
+
+    def _prepare_separate(
+        self, effect: Mapping[str, Any], controller: str
+    ) -> SemanticChoicePreparation:
+        exiled_refs = tuple(effect.get("_exiled_refs") or ())
+        opp = effect.get("_opponent")
+        if type(opp) is not str or not opp:
+            raise SemanticChoiceError("Boneyard Parley separate phase requires an opponent")
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "player": opp,
+                "_actor": controller,
+                "_phase": "separate",
+                "_opponent": opp,
+                "_exiled_refs": exiled_refs,
+            }
+        )
+        return requested_preparation(
+            prompt=(
+                f"{BONEYARD_PARLEY_NAME}: {opp}, select exiled cards to place in Pile 1 "
+                "(remaining cards go in Pile 2; piles can be empty)."
+            ),
+            choice=ObjectChoice(
+                field_name="pile_1",
+                legal_refs=exiled_refs,
+                zones=("exile",),
+                minimum=0,
+                maximum=len(exiled_refs),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BONEYARD_PARLEY_NAME,
+                    "phase": "separate",
+                    "opponent": opp,
+                    "legal_refs": exiled_refs,
+                }
+            ),
+            continuation_effect=continuation,
+        )
+
+    def _prepare_choose(
+        self, effect: Mapping[str, Any], controller: str
+    ) -> SemanticChoicePreparation:
+        pile_1 = tuple(effect.get("_pile_1") or ())
+        pile_2 = tuple(effect.get("_pile_2") or ())
+        opp = str(effect.get("_opponent") or "")
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "player": controller,
+                "_actor": controller,
+                "_phase": "choose",
+            }
+        )
+        return requested_preparation(
+            prompt=(
+                f"{BONEYARD_PARLEY_NAME}: Choose a pile to put onto the battlefield "
+                "under your control (the other pile goes to owners' graveyards)."
+            ),
+            choice=ScalarChoice(
+                field_name="chosen_pile",
+                legal_values=BONEYARD_PARLEY_PILE_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BONEYARD_PARLEY_NAME,
+                    "phase": "choose",
+                    "opponent": opp,
+                    "pile_1": pile_1,
+                    "pile_2": pile_2,
+                }
+            ),
+            continuation_effect=continuation,
+        )
+
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b4_31_version") != 1:
             raise SemanticChoiceError("Unsupported p2_b4_31_version for Boneyard Parley")
@@ -253,172 +431,15 @@ class BoneyardParleyChoiceHandler:
         host = _host_from_context(context)
 
         if phase == "init":
-            if host is None:
-                raise SemanticChoiceError("Boneyard Parley init phase requires host context")
-            legal_targets = graveyard_creature_refs(host)
-            opponents = ordered_opponents(host, controller)
-            if not legal_targets or not opponents:
-                return automatic_preparation(
-                    reason="boneyard_parley_no_targets_or_opponents",
-                    continuation_effect=None,
-                )
-            continuation = FrozenMap(
-                {
-                    **dict(effect),
-                    "player": controller,
-                    "_actor": controller,
-                    "_phase": "target",
-                    "_legal_targets": legal_targets,
-                    "_opponents": opponents,
-                }
-            )
-            return automatic_preparation(
-                reason="boneyard_parley_begin_targeting",
-                prepend_effects=(continuation,),
-                continuation_effect=continuation,
-            )
-
+            return self._prepare_init(effect, host, controller)
         if phase == "target":
-            legal_targets = tuple(effect.get("_legal_targets") or ())
-            if not legal_targets:
-                return automatic_preparation(
-                    reason="boneyard_parley_no_targets",
-                    continuation_effect=None,
-                )
-            max_targets = min(BONEYARD_PARLEY_MAX_TARGETS, len(legal_targets))
-            continuation = FrozenMap(
-                {
-                    **dict(effect),
-                    "player": controller,
-                    "_actor": controller,
-                    "_phase": "target",
-                    "_legal_targets": legal_targets,
-                }
-            )
-            return requested_preparation(
-                prompt=(
-                    f"{BONEYARD_PARLEY_NAME}: Exile up to {max_targets} target creature card(s) "
-                    "from graveyards."
-                ),
-                choice=ObjectChoice(
-                    field_name="targets",
-                    legal_refs=legal_targets,
-                    zones=("graveyard",),
-                    minimum=0,
-                    maximum=max_targets,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BONEYARD_PARLEY_NAME,
-                        "phase": "target",
-                        "legal_refs": legal_targets,
-                    }
-                ),
-                continuation_effect=continuation,
-            )
-
+            return self._prepare_target(effect, controller)
         if phase == "choose_opponent":
-            opponents = tuple(effect.get("_opponents") or ())
-            if not opponents:
-                raise SemanticChoiceError("Boneyard Parley choose_opponent has no opponents")
-            continuation = FrozenMap(
-                {
-                    **dict(effect),
-                    "player": controller,
-                    "_actor": controller,
-                    "_phase": "choose_opponent",
-                }
-            )
-            return requested_preparation(
-                prompt=f"{BONEYARD_PARLEY_NAME}: Choose an opponent to separate the cards into two piles.",
-                choice=ScalarChoice(
-                    field_name="opponent",
-                    legal_values=opponents,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BONEYARD_PARLEY_NAME,
-                        "phase": "choose_opponent",
-                        "opponents": opponents,
-                    }
-                ),
-                continuation_effect=continuation,
-            )
-
+            return self._prepare_choose_opponent(effect, controller)
         if phase == "separate":
-            exiled_refs = tuple(effect.get("_exiled_refs") or ())
-            opp = effect.get("_opponent")
-            if type(opp) is not str or not opp:
-                raise SemanticChoiceError("Boneyard Parley separate phase requires an opponent")
-            continuation = FrozenMap(
-                {
-                    **dict(effect),
-                    "player": opp,
-                    "_actor": controller,
-                    "_phase": "separate",
-                    "_opponent": opp,
-                    "_exiled_refs": exiled_refs,
-                }
-            )
-            return requested_preparation(
-                prompt=(
-                    f"{BONEYARD_PARLEY_NAME}: {opp}, select exiled cards to place in Pile 1 "
-                    "(remaining cards go in Pile 2; piles can be empty)."
-                ),
-                choice=ObjectChoice(
-                    field_name="pile_1",
-                    legal_refs=exiled_refs,
-                    zones=("exile",),
-                    minimum=0,
-                    maximum=len(exiled_refs),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BONEYARD_PARLEY_NAME,
-                        "phase": "separate",
-                        "opponent": opp,
-                        "legal_refs": exiled_refs,
-                    }
-                ),
-                continuation_effect=continuation,
-            )
-
+            return self._prepare_separate(effect, controller)
         if phase == "choose":
-            pile_1 = tuple(effect.get("_pile_1") or ())
-            pile_2 = tuple(effect.get("_pile_2") or ())
-            opp = str(effect.get("_opponent") or "")
-            continuation = FrozenMap(
-                {
-                    **dict(effect),
-                    "player": controller,
-                    "_actor": controller,
-                    "_phase": "choose",
-                }
-            )
-            return requested_preparation(
-                prompt=(
-                    f"{BONEYARD_PARLEY_NAME}: Choose a pile to put onto the battlefield "
-                    "under your control (the other pile goes to owners' graveyards)."
-                ),
-                choice=ScalarChoice(
-                    field_name="chosen_pile",
-                    legal_values=BONEYARD_PARLEY_PILE_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BONEYARD_PARLEY_NAME,
-                        "phase": "choose",
-                        "opponent": opp,
-                        "pile_1": pile_1,
-                        "pile_2": pile_2,
-                    }
-                ),
-                continuation_effect=continuation,
-            )
+            return self._prepare_choose(effect, controller)
 
         raise SemanticChoiceError(f"Unknown Boneyard Parley phase: {phase!r}")
 

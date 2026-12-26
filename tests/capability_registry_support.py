@@ -956,3 +956,29 @@ def assert_fail_closed_and_altered_non_exact(
     testcase.assertNotEqual("exact", ir.status)
 
 
+def assert_whole_admission(
+    testcase: Any,
+    session: Any,
+    record: Any,
+    *,
+    profile: str = "commander_review",
+) -> None:
+    """Compile and bind a caller-looked-up CardRecord and assert strict capability readiness."""
+    from quorune.card_programs import bind_card_program_runtime
+    from quorune.card_programs.adapters import compile_best_available_card_program
+
+    program = compile_best_available_card_program(
+        testcase.db,
+        record,
+        semantic_registry=session.engine.semantics,
+        capability_registry=testcase.registry,
+        capability_profile=profile,
+    )
+    binding = bind_card_program_runtime(
+        program,
+        capability_registry=testcase.registry,
+        profile=profile,
+    )
+    testcase.assertTrue(binding["strict_capability_ready"], binding)
+
+

@@ -139,159 +139,102 @@ class RoadOfReturnChoiceHandler:
     replay_fixture: str = "road_of_return_modal_entwine"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_154",)
 
-    def prepare(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-    ) -> SemanticChoicePreparation:
-        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_34_version', 'Unsupported p2_b4_34_version for Road of Return')
-        entwined = bool(effect.get("entwined", False))
-        raw_mode = str(effect.get("mode") or "")
-        if entwined and not raw_mode:
-            raw_mode = ROAD_OF_RETURN_MODE_BOTH
-        if raw_mode == ROAD_OF_RETURN_MODE_BOTH:
-            entwined = True
-        target_ref = str(effect.get("target_ref") or "")
-        commander_ref = str(effect.get("commander_ref") or "")
+    def _resolve_commander_ref(
+        self, context: Any, actor: str, commander_ref: str
+    ) -> str:
+        if commander_ref:
+            return commander_ref
+        commanders = legal_command_zone_commanders(context, actor)
+        return str(commanders[0].ref) if commanders else ""
 
-        # Step 1: If no mode has been chosen yet, prompt for mode selection.
-        if not raw_mode:
-            choice = ScalarChoice(
+    def _auto_road_intent(
+        self,
+        actor: str,
+        source_ref: str,
+        mode: str,
+        entwined: bool,
+        target_ref: str,
+        commander_ref: str,
+        reason: str,
+    ) -> SemanticChoicePreparation:
+        return automatic_preparation(
+            continuation_effect=FrozenMap(
+                {
+                    "op": ROAD_OF_RETURN_OP,
+                    "p2_b4_34_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "mode": mode,
+                    "entwined": entwined,
+                    "target_ref": target_ref,
+                    "commander_ref": commander_ref,
+                }
+            ),
+            intent=RoadOfReturnIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mode=mode,
+                entwined=entwined,
+                target_ref=target_ref,
+                commander_ref=commander_ref,
+            ),
+            reason=reason,
+        )
+
+    def _prepare_mode_request(
+        self,
+        actor: str,
+        source_ref: str,
+        entwined: bool,
+        target_ref: str,
+        commander_ref: str,
+    ) -> SemanticChoicePreparation:
+        request = SemanticChoiceRequest(
+            prompt=f"Choose a mode for {ROAD_OF_RETURN_NAME} (or 'both' if entwined)",
+            choice=ScalarChoice(
                 field_name="mode",
                 legal_values=ROAD_OF_RETURN_LEGAL_MODES,
-            )
-            request = SemanticChoiceRequest(
-                prompt=f"Choose a mode for {ROAD_OF_RETURN_NAME} (or 'both' if entwined)",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": ROAD_OF_RETURN_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "legal_modes": ROAD_OF_RETURN_LEGAL_MODES,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": ROAD_OF_RETURN_OP,
-                        "p2_b4_34_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "entwined": entwined,
-                        "target_ref": target_ref,
-                        "commander_ref": commander_ref,
-                    }
-                ),
-            )
-
-        if raw_mode not in ROAD_OF_RETURN_LEGAL_MODES:
-            raise SemanticChoiceError(f"Invalid mode for {ROAD_OF_RETURN_NAME}: {raw_mode}")
-
-        needs_graveyard_target = raw_mode in (
-            ROAD_OF_RETURN_MODE_GRAVEYARD,
-            ROAD_OF_RETURN_MODE_BOTH,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": ROAD_OF_RETURN_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "legal_modes": ROAD_OF_RETURN_LEGAL_MODES,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": ROAD_OF_RETURN_OP,
+                    "p2_b4_34_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "entwined": entwined,
+                    "target_ref": target_ref,
+                    "commander_ref": commander_ref,
+                }
+            ),
         )
 
-        # Step 2: Mode 2 only (commander to hand) — does not target.
-        if not needs_graveyard_target:
-            if not commander_ref:
-                commanders = legal_command_zone_commanders(context, actor)
-                commander_ref = str(commanders[0].ref) if commanders else ""
-            return automatic_preparation(
-                continuation_effect=FrozenMap(
-                    {
-                        "op": ROAD_OF_RETURN_OP,
-                        "p2_b4_34_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "mode": ROAD_OF_RETURN_MODE_COMMANDER,
-                        "entwined": False,
-                        "target_ref": "",
-                        "commander_ref": commander_ref,
-                    }
-                ),
-                intent=RoadOfReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=ROAD_OF_RETURN_MODE_COMMANDER,
-                    entwined=False,
-                    target_ref="",
-                    commander_ref=commander_ref,
-                ),
-                reason=f"{ROAD_OF_RETURN_NAME}: put commander into hand from command zone",
-            )
-
-        # Step 3: Graveyard target already chosen.
-        if target_ref:
-            if entwined and not commander_ref:
-                commanders = legal_command_zone_commanders(context, actor)
-                commander_ref = str(commanders[0].ref) if commanders else ""
-            return automatic_preparation(
-                continuation_effect=FrozenMap(
-                    {
-                        "op": ROAD_OF_RETURN_OP,
-                        "p2_b4_34_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "mode": raw_mode,
-                        "entwined": entwined,
-                        "target_ref": target_ref,
-                        "commander_ref": commander_ref,
-                    }
-                ),
-                intent=RoadOfReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=raw_mode,
-                    entwined=entwined,
-                    target_ref=target_ref,
-                    commander_ref=commander_ref,
-                ),
-                reason=f"{ROAD_OF_RETURN_NAME}: target pre-selected",
-            )
-
-        # Step 4: Prompt for permanent card target in controller's graveyard.
-        candidates = legal_graveyard_permanent_cards(context, actor)
-        candidate_refs = tuple(str(c.ref) for c in candidates)
-        if not candidate_refs:
-            if entwined and not commander_ref:
-                commanders = legal_command_zone_commanders(context, actor)
-                commander_ref = str(commanders[0].ref) if commanders else ""
-            return automatic_preparation(
-                continuation_effect=FrozenMap(
-                    {
-                        "op": ROAD_OF_RETURN_OP,
-                        "p2_b4_34_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "mode": raw_mode,
-                        "entwined": entwined,
-                        "target_ref": "",
-                        "commander_ref": commander_ref,
-                    }
-                ),
-                intent=RoadOfReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=raw_mode,
-                    entwined=entwined,
-                    target_ref="",
-                    commander_ref=commander_ref,
-                ),
-                reason=f"{ROAD_OF_RETURN_NAME}: no legal permanent cards in graveyard",
-            )
-
-        choice = ObjectChoice(
-            field_name="target_ref",
-            legal_refs=candidate_refs,
-            zones=("graveyard",),
-        )
+    def _prepare_graveyard_target_request(
+        self,
+        actor: str,
+        source_ref: str,
+        raw_mode: str,
+        entwined: bool,
+        commander_ref: str,
+        candidate_refs: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
         request = SemanticChoiceRequest(
             prompt=f"Choose target permanent card from your graveyard for {ROAD_OF_RETURN_NAME}",
-            choice=choice,
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=candidate_refs,
+                zones=("graveyard",),
+            ),
             public_context=FrozenMap(
                 {
                     "card_name": ROAD_OF_RETURN_NAME,
@@ -316,6 +259,56 @@ class RoadOfReturnChoiceHandler:
                     "commander_ref": commander_ref,
                 }
             ),
+        )
+
+    def prepare(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+    ) -> SemanticChoicePreparation:
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_34_version', 'Unsupported p2_b4_34_version for Road of Return')
+        entwined = bool(effect.get("entwined", False))
+        raw_mode = str(effect.get("mode") or "")
+        if entwined and not raw_mode:
+            raw_mode = ROAD_OF_RETURN_MODE_BOTH
+        if raw_mode == ROAD_OF_RETURN_MODE_BOTH:
+            entwined = True
+        target_ref = str(effect.get("target_ref") or "")
+        commander_ref = str(effect.get("commander_ref") or "")
+
+        if not raw_mode:
+            return self._prepare_mode_request(actor, source_ref, entwined, target_ref, commander_ref)
+        if raw_mode not in ROAD_OF_RETURN_LEGAL_MODES:
+            raise SemanticChoiceError(f"Invalid mode for {ROAD_OF_RETURN_NAME}: {raw_mode}")
+
+        needs_graveyard_target = raw_mode in (
+            ROAD_OF_RETURN_MODE_GRAVEYARD,
+            ROAD_OF_RETURN_MODE_BOTH,
+        )
+        if not needs_graveyard_target:
+            commander_ref = self._resolve_commander_ref(context, actor, commander_ref)
+            return self._auto_road_intent(
+                actor, source_ref, ROAD_OF_RETURN_MODE_COMMANDER, False, "", commander_ref,
+                f"{ROAD_OF_RETURN_NAME}: put commander into hand from command zone",
+            )
+        if target_ref:
+            if entwined:
+                commander_ref = self._resolve_commander_ref(context, actor, commander_ref)
+            return self._auto_road_intent(
+                actor, source_ref, raw_mode, entwined, target_ref, commander_ref,
+                f"{ROAD_OF_RETURN_NAME}: target pre-selected",
+            )
+        candidates = legal_graveyard_permanent_cards(context, actor)
+        candidate_refs = tuple(str(c.ref) for c in candidates)
+        if not candidate_refs:
+            if entwined:
+                commander_ref = self._resolve_commander_ref(context, actor, commander_ref)
+            return self._auto_road_intent(
+                actor, source_ref, raw_mode, entwined, "", commander_ref,
+                f"{ROAD_OF_RETURN_NAME}: no legal permanent cards in graveyard",
+            )
+        return self._prepare_graveyard_target_request(
+            actor, source_ref, raw_mode, entwined, commander_ref, candidate_refs,
         )
 
     def complete(

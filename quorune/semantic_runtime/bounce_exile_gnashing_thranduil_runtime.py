@@ -234,30 +234,7 @@ def _move_card_safely(
     return dispatch_zone_move(target, card, request).moved
 
 
-def _apply_temp_pt_mod(
-    card: Any,
-    power_delta: int,
-    toughness_delta: int,
-    source_tag: str,
-    turn_seq: int,
-) -> dict[str, Any]:
-    anns = _ensure_card_annotations_dict(card)
-    mods = anns.get("pt_modifiers")
-    if not isinstance(mods, list):
-        mods = list(mods) if isinstance(mods, (tuple, list)) else []
-    entry = {
-        "power_delta": int(power_delta),
-        "toughness_delta": int(toughness_delta),
-        "layer": "7c",
-        "duration": "until_end_of_turn",
-        "source_tag": source_tag,
-        "turn_sequence": turn_seq,
-    }
-    mods.append(entry)
-    anns["pt_modifiers"] = mods
-    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
-    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
-    return entry
+from .card_value_helpers import apply_temp_pt_mod as _apply_temp_pt_mod
 
 
 def _remove_temp_pt_mods_by_tag(card: Any, source_tag: str) -> int:
@@ -513,6 +490,222 @@ def bind_p2_b5_12_effect(
 # Executors & lifecycle helpers — Gnashing of Teeth
 # ---------------------------------------------------------------------------
 
+def _execute_gnashing_minus_five(
+    sink: Any,
+    state: Any,
+    intent: GnashingOfTheTeethIntent,
+    *,
+    actor: str,
+    actor_pstate: Any,
+    source_oid: str,
+    turn_seq: int,
+    mode: str,
+) -> tuple[str, dict[str, Any]]:
+    target_ref = intent.target_ref
+    if not target_ref:
+        details = {
+            "source_ref": intent.source_ref,
+            "source_object_id": source_oid,
+            "controller": actor,
+            "mode": mode,
+            "resolved": False,
+            "reason": "no_target",
+            "turn_sequence": turn_seq,
+        }
+        _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} mode 0 had no target", details)
+        return GNASHING_EVENT, details
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        details = {
+            "source_ref": intent.source_ref,
+            "source_object_id": source_oid,
+            "controller": actor,
+            "mode": mode,
+            "target_ref": target_ref,
+            "resolved": False,
+            "reason": "not_on_battlefield",
+            "turn_sequence": turn_seq,
+        }
+        _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} fizzled (not on battlefield)", details)
+        return GNASHING_EVENT, details
+
+    if not _is_creature(sink, card):
+        details = {
+            "source_ref": intent.source_ref,
+            "source_object_id": source_oid,
+            "controller": actor,
+            "mode": mode,
+            "target_ref": target_ref,
+            "resolved": False,
+            "reason": "not_a_creature",
+            "turn_sequence": turn_seq,
+        }
+        _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} fizzled (not a creature)", details)
+        return GNASHING_EVENT, details
+
+    if not _is_targetable_by_gnashing(sink, card, actor):
+        details = {
+            "source_ref": intent.source_ref,
+            "source_object_id": source_oid,
+            "controller": actor,
+            "mode": mode,
+            "target_ref": target_ref,
+            "resolved": False,
+            "reason": "no_longer_targetable",
+            "turn_sequence": turn_seq,
+        }
+        _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} fizzled (not targetable)", details)
+        return GNASHING_EVENT, details
+
+    target_oid = str(getattr(card, "object_id", "") or "")
+    source_tag = f"{GNASHING_ANNOTATION}:m0:{source_oid or intent.source_ref}:{target_oid}:{turn_seq}"
+    _apply_temp_pt_mod(card, -5, -5, source_tag, turn_seq)
+
+    rider = {
+        "source_object_id": source_oid,
+        "source_ref": intent.source_ref,
+        "target_object_id": target_oid,
+        "target_ref": str(card.ref),
+        "controller": actor,
+        "source_tag": source_tag,
+        "turn_sequence": turn_seq,
+        "replacement": "die_exile_instead",
+        "active": True,
+        "replaced": False,
+        "ended_reason": None,
+    }
+    pt_record = {
+        "source_object_id": source_oid,
+        "target_object_id": target_oid,
+        "target_ref": str(card.ref),
+        "power_delta": -5,
+        "toughness_delta": -5,
+        "source_tag": source_tag,
+        "turn_sequence": turn_seq,
+        "active": True,
+    }
+    if actor_pstate is not None:
+        _ensure_stats_list(actor_pstate, GNASHING_DIE_EXILE_STATS_KEY).append(rider)
+        _ensure_stats_list(actor_pstate, GNASHING_PT_STATS_KEY).append(pt_record)
+    card_anns = _ensure_card_annotations_dict(card)
+    card_anns["die_exile_instead"] = True
+    card_anns["die_exile_turn_sequence"] = turn_seq
+    _ensure_annotations_list(state).append(
+        {"kind": GNASHING_ANNOTATION, "mode": mode, **rider}
+    )
+
+    details = {
+        "source_ref": intent.source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "mode": mode,
+        "target_ref": str(card.ref),
+        "target_object_id": target_oid,
+        "power_delta": -5,
+        "toughness_delta": -5,
+        "die_exile_installed": True,
+        "resolved": True,
+        "turn_sequence": turn_seq,
+    }
+    _log_event(
+        sink,
+        actor,
+        GNASHING_EVENT,
+        f"{GNASHING_NAME} gave {card.ref} -5/-5 and exile-if-dies until end of turn",
+        details,
+    )
+    return GNASHING_EVENT, details
+
+
+def _execute_gnashing_minus_one_player(
+    sink: Any,
+    state: Any,
+    intent: GnashingOfTheTeethIntent,
+    *,
+    actor: str,
+    actor_pstate: Any,
+    source_oid: str,
+    turn_seq: int,
+    mode: str,
+) -> tuple[str, dict[str, Any]]:
+    target_player = intent.target_player
+    if not target_player or not _is_player_targetable_by_gnashing(sink, target_player, actor):
+        details = {
+            "source_ref": intent.source_ref,
+            "source_object_id": source_oid,
+            "controller": actor,
+            "mode": mode,
+            "target_player": target_player,
+            "resolved": False,
+            "reason": "illegal_target_player",
+            "turn_sequence": turn_seq,
+        }
+        _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} mode 1 fizzled (illegal player)", details)
+        return GNASHING_EVENT, details
+
+    cards = getattr(state, "cards", None) or {}
+    affected_refs: list[str] = []
+    affected_oids: list[str] = []
+    for oid in sorted(cards.keys()):
+        card = cards[oid]
+        if not _on_battlefield(card):
+            continue
+        if _card_controller(card) != target_player:
+            continue
+        if not _is_creature(sink, card):
+            continue
+        source_tag = f"{GNASHING_ANNOTATION}:m1:{source_oid or intent.source_ref}:{oid}:{turn_seq}"
+        _apply_temp_pt_mod(card, -1, -1, source_tag, turn_seq)
+        if actor_pstate is not None:
+            _ensure_stats_list(actor_pstate, GNASHING_PT_STATS_KEY).append(
+                {
+                    "source_object_id": source_oid,
+                    "target_object_id": str(oid),
+                    "target_ref": str(card.ref),
+                    "power_delta": -1,
+                    "toughness_delta": -1,
+                    "source_tag": source_tag,
+                    "turn_sequence": turn_seq,
+                    "active": True,
+                }
+            )
+        affected_refs.append(str(card.ref))
+        affected_oids.append(str(oid))
+
+    details = {
+        "source_ref": intent.source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "mode": mode,
+        "target_player": target_player,
+        "affected_refs": tuple(affected_refs),
+        "affected_object_ids": tuple(affected_oids),
+        "power_delta": -1,
+        "toughness_delta": -1,
+        "die_exile_installed": False,
+        "resolved": True,
+        "turn_sequence": turn_seq,
+    }
+    _ensure_annotations_list(state).append(
+        {
+            "kind": GNASHING_ANNOTATION,
+            "mode": mode,
+            "target_player": target_player,
+            "affected_object_ids": list(affected_oids),
+            "turn_sequence": turn_seq,
+        }
+    )
+    _log_event(
+        sink,
+        actor,
+        GNASHING_EVENT,
+        f"{GNASHING_NAME} gave {len(affected_refs)} creature(s) controlled by {target_player} -1/-1 until end of turn",
+        details,
+    )
+    return GNASHING_EVENT, details
+
+
 def _execute_gnashing_of_teeth(
     sink: Any,
     intent: GnashingOfTheTeethIntent,
@@ -527,198 +720,28 @@ def _execute_gnashing_of_teeth(
     mode = _normalize_gnashing_mode(intent.mode)
 
     if mode == GNASHING_MODE_MINUS_FIVE:
-        target_ref = intent.target_ref
-        if not target_ref:
-            details = {
-                "source_ref": intent.source_ref,
-                "source_object_id": source_oid,
-                "controller": actor,
-                "mode": mode,
-                "resolved": False,
-                "reason": "no_target",
-                "turn_sequence": turn_seq,
-            }
-            _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} mode 0 had no target", details)
-            return GNASHING_EVENT, details
-
-        card = _card_by_ref(sink, target_ref)
-        if card is None or not _on_battlefield(card):
-            details = {
-                "source_ref": intent.source_ref,
-                "source_object_id": source_oid,
-                "controller": actor,
-                "mode": mode,
-                "target_ref": target_ref,
-                "resolved": False,
-                "reason": "not_on_battlefield",
-                "turn_sequence": turn_seq,
-            }
-            _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} fizzled (not on battlefield)", details)
-            return GNASHING_EVENT, details
-
-        if not _is_creature(sink, card):
-            details = {
-                "source_ref": intent.source_ref,
-                "source_object_id": source_oid,
-                "controller": actor,
-                "mode": mode,
-                "target_ref": target_ref,
-                "resolved": False,
-                "reason": "not_a_creature",
-                "turn_sequence": turn_seq,
-            }
-            _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} fizzled (not a creature)", details)
-            return GNASHING_EVENT, details
-
-        if not _is_targetable_by_gnashing(sink, card, actor):
-            details = {
-                "source_ref": intent.source_ref,
-                "source_object_id": source_oid,
-                "controller": actor,
-                "mode": mode,
-                "target_ref": target_ref,
-                "resolved": False,
-                "reason": "no_longer_targetable",
-                "turn_sequence": turn_seq,
-            }
-            _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} fizzled (not targetable)", details)
-            return GNASHING_EVENT, details
-
-        target_oid = str(getattr(card, "object_id", "") or "")
-        source_tag = f"{GNASHING_ANNOTATION}:m0:{source_oid or intent.source_ref}:{target_oid}:{turn_seq}"
-        _apply_temp_pt_mod(card, -5, -5, source_tag, turn_seq)
-
-        rider = {
-            "source_object_id": source_oid,
-            "source_ref": intent.source_ref,
-            "target_object_id": target_oid,
-            "target_ref": str(card.ref),
-            "controller": actor,
-            "source_tag": source_tag,
-            "turn_sequence": turn_seq,
-            "replacement": "die_exile_instead",
-            "active": True,
-            "replaced": False,
-            "ended_reason": None,
-        }
-        pt_record = {
-            "source_object_id": source_oid,
-            "target_object_id": target_oid,
-            "target_ref": str(card.ref),
-            "power_delta": -5,
-            "toughness_delta": -5,
-            "source_tag": source_tag,
-            "turn_sequence": turn_seq,
-            "active": True,
-        }
-        if actor_pstate is not None:
-            _ensure_stats_list(actor_pstate, GNASHING_DIE_EXILE_STATS_KEY).append(rider)
-            _ensure_stats_list(actor_pstate, GNASHING_PT_STATS_KEY).append(pt_record)
-        card_anns = _ensure_card_annotations_dict(card)
-        card_anns["die_exile_instead"] = True
-        card_anns["die_exile_turn_sequence"] = turn_seq
-        _ensure_annotations_list(state).append(
-            {"kind": GNASHING_ANNOTATION, "mode": mode, **rider}
-        )
-
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "mode": mode,
-            "target_ref": str(card.ref),
-            "target_object_id": target_oid,
-            "power_delta": -5,
-            "toughness_delta": -5,
-            "die_exile_installed": True,
-            "resolved": True,
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
+        return _execute_gnashing_minus_five(
             sink,
-            actor,
-            GNASHING_EVENT,
-            f"{GNASHING_NAME} gave {card.ref} -5/-5 and exile-if-dies until end of turn",
-            details,
+            state,
+            intent,
+            actor=actor,
+            actor_pstate=actor_pstate,
+            source_oid=source_oid,
+            turn_seq=turn_seq,
+            mode=mode,
         )
-        return GNASHING_EVENT, details
 
     if mode == GNASHING_MODE_MINUS_ONE_PLAYER:
-        target_player = intent.target_player
-        if not target_player or not _is_player_targetable_by_gnashing(sink, target_player, actor):
-            details = {
-                "source_ref": intent.source_ref,
-                "source_object_id": source_oid,
-                "controller": actor,
-                "mode": mode,
-                "target_player": target_player,
-                "resolved": False,
-                "reason": "illegal_target_player",
-                "turn_sequence": turn_seq,
-            }
-            _log_event(sink, actor, GNASHING_EVENT, f"{GNASHING_NAME} mode 1 fizzled (illegal player)", details)
-            return GNASHING_EVENT, details
-
-        cards = getattr(state, "cards", None) or {}
-        affected_refs: list[str] = []
-        affected_oids: list[str] = []
-        for oid in sorted(cards.keys()):
-            card = cards[oid]
-            if not _on_battlefield(card):
-                continue
-            if _card_controller(card) != target_player:
-                continue
-            if not _is_creature(sink, card):
-                continue
-            source_tag = f"{GNASHING_ANNOTATION}:m1:{source_oid or intent.source_ref}:{oid}:{turn_seq}"
-            _apply_temp_pt_mod(card, -1, -1, source_tag, turn_seq)
-            if actor_pstate is not None:
-                _ensure_stats_list(actor_pstate, GNASHING_PT_STATS_KEY).append(
-                    {
-                        "source_object_id": source_oid,
-                        "target_object_id": str(oid),
-                        "target_ref": str(card.ref),
-                        "power_delta": -1,
-                        "toughness_delta": -1,
-                        "source_tag": source_tag,
-                        "turn_sequence": turn_seq,
-                        "active": True,
-                    }
-                )
-            affected_refs.append(str(card.ref))
-            affected_oids.append(str(oid))
-
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "mode": mode,
-            "target_player": target_player,
-            "affected_refs": tuple(affected_refs),
-            "affected_object_ids": tuple(affected_oids),
-            "power_delta": -1,
-            "toughness_delta": -1,
-            "die_exile_installed": False,
-            "resolved": True,
-            "turn_sequence": turn_seq,
-        }
-        _ensure_annotations_list(state).append(
-            {
-                "kind": GNASHING_ANNOTATION,
-                "mode": mode,
-                "target_player": target_player,
-                "affected_object_ids": list(affected_oids),
-                "turn_sequence": turn_seq,
-            }
-        )
-        _log_event(
+        return _execute_gnashing_minus_one_player(
             sink,
-            actor,
-            GNASHING_EVENT,
-            f"{GNASHING_NAME} gave {len(affected_refs)} creature(s) controlled by {target_player} -1/-1 until end of turn",
-            details,
+            state,
+            intent,
+            actor=actor,
+            actor_pstate=actor_pstate,
+            source_oid=source_oid,
+            turn_seq=turn_seq,
+            mode=mode,
         )
-        return GNASHING_EVENT, details
 
     details = {
         "source_ref": intent.source_ref,
@@ -847,6 +870,78 @@ def expire_gnashing_of_teeth_at_cleanup(
 # Executors & lifecycle helpers — Thranduil's Decree
 # ---------------------------------------------------------------------------
 
+def _counter_permanent_spell_to_exile(
+    sink: Any,
+    state: Any,
+    intent: ThranduilsDecreeIntent,
+    *,
+    actor: str,
+    actor_pstate: Any,
+    source_oid: str,
+    target_ident: str,
+    target_card: Any,
+    target_oid: str,
+    target_card_ref: str,
+    turn_seq: int,
+) -> tuple[str, dict[str, Any]]:
+    if target_card is not None and target_oid:
+        _move_card_safely(
+            sink,
+            target_oid,
+            "exile",
+            exiling_controller=actor,
+            reason="thranduils_decree_counter_exile",
+        )
+    permission = {
+        "source_object_id": source_oid,
+        "source_ref": intent.source_ref,
+        "card_object_id": target_oid,
+        "card_ref": target_card_ref,
+        "card_owner": _card_owner(target_card) if target_card is not None else "",
+        "granted_to": actor,
+        "without_paying_mana_cost": True,
+        "duration": "as_long_as_exiled",
+        "timing": "normal",
+        "turn_sequence": turn_seq,
+        "active": True,
+        "consumed": False,
+        "ended_reason": None,
+    }
+    if actor_pstate is not None:
+        _ensure_stats_list(actor_pstate, THRANDUIL_STATS_KEY).append(permission)
+    if target_card is not None:
+        anns = _ensure_card_annotations_dict(target_card)
+        anns["thranduils_decree_cast_free_by"] = actor
+        anns["thranduils_decree_exiled_object_id"] = target_oid
+    _ensure_annotations_list(state).append(
+        {"kind": THRANDUIL_ANNOTATION, **permission}
+    )
+    details = {
+        "source_ref": intent.source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "target_stack_ref": target_ident,
+        "target_object_id": target_oid,
+        "target_card_ref": target_card_ref,
+        "is_permanent_spell": True,
+        "resolved": True,
+        "countered": True,
+        "exiled": True,
+        "destination": "exile",
+        "permission_granted": True,
+        "without_paying_mana_cost": True,
+        "turn_sequence": turn_seq,
+    }
+    _log_event(
+        sink,
+        actor,
+        THRANDUIL_EVENT,
+        f"{THRANDUIL_NAME} countered and exiled permanent spell {target_ident}; {actor} may cast it without paying its mana cost",
+        details,
+    )
+    return THRANDUIL_EVENT, details
+
+
 def _execute_thranduils_decree(
     sink: Any,
     intent: ThranduilsDecreeIntent,
@@ -932,62 +1027,19 @@ def _execute_thranduils_decree(
 
     is_permanent = _stack_item_is_permanent_spell(sink, target_item)
     if is_permanent:
-        if target_card is not None and target_oid:
-            _move_card_safely(
-                sink,
-                target_oid,
-                "exile",
-                exiling_controller=actor,
-                reason="thranduils_decree_counter_exile",
-            )
-        permission = {
-            "source_object_id": source_oid,
-            "source_ref": intent.source_ref,
-            "card_object_id": target_oid,
-            "card_ref": target_card_ref,
-            "card_owner": _card_owner(target_card) if target_card is not None else "",
-            "granted_to": actor,
-            "without_paying_mana_cost": True,
-            "duration": "as_long_as_exiled",
-            "timing": "normal",
-            "turn_sequence": turn_seq,
-            "active": True,
-            "consumed": False,
-            "ended_reason": None,
-        }
-        if actor_pstate is not None:
-            _ensure_stats_list(actor_pstate, THRANDUIL_STATS_KEY).append(permission)
-        if target_card is not None:
-            anns = _ensure_card_annotations_dict(target_card)
-            anns["thranduils_decree_cast_free_by"] = actor
-            anns["thranduils_decree_exiled_object_id"] = target_oid
-        _ensure_annotations_list(state).append(
-            {"kind": THRANDUIL_ANNOTATION, **permission}
-        )
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_stack_ref": target_ident,
-            "target_object_id": target_oid,
-            "target_card_ref": target_card_ref,
-            "is_permanent_spell": True,
-            "resolved": True,
-            "countered": True,
-            "exiled": True,
-            "destination": "exile",
-            "permission_granted": True,
-            "without_paying_mana_cost": True,
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
+        return _counter_permanent_spell_to_exile(
             sink,
-            actor,
-            THRANDUIL_EVENT,
-            f"{THRANDUIL_NAME} countered and exiled permanent spell {target_ident}; {actor} may cast it without paying its mana cost",
-            details,
+            state,
+            intent,
+            actor=actor,
+            actor_pstate=actor_pstate,
+            source_oid=source_oid,
+            target_ident=target_ident,
+            target_card=target_card,
+            target_oid=target_oid,
+            target_card_ref=target_card_ref,
+            turn_seq=turn_seq,
         )
-        return THRANDUIL_EVENT, details
 
     # Non-permanent spell -> owner's graveyard, no free-cast permission
     if target_card is not None and target_oid:

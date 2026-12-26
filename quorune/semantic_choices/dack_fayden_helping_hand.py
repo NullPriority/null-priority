@@ -79,6 +79,176 @@ class DackFaydenHelpingHandChoice:
     replay_fixture: str = "dack-fayden-helping-hand"
     test_modules: tuple[str, ...] = ("tests.test_p1_w2_dack_aurora",)
 
+    def _prepare_reveal_phase(self, effect, context, actor):
+        opponents = tuple(seat for seat in context.query.active_seats if seat != actor)
+        if not opponents or not context.query.library_refs(actor, top_first=True):
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=_shuffle_intent(actor, context.stack_label),
+                reason="Shuffle library (no opponents or empty library).",
+            )
+        rows, matched_refs = read_reveal_until_prefix(
+            context.query,
+            player=actor,
+            predicates=(_CREATURE_QUERY,),
+            stop_count=len(opponents),
+        )
+        reveal = RevealLibraryCardsIntent(
+            actor=actor,
+            player=actor,
+            viewer=actor,
+            refs_top_first=tuple(row.ref for row in rows),
+            reason=context.stack_label,
+            public=True,
+            announce_public_prefix=True,
+        )
+        if not matched_refs:
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=(reveal, _shuffle_intent(actor, context.stack_label)),
+                reason="No creature cards revealed; shuffle library.",
+            )
+        selected_identities = tuple(_identity_dict(row) for row in rows if row.ref in matched_refs)
+        next_effect = FrozenMap({
+            "op": OPERATION,
+            "schema_version": 1,
+            "player": actor,
+            "_phase": "enter",
+            "_stack_ref": context.stack_ref,
+            "_selected": selected_identities,
+        })
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=reveal,
+            reason="Put the revealed creature cards onto the battlefield.",
+            prepend_effects=(next_effect,),
+        )
+
+    def _prepare_enter_phase(self, effect, context, actor):
+        if effect.get("_stack_ref") != context.stack_ref:
+            raise SemanticChoiceError("Dack Fayden entry continuation changed stack item")
+        selected = tuple(effect.get("_selected") or ())
+        if not selected:
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=_shuffle_intent(actor, context.stack_label),
+                reason="Shuffle library.",
+            )
+        selected_refs = tuple(item["ref"] for item in selected)
+        for item in selected:
+            row = context.query.object(item["ref"], zones=("library",))
+            if (
+                row is None
+                or row.owner != actor
+                or row.object_id != item["object_id"]
+                or row.logical_object_id != item["logical_object_id"]
+            ):
+                raise SemanticChoiceError("A revealed creature card changed before entering the battlefield")
+        intent = _entry_intent(effect, actor, selected_refs, context.stack_label)
+        next_effect = FrozenMap({
+            "op": OPERATION,
+            "schema_version": 1,
+            "player": actor,
+            "_phase": "shuffle_and_assign",
+            "_stack_ref": context.stack_ref,
+            "_selected": selected,
+        })
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason="Shuffle after putting revealed creatures onto the battlefield.",
+            prepend_effects=(next_effect,),
+        )
+
+    def _prepare_shuffle_and_assign_phase(self, effect, context, actor):
+        if effect.get("_stack_ref") != context.stack_ref:
+            raise SemanticChoiceError("Dack Fayden shuffle continuation changed stack item")
+        selected = tuple(effect.get("_selected") or ())
+        shuffle = _shuffle_intent(actor, context.stack_label)
+        opponents = tuple(seat for seat in context.query.active_seats if seat != actor)
+        pending: list[dict[str, str]] = []
+        for item in selected:
+            # Find the entered permanent on the battlefield matching its physical card object_id
+            # (CR 400.7 changes logical_object_id when moving from library to battlefield).
+            row = context.query.object(item["ref"], zones=("battlefield",))
+            if row is None or row.object_id != item["object_id"] or row.owner != actor:
+                continue
+            pending.append({
+                "object_id": row.object_id,
+                "logical_object_id": row.logical_object_id,
+                "ref": row.ref,
+                "name": row.printed_name,
+            })
+        if not pending or not opponents:
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=shuffle,
+                reason="No entered permanents or opponents remain for assignment.",
+            )
+        next_effect = FrozenMap({
+            "op": OPERATION,
+            "schema_version": 1,
+            "player": actor,
+            "_phase": "assign",
+            "_stack_ref": context.stack_ref,
+            "_pending": tuple(pending),
+            "_remaining_opponents": opponents,
+            "_assignments": (),
+        })
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=shuffle,
+            reason="Assign each entered permanent to a different opponent.",
+            prepend_effects=(next_effect,),
+        )
+
+    def _prepare_assign_phase(self, effect, context, actor):
+        if effect.get("_stack_ref") != context.stack_ref:
+            raise SemanticChoiceError("Dack Fayden assignment continuation changed stack item")
+        pending = list(effect.get("_pending") or ())
+        remaining = tuple(
+            seat for seat in (effect.get("_remaining_opponents") or ())
+            if seat in context.query.active_seats and seat != actor
+        )
+        assignments = list(effect.get("_assignments") or ())
+        if not pending or not remaining:
+            if not assignments:
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="All assignments complete.",
+                )
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=_goad_control_intent(actor, context, assignments),
+                reason="Goad assigned permanents and transfer control.",
+            )
+        if len(pending) == 1 and len(remaining) == 1:
+            current = pending[0]
+            assignments.append({
+                "object_id": current["object_id"],
+                "logical_object_id": current["logical_object_id"],
+                "ref": current["ref"],
+                "opponent": remaining[0],
+            })
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=_goad_control_intent(actor, context, assignments),
+                reason="Assign the final permanent, goad, and transfer control.",
+            )
+        current = pending[0]
+        return requested_preparation(
+            prompt=f"Choose a different opponent to gain control of {current.get('name') or current['ref']}.",
+            choice=ScalarChoice(field_name="opponent", legal_values=remaining),
+            public_context=FrozenMap({
+                "operation": OPERATION,
+                "stack": context.stack_ref,
+                "permanent": current["ref"],
+                "permanent_name": current.get("name") or current["ref"],
+                "remaining_opponents": remaining,
+            }),
+            continuation_effect=FrozenMap(effect),
+        )
+
     def prepare(self, effect, context):
         actor = context.actor
         if (
@@ -92,174 +262,13 @@ class DackFaydenHelpingHandChoice:
 
         phase = effect.get("_phase")
         if phase is None:
-            opponents = tuple(seat for seat in context.query.active_seats if seat != actor)
-            if not opponents or not context.query.library_refs(actor, top_first=True):
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(effect),
-                    intent=_shuffle_intent(actor, context.stack_label),
-                    reason="Shuffle library (no opponents or empty library).",
-                )
-            rows, matched_refs = read_reveal_until_prefix(
-                context.query,
-                player=actor,
-                predicates=(_CREATURE_QUERY,),
-                stop_count=len(opponents),
-            )
-            reveal = RevealLibraryCardsIntent(
-                actor=actor,
-                player=actor,
-                viewer=actor,
-                refs_top_first=tuple(row.ref for row in rows),
-                reason=context.stack_label,
-                public=True,
-                announce_public_prefix=True,
-            )
-            if not matched_refs:
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(effect),
-                    intents=(reveal, _shuffle_intent(actor, context.stack_label)),
-                    reason="No creature cards revealed; shuffle library.",
-                )
-            selected_identities = tuple(_identity_dict(row) for row in rows if row.ref in matched_refs)
-            next_effect = FrozenMap({
-                "op": OPERATION,
-                "schema_version": 1,
-                "player": actor,
-                "_phase": "enter",
-                "_stack_ref": context.stack_ref,
-                "_selected": selected_identities,
-            })
-            return automatic_preparation(
-                continuation_effect=FrozenMap(effect),
-                intent=reveal,
-                reason="Put the revealed creature cards onto the battlefield.",
-                prepend_effects=(next_effect,),
-            )
-
+            return self._prepare_reveal_phase(effect, context, actor)
         if phase == "enter":
-            if effect.get("_stack_ref") != context.stack_ref:
-                raise SemanticChoiceError("Dack Fayden entry continuation changed stack item")
-            selected = tuple(effect.get("_selected") or ())
-            if not selected:
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(effect),
-                    intent=_shuffle_intent(actor, context.stack_label),
-                    reason="Shuffle library.",
-                )
-            selected_refs = tuple(item["ref"] for item in selected)
-            for item in selected:
-                row = context.query.object(item["ref"], zones=("library",))
-                if (
-                    row is None
-                    or row.owner != actor
-                    or row.object_id != item["object_id"]
-                    or row.logical_object_id != item["logical_object_id"]
-                ):
-                    raise SemanticChoiceError("A revealed creature card changed before entering the battlefield")
-            intent = _entry_intent(effect, actor, selected_refs, context.stack_label)
-            next_effect = FrozenMap({
-                "op": OPERATION,
-                "schema_version": 1,
-                "player": actor,
-                "_phase": "shuffle_and_assign",
-                "_stack_ref": context.stack_ref,
-                "_selected": selected,
-            })
-            return automatic_preparation(
-                continuation_effect=FrozenMap(effect),
-                intent=intent,
-                reason="Shuffle after putting revealed creatures onto the battlefield.",
-                prepend_effects=(next_effect,),
-            )
-
+            return self._prepare_enter_phase(effect, context, actor)
         if phase == "shuffle_and_assign":
-            if effect.get("_stack_ref") != context.stack_ref:
-                raise SemanticChoiceError("Dack Fayden shuffle continuation changed stack item")
-            selected = tuple(effect.get("_selected") or ())
-            shuffle = _shuffle_intent(actor, context.stack_label)
-            opponents = tuple(seat for seat in context.query.active_seats if seat != actor)
-            pending: list[dict[str, str]] = []
-            for item in selected:
-                # Find the entered permanent on the battlefield matching its physical card object_id
-                # (CR 400.7 changes logical_object_id when moving from library to battlefield).
-                row = context.query.object(item["ref"], zones=("battlefield",))
-                if row is None or row.object_id != item["object_id"] or row.owner != actor:
-                    continue
-                pending.append({
-                    "object_id": row.object_id,
-                    "logical_object_id": row.logical_object_id,
-                    "ref": row.ref,
-                    "name": row.printed_name,
-                })
-            if not pending or not opponents:
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(effect),
-                    intent=shuffle,
-                    reason="No entered permanents or opponents remain for assignment.",
-                )
-            next_effect = FrozenMap({
-                "op": OPERATION,
-                "schema_version": 1,
-                "player": actor,
-                "_phase": "assign",
-                "_stack_ref": context.stack_ref,
-                "_pending": tuple(pending),
-                "_remaining_opponents": opponents,
-                "_assignments": (),
-            })
-            return automatic_preparation(
-                continuation_effect=FrozenMap(effect),
-                intent=shuffle,
-                reason="Assign each entered permanent to a different opponent.",
-                prepend_effects=(next_effect,),
-            )
-
+            return self._prepare_shuffle_and_assign_phase(effect, context, actor)
         if phase == "assign":
-            if effect.get("_stack_ref") != context.stack_ref:
-                raise SemanticChoiceError("Dack Fayden assignment continuation changed stack item")
-            pending = list(effect.get("_pending") or ())
-            remaining = tuple(
-                seat for seat in (effect.get("_remaining_opponents") or ())
-                if seat in context.query.active_seats and seat != actor
-            )
-            assignments = list(effect.get("_assignments") or ())
-            if not pending or not remaining:
-                if not assignments:
-                    return automatic_preparation(
-                        continuation_effect=FrozenMap(effect),
-                        reason="All assignments complete.",
-                    )
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(effect),
-                    intent=_goad_control_intent(actor, context, assignments),
-                    reason="Goad assigned permanents and transfer control.",
-                )
-            if len(pending) == 1 and len(remaining) == 1:
-                current = pending[0]
-                assignments.append({
-                    "object_id": current["object_id"],
-                    "logical_object_id": current["logical_object_id"],
-                    "ref": current["ref"],
-                    "opponent": remaining[0],
-                })
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(effect),
-                    intent=_goad_control_intent(actor, context, assignments),
-                    reason="Assign the final permanent, goad, and transfer control.",
-                )
-            current = pending[0]
-            return requested_preparation(
-                prompt=f"Choose a different opponent to gain control of {current.get('name') or current['ref']}.",
-                choice=ScalarChoice(field_name="opponent", legal_values=remaining),
-                public_context=FrozenMap({
-                    "operation": OPERATION,
-                    "stack": context.stack_ref,
-                    "permanent": current["ref"],
-                    "permanent_name": current.get("name") or current["ref"],
-                    "remaining_opponents": remaining,
-                }),
-                continuation_effect=FrozenMap(effect),
-            )
+            return self._prepare_assign_phase(effect, context, actor)
 
         raise SemanticChoiceError(f"Unknown Dack Fayden continuation phase: {phase!r}")
 

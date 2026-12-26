@@ -25,6 +25,7 @@ from .state_access import current_turn_sequence as _current_turn_sequence
 from .card_lookup import card_by_ref as _card_by_ref
 from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 from .state_access import on_battlefield as _on_battlefield
+from .card_value_helpers import graveyard_to_battlefield_zone_move_intent as _graveyard_to_battlefield_zone_move_intent_helper
 
 def _player_in_game(host_or_query: Any, seat: str) -> bool:
     from .state_access import resolve_state as shared_resolve_state_87928090
@@ -44,19 +45,11 @@ def _graveyard_to_battlefield_zone_move_intent(
     zone_move_cls: type[Any],
     entry_counter_cls: type[Any],
 ) -> Any:
-    return zone_move_cls(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    return _graveyard_to_battlefield_zone_move_intent_helper(
+        intent,
+        card,
+        zone_move_cls=zone_move_cls,
+        entry_counter_cls=entry_counter_cls,
     )
 from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 from .card_type_queries import is_creature_card_or_flag as _is_creature_card

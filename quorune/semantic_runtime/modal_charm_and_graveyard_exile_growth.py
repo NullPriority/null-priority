@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..entity_models import CardInstance
+from .card_value_helpers import is_active_player_in_game as _shared_is_active_player_in_game
 from .context import card_has_semantic_capability, SemanticNodeError
 from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
 from .event_logging import log_sink_event as _log_event
@@ -216,20 +217,7 @@ from .state_access import current_turn_sequence_with_default as _current_turn_se
 
 
 def _player_in_game(host_or_query: Any, seat: str) -> bool:
-    state = getattr(host_or_query, "state", host_or_query)
-    if state is None or not seat:
-        return False
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    if not bool(getattr(pstate, "in_game", True)):
-        return False
-    if bool(getattr(pstate, "eliminated", False)):
-        return False
-    active_seats = getattr(host_or_query, "active_seats", None)
-    if active_seats is not None and seat not in {str(s) for s in active_seats}:
-        return False
-    return True
+    return _shared_is_active_player_in_game(host_or_query, seat)
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:

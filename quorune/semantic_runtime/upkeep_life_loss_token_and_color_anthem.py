@@ -11,9 +11,12 @@ from typing import Any, Mapping
 from .context import SemanticNodeError
 from .state_access import card_controller as _card_controller, resolve_state as _resolve_state
 from .state_mutators import ensure_stats_list as _ensure_stats_list
-from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import (
+    card_record_for_oid_hasattr as _card_record_for,
+    card_type_line_card_ann_rec_oid_hasattr as _card_type_line,
+    card_type_parts_resolved as _card_type_parts_resolved,
+)
 from .event_logging import log_sink_event as _log_event
-from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
@@ -111,26 +114,19 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = (
-            str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-        )
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    return frozenset(), frozenset(), frozenset()
+    return _card_type_parts_resolved(
+        host_or_query,
+        card,
+        steps=("type_line_fn", "rec", "ann"),
+        type_parts_fn=type_parts,
+        type_line_fn=_card_type_line,
+        record_for_fn=_card_record_for,
+        require_card=True,
+        ann_parts_fallback=False,
+        container="frozenset",
+        normalize="casefold",
+        ann_mapping_cls=Mapping,
+    )
 
 
 def _is_on_battlefield(card: Any) -> bool:

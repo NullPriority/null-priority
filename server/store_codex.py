@@ -21,6 +21,127 @@ if TYPE_CHECKING:
     from .store import ServerStore
 
 
+def _validate_codex_seat_target(
+    store: ServerStore,
+    connection: sqlite3.Connection,
+    room_id: str,
+    owner_guest_id: str,
+    seat: str,
+    *,
+    fingerprint: str,
+    replace_own_seat: bool,
+    source_deck_id: str | None,
+    token: str | None,
+    backfill: bool,
+) -> None:
+    from . import store as _store
+
+    room = connection.execute(
+        "SELECT owner_guest_id, status FROM rooms WHERE room_id = ?",
+        (room_id,),
+    ).fetchone()
+    if room is None:
+        raise StoreNotFound("Room not found")
+    if room["owner_guest_id"] != owner_guest_id:
+        raise StoreForbidden("Only the host can assign a seat to Codex")
+    if token is not None:
+        _store.require_session(connection, owner_guest_id, token)
+        store._require_codex_permission(connection, owner_guest_id)
+    if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
+        raise StoreConflict("Codex seats can only be assigned before the game starts")
+    target = connection.execute(
+        "SELECT guest_id FROM room_seats WHERE room_id = ? AND seat = ?",
+        (room_id, seat),
+    ).fetchone()
+    if target is None:
+        raise StoreNotFound("Seat not found")
+    if replace_own_seat:
+        if target["guest_id"] != owner_guest_id or not connection.execute(
+            """UPDATE room_members SET spectator = 1 WHERE room_id = ? AND guest_id = ? AND spectator = 0""",
+            (room_id, owner_guest_id),
+        ).rowcount:
+            raise StoreConflict("You can only hand your own occupied seat to Codex.")
+    elif target["guest_id"] is not None and (
+        not backfill
+        or target["guest_id"] == owner_guest_id
+        or connection.execute(
+            "SELECT 1 FROM room_codex_seats WHERE room_id = ? AND seat = ?",
+            (room_id, seat),
+        ).fetchone()
+    ):
+        raise StoreConflict(f"Seat {seat} is already occupied")
+    if backfill and connection.execute(
+        "SELECT 1 FROM room_codex_backfills WHERE room_id = ? AND seat = ?",
+        (room_id, seat),
+    ).fetchone():
+        raise StoreConflict(f"Seat {seat} already has a Codex player for vacancies")
+    if source_deck_id is not None and not connection.execute(
+        """
+        SELECT 1 FROM decks WHERE deck_id = ? AND owner_guest_id = ?
+          AND deck_list_fingerprint = ? AND library_removed_at IS NULL
+        """,
+        (source_deck_id, owner_guest_id, fingerprint),
+    ).fetchone():
+        raise StoreNotFound("The selected saved deck changed. Choose it again.")
+
+
+def _insert_codex_assignment(
+    connection: sqlite3.Connection,
+    room_id: str,
+    seat: str,
+    guest_id: str,
+    deck_id: str,
+    config: CodexSeatConfig,
+    deck: DeckDefinition,
+    *,
+    fingerprint: str,
+    preflight: dict[str, Any],
+    source_deck_id: str | None,
+    backfill: bool,
+    now: str,
+) -> None:
+    from . import store as _store
+
+    # The roster reuses the normal participant foreign key. Codex never
+    # has a browser membership or a usable login credential.
+    connection.execute(
+        """
+        INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
+                                   is_system_account)
+        VALUES (?, ?, ?, ?, ?, ?, 1)
+        """,
+        (guest_id, _store.token_hash(secrets.token_urlsafe(32)), f"Codex {seat}", now, now, now),
+    )
+    connection.execute(
+        """
+        INSERT INTO decks(deck_id, owner_guest_id, name, deck_list_fingerprint,
+                          definition_json, preflight_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            deck_id,
+            guest_id,
+            deck.name,
+            fingerprint,
+            json.dumps(deck.to_dict(), sort_keys=True),
+            json.dumps(preflight, sort_keys=True),
+            now,
+        ),
+    )
+    place_prepared_codex(
+        connection,
+        room_id,
+        seat,
+        guest_id,
+        deck_id,
+        config,
+        source_deck_id,
+        ready=_store.programs_ready(preflight),
+        backfill=backfill,
+    )
+    connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
+
+
 def assign_codex_seat(
     store: ServerStore,
     room_id: str,
@@ -44,93 +165,34 @@ def assign_codex_seat(
     now = _store.utc_now()
     guest_id, deck_id = uuid.uuid4().hex, uuid.uuid4().hex
     with store._connection(write=True) as connection:
-        room = connection.execute(
-            "SELECT owner_guest_id, status FROM rooms WHERE room_id = ?",
-            (room_id,),
-        ).fetchone()
-        if room is None:
-            raise StoreNotFound("Room not found")
-        if room["owner_guest_id"] != owner_guest_id:
-            raise StoreForbidden("Only the host can assign a seat to Codex")
-        if token is not None:
-            _store.require_session(connection, owner_guest_id, token)
-            store._require_codex_permission(connection, owner_guest_id)
-        if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
-            raise StoreConflict("Codex seats can only be assigned before the game starts")
-        target = connection.execute(
-            "SELECT guest_id FROM room_seats WHERE room_id = ? AND seat = ?",
-            (room_id, seat),
-        ).fetchone()
-        if target is None:
-            raise StoreNotFound("Seat not found")
-        if replace_own_seat:
-            if target["guest_id"] != owner_guest_id or not connection.execute(
-                """UPDATE room_members SET spectator = 1 WHERE room_id = ? AND guest_id = ? AND spectator = 0""",
-                (room_id, owner_guest_id),
-            ).rowcount:
-                raise StoreConflict("You can only hand your own occupied seat to Codex.")
-        elif target["guest_id"] is not None and (
-            not backfill
-            or target["guest_id"] == owner_guest_id
-            or connection.execute(
-                "SELECT 1 FROM room_codex_seats WHERE room_id = ? AND seat = ?",
-                (room_id, seat),
-            ).fetchone()
-        ):
-            raise StoreConflict(f"Seat {seat} is already occupied")
-        if backfill and connection.execute(
-            "SELECT 1 FROM room_codex_backfills WHERE room_id = ? AND seat = ?",
-            (room_id, seat),
-        ).fetchone():
-            raise StoreConflict(f"Seat {seat} already has a Codex player for vacancies")
-        if source_deck_id is not None and not connection.execute(
-            """
-            SELECT 1 FROM decks WHERE deck_id = ? AND owner_guest_id = ?
-              AND deck_list_fingerprint = ? AND library_removed_at IS NULL
-            """,
-            (source_deck_id, owner_guest_id, fingerprint),
-        ).fetchone():
-            raise StoreNotFound("The selected saved deck changed. Choose it again.")
+        _validate_codex_seat_target(
+            store,
+            connection,
+            room_id,
+            owner_guest_id,
+            seat,
+            fingerprint=fingerprint,
+            replace_own_seat=replace_own_seat,
+            source_deck_id=source_deck_id,
+            token=token,
+            backfill=backfill,
+        )
         if shared_source is not None:
             preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
-        # The roster reuses the normal participant foreign key. Codex never
-        # has a browser membership or a usable login credential.
-        connection.execute(
-            """
-            INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
-                                       is_system_account)
-            VALUES (?, ?, ?, ?, ?, ?, 1)
-            """,
-            (guest_id, _store.token_hash(secrets.token_urlsafe(32)), f"Codex {seat}", now, now, now),
-        )
-        connection.execute(
-            """
-            INSERT INTO decks(deck_id, owner_guest_id, name, deck_list_fingerprint,
-                              definition_json, preflight_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                deck_id,
-                guest_id,
-                deck.name,
-                fingerprint,
-                json.dumps(deck.to_dict(), sort_keys=True),
-                json.dumps(preflight, sort_keys=True),
-                now,
-            ),
-        )
-        place_prepared_codex(
+        _insert_codex_assignment(
             connection,
             room_id,
             seat,
             guest_id,
             deck_id,
             config,
-            source_deck_id,
-            ready=_store.programs_ready(preflight),
+            deck,
+            fingerprint=fingerprint,
+            preflight=preflight,
+            source_deck_id=source_deck_id,
             backfill=backfill,
+            now=now,
         )
-        connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
     return deck_id
 
 

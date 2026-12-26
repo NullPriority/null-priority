@@ -88,22 +88,9 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 def _parse_mana_value_from_cost(mana_cost: str) -> int:
     """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
+    from .card_value_helpers import parse_mana_value_from_cost
+
+    return parse_mana_value_from_cost(mana_cost)
 
 
 # ---------------------------------------------------------------------------
@@ -126,39 +113,9 @@ from .state_access import card_owner as _card_owner
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    getter = getattr(host_or_query, "_effective_card_data", None)
-    if callable(getter):
-        data = getter(card)
-        if isinstance(data, Mapping):
-            return dict(data)
-    card_db = getattr(host_or_query, "card_db", None)
-    name = str(getattr(card, "printed_name", "") or "")
-    if card_db is not None and name:
-        try:
-            rec = card_db.lookup(name)
-        except Exception:
-            rec = None
-        if rec is not None:
-            return {
-                "name": rec.name,
-                "type_line": rec.type_line or "",
-                "power": rec.power,
-                "toughness": rec.toughness,
-                "mana_cost": rec.mana_cost or "",
-                "mana_value": rec.mana_value,
-                "keywords": list(getattr(rec, "keywords", ()) or ()),
-                "colors": list(getattr(rec, "colors", ()) or ()),
-            }
-    return {
-        "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ""),
-        "power": getattr(card, "printed_power", None),
-        "toughness": getattr(card, "printed_toughness", None),
-        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
-        "mana_value": getattr(card, "mana_value", None),
-        "keywords": list(getattr(card, "keywords", ()) or ()),
-        "colors": list(getattr(card, "colors", ()) or ()),
-    }
+    from .card_value_helpers import effective_card_data_with_mana
+
+    return effective_card_data_with_mana(host_or_query, card)
 from ..characteristic_evaluation import type_parts
 
 

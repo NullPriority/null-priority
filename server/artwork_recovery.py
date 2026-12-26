@@ -2,19 +2,19 @@
 from __future__ import annotations
 
 from hashlib import sha256
-import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png
+from .json_io import compact_json
 
 
 class DraftCheckpoint:
     """Bind a retry to the exact run, template, recipe, source and predecessor."""
 
     def __init__(self, database: Path, run: str, template: str, inputs: dict):
-        key = json.dumps([run, template, inputs], sort_keys=True, separators=(",", ":")).encode()
+        key = compact_json([run, template, inputs], sort_keys=True).encode()
         self.path = database.parent / ".gallery-recovery" / (sha256(key).hexdigest() + ".proof")
 
     def read(self):

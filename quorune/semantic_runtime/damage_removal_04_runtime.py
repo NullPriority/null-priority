@@ -18,6 +18,8 @@ from .state_access import resolve_state as _resolve_state
 from .state_access import current_turn_sequence as _current_turn_sequence
 from .card_lookup import card_by_ref as _card_by_ref
 from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_type_line_ordered as _card_type_line_ordered
+from .card_value_helpers import card_colors_with_mana_fallback as _card_colors_with_mana_fallback
 from .state_access import on_battlefield as _on_battlefield
 from .state_access import card_controller as _card_controller
 from .state_access import card_owner as _card_owner
@@ -179,6 +181,85 @@ class GuffRewritesHistoryShuffleExileIntent:
                 )
 
 
+def _guff_exile_until_nonland_for_seat(
+    sink: Any,
+    owner_tx: Any,
+    seat: str,
+    actor: str,
+    reason: str,
+    transition_kind: Any,
+) -> dict[str, str] | None:
+    """Exile cards from top of ``seat``'s library until a nonland; return lands to bottom randomly."""
+    player_state = sink.state.players[seat]
+    land_oids: list[str] = []
+    nonland_card = None
+    while player_state.zones["library"]:
+        oid = player_state.zones["library"][-1]
+        card = sink.state.cards.get(oid)
+        if card is None or card.zone != "library":
+            break
+        moved = owner_tx.move_card(
+            oid,
+            "exile",
+            reason=f"{reason}:exile",
+            semantic_events=True,
+            transition_kind=transition_kind,
+            exiling_controller=actor,
+        )
+        if moved is None:
+            continue
+        if moved.zone == "exile":
+            if not _card_is_land(sink, moved):
+                nonland_card = moved
+                break
+            land_oids.append(moved.object_id)
+        elif not _card_is_land(sink, card):
+            # Replacement redirected the nonland card away from exile.
+            break
+
+    still_exiled_lands = [
+        loid for loid in land_oids
+        if (lcard := sink.state.cards.get(loid)) is not None and lcard.zone == "exile"
+    ]
+    if still_exiled_lands:
+        rng = getattr(sink, "rng", None)
+        if rng is not None and hasattr(rng, "shuffle"):
+            rng.shuffle(still_exiled_lands)
+        else:
+            import random
+
+            seed = (
+                getattr(sink.state, "turn_number", 0),
+                len(getattr(sink.state, "events", ())),
+                seat,
+                tuple(still_exiled_lands),
+            )
+            random.Random(repr(seed)).shuffle(still_exiled_lands)
+
+        for loid in still_exiled_lands:
+            lcard = owner_tx.move_card(
+                loid,
+                "library",
+                reason=f"{reason}:bottom",
+                semantic_events=True,
+                transition_kind=transition_kind,
+            )
+            if lcard is not None and lcard.zone == "library":
+                lib = sink.state.players[lcard.owner].zones["library"]
+                if lcard.object_id in lib:
+                    lib.remove(lcard.object_id)
+                    lib.insert(0, lcard.object_id)
+
+    if nonland_card is not None and nonland_card.zone == "exile":
+        return {
+            "player": seat,
+            "ref": nonland_card.ref,
+            "logical_object_id": nonland_card.logical_object_id,
+            "name": nonland_card.printed_name,
+        }
+    return None
+
+
 def execute_guff_rewrites_history_shuffle_exile_intent(
     sink: Any,
     intent: GuffRewritesHistoryShuffleExileIntent,
@@ -255,80 +336,11 @@ def execute_guff_rewrites_history_shuffle_exile_intent(
     for seat in apnap:
         if seat not in affected_controllers:
             continue
-        player_state = sink.state.players[seat]
-        land_oids: list[str] = []
-        nonland_card = None
-        while player_state.zones["library"]:
-            oid = player_state.zones["library"][-1]
-            card = sink.state.cards.get(oid)
-            if card is None or card.zone != "library":
-                break
-            moved = owner_tx.move_card(
-                oid,
-                "exile",
-                reason=f"{intent.reason}:exile",
-                semantic_events=True,
-                transition_kind=ZoneTransitionKind.ORDINARY,
-                exiling_controller=intent.actor,
-            )
-            if moved is None:
-                continue
-            if moved.zone == "exile":
-                if not _card_is_land(sink, moved):
-                    nonland_card = moved
-                    break
-                land_oids.append(moved.object_id)
-            elif not _card_is_land(sink, card):
-                # Replacement redirected the nonland card away from exile.
-                break
-
-        # Put the rest (exiled lands still in exile) on the bottom of the
-        # player's library in a random order.
-        still_exiled_lands: list[str] = []
-        for loid in land_oids:
-            lcard = sink.state.cards.get(loid)
-            if lcard is not None and lcard.zone == "exile":
-                still_exiled_lands.append(loid)
-
-        if still_exiled_lands:
-            rng = getattr(sink, "rng", None)
-            if rng is not None and hasattr(rng, "shuffle"):
-                rng.shuffle(still_exiled_lands)
-            else:
-                import random
-
-                seed = (
-                    getattr(sink.state, "turn_number", 0),
-                    len(getattr(sink.state, "events", ())),
-                    seat,
-                    tuple(still_exiled_lands),
-                )
-                random.Random(repr(seed)).shuffle(still_exiled_lands)
-
-            # Move each land to bottom of owner's library (index 0 is bottom, -1 is top).
-            for loid in still_exiled_lands:
-                lcard = owner_tx.move_card(
-                    loid,
-                    "library",
-                    reason=f"{intent.reason}:bottom",
-                    semantic_events=True,
-                    transition_kind=ZoneTransitionKind.ORDINARY,
-                )
-                if lcard is not None and lcard.zone == "library":
-                    lib = sink.state.players[lcard.owner].zones["library"]
-                    if lcard.object_id in lib:
-                        lib.remove(lcard.object_id)
-                        lib.insert(0, lcard.object_id)
-
-        if nonland_card is not None and nonland_card.zone == "exile":
-            exiled_queue.append(
-                {
-                    "player": seat,
-                    "ref": nonland_card.ref,
-                    "logical_object_id": nonland_card.logical_object_id,
-                    "name": nonland_card.printed_name,
-                }
-            )
+        entry = _guff_exile_until_nonland_for_seat(
+            sink, owner_tx, seat, intent.actor, intent.reason, ZoneTransitionKind.ORDINARY,
+        )
+        if entry is not None:
+            exiled_queue.append(entry)
 
     item.context[GUFF_REWRITES_HISTORY_EXILED_CONTEXT] = list(exiled_queue)
     sink._log(
@@ -755,20 +767,14 @@ def _next_timestamp(state: Any) -> int:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("type_line"):
-            return str(copied["type_line"])
-        if anns.get("type_line"):
-            return str(anns["type_line"])
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    return ""
+    return _card_type_line_ordered(
+        host_or_query,
+        card,
+        steps=("ann_copied", "ann", "card", "rec"),
+        record_for_fn=_lookup_card_record,
+        require_str=False,
+        require_strip=False,
+    )
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -777,38 +783,9 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return _card_colors_with_mana_fallback(
+        host_or_query, card, lookup_card_record_fn=_lookup_card_record,
+    )
 
 
 def _is_black_card(host_or_query: Any, card: Any) -> bool:

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from .card_value_helpers import top_library_refs as _shared_top_library_refs
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 
@@ -94,26 +95,7 @@ def _resolve_snow_mana_spent(effect: Mapping[str, Any], item: Any) -> int:
 
 
 def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
+    return _shared_top_library_refs(host_or_query, controller, count)
 
 
 def _has_summoning_sickness(host_or_query: Any, card: Any) -> bool:

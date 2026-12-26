@@ -181,12 +181,11 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         return self._witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, mana)
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name),
-            semantic_registry=session.engine.semantics, capability_registry=self.registry, capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def advance_to_scheduled_turn(self, session, turn_id):
         for _ in range(64):

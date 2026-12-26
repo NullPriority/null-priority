@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from .card_value_helpers import is_active_player_in_game as _player_in_game
 from .context import SemanticNodeError
 from .state_access import (
     card_controller as _card_controller,
@@ -156,23 +157,6 @@ def controls_warrior(host_or_query: Any, seat: str) -> bool:
 
 
 from .state_access import current_turn_sequence_with_default as _current_turn_sequence
-
-
-def _player_in_game(host_or_query: Any, seat: str) -> bool:
-    state = getattr(host_or_query, "state", host_or_query)
-    if state is None or not seat:
-        return False
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    if not bool(getattr(pstate, "in_game", True)):
-        return False
-    if bool(getattr(pstate, "eliminated", False)):
-        return False
-    active_seats = getattr(host_or_query, "active_seats", None)
-    if active_seats is not None and seat not in {str(s) for s in active_seats}:
-        return False
-    return True
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:

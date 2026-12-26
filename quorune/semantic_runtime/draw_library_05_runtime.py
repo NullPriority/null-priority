@@ -1074,203 +1074,227 @@ P2_B3_14_HANDLERS = (
 # ---------------------------------------------------------------------------
 
 
-def execute_p2_b3_14_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
-    """Execute typed intents for ``Galadriel, Elven-Queen`` and ``Gandalf, Westward Voyager``."""
-    if isinstance(intent, GaladrielVoteNoopIntent):
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "galadriel.vote.skipped",
-                f"{GALADRIEL_NAME}: intervening-if false on resolution; no vote occurs.",
-                {"stack": intent.stack_ref, "reason": intent.reason},
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, {"outcome": "skipped"}
+def _exec_galadriel_vote_noop(
+    sink: Any,
+    intent: GaladrielVoteNoopIntent,
+) -> tuple[str, dict[str, Any]]:
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "galadriel.vote.skipped",
+            f"{GALADRIEL_NAME}: intervening-if false on resolution; no vote occurs.",
+            {"stack": intent.stack_ref, "reason": intent.reason},
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, {"outcome": "skipped"}
 
-    if isinstance(intent, GaladrielDrawIntent):
-        drawn_ref = _draw_one_card(sink, intent.actor, reason=intent.reason)
-        details = {
-            "stack": intent.stack_ref,
-            "outcome": "guidance",
-            "dominion_votes": intent.dominion_votes,
-            "guidance_votes": intent.guidance_votes,
-            "drawn_ref": drawn_ref,
-        }
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "galadriel.vote.guidance",
-                f"{GALADRIEL_NAME}: guidance wins or ties ({intent.guidance_votes}-{intent.dominion_votes}); drew a card.",
-                details,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, details
 
-    if isinstance(intent, GaladrielDominionCompleteIntent):
-        result = commit_ring_bearer_choice(sink, intent.plan, intent.selected_ref)
-        chosen = result.chosen_bearer.identity if result.creature_chosen else None
-        bearer = result.state.bearer.identity if result.state.bearer is not None else None
-        counter_placed = False
-        bearer_ref: str | None = None
-        if chosen is not None and chosen.object_id in sink.state.cards:
-            bearer_card = sink.state.cards[chosen.object_id]
-            bearer_card.counters["+1/+1"] = int(bearer_card.counters.get("+1/+1", 0)) + 1
-            counter_placed = True
-            bearer_ref = bearer_card.ref
-        ring_details = {
-            "player": intent.actor,
-            "emblem": result.state.emblem.object_ref,
-            "emblem_object_id": result.state.emblem.object_id,
-            "emblem_logical_object_id": result.state.emblem.logical_object_id,
-            "temptation_count": result.state.temptation_count,
-            "creature_chosen": result.creature_chosen,
-            "ring_bearer": bearer.object_ref if bearer is not None else None,
-            "ring_bearer_object_id": bearer.object_id if bearer is not None else None,
-            "ring_bearer_logical_object_id": bearer.logical_object_id if bearer is not None else None,
-            "chosen_bearer": chosen.object_ref if chosen is not None else None,
-            "chosen_bearer_object_id": chosen.object_id if chosen is not None else None,
-            "chosen_bearer_logical_object_id": chosen.logical_object_id if chosen is not None else None,
-            "reason": intent.reason,
-        }
-        if hasattr(sink, "_dispatch_semantic_event"):
-            sink._dispatch_semantic_event(RING_TEMPTED_EVENT, ring_details)
-        summary = {
-            "stack": intent.stack_ref,
-            "outcome": "dominion",
-            "dominion_votes": intent.dominion_votes,
-            "guidance_votes": intent.guidance_votes,
-            "temptation_count": result.state.temptation_count,
-            "ring_bearer_ref": bearer_ref,
-            "counter_placed": counter_placed,
-        }
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "galadriel.vote.dominion",
-                f"{GALADRIEL_NAME}: dominion wins ({intent.dominion_votes}-{intent.guidance_votes}); Ring tempts you.",
-                summary,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, summary
+def _exec_galadriel_draw(
+    sink: Any,
+    intent: GaladrielDrawIntent,
+) -> tuple[str, dict[str, Any]]:
+    drawn_ref = _draw_one_card(sink, intent.actor, reason=intent.reason)
+    details = {
+        "stack": intent.stack_ref,
+        "outcome": "guidance",
+        "dominion_votes": intent.dominion_votes,
+        "guidance_votes": intent.guidance_votes,
+        "drawn_ref": drawn_ref,
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "galadriel.vote.guidance",
+            f"{GALADRIEL_NAME}: guidance wins or ties ({intent.guidance_votes}-{intent.dominion_votes}); drew a card.",
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
 
-    if isinstance(intent, GandalfRevealCopyIntent):
-        state = sink.state
-        card_db = sink.card_db
-        seats = _active_seats(state)
-        ordered = apnap_order(seats, intent.actor)
-        opponents = tuple(s for s in ordered if s != intent.actor)
 
-        spell_types = card_types_from_type_line(intent.spell_type_line)
-        if not spell_types and intent.spell_object_id in state.cards:
-            spell_types = card_types_from_type_line(card_type_line(state.cards[intent.spell_object_id], card_db))
+def _exec_galadriel_dominion_complete(
+    sink: Any,
+    intent: GaladrielDominionCompleteIntent,
+) -> tuple[str, dict[str, Any]]:
+    result = commit_ring_bearer_choice(sink, intent.plan, intent.selected_ref)
+    chosen = result.chosen_bearer.identity if result.creature_chosen else None
+    bearer = result.state.bearer.identity if result.state.bearer is not None else None
+    counter_placed = False
+    bearer_ref: str | None = None
+    if chosen is not None and chosen.object_id in sink.state.cards:
+        bearer_card = sink.state.cards[chosen.object_id]
+        bearer_card.counters["+1/+1"] = int(bearer_card.counters.get("+1/+1", 0)) + 1
+        counter_placed = True
+        bearer_ref = bearer_card.ref
+    ring_details = {
+        "player": intent.actor,
+        "emblem": result.state.emblem.object_ref,
+        "emblem_object_id": result.state.emblem.object_id,
+        "emblem_logical_object_id": result.state.emblem.logical_object_id,
+        "temptation_count": result.state.temptation_count,
+        "creature_chosen": result.creature_chosen,
+        "ring_bearer": bearer.object_ref if bearer is not None else None,
+        "ring_bearer_object_id": bearer.object_id if bearer is not None else None,
+        "ring_bearer_logical_object_id": bearer.logical_object_id if bearer is not None else None,
+        "chosen_bearer": chosen.object_ref if chosen is not None else None,
+        "chosen_bearer_object_id": chosen.object_id if chosen is not None else None,
+        "chosen_bearer_logical_object_id": chosen.logical_object_id if chosen is not None else None,
+        "reason": intent.reason,
+    }
+    if hasattr(sink, "_dispatch_semantic_event"):
+        sink._dispatch_semantic_event(RING_TEMPTED_EVENT, ring_details)
+    summary = {
+        "stack": intent.stack_ref,
+        "outcome": "dominion",
+        "dominion_votes": intent.dominion_votes,
+        "guidance_votes": intent.guidance_votes,
+        "temptation_count": result.state.temptation_count,
+        "ring_bearer_ref": bearer_ref,
+        "counter_placed": counter_placed,
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "galadriel.vote.dominion",
+            f"{GALADRIEL_NAME}: dominion wins ({intent.dominion_votes}-{intent.guidance_votes}); Ring tempts you.",
+            summary,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, summary
 
-        revealed: list[dict[str, Any]] = []
-        matched = False
-        for opp in opponents:
-            pstate = state.players.get(opp)
-            if pstate is None:
-                continue
-            lib = pstate.zones.get("library", [])
-            if not lib:
-                revealed.append({"seat": opp, "card_ref": None, "types": [], "matched": False})
-                continue
-            top_oid = lib[0]
-            top_card = state.cards[top_oid]
-            # Public reveal: update revealed_to and known_to as list[str]
-            rev_to = list(getattr(top_card, "revealed_to", ()))
-            known_to = list(getattr(top_card, "known_to", ()))
-            for s in seats:
-                if s not in rev_to:
-                    rev_to.append(s)
-                if s not in known_to:
-                    known_to.append(s)
-            top_card.revealed_to = rev_to
-            top_card.known_to = known_to
 
-            top_tl = card_type_line(top_card, card_db)
-            top_types = card_types_from_type_line(top_tl)
-            shares = _share_card_type(spell_types, top_types)
-            if shares:
-                matched = True
-            revealed.append({
-                "seat": opp,
-                "card_ref": top_card.ref,
-                "types": sorted(top_types),
-                "matched": shares,
-            })
+def _exec_gandalf_reveal_copy(
+    sink: Any,
+    intent: GandalfRevealCopyIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = sink.state
+    card_db = sink.card_db
+    seats = _active_seats(state)
+    ordered = apnap_order(seats, intent.actor)
+    opponents = tuple(s for s in ordered if s != intent.actor)
 
-        copied_ref: str | None = None
-        if matched:
-            # Copy the spell ONCE regardless of how many opponents matched (Scryfall #22028)
-            is_permanent = is_permanent_card_types(spell_types)
-            seq = len(state.stack) + len(state.events) + 1
-            stack_id = f"stk:{seq}"
-            copied_ref = f"s:{seq}"
-            copy_item = StackItem(
-                stack_id=stack_id,
-                ref=copied_ref,
-                kind="spell_copy",
-                controller=intent.actor,
-                card_object_id=None,
-                label=f"{intent.spell_label or 'Spell'} (copy)",
-                targets=list(intent.spell_targets),
-                context={
-                    "is_copy": True,
-                    "becomes_token_on_resolve": is_permanent,
-                    "copied_from_spell_ref": intent.spell_ref,
-                    "copied_from_object_id": intent.spell_object_id,
-                    "copied_oracle_id": intent.spell_card_oracle_id,
-                    "spell_type_line": intent.spell_type_line,
-                    "mana_value": intent.spell_mana_value,
-                    "may_choose_new_targets": True,
-                    "created_by": GANDALF_NAME,
-                },
-            )
-            state.stack.append(copy_item)
-            for opp in opponents:
-                _draw_one_card(sink, opp, reason=intent.reason)
-            details = {
-                "stack": intent.stack_ref,
-                "matched": True,
-                "copied_ref": copied_ref,
+    spell_types = card_types_from_type_line(intent.spell_type_line)
+    if not spell_types and intent.spell_object_id in state.cards:
+        spell_types = card_types_from_type_line(card_type_line(state.cards[intent.spell_object_id], card_db))
+
+    revealed: list[dict[str, Any]] = []
+    matched = False
+    for opp in opponents:
+        pstate = state.players.get(opp)
+        if pstate is None:
+            continue
+        lib = pstate.zones.get("library", [])
+        if not lib:
+            revealed.append({"seat": opp, "card_ref": None, "types": [], "matched": False})
+            continue
+        top_oid = lib[0]
+        top_card = state.cards[top_oid]
+        # Public reveal: update revealed_to and known_to as list[str]
+        rev_to = list(getattr(top_card, "revealed_to", ()))
+        known_to = list(getattr(top_card, "known_to", ()))
+        for s in seats:
+            if s not in rev_to:
+                rev_to.append(s)
+            if s not in known_to:
+                known_to.append(s)
+        top_card.revealed_to = rev_to
+        top_card.known_to = known_to
+
+        top_tl = card_type_line(top_card, card_db)
+        top_types = card_types_from_type_line(top_tl)
+        shares = _share_card_type(spell_types, top_types)
+        if shares:
+            matched = True
+        revealed.append({
+            "seat": opp,
+            "card_ref": top_card.ref,
+            "types": sorted(top_types),
+            "matched": shares,
+        })
+
+    copied_ref: str | None = None
+    if matched:
+        # Copy the spell ONCE regardless of how many opponents matched (Scryfall #22028)
+        is_permanent = is_permanent_card_types(spell_types)
+        seq = len(state.stack) + len(state.events) + 1
+        stack_id = f"stk:{seq}"
+        copied_ref = f"s:{seq}"
+        copy_item = StackItem(
+            stack_id=stack_id,
+            ref=copied_ref,
+            kind="spell_copy",
+            controller=intent.actor,
+            card_object_id=None,
+            label=f"{intent.spell_label or 'Spell'} (copy)",
+            targets=list(intent.spell_targets),
+            context={
+                "is_copy": True,
                 "becomes_token_on_resolve": is_permanent,
-                "opponents_drew": list(opponents),
-                "revealed": revealed,
-            }
-            if hasattr(sink, "_log"):
-                sink._log(
-                    intent.actor,
-                    "gandalf.reveal.matched_copy",
-                    f"{GANDALF_NAME}: shared card type revealed; copied spell and each opponent drew a card.",
-                    details,
-                    importance=1,
-                    changed_players=list(seats),
-                )
-            return intent.actor, details
-
-        # Otherwise: controller draws a card
-        drawn_ref = _draw_one_card(sink, intent.actor, reason=intent.reason)
+                "copied_from_spell_ref": intent.spell_ref,
+                "copied_from_object_id": intent.spell_object_id,
+                "copied_oracle_id": intent.spell_card_oracle_id,
+                "spell_type_line": intent.spell_type_line,
+                "mana_value": intent.spell_mana_value,
+                "may_choose_new_targets": True,
+                "created_by": GANDALF_NAME,
+            },
+        )
+        state.stack.append(copy_item)
+        for opp in opponents:
+            _draw_one_card(sink, opp, reason=intent.reason)
         details = {
             "stack": intent.stack_ref,
-            "matched": False,
-            "copied_ref": None,
-            "drawn_ref": drawn_ref,
+            "matched": True,
+            "copied_ref": copied_ref,
+            "becomes_token_on_resolve": is_permanent,
+            "opponents_drew": list(opponents),
             "revealed": revealed,
         }
         if hasattr(sink, "_log"):
             sink._log(
                 intent.actor,
-                "gandalf.reveal.no_match_draw",
-                f"{GANDALF_NAME}: no shared card type revealed; controller drew a card.",
+                "gandalf.reveal.matched_copy",
+                f"{GANDALF_NAME}: shared card type revealed; copied spell and each opponent drew a card.",
                 details,
                 importance=1,
-                changed_players=[intent.actor],
+                changed_players=list(seats),
             )
         return intent.actor, details
 
+    # Otherwise: controller draws a card
+    drawn_ref = _draw_one_card(sink, intent.actor, reason=intent.reason)
+    details = {
+        "stack": intent.stack_ref,
+        "matched": False,
+        "copied_ref": None,
+        "drawn_ref": drawn_ref,
+        "revealed": revealed,
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "gandalf.reveal.no_match_draw",
+            f"{GANDALF_NAME}: no shared card type revealed; controller drew a card.",
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
+
+
+def execute_p2_b3_14_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
+    """Execute typed intents for ``Galadriel, Elven-Queen`` and ``Gandalf, Westward Voyager``."""
+    if isinstance(intent, GaladrielVoteNoopIntent):
+        return _exec_galadriel_vote_noop(sink, intent)
+    if isinstance(intent, GaladrielDrawIntent):
+        return _exec_galadriel_draw(sink, intent)
+    if isinstance(intent, GaladrielDominionCompleteIntent):
+        return _exec_galadriel_dominion_complete(sink, intent)
+    if isinstance(intent, GandalfRevealCopyIntent):
+        return _exec_gandalf_reveal_copy(sink, intent)
     raise SemanticNodeError(f"Unsupported p2-b3-14 intent: {type(intent).__name__}")
 
 

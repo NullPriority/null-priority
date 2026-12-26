@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAdminSnapshot } from "./useAdminSnapshot";
+import { readStorageJson, writeStorageJson } from "./storageUtils";
 import "./adminAnalytics.css";
 
 const metrics = {
@@ -24,12 +25,10 @@ const label = (day: Day) => shortDate.format(new Date(day.date + "T00:00:00Z"));
 const number = (n: number) => n.toLocaleString(undefined, {maximumFractionDigits: 1});
 
 function readLayout(id: string): Layout {
-  try {
-    const value = JSON.parse(localStorage.getItem(id) ?? "null");
-    if (periods.includes(value?.days) && Array.isArray(value.widgets) && value.widgets.length <= keys.length
-      && value.widgets.every((w: Widget) => keys.includes(w.metric) && (w.mode === "line" || w.mode === "bars"))
-      && new Set(value.widgets.map((w: Widget) => w.metric)).size === value.widgets.length) return value;
-  } catch { /* A blocked store should not prevent access to live statistics. */ }
+  const value = readStorageJson<Partial<Layout> | null>(id, null);
+  if (value && typeof value === "object" && periods.includes(value.days as number) && Array.isArray(value.widgets) && value.widgets.length <= keys.length
+    && value.widgets.every((w: unknown) => Boolean(w) && typeof w === "object" && keys.includes((w as Widget).metric) && ((w as Widget).mode === "line" || (w as Widget).mode === "bars"))
+    && new Set(value.widgets.map((w: Widget) => w.metric)).size === value.widgets.length) return value as Layout;
   return defaults;
 }
 
@@ -85,8 +84,7 @@ export default function AdminAnalytics({ operator }: { operator: string }) {
   const [saved, setSaved] = useState(true);
   const { data, error, refresh, busy } = useAdminSnapshot<{as_of: string; days: Day[]}>("/api/v1/admin/analytics");
   useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(layout)); setSaved(true); }
-    catch { setSaved(false); }
+    setSaved(writeStorageJson(storageKey, layout));
   }, [storageKey, layout]);
   const { widgets } = layout;
   const days = data?.days.slice(-layout.days);

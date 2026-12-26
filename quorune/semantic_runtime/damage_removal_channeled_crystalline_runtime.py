@@ -712,6 +712,71 @@ def _execute_channeled_force_resolve(
     return intent.actor, details
 
 
+def _crystalline_resonance_decline(
+    sink: Any,
+    intent: CrystallineResonanceCycleCopyIntent,
+    source_ref: str,
+    reason: str,
+    message: str,
+) -> tuple[str, dict[str, Any]]:
+    details = {
+        "source_ref": source_ref,
+        "actor": intent.actor,
+        "target_ref": intent.target_ref,
+        "copied": False,
+        "reason": reason,
+        "turn_sequence": intent.turn_sequence,
+    }
+    _log_event(sink, intent.actor, CRYSTALLINE_RESONANCE_DECLINED_EVENT, message, details)
+    return intent.actor, details
+
+
+def _register_crystalline_copy_effect(
+    sink: Any,
+    state: Any,
+    source_card: Any,
+    target_card: Any,
+    copied_snapshot: dict[str, Any],
+    copied_oracle_text: Any,
+) -> None:
+    if not hasattr(state, "continuous_effects"):
+        return
+    try:
+        from ..continuous_effect_state import create_resolution_continuous_effect
+
+        duration = getattr(
+            ContinuousEffectDuration,
+            "UNTIL_YOUR_NEXT_TURN",
+            ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        )
+        create_resolution_continuous_effect(
+            sink,
+            source=source_card,
+            targets=(source_card,),
+            layer=Layer.COPY,
+            sublayer="1a",
+            operations=(
+                ContinuousOperation(
+                    op="copy_values",
+                    value={
+                        "source_ref": str(target_card.ref),
+                        "name": copied_snapshot["name"],
+                        "type_line": copied_snapshot["type_line"],
+                        "mana_cost": copied_snapshot["mana_cost"],
+                        "oracle_text": copied_oracle_text,
+                        "power": copied_snapshot["power"],
+                        "toughness": copied_snapshot["toughness"],
+                        "loyalty": copied_snapshot["loyalty"],
+                        "retained_ability": CRYSTALLINE_RESONANCE_RETAINED_ABILITY,
+                    },
+                ),
+            ),
+            duration=duration,
+        )
+    except Exception:
+        pass
+
+
 def _execute_crystalline_resonance_copy(
     sink: Any,
     intent: CrystallineResonanceCycleCopyIntent,
@@ -720,40 +785,16 @@ def _execute_crystalline_resonance_copy(
     source_card = _card_by_object_id_or_ref(sink, intent.source_ref)
 
     if source_card is None or not _on_battlefield(source_card):
-        details = {
-            "source_ref": intent.source_ref,
-            "actor": intent.actor,
-            "target_ref": intent.target_ref,
-            "copied": False,
-            "reason": "source_left_battlefield",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            CRYSTALLINE_RESONANCE_DECLINED_EVENT,
+        return _crystalline_resonance_decline(
+            sink, intent, intent.source_ref, "source_left_battlefield",
             f"{CRYSTALLINE_RESONANCE_NAME}: left battlefield before copy resolution",
-            details,
         )
-        return intent.actor, details
 
     if not intent.should_copy or not intent.target_ref:
-        details = {
-            "source_ref": str(source_card.ref),
-            "actor": intent.actor,
-            "target_ref": intent.target_ref,
-            "copied": False,
-            "reason": "declined",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            CRYSTALLINE_RESONANCE_DECLINED_EVENT,
+        return _crystalline_resonance_decline(
+            sink, intent, str(source_card.ref), "declined",
             f"{CRYSTALLINE_RESONANCE_NAME}: controller declined copy",
-            details,
         )
-        return intent.actor, details
 
     target_card = _card_by_object_id_or_ref(sink, intent.target_ref)
     if (
@@ -761,22 +802,10 @@ def _execute_crystalline_resonance_copy(
         or not _on_battlefield(target_card)
         or str(getattr(target_card, "object_id", "")) == str(getattr(source_card, "object_id", ""))
     ):
-        details = {
-            "source_ref": str(source_card.ref),
-            "actor": intent.actor,
-            "target_ref": intent.target_ref,
-            "copied": False,
-            "reason": "invalid_target",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            CRYSTALLINE_RESONANCE_DECLINED_EVENT,
+        return _crystalline_resonance_decline(
+            sink, intent, str(source_card.ref), "invalid_target",
             f"{CRYSTALLINE_RESONANCE_NAME}: target permanent no longer legal",
-            details,
         )
-        return intent.actor, details
 
     copied_snapshot = _card_data_snapshot(sink, target_card)
     oracle_text = copied_snapshot["oracle_text"]
@@ -794,51 +823,15 @@ def _execute_crystalline_resonance_copy(
         ann = {}
         setattr(source_card, "annotations", ann)
     if CRYSTALLINE_RESONANCE_ORIGINAL_SNAPSHOT_KEY not in ann:
-        ann[CRYSTALLINE_RESONANCE_ORIGINAL_SNAPSHOT_KEY] = _card_data_snapshot(
-            sink,
-            source_card,
-        )
+        ann[CRYSTALLINE_RESONANCE_ORIGINAL_SNAPSHOT_KEY] = _card_data_snapshot(sink, source_card)
     ann[CRYSTALLINE_RESONANCE_COPY_OVERLAY_KEY] = dict(copied_snapshot)
     ann["type_line"] = copied_snapshot["type_line"]
     ann["mana_cost"] = copied_snapshot["mana_cost"]
     ann["oracle_text"] = copied_snapshot["oracle_text"]
 
-    # Best-effort Layer 1 continuous effect registration for full-engine hosts.
-    if hasattr(state, "continuous_effects"):
-        try:
-            from ..continuous_effect_state import create_resolution_continuous_effect
-
-            duration = getattr(
-                ContinuousEffectDuration,
-                "UNTIL_YOUR_NEXT_TURN",
-                ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            )
-            create_resolution_continuous_effect(
-                sink,
-                source=source_card,
-                targets=(source_card,),
-                layer=Layer.COPY,
-                sublayer="1a",
-                operations=(
-                    ContinuousOperation(
-                        op="copy_values",
-                        value={
-                            "source_ref": str(target_card.ref),
-                            "name": copied_snapshot["name"],
-                            "type_line": copied_snapshot["type_line"],
-                            "mana_cost": copied_snapshot["mana_cost"],
-                            "oracle_text": copied_snapshot["oracle_text"],
-                            "power": copied_snapshot["power"],
-                            "toughness": copied_snapshot["toughness"],
-                            "loyalty": copied_snapshot["loyalty"],
-                            "retained_ability": CRYSTALLINE_RESONANCE_RETAINED_ABILITY,
-                        },
-                    ),
-                ),
-                duration=duration,
-            )
-        except Exception:
-            pass
+    _register_crystalline_copy_effect(
+        sink, state, source_card, target_card, copied_snapshot, copied_snapshot["oracle_text"]
+    )
 
     controller = _card_controller(source_card) or intent.actor
     rider = {
@@ -864,25 +857,12 @@ def _execute_crystalline_resonance_copy(
     players = getattr(state, "players", None) or {}
     pstate = players.get(controller) or players.get(intent.actor)
     if pstate is not None:
-        entries = _ensure_stats_list(pstate, CRYSTALLINE_RESONANCE_STATS_KEY)
-        entries.append(rider)
-
-    annotations = _ensure_annotations_list(state)
-    annotations.append(
-        {
-            "kind": CRYSTALLINE_RESONANCE_ANNOTATION,
-            **rider,
-        }
-    )
+        _ensure_stats_list(pstate, CRYSTALLINE_RESONANCE_STATS_KEY).append(rider)
+    _ensure_annotations_list(state).append({"kind": CRYSTALLINE_RESONANCE_ANNOTATION, **rider})
 
     _log_event(
-        sink,
-        intent.actor,
-        CRYSTALLINE_RESONANCE_EVENT,
-        (
-            f"{CRYSTALLINE_RESONANCE_NAME}: became a copy of {copied_snapshot['name']} "
-            f"until {controller}'s next turn"
-        ),
+        sink, intent.actor, CRYSTALLINE_RESONANCE_EVENT,
+        f"{CRYSTALLINE_RESONANCE_NAME}: became a copy of {copied_snapshot['name']} until {controller}'s next turn",
         rider,
     )
     return intent.actor, rider

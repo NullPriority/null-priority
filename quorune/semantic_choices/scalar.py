@@ -802,12 +802,12 @@ class ChooseOptionHandler:
             ),
         )
 
-    def complete(
-        self,
+    @staticmethod
+    def _dispatch_complete_handler(
         continuation: SemanticChoiceContinuation,
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
+    ) -> SemanticChoiceCompletion | None:
         from ..rules.creature_exchange_payment import QUOTE as CREATURE_EXCHANGE_QUOTE
         if "reselect_attack" in continuation.effect:
             from .attack_reselection import complete_reselection
@@ -863,6 +863,17 @@ class ChooseOptionHandler:
             from .venture import complete_venture_choice
 
             return complete_venture_choice(continuation, response, query)
+        return None
+
+    def complete(
+        self,
+        continuation: SemanticChoiceContinuation,
+        response: Mapping[str, Any],
+        query: SemanticChoiceQuery,
+    ) -> SemanticChoiceCompletion:
+        dispatched = self._dispatch_complete_handler(continuation, response, query)
+        if dispatched is not None:
+            return dispatched
         if is_targeted_color_choice(continuation.effect):
             if "choice_schema" in response and (
                 not isinstance(response["choice_schema"], Mapping)

@@ -94,7 +94,8 @@ def _game_open_block(
     try:
         if not path.resolve().is_relative_to(record_root.resolve()):
             return "saved_game_unavailable"
-        manifest = json.loads(path.read_text(encoding="utf-8"))
+        from .json_io import read_json
+        manifest = read_json(path)
         verify_saved_game_build(manifest, read_trust)
         if manifest.get("game_id") != game_id:
             return "saved_game_unavailable"

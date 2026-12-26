@@ -347,19 +347,14 @@ def optional_choice_uses_draw_permission(effect: Mapping[str, Any]) -> bool:
             )))
 
 
-def _validated_effects(
+def _try_validate_special_optional_effect(
     effect: Mapping[str, Any],
     *,
     actor: str,
     query: SemanticChoiceQuery,
-) -> tuple[str, tuple[FrozenMap, ...]]:
-    from ..rules.entry_creature_type_mana import is_optional_entry_shared_type_mana, validate_bound_entry_shared_type_mana
-    from ..rules.optional_draw_discard import is_entry_exempt_draw_discard, validate_entry_exempt_draw_discard
-
+) -> tuple[str, tuple[FrozenMap, ...]] | None:
     from ..rules.combat_opponent_count_draw_discard import uses_result, validate_bound_effect
 
-    if not isinstance(effect, Mapping):
-        raise SemanticChoiceError("Optional effect fields are malformed")
     raw_children = effect.get("effects")
     if (
         set(effect) == {"op", "player", "effects"}
@@ -404,31 +399,23 @@ def _validated_effects(
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         return actor, tuple(FrozenMap(value) for value in effects)
-    shared_source = is_source_shared_type_draw_discard(effect)
-    targeted_control = is_optional_targeted_control(effect)
-    shared_entrant_mana = is_optional_entry_shared_type_mana(effect)
-    entry_exempt = is_entry_exempt_draw_discard(effect)
-    expected = {"op", "player", "effects"}
-    graveyard_return = (
-        isinstance(effect, Mapping) and effect.get("schema_version") == OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION
-    )
-    if (shared_source or graveyard_return or targeted_control or shared_entrant_mana or entry_exempt
-            or uses_opponent_creature_entry_loss(effect)):
-        expected.add("schema_version")
-    if set(effect) != expected:
-        raise SemanticChoiceError("Optional effect fields are malformed")
-    if effect.get("op") != OPTIONAL_EFFECT_OPERATION:
-        raise SemanticChoiceError("Optional effect operation is invalid")
-    player = effect.get("player")
-    if (
-        type(player) is not str
-        or player != actor
-        or player not in query.active_seats
-    ):
-        raise SemanticChoiceError(
-            "Optional effect must be issued to its active controller"
-        )
-    values = effect.get("effects")
+    return None
+
+
+def _try_validate_bound_optional_variant(
+    effect: Mapping[str, Any],
+    *,
+    player: str,
+    values: Any,
+    query: SemanticChoiceQuery,
+    entry_exempt: bool,
+    shared_entrant_mana: bool,
+    targeted_control: bool,
+    shared_source: bool,
+) -> tuple[str, tuple[FrozenMap, ...]] | None:
+    from ..rules.entry_creature_type_mana import validate_bound_entry_shared_type_mana
+    from ..rules.optional_draw_discard import validate_entry_exempt_draw_discard
+
     if uses_discarded_card_play(effect):
         try:
             return player, (FrozenMap(discarded_card_play_choice(effect, actor=player)),)
@@ -464,17 +451,22 @@ def _validated_effects(
         if query.object(target, zones=("battlefield",)) is None:
             raise SemanticChoiceError("The original optional control target is unavailable")
         return player, tuple(FrozenMap(value) for value in values)
-    if graveyard_return:
-        try:
-            validate_optional_graveyard_target_return(effect, player=player, resolved=True)
-        except ValueError as exc:
-            raise SemanticChoiceError(str(exc)) from exc
     if shared_source:
         try:
             validate_source_shared_type_draw_discard(effect, actor=player)
         except (ValueError, TypeError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         return player, tuple(FrozenMap(value) for value in values)
+    return None
+
+
+def _validate_optional_children(
+    effect: Mapping[str, Any],
+    *,
+    player: str,
+    values: Any,
+    query: SemanticChoiceQuery,
+) -> tuple[FrozenMap, ...]:
     linked_pair = (
         isinstance(values, Sequence) and not isinstance(values, (str, bytes))
         and len(values) == 2 and all(isinstance(value, Mapping) for value in values)
@@ -514,9 +506,9 @@ def _validated_effects(
             graveyard_self_return_dependencies(values[0])
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return player, (FrozenMap(values[0]),)
+        return (FrozenMap(values[0]),)
     if len(values) == 1 and LinkedDeathCopy.is_stat_copy(values[0]):
-        return player, (FrozenMap(values[0]),)
+        return (FrozenMap(values[0]),)
 
     frozen: list[FrozenMap] = []
     for value in values:
@@ -527,7 +519,79 @@ def _validated_effects(
                 "Optional effect continuation is malformed"
             )
         frozen.append(candidate)
-    return player, tuple(frozen)
+    return tuple(frozen)
+
+
+def _validated_effects(
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    query: SemanticChoiceQuery,
+) -> tuple[str, tuple[FrozenMap, ...]]:
+    from ..rules.entry_creature_type_mana import is_optional_entry_shared_type_mana
+    from ..rules.optional_draw_discard import is_entry_exempt_draw_discard
+
+    if not isinstance(effect, Mapping):
+        raise SemanticChoiceError("Optional effect fields are malformed")
+    special = _try_validate_special_optional_effect(effect, actor=actor, query=query)
+    if special is not None:
+        return special
+    shared_source = is_source_shared_type_draw_discard(effect)
+    targeted_control = is_optional_targeted_control(effect)
+    shared_entrant_mana = is_optional_entry_shared_type_mana(effect)
+    entry_exempt = is_entry_exempt_draw_discard(effect)
+    expected = {"op", "player", "effects"}
+    graveyard_return = (
+        isinstance(effect, Mapping) and effect.get("schema_version") == OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION
+    )
+    if (shared_source or graveyard_return or targeted_control or shared_entrant_mana or entry_exempt
+            or uses_opponent_creature_entry_loss(effect)):
+        expected.add("schema_version")
+    if set(effect) != expected:
+        raise SemanticChoiceError("Optional effect fields are malformed")
+    if effect.get("op") != OPTIONAL_EFFECT_OPERATION:
+        raise SemanticChoiceError("Optional effect operation is invalid")
+    player = effect.get("player")
+    if (
+        type(player) is not str
+        or player != actor
+        or player not in query.active_seats
+    ):
+        raise SemanticChoiceError(
+            "Optional effect must be issued to its active controller"
+        )
+    values = effect.get("effects")
+    bound = _try_validate_bound_optional_variant(
+        effect,
+        player=player,
+        values=values,
+        query=query,
+        entry_exempt=entry_exempt,
+        shared_entrant_mana=shared_entrant_mana,
+        targeted_control=targeted_control,
+        shared_source=False,
+    )
+    if bound is not None:
+        return bound
+    if graveyard_return:
+        try:
+            validate_optional_graveyard_target_return(effect, player=player, resolved=True)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+    if shared_source:
+        shared_result = _try_validate_bound_optional_variant(
+            effect,
+            player=player,
+            values=values,
+            query=query,
+            entry_exempt=False,
+            shared_entrant_mana=False,
+            targeted_control=False,
+            shared_source=True,
+        )
+        assert shared_result is not None
+        return shared_result
+    return player, _validate_optional_children(effect, player=player, values=values, query=query)
 
 
 def _unavailable_defending_hand(effects, query):

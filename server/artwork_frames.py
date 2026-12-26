@@ -7,6 +7,8 @@ import json
 import re
 from typing import Literal, cast
 
+from .json_io import compact_json
+
 
 RulesTreatment = Literal["paper", "glass", "over-art"]
 _COLORS = ("edge", "metal", "inlay", "paper")
@@ -38,7 +40,7 @@ class ArtworkFrame:
         }
 
     def serialized(self) -> str:
-        return json.dumps(self.payload(), sort_keys=True, separators=(",", ":"))
+        return compact_json(self.payload(), sort_keys=True)
 
     @classmethod
     def from_brief(cls, brief: str) -> ArtworkFrame | None:
@@ -91,7 +93,7 @@ class ArtworkCrop:
         return {"x": self.x, "y": self.y, "zoom": self.zoom}
 
     def serialized(self) -> str:
-        return json.dumps({"version": 1, **self.payload()}, separators=(",", ":"))
+        return compact_json({"version": 1, **self.payload()})
 
     @classmethod
     def from_storage(cls, encoded: str | None) -> ArtworkCrop | None:

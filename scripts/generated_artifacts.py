@@ -234,6 +234,306 @@ def parse_discovery(
     return GeneratedArtifactDiscoverySpec(**values)
 
 
+def _validate_generator_outputs_and_commands(
+    row: Mapping[str, Any],
+    *,
+    generator_id: str,
+    policy: str,
+    output_owners: dict[str, str],
+) -> tuple[list[str], list[str] | None, list[str] | None]:
+    outputs = _string_list(
+        row.get("outputs"), field=f"generator {generator_id} outputs"
+    )
+    if len(outputs) != len(set(outputs)):
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} declares a duplicate output"
+        )
+    for output in outputs:
+        _canonical_relative_path(
+            output,
+            field=f"generator {generator_id} output",
+        )
+        owner = output_owners.get(output)
+        if owner is not None:
+            raise GeneratedArtifactManifestError(
+                f"generated output {output} has multiple owners: "
+                f"{owner}, {generator_id}"
+            )
+        output_owners[output] = generator_id
+    write = _optional_command(
+        row.get("write"), field=f"generator {generator_id} write"
+    )
+    write_with_database = _optional_command(
+        row.get("write_with_database"),
+        field=f"generator {generator_id} write_with_database",
+    )
+    if policy == "automatic" and write is None:
+        raise GeneratedArtifactManifestError(
+            f"automatic generator {generator_id} requires a write command"
+        )
+    if policy == "database" and write_with_database is None:
+        raise GeneratedArtifactManifestError(
+            f"database generator {generator_id} requires write_with_database"
+        )
+    if write_with_database is not None and "{db}" not in write_with_database:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} database command must contain {{db}}"
+        )
+    return outputs, write, write_with_database
+
+
+def _parse_generator_inputs(
+    row: Mapping[str, Any],
+    *,
+    generator_id: str,
+    input_group_ids: set[str],
+) -> tuple[list[str], list[str], list[str], list[str], str]:
+    depends_on = _string_list(
+        row.get("depends_on"),
+        field=f"generator {generator_id} depends_on",
+        allow_empty=True,
+    )
+    if len(depends_on) != len(set(depends_on)):
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} declares a duplicate dependency"
+        )
+    declared_groups = _string_list(
+        row.get("input_groups"),
+        field=f"generator {generator_id} input_groups",
+        allow_empty=True,
+    )
+    if len(declared_groups) != len(set(declared_groups)):
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} declares duplicate input groups"
+        )
+    unknown_groups = sorted(set(declared_groups) - input_group_ids)
+    if unknown_groups:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unknown input groups: "
+            + ", ".join(unknown_groups)
+        )
+    input_paths = _string_list(
+        row.get("input_paths"),
+        field=f"generator {generator_id} input_paths",
+        allow_empty=True,
+    )
+    implementation_inputs = _string_list(
+        row.get("implementation_inputs"),
+        field=f"generator {generator_id} implementation_inputs",
+        allow_empty=True,
+    )
+    implementation_import_policy = str(
+        row.get("implementation_import_policy") or "runtime_imports"
+    )
+    if implementation_import_policy not in _IMPLEMENTATION_IMPORT_POLICIES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported "
+            "implementation_import_policy"
+        )
+    for field_name, patterns in (
+        ("input_paths", input_paths),
+        ("implementation_inputs", implementation_inputs),
+    ):
+        if len(patterns) != len(set(patterns)):
+            raise GeneratedArtifactManifestError(
+                f"generator {generator_id} declares duplicate {field_name}"
+            )
+        for pattern in patterns:
+            _canonical_input_pattern(
+                pattern,
+                field=f"generator {generator_id} {field_name}",
+            )
+    return (
+        depends_on,
+        declared_groups,
+        input_paths,
+        implementation_inputs,
+        implementation_import_policy,
+    )
+
+
+def _parse_generator_policies(
+    row: Mapping[str, Any],
+    *,
+    generator_id: str,
+    schema_version: int,
+    policy: str,
+    write_with_database: list[str] | None,
+    declared_groups: list[str],
+    input_paths: list[str],
+    implementation_inputs: list[str],
+) -> tuple[str, str, str, str, str]:
+    database_identity = str(row.get("database_identity") or "")
+    if database_identity not in _DATABASE_IDENTITIES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported database_identity"
+        )
+    uses_database = write_with_database is not None
+    if uses_database is not (database_identity == "pinned-card-database"):
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} database identity contradicts its write command"
+        )
+    execution_class = str(row.get("execution_class") or "")
+    if execution_class not in _EXECUTION_CLASSES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported execution_class"
+        )
+    reuse_policy = str(row.get("reuse_policy") or "")
+    if reuse_policy not in _REUSE_POLICIES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported reuse_policy"
+        )
+    dependent_change_policy = str(
+        row.get("dependent_change_policy") or "inputs"
+    )
+    if dependent_change_policy not in _DEPENDENT_CHANGE_POLICIES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported dependent_change_policy"
+        )
+    if reuse_policy == "safe" and (
+        policy == "manual"
+        or not implementation_inputs
+        or not (declared_groups or input_paths)
+    ):
+        raise GeneratedArtifactManifestError(
+            f"cacheable generator {generator_id} requires complete source and implementation inputs"
+        )
+    storage = str(row.get("storage") or "tracked") if schema_version >= 6 else "tracked"
+    if storage not in _STORAGE_MODES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported storage mode"
+        )
+    if schema_version >= 6 and policy == "manual" and storage == "artifact":
+        raise GeneratedArtifactManifestError(
+            f"manual generator {generator_id} must remain tracked"
+        )
+    return (
+        database_identity,
+        execution_class,
+        reuse_policy,
+        dependent_change_policy,
+        storage,
+    )
+
+
+def _parse_generator_spec(
+    row: Any,
+    *,
+    index: int,
+    schema_version: int,
+    expected_fields: set[str],
+    input_group_ids: set[str],
+    seen_ids: set[str],
+    output_owners: dict[str, str],
+) -> GeneratorSpec:
+    if (
+        not isinstance(row, Mapping)
+        or not expected_fields.issubset(row)
+        or set(row) - expected_fields
+        != {
+            field
+            for field in (
+                "dependent_change_policy",
+                "implementation_import_policy",
+            )
+            if field in row
+            and (
+                field == "dependent_change_policy"
+                and schema_version >= 4
+                or field == "implementation_import_policy"
+                and schema_version >= 5
+            )
+        }
+    ):
+        raise GeneratedArtifactManifestError(
+            f"generators[{index}] has unknown or missing fields"
+        )
+    generator_id = row.get("id")
+    if (
+        not isinstance(generator_id, str)
+        or not generator_id
+        or generator_id in seen_ids
+    ):
+        raise GeneratedArtifactManifestError(
+            f"generators[{index}].id must be unique and nonempty"
+        )
+    seen_ids.add(generator_id)
+    policy = row.get("write_policy")
+    if policy not in _WRITE_POLICIES:
+        raise GeneratedArtifactManifestError(
+            f"generator {generator_id} has unsupported write_policy"
+        )
+    outputs, write, write_with_database = _validate_generator_outputs_and_commands(
+        row,
+        generator_id=generator_id,
+        policy=str(policy),
+        output_owners=output_owners,
+    )
+    (
+        depends_on,
+        declared_groups,
+        input_paths,
+        implementation_inputs,
+        implementation_import_policy,
+    ) = _parse_generator_inputs(
+        row,
+        generator_id=generator_id,
+        input_group_ids=input_group_ids,
+    )
+    (
+        database_identity,
+        execution_class,
+        reuse_policy,
+        dependent_change_policy,
+        storage,
+    ) = _parse_generator_policies(
+        row,
+        generator_id=generator_id,
+        schema_version=schema_version,
+        policy=str(policy),
+        write_with_database=write_with_database,
+        declared_groups=declared_groups,
+        input_paths=input_paths,
+        implementation_inputs=implementation_inputs,
+    )
+    return GeneratorSpec(
+        id=generator_id,
+        depends_on=depends_on,
+        outputs=outputs,
+        check=_string_list(
+            row.get("check"), field=f"generator {generator_id} check"
+        ),
+        write=write,
+        write_with_database=write_with_database,
+        write_policy=str(policy),
+        input_groups=declared_groups,
+        input_paths=input_paths,
+        implementation_inputs=implementation_inputs,
+        implementation_import_policy=implementation_import_policy,
+        database_identity=database_identity,
+        execution_class=execution_class,
+        reuse_policy=reuse_policy,
+        dependent_change_policy=dependent_change_policy,
+        storage=storage,
+    )
+
+
+def _validate_generator_dependencies(specs: list[GeneratorSpec]) -> None:
+    known = {spec.id for spec in specs}
+    for spec in specs:
+        unknown = set(spec.depends_on) - known
+        if unknown:
+            raise GeneratedArtifactManifestError(
+                f"generator {spec.id} has unknown dependencies: "
+                + ", ".join(sorted(unknown))
+            )
+        if spec.id in spec.depends_on:
+            raise GeneratedArtifactManifestError(
+                f"generator {spec.id} cannot depend on itself"
+            )
+    topological_order(specs)
+
+
 def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
     if set(value) != {
         "schema_version",
@@ -285,219 +585,20 @@ def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
     specs: list[GeneratorSpec] = []
     seen_ids: set[str] = set()
     output_owners: dict[str, str] = {}
+    input_group_ids = set(input_groups.ids)
     for index, row in enumerate(rows):
-        if (
-            not isinstance(row, Mapping)
-            or not expected_fields.issubset(row)
-            or set(row) - expected_fields
-            != {
-                field
-                for field in (
-                    "dependent_change_policy",
-                    "implementation_import_policy",
-                )
-                if field in row
-                and (
-                    field == "dependent_change_policy"
-                    and schema_version >= 4
-                    or field == "implementation_import_policy"
-                    and schema_version >= 5
-                )
-            }
-        ):
-            raise GeneratedArtifactManifestError(
-                f"generators[{index}] has unknown or missing fields"
-            )
-        generator_id = row.get("id")
-        if (
-            not isinstance(generator_id, str)
-            or not generator_id
-            or generator_id in seen_ids
-        ):
-            raise GeneratedArtifactManifestError(
-                f"generators[{index}].id must be unique and nonempty"
-            )
-        seen_ids.add(generator_id)
-        policy = row.get("write_policy")
-        if policy not in _WRITE_POLICIES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported write_policy"
-            )
-        outputs = _string_list(
-            row.get("outputs"), field=f"generator {generator_id} outputs"
-        )
-        if len(outputs) != len(set(outputs)):
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} declares a duplicate output"
-            )
-        for output in outputs:
-            _canonical_relative_path(
-                output,
-                field=f"generator {generator_id} output",
-            )
-            owner = output_owners.get(output)
-            if owner is not None:
-                raise GeneratedArtifactManifestError(
-                    f"generated output {output} has multiple owners: "
-                    f"{owner}, {generator_id}"
-                )
-            output_owners[output] = generator_id
-        write = _optional_command(
-            row.get("write"), field=f"generator {generator_id} write"
-        )
-        write_with_database = _optional_command(
-            row.get("write_with_database"),
-            field=f"generator {generator_id} write_with_database",
-        )
-        if policy == "automatic" and write is None:
-            raise GeneratedArtifactManifestError(
-                f"automatic generator {generator_id} requires a write command"
-            )
-        if policy == "database" and write_with_database is None:
-            raise GeneratedArtifactManifestError(
-                f"database generator {generator_id} requires write_with_database"
-            )
-        if write_with_database is not None and "{db}" not in write_with_database:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} database command must contain {{db}}"
-            )
-        depends_on = _string_list(
-            row.get("depends_on"),
-            field=f"generator {generator_id} depends_on",
-            allow_empty=True,
-        )
-        if len(depends_on) != len(set(depends_on)):
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} declares a duplicate dependency"
-            )
-        declared_groups = _string_list(
-            row.get("input_groups"),
-            field=f"generator {generator_id} input_groups",
-            allow_empty=True,
-        )
-        if len(declared_groups) != len(set(declared_groups)):
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} declares duplicate input groups"
-            )
-        unknown_groups = sorted(set(declared_groups) - set(input_groups.ids))
-        if unknown_groups:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unknown input groups: "
-                + ", ".join(unknown_groups)
-            )
-        input_paths = _string_list(
-            row.get("input_paths"),
-            field=f"generator {generator_id} input_paths",
-            allow_empty=True,
-        )
-        implementation_inputs = _string_list(
-            row.get("implementation_inputs"),
-            field=f"generator {generator_id} implementation_inputs",
-            allow_empty=True,
-        )
-        implementation_import_policy = str(
-            row.get("implementation_import_policy") or "runtime_imports"
-        )
-        if implementation_import_policy not in _IMPLEMENTATION_IMPORT_POLICIES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported "
-                "implementation_import_policy"
-            )
-        for field_name, patterns in (
-            ("input_paths", input_paths),
-            ("implementation_inputs", implementation_inputs),
-        ):
-            if len(patterns) != len(set(patterns)):
-                raise GeneratedArtifactManifestError(
-                    f"generator {generator_id} declares duplicate {field_name}"
-                )
-            for pattern in patterns:
-                _canonical_input_pattern(
-                    pattern,
-                    field=f"generator {generator_id} {field_name}",
-                )
-        database_identity = str(row.get("database_identity") or "")
-        if database_identity not in _DATABASE_IDENTITIES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported database_identity"
-            )
-        uses_database = write_with_database is not None
-        if uses_database is not (
-            database_identity == "pinned-card-database"
-        ):
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} database identity contradicts its write command"
-            )
-        execution_class = str(row.get("execution_class") or "")
-        if execution_class not in _EXECUTION_CLASSES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported execution_class"
-            )
-        reuse_policy = str(row.get("reuse_policy") or "")
-        if reuse_policy not in _REUSE_POLICIES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported reuse_policy"
-            )
-        dependent_change_policy = str(
-            row.get("dependent_change_policy") or "inputs"
-        )
-        if dependent_change_policy not in _DEPENDENT_CHANGE_POLICIES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported dependent_change_policy"
-            )
-        if reuse_policy == "safe" and (
-            policy == "manual"
-            or not implementation_inputs
-            or not (declared_groups or input_paths)
-        ):
-            raise GeneratedArtifactManifestError(
-                f"cacheable generator {generator_id} requires complete source and implementation inputs"
-            )
-        storage = str(row.get("storage") or "tracked") if schema_version >= 6 else "tracked"
-        if storage not in _STORAGE_MODES:
-            raise GeneratedArtifactManifestError(
-                f"generator {generator_id} has unsupported storage mode"
-            )
-        if schema_version >= 6 and policy == "manual" and storage == "artifact":
-            raise GeneratedArtifactManifestError(
-                f"manual generator {generator_id} must remain tracked"
-            )
         specs.append(
-            GeneratorSpec(
-                id=generator_id,
-                depends_on=depends_on,
-                outputs=outputs,
-                check=_string_list(
-                    row.get("check"), field=f"generator {generator_id} check"
-                ),
-                write=write,
-                write_with_database=write_with_database,
-                write_policy=str(policy),
-                input_groups=declared_groups,
-                input_paths=input_paths,
-                implementation_inputs=implementation_inputs,
-                implementation_import_policy=implementation_import_policy,
-                database_identity=database_identity,
-                execution_class=execution_class,
-                reuse_policy=reuse_policy,
-                dependent_change_policy=dependent_change_policy,
-                storage=storage,
+            _parse_generator_spec(
+                row,
+                index=index,
+                schema_version=schema_version,
+                expected_fields=expected_fields,
+                input_group_ids=input_group_ids,
+                seen_ids=seen_ids,
+                output_owners=output_owners,
             )
         )
-
-    known = {spec.id for spec in specs}
-    for spec in specs:
-        unknown = set(spec.depends_on) - known
-        if unknown:
-            raise GeneratedArtifactManifestError(
-                f"generator {spec.id} has unknown dependencies: "
-                + ", ".join(sorted(unknown))
-            )
-        if spec.id in spec.depends_on:
-            raise GeneratedArtifactManifestError(
-                f"generator {spec.id} cannot depend on itself"
-            )
-    topological_order(specs)
+    _validate_generator_dependencies(specs)
     return tuple(specs)
 
 

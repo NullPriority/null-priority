@@ -510,38 +510,8 @@ class HulkSmashChoiceHandler:
         mode = HULK_SMASH_MODE_BOTH if teamwork_used else _normalize_hulk_smash_mode(effect.get("mode"))
 
         if not mode:
-            choice = ScalarChoice(
-                field_name="mode",
-                legal_values=HULK_SMASH_SINGLE_MODES,
-                nonempty=True,
-            )
-            request = SemanticChoiceRequest(
-                prompt=f"Choose a mode for {HULK_SMASH_NAME}.",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "legal_modes": HULK_SMASH_SINGLE_MODES,
-                        "legal_artifacts": legal_artifacts,
-                        "legal_source_creatures": legal_src,
-                        "legal_opponent_creatures": legal_opp,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                    }
-                ),
+            return self._prepare_choose_mode(
+                actor, source_ref, teamwork_used, legal_artifacts, legal_src, legal_opp
             )
 
         need_artifact = mode in (HULK_SMASH_MODE_DESTROY_ARTIFACT, HULK_SMASH_MODE_BOTH)
@@ -564,110 +534,22 @@ class HulkSmashChoiceHandler:
                 f"Illegal opponent creature target for {HULK_SMASH_NAME}: {opp_ref}"
             )
 
-        if need_artifact and not artifact_ref and legal_artifacts:
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target noncreature artifact to destroy for {HULK_SMASH_NAME}.",
-                choice=ObjectChoice(
-                    field_name="artifact_target_ref",
-                    legal_refs=legal_artifacts,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "legal_artifacts": legal_artifacts,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "source_creature_ref": src_ref,
-                        "target_creature_ref": opp_ref,
-                    }
-                ),
-            )
-
-        if need_bite and not src_ref and legal_src:
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target creature you control for {HULK_SMASH_NAME}.",
-                choice=ObjectChoice(
-                    field_name="source_creature_ref",
-                    legal_refs=legal_src,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "legal_source_creatures": legal_src,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "artifact_target_ref": artifact_ref,
-                        "target_creature_ref": opp_ref,
-                    }
-                ),
-            )
-
-        if need_bite and not opp_ref and legal_opp:
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target creature an opponent controls for {HULK_SMASH_NAME}.",
-                choice=ObjectChoice(
-                    field_name="target_creature_ref",
-                    legal_refs=legal_opp,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "legal_opponent_creatures": legal_opp,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "artifact_target_ref": artifact_ref,
-                        "source_creature_ref": src_ref,
-                    }
-                ),
-            )
+        target_prompt = self._prepare_next_target(
+            actor=actor,
+            source_ref=source_ref,
+            teamwork_used=teamwork_used,
+            mode=mode,
+            need_artifact=need_artifact,
+            need_bite=need_bite,
+            artifact_ref=artifact_ref,
+            src_ref=src_ref,
+            opp_ref=opp_ref,
+            legal_artifacts=legal_artifacts,
+            legal_src=legal_src,
+            legal_opp=legal_opp,
+        )
+        if target_prompt is not None:
+            return target_prompt
 
         intent = HulkSmashIntent(
             actor=actor,
@@ -695,6 +577,149 @@ class HulkSmashChoiceHandler:
             ),
             intent=intent,
             reason="targets_bound",
+        )
+
+    def _prepare_choose_mode(
+        self,
+        actor: str,
+        source_ref: str,
+        teamwork_used: bool,
+        legal_artifacts: tuple[str, ...],
+        legal_src: tuple[str, ...],
+        legal_opp: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
+        choice = ScalarChoice(
+            field_name="mode",
+            legal_values=HULK_SMASH_SINGLE_MODES,
+            nonempty=True,
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"Choose a mode for {HULK_SMASH_NAME}.",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": HULK_SMASH_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "teamwork_used": teamwork_used,
+                    "legal_modes": HULK_SMASH_SINGLE_MODES,
+                    "legal_artifacts": legal_artifacts,
+                    "legal_source_creatures": legal_src,
+                    "legal_opponent_creatures": legal_opp,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": HULK_SMASH_OP,
+                    "p2_b5_21_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "teamwork_used": teamwork_used,
+                }
+            ),
+        )
+
+    def _prepare_next_target(
+        self,
+        *,
+        actor: str,
+        source_ref: str,
+        teamwork_used: bool,
+        mode: str,
+        need_artifact: bool,
+        need_bite: bool,
+        artifact_ref: str,
+        src_ref: str,
+        opp_ref: str,
+        legal_artifacts: tuple[str, ...],
+        legal_src: tuple[str, ...],
+        legal_opp: tuple[str, ...],
+    ) -> SemanticChoicePreparation | None:
+        if need_artifact and not artifact_ref and legal_artifacts:
+            return self._object_target_prompt(
+                actor=actor,
+                source_ref=source_ref,
+                teamwork_used=teamwork_used,
+                mode=mode,
+                prompt=f"Choose target noncreature artifact to destroy for {HULK_SMASH_NAME}.",
+                field_name="artifact_target_ref",
+                legal_refs=legal_artifacts,
+                context_key="legal_artifacts",
+                extra_continuation={"source_creature_ref": src_ref, "target_creature_ref": opp_ref},
+            )
+        if need_bite and not src_ref and legal_src:
+            return self._object_target_prompt(
+                actor=actor,
+                source_ref=source_ref,
+                teamwork_used=teamwork_used,
+                mode=mode,
+                prompt=f"Choose target creature you control for {HULK_SMASH_NAME}.",
+                field_name="source_creature_ref",
+                legal_refs=legal_src,
+                context_key="legal_source_creatures",
+                extra_continuation={"artifact_target_ref": artifact_ref, "target_creature_ref": opp_ref},
+            )
+        if need_bite and not opp_ref and legal_opp:
+            return self._object_target_prompt(
+                actor=actor,
+                source_ref=source_ref,
+                teamwork_used=teamwork_used,
+                mode=mode,
+                prompt=f"Choose target creature an opponent controls for {HULK_SMASH_NAME}.",
+                field_name="target_creature_ref",
+                legal_refs=legal_opp,
+                context_key="legal_opponent_creatures",
+                extra_continuation={"artifact_target_ref": artifact_ref, "source_creature_ref": src_ref},
+            )
+        return None
+
+    def _object_target_prompt(
+        self,
+        *,
+        actor: str,
+        source_ref: str,
+        teamwork_used: bool,
+        mode: str,
+        prompt: str,
+        field_name: str,
+        legal_refs: tuple[str, ...],
+        context_key: str,
+        extra_continuation: dict[str, str],
+    ) -> SemanticChoicePreparation:
+        request = SemanticChoiceRequest(
+            prompt=prompt,
+            choice=ObjectChoice(
+                field_name=field_name,
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": HULK_SMASH_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "teamwork_used": teamwork_used,
+                    "mode": mode,
+                    context_key: legal_refs,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": HULK_SMASH_OP,
+                    "p2_b5_21_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "teamwork_used": teamwork_used,
+                    "mode": mode,
+                    **extra_continuation,
+                }
+            ),
         )
 
     def complete(

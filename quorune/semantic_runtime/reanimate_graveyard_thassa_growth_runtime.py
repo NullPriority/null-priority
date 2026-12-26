@@ -20,6 +20,7 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
+from .card_value_helpers import top_library_refs as _shared_top_library_refs
 from .context import SemanticNodeError, shared_resolve_state_player
 from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
@@ -137,26 +138,7 @@ def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
 
 
 def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
+    return _shared_top_library_refs(host_or_query, controller, count)
 
 
 def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:

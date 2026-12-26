@@ -259,6 +259,101 @@ def _card_power_from_state(sink: Any, object_id: str) -> int:
     return 0
 
 
+def _execute_genesis_destroy_non_daleks(
+    sink: Any,
+    intent: GenesisCh4VillainousIntent,
+    destroy_permanent_refs: Any,
+) -> dict[str, Any]:
+    non_dalek_refs: list[str] = []
+    for seat in sink.seats:
+        for oid in list(sink.state.players[seat].zones["battlefield"]):
+            card = sink.state.cards.get(oid)
+            if card is None or card.zone != "battlefield" or card.phased_out:
+                continue
+            types, subtypes, _ = _effective_type_info(sink, card)
+            if "creature" in types and "dalek" not in subtypes:
+                non_dalek_refs.append(card.ref)
+    non_dalek_refs.sort()
+    if non_dalek_refs:
+        destroy_permanent_refs(
+            sink,
+            non_dalek_refs,
+            actor=intent.actor,
+            reason=intent.reason,
+        )
+    sink._log(
+        intent.chooser,
+        "genesis_of_the_daleks.villainous_choice",
+        f"{intent.chooser} chose to destroy all non-Dalek creatures.",
+        {
+            "chooser": intent.chooser,
+            "controller": intent.actor,
+            "choice": intent.choice,
+            "destroyed_refs": list(non_dalek_refs),
+            "dalek_power_died": 0,
+            "life_lost_each_opponent": 0,
+        },
+        importance=2,
+    )
+    return {
+        "choice": intent.choice,
+        "chooser": intent.chooser,
+        "destroyed_refs": tuple(non_dalek_refs),
+        "dalek_power_died": 0,
+        "life_lost_each_opponent": 0,
+    }
+
+
+def _count_genesis_dalek_power_died(
+    sink: Any,
+    history: Any,
+    prior_perm_died: list[Any],
+    prior_perm_incarnations: set[str],
+    after_perm_died: list[Any],
+    after_perm_incarnations: set[str],
+    after_creature_died: set[str],
+    pre_power_by_lid: dict[str, int],
+    pre_oid_by_lid: dict[str, str],
+) -> tuple[int, set[str]]:
+    perm_death_enabled = getattr(history, "permanent_death_history_version", None) == 1
+    total_signed_power = 0
+    counted_incarnations: set[str] = set()
+
+    for lid, power in pre_power_by_lid.items():
+        actually_died = False
+        if lid in after_perm_incarnations or lid in after_creature_died:
+            actually_died = True
+        elif not perm_death_enabled:
+            card = sink.state.cards.get(pre_oid_by_lid[lid])
+            if card is not None and card.zone == "graveyard" and card.logical_object_id != lid:
+                actually_died = True
+        if actually_died:
+            total_signed_power += power
+            counted_incarnations.add(lid)
+
+    for ev in prior_perm_died:
+        inc = ev.object_incarnation
+        if not inc or inc in counted_incarnations:
+            continue
+        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
+        if "dalek" not in subtypes_lower:
+            continue
+        total_signed_power += _card_power_from_state(sink, inc.split("@", 1)[0])
+        counted_incarnations.add(inc)
+
+    for ev in after_perm_died:
+        inc = ev.object_incarnation
+        if not inc or inc in counted_incarnations or inc in prior_perm_incarnations:
+            continue
+        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
+        if "dalek" not in subtypes_lower:
+            continue
+        total_signed_power += _card_power_from_state(sink, inc.split("@", 1)[0])
+        counted_incarnations.add(inc)
+
+    return total_signed_power, counted_incarnations
+
+
 def execute_genesis_ch4_villainous_intent(
     sink: Any,
     intent: GenesisCh4VillainousIntent,
@@ -271,47 +366,8 @@ def execute_genesis_ch4_villainous_intent(
     _require_resolving_item(sink, intent.stack_ref, intent.actor, GENESIS_NAME)
 
     if intent.choice == GENESIS_CHOICE_DESTROY_NON_DALEKS:
-        non_dalek_refs: list[str] = []
-        for seat in sink.seats:
-            for oid in list(sink.state.players[seat].zones["battlefield"]):
-                card = sink.state.cards.get(oid)
-                if card is None or card.zone != "battlefield" or card.phased_out:
-                    continue
-                types, subtypes, _ = _effective_type_info(sink, card)
-                if "creature" in types and "dalek" not in subtypes:
-                    non_dalek_refs.append(card.ref)
-        non_dalek_refs.sort()
-        if non_dalek_refs:
-            destroy_permanent_refs(
-                sink,
-                non_dalek_refs,
-                actor=intent.actor,
-                reason=intent.reason,
-            )
-        sink._log(
-            intent.chooser,
-            "genesis_of_the_daleks.villainous_choice",
-            f"{intent.chooser} chose to destroy all non-Dalek creatures.",
-            {
-                "chooser": intent.chooser,
-                "controller": intent.actor,
-                "choice": intent.choice,
-                "destroyed_refs": list(non_dalek_refs),
-                "dalek_power_died": 0,
-                "life_lost_each_opponent": 0,
-            },
-            importance=2,
-        )
-        return {
-            "choice": intent.choice,
-            "chooser": intent.chooser,
-            "destroyed_refs": tuple(non_dalek_refs),
-            "dalek_power_died": 0,
-            "life_lost_each_opponent": 0,
-        }
+        return _execute_genesis_destroy_non_daleks(sink, intent, destroy_permanent_refs)
 
-    # Option A: Destroy all Dalek creatures and each of controller's opponents
-    # loses life equal to the total power of Daleks that died this turn.
     history = getattr(sink.state, "turn_history", None)
     prior_perm_died = list(
         current_turn_history_events(
@@ -363,49 +419,18 @@ def execute_genesis_ch4_villainous_intent(
         )
         if ev.object_incarnation
     }
-    perm_death_enabled = getattr(history, "permanent_death_history_version", None) == 1
 
-    total_signed_power = 0
-    counted_incarnations: set[str] = set()
-
-    # 1. Daleks destroyed right now (exact pre-destruction battlefield LKI power).
-    for lid, power in pre_power_by_lid.items():
-        actually_died = False
-        if lid in after_perm_incarnations or lid in after_creature_died:
-            actually_died = True
-        elif not perm_death_enabled:
-            card = sink.state.cards.get(pre_oid_by_lid[lid])
-            if card is not None and card.zone == "graveyard" and card.logical_object_id != lid:
-                actually_died = True
-        if actually_died:
-            total_signed_power += power
-            counted_incarnations.add(lid)
-
-    # 2. Daleks that died earlier this turn (from turn_history permanent_died).
-    for ev in prior_perm_died:
-        inc = ev.object_incarnation
-        if not inc or inc in counted_incarnations:
-            continue
-        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
-        if "dalek" not in subtypes_lower:
-            continue
-        oid = inc.split("@", 1)[0]
-        total_signed_power += _card_power_from_state(sink, oid)
-        counted_incarnations.add(inc)
-
-    # Guard against accidental double counting if an incarnation appeared only in after_perm_died
-    # for a non-targeted Dalek (e.g. replacement/triggered simultaneous death).
-    for ev in after_perm_died:
-        inc = ev.object_incarnation
-        if not inc or inc in counted_incarnations or inc in prior_perm_incarnations:
-            continue
-        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
-        if "dalek" not in subtypes_lower:
-            continue
-        oid = inc.split("@", 1)[0]
-        total_signed_power += _card_power_from_state(sink, oid)
-        counted_incarnations.add(inc)
-
+    total_signed_power, counted_incarnations = _count_genesis_dalek_power_died(
+        sink,
+        history,
+        prior_perm_died,
+        prior_perm_incarnations,
+        after_perm_died,
+        after_perm_incarnations,
+        after_creature_died,
+        pre_power_by_lid,
+        pre_oid_by_lid,
+    )
     life_loss = max(0, total_signed_power)
     if life_loss > 0:
         _apply_lose_life_each_opponent(

@@ -18,6 +18,7 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .card_lookup import card_by_ref as _card_by_ref
 from .state_access import in_graveyard as _in_graveyard, is_battlefield_permanent as _on_battlefield
 from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
 
 
 def _card_ref(card: Any) -> str:
@@ -25,12 +26,7 @@ def _card_ref(card: Any) -> str:
 
 
 def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

@@ -61,6 +61,7 @@ from scripts.source_tree_fingerprint import (
 )
 from scripts.tooling_io import (
     read_json as _read_json,
+    run_git as _tooling_run_git,
     sha256_file as _sha256,
     write_json as _tooling_write_json,
 )
@@ -79,14 +80,15 @@ class CloudGeneratedArtifactError(RuntimeError):
 def _git_blob_oid(path: Path, repository_path: str) -> str:
     """Hash a file through the repository's attributes and clean filters."""
 
-    result = subprocess.run(
-        ["git", "hash-object", f"--path={repository_path}", str(path)],
-        cwd=ROOT,
+    result = _tooling_run_git(
+        ROOT,
+        "hash-object",
+        f"--path={repository_path}",
+        str(path),
         check=False,
+        return_result=True,
         text=True,
         encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
     )
     value = result.stdout.strip()
     if result.returncode or not re.fullmatch(r"[0-9a-f]{40}", value):
@@ -157,14 +159,9 @@ def _source_commit() -> str:
     expected = os.environ.get("CLOUD_GENERATED_SOURCE_SHA") or os.environ.get(
         "GITHUB_SHA"
     )
-    observed = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=ROOT,
-        check=True,
-        text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-    ).stdout.strip()
+    observed = _tooling_run_git(
+        ROOT, "rev-parse", "HEAD", text=True, encoding="utf-8", strip=True
+    )
     if expected and expected != observed:
         raise CloudGeneratedArtifactError(
             "GitHub source SHA does not match the checked-out commit"
@@ -324,179 +321,145 @@ def _install_local_frontier(
             raise CloudGeneratedArtifactError("Local frontier transfer changed while copying")
 
 
-def _run_owner_unlocked(
+def _validate_cacheable_owner(
     owner: str,
-    stage_dir: str,
-    database: str | None,
-    cache_root: str | None = None,
-    affected_owners_json: str | None = None,
-    force_reason: str | None = None,
-    *,
-    frontier_directory: str | None = None,
-    frontier_transfer: Mapping[str, Any] | None = None,
-    validate_only: bool = False,
-    cache_only: bool = False,
-    derived_only: bool = False,
-    expected_identity=None,
-) -> dict[str, Any]:
-    started = time.monotonic()
-    specs = load_manifest()
-    selected = _spec(specs, owner)
-    database = database if selected.database_identity == "pinned-card-database" else None
-    source_commit = _source_commit()
-    database_path = Path(database).resolve() if database else None
-    command = write_command(
+    selected: GeneratorSpec,
+    identity: Any,
+    artifact_dir: Path,
+    unchanged_inputs: Any,
+) -> OwnerArtifactReceipt:
+    before = {path: _sha256(ROOT / path) for path in selected.outputs}
+    _run(f"check:{owner}", check_command(selected))
+    if before != {path: _sha256(ROOT / path) for path in selected.outputs}:
+        raise CloudGeneratedArtifactError(
+            f"Read-only check changed tracked outputs: {owner}"
+        )
+    unchanged_inputs()
+    artifact_receipt = build_owner_receipt(selected, identity, root=ROOT)
+    if artifact_dir.exists():
+        cached = verify_owner_artifact(
+            selected, identity, artifact_dir=artifact_dir, root=ROOT
+        )
+        if {path: blob for path, _raw, blob in cached.outputs} != {
+            path: blob for path, _raw, blob in artifact_receipt.outputs
+        }:
+            raise CloudGeneratedArtifactError(
+                f"Validated tracked outputs contradict their immutable cache: {owner}"
+            )
+        return artifact_receipt
+    return store_owner_artifact(
         selected,
-        database=None if derived_only else database_path,
-        include_manual=False,
+        identity,
+        artifact_dir=artifact_dir,
+        root=ROOT,
+        before_publish=unchanged_inputs,
     )
-    if command is None and not validate_only:
-        raise CloudGeneratedArtifactError(
-            f"Generated owner {owner} has no cloud-safe write command"
-        )
-    if force_reason is not None and selected.reuse_policy != "safe":
-        raise CloudGeneratedArtifactError(
-            f"Generated owner {owner} is noncacheable and cannot be force-recomputed"
-        )
-    cache_hit = False
+
+
+def _affected_owner_inheritance(
+    owner: str,
+    selected: GeneratorSpec,
+    affected_owners_json: str | None,
+    force_reason: str | None,
+) -> bool:
     inherited = False
-    artifact_receipt = None
-    identity = None
+    if affected_owners_json is not None:
+        try:
+            affected = json.loads(affected_owners_json)
+        except json.JSONDecodeError as exc:
+            raise CloudGeneratedArtifactError(
+                "Affected-owner plan is not valid JSON"
+            ) from exc
+        if not isinstance(affected, list) or not all(
+            isinstance(item, str) for item in affected
+        ):
+            raise CloudGeneratedArtifactError(
+                "Affected-owner plan must be a JSON string list"
+            )
+        inherited = owner not in affected and (
+            selected.storage == "tracked"
+            or all((ROOT / relative).is_file() for relative in selected.outputs)
+        )
+    if force_reason is not None:
+        inherited = False
+    return inherited
+
+
+def _materialize_cacheable_owner(
+    owner: str,
+    selected: GeneratorSpec,
+    specs: Sequence[GeneratorSpec],
+    database: str | None,
+    identity: Any,
+    command: Sequence[str],
+    *,
+    affected_owners_json: str | None,
+    force_reason: str | None,
+    frontier_directory: str | None,
+    frontier_transfer: Mapping[str, Any] | None,
+) -> tuple[bool, str, Path | None]:
+    inherited = _affected_owner_inheritance(
+        owner, selected, affected_owners_json, force_reason
+    )
     transfer = None
     cache_reason = "noncacheable"
-    if selected.reuse_policy == "safe":
-        identity = _owner_identity(selected, specs, database)
-        if expected_identity is not None and identity != expected_identity:
-            raise CloudGeneratedArtifactError(f"Owner inputs changed while acquiring its cache lease: {owner}")
-        def unchanged_inputs() -> None:
-            if (_source_commit() != source_commit
-                    or _owner_identity(selected, specs, database) != identity):
-                raise CloudGeneratedArtifactError(f"Generated owner inputs changed during execution: {owner}")
-        artifact_dir = owner_cache_directory(_cache_root(cache_root), identity)
-        legacy = owner_cache_directory(legacy_owner_cache_root(root=ROOT), identity)
-        if (cache_only and not validate_only and not artifact_dir.exists()
-                and not (cache_root is None and legacy.exists())):
-            raise CloudGeneratedArtifactError("owner_budget_reached_cache_miss")
-        if force_reason is not None and not force_reason.strip():
-            raise CloudGeneratedArtifactError(
-                "Forced owner recomputation requires a nonempty reason"
-            )
-        if validate_only:
-            before = {path: _sha256(ROOT / path) for path in selected.outputs}
+    if not inherited:
+        if frontier_transfer is not None and force_reason is None:
+            _install_local_frontier(frontier_transfer, selected, identity, specs, database)
             _run(f"check:{owner}", check_command(selected))
-            if before != {path: _sha256(ROOT / path) for path in selected.outputs}:
-                raise CloudGeneratedArtifactError(f"Read-only check changed tracked outputs: {owner}")
-            unchanged_inputs()
-            artifact_receipt = build_owner_receipt(selected, identity, root=ROOT)
-            if artifact_dir.exists():
-                cached = verify_owner_artifact(selected, identity, artifact_dir=artifact_dir, root=ROOT)
-                if {path: blob for path, _raw, blob in cached.outputs} != {
-                    path: blob for path, _raw, blob in artifact_receipt.outputs
-                }:
-                    raise CloudGeneratedArtifactError(f"Validated tracked outputs contradict their immutable cache: {owner}")
+            cache_reason = "validated_shared_census"
+        elif force_reason is not None or not _install_shared_frontier(owner, selected.outputs):
+            verify_cmd = _write_and_verify_command(selected, command)
+            if frontier_directory is not None and owner == "compiler-corpus-coverage":
+                exported = _safe_stage_directory(frontier_directory)
+                _reset_stage_directory(exported)
+                _run(owner, verify_cmd, environment={**os.environ,
+                    "QUORUNE_SHARED_FRONTIER_PATH": str(exported)})
+                transfer = exported
             else:
-                artifact_receipt = store_owner_artifact(selected, identity, artifact_dir=artifact_dir,
-                    root=ROOT, before_publish=unchanged_inputs)
-            inherited = True
-            cache_reason = "tracked_outputs_validated_without_writing"
-        elif artifact_dir.exists() and force_reason is None:
-            artifact_receipt = restore_owner_artifact(
-                selected,
-                identity,
-                artifact_dir=artifact_dir,
-                root=ROOT,
-            )
-            cache_hit = True
-            cache_reason = "matching_input_fingerprint"
+                _run(owner, verify_cmd)
+            cache_reason = "explicit_recompute" if force_reason is not None else "missing_compatible_artifact"
+            if verify_cmd == command:
+                _run(f"check:{owner}", check_command(selected))
         else:
-            if cache_root is None and legacy != artifact_dir and legacy.exists() and force_reason is None:
-                restore_owner_artifact(selected, identity, artifact_dir=legacy, root=ROOT)
-                _run(f"check:{owner}", _fast_check_command(selected))
-                unchanged_inputs()
-                store_owner_artifact(selected, identity, artifact_dir=artifact_dir,
-                    root=ROOT, before_publish=unchanged_inputs)
-                return _run_owner_unlocked(owner, stage_dir, database, cache_root,
-                    affected_owners_json, force_reason,
-                    frontier_directory=frontier_directory, frontier_transfer=frontier_transfer,
-                    validate_only=validate_only, cache_only=cache_only,
-                    derived_only=derived_only, expected_identity=identity)
-            if affected_owners_json is not None:
-                try:
-                    affected = json.loads(affected_owners_json)
-                except json.JSONDecodeError as exc:
-                    raise CloudGeneratedArtifactError(
-                        "Affected-owner plan is not valid JSON"
-                    ) from exc
-                if not isinstance(affected, list) or not all(
-                    isinstance(item, str) for item in affected
-                ):
-                    raise CloudGeneratedArtifactError(
-                        "Affected-owner plan must be a JSON string list"
-                    )
-                inherited = owner not in affected and (
-                    selected.storage == "tracked"
-                    or all((ROOT / relative).is_file() for relative in selected.outputs)
-                )
-            if force_reason is not None:
-                inherited = False
-            if not inherited:
-                if frontier_transfer is not None and force_reason is None:
-                    _install_local_frontier(frontier_transfer, selected, identity, specs, database)
-                    _run(f"check:{owner}", check_command(selected))
-                    cache_reason = "validated_shared_census"
-                elif force_reason is not None or not _install_shared_frontier(owner, selected.outputs):
-                    verify_cmd = _write_and_verify_command(selected, command)
-                    if frontier_directory is not None and owner == "compiler-corpus-coverage":
-                        exported = _safe_stage_directory(frontier_directory)
-                        _reset_stage_directory(exported)
-                        _run(owner, verify_cmd, environment={**os.environ,
-                            "QUORUNE_SHARED_FRONTIER_PATH": str(exported)})
-                        transfer = exported
-                    else:
-                        _run(owner, verify_cmd)
-                    cache_reason = "explicit_recompute" if force_reason is not None else "missing_compatible_artifact"
-                    if verify_cmd == command:
-                        _run(f"check:{owner}", check_command(selected))
-                else:
-                    _run(f"check:{owner}", check_command(selected))
-                    cache_reason = "validated_ci_shared_census"
-            else:
-                try:
-                    _run(f"check:{owner}", _fast_check_command(selected) if selected.storage == "tracked" else check_command(selected))
-                except CloudGeneratedArtifactError:
-                    print(
-                        f"[{owner}] inherited outputs are stale; generating "
-                        "the content-keyed owner",
-                        flush=True,
-                    )
-                    inherited = False
-                    verify_cmd = _write_and_verify_command(selected, command)
-                    _run(owner, verify_cmd)
-                    if verify_cmd == command:
-                        _run(f"check:{owner}", check_command(selected))
-            unchanged_inputs()
-            artifact_receipt = store_owner_artifact(
-                selected,
-                identity,
-                artifact_dir=artifact_dir,
-                root=ROOT,
-                before_publish=unchanged_inputs,
-            )
+            _run(f"check:{owner}", check_command(selected))
+            cache_reason = "validated_ci_shared_census"
     else:
-        before = {path: _sha256(ROOT / path) for path in selected.outputs} if validate_only else None
-        if not validate_only:
-            _run(owner, command)
-        _run(f"check:{owner}", check_command(selected))
-        if before is not None and before != {path: _sha256(ROOT / path) for path in selected.outputs}:
-            raise CloudGeneratedArtifactError(f"Read-only check changed tracked outputs: {owner}")
+        try:
+            _run(f"check:{owner}", _fast_check_command(selected) if selected.storage == "tracked" else check_command(selected))
+        except CloudGeneratedArtifactError:
+            print(
+                f"[{owner}] inherited outputs are stale; generating "
+                "the content-keyed owner",
+                flush=True,
+            )
+            inherited = False
+            verify_cmd = _write_and_verify_command(selected, command)
+            _run(owner, verify_cmd)
+            if verify_cmd == command:
+                _run(f"check:{owner}", check_command(selected))
+    return inherited, cache_reason, transfer
 
-    if cache_hit:
-        _run(f"check:{owner}", _fast_check_command(selected))
-    if identity is not None:
-        unchanged_inputs()
-    elif _source_commit() != source_commit:
-        raise CloudGeneratedArtifactError(f"Source commit changed during owner execution: {owner}")
 
+def _stage_owner_receipt(
+    owner: str,
+    selected: GeneratorSpec,
+    specs: Sequence[GeneratorSpec],
+    database: str | None,
+    stage_dir: str,
+    *,
+    started: float,
+    source_commit: str,
+    identity: Any,
+    artifact_dir: Path | None,
+    artifact_receipt: OwnerArtifactReceipt | None,
+    cache_hit: bool,
+    inherited: bool,
+    cache_reason: str,
+    force_reason: str | None,
+    validate_only: bool,
+    transfer: Path | None,
+) -> dict[str, Any]:
     stage = _safe_stage_directory(stage_dir)
     _reset_stage_directory(stage)
     hashes = _copy_outputs(selected.outputs, stage)
@@ -550,6 +513,135 @@ def _run_owner_unlocked(
             "outputs": {name: _sha256(transfer / name) for name in sorted(names)},
         }
     return receipt
+
+
+def _run_owner_unlocked(
+    owner: str,
+    stage_dir: str,
+    database: str | None,
+    cache_root: str | None = None,
+    affected_owners_json: str | None = None,
+    force_reason: str | None = None,
+    *,
+    frontier_directory: str | None = None,
+    frontier_transfer: Mapping[str, Any] | None = None,
+    validate_only: bool = False,
+    cache_only: bool = False,
+    derived_only: bool = False,
+    expected_identity=None,
+) -> dict[str, Any]:
+    started = time.monotonic()
+    specs = load_manifest()
+    selected = _spec(specs, owner)
+    database = database if selected.database_identity == "pinned-card-database" else None
+    source_commit = _source_commit()
+    database_path = Path(database).resolve() if database else None
+    command = write_command(
+        selected,
+        database=None if derived_only else database_path,
+        include_manual=False,
+    )
+    if command is None and not validate_only:
+        raise CloudGeneratedArtifactError(
+            f"Generated owner {owner} has no cloud-safe write command"
+        )
+    if force_reason is not None and selected.reuse_policy != "safe":
+        raise CloudGeneratedArtifactError(
+            f"Generated owner {owner} is noncacheable and cannot be force-recomputed"
+        )
+    cache_hit = False
+    inherited = False
+    artifact_receipt = None
+    artifact_dir = None
+    identity = None
+    transfer = None
+    cache_reason = "noncacheable"
+    if selected.reuse_policy == "safe":
+        identity = _owner_identity(selected, specs, database)
+        if expected_identity is not None and identity != expected_identity:
+            raise CloudGeneratedArtifactError(f"Owner inputs changed while acquiring its cache lease: {owner}")
+        def unchanged_inputs() -> None:
+            if (_source_commit() != source_commit
+                    or _owner_identity(selected, specs, database) != identity):
+                raise CloudGeneratedArtifactError(f"Generated owner inputs changed during execution: {owner}")
+        artifact_dir = owner_cache_directory(_cache_root(cache_root), identity)
+        legacy = owner_cache_directory(legacy_owner_cache_root(root=ROOT), identity)
+        if (cache_only and not validate_only and not artifact_dir.exists()
+                and not (cache_root is None and legacy.exists())):
+            raise CloudGeneratedArtifactError("owner_budget_reached_cache_miss")
+        if force_reason is not None and not force_reason.strip():
+            raise CloudGeneratedArtifactError(
+                "Forced owner recomputation requires a nonempty reason"
+            )
+        if validate_only:
+            artifact_receipt = _validate_cacheable_owner(
+                owner, selected, identity, artifact_dir, unchanged_inputs
+            )
+            inherited = True
+            cache_reason = "tracked_outputs_validated_without_writing"
+        elif artifact_dir.exists() and force_reason is None:
+            artifact_receipt = restore_owner_artifact(
+                selected,
+                identity,
+                artifact_dir=artifact_dir,
+                root=ROOT,
+            )
+            cache_hit = True
+            cache_reason = "matching_input_fingerprint"
+        else:
+            if cache_root is None and legacy != artifact_dir and legacy.exists() and force_reason is None:
+                restore_owner_artifact(selected, identity, artifact_dir=legacy, root=ROOT)
+                _run(f"check:{owner}", _fast_check_command(selected))
+                unchanged_inputs()
+                store_owner_artifact(selected, identity, artifact_dir=artifact_dir,
+                    root=ROOT, before_publish=unchanged_inputs)
+                return _run_owner_unlocked(owner, stage_dir, database, cache_root,
+                    affected_owners_json, force_reason,
+                    frontier_directory=frontier_directory, frontier_transfer=frontier_transfer,
+                    validate_only=validate_only, cache_only=cache_only,
+                    derived_only=derived_only, expected_identity=identity)
+            inherited, cache_reason, transfer = _materialize_cacheable_owner(
+                owner,
+                selected,
+                specs,
+                database,
+                identity,
+                command,
+                affected_owners_json=affected_owners_json,
+                force_reason=force_reason,
+                frontier_directory=frontier_directory,
+                frontier_transfer=frontier_transfer,
+            )
+            unchanged_inputs()
+            artifact_receipt = store_owner_artifact(
+                selected,
+                identity,
+                artifact_dir=artifact_dir,
+                root=ROOT,
+                before_publish=unchanged_inputs,
+            )
+    else:
+        before = {path: _sha256(ROOT / path) for path in selected.outputs} if validate_only else None
+        if not validate_only:
+            _run(owner, command)
+        _run(f"check:{owner}", check_command(selected))
+        if before is not None and before != {path: _sha256(ROOT / path) for path in selected.outputs}:
+            raise CloudGeneratedArtifactError(f"Read-only check changed tracked outputs: {owner}")
+
+    if cache_hit:
+        _run(f"check:{owner}", _fast_check_command(selected))
+    if identity is not None:
+        unchanged_inputs()
+    elif _source_commit() != source_commit:
+        raise CloudGeneratedArtifactError(f"Source commit changed during owner execution: {owner}")
+
+    return _stage_owner_receipt(
+        owner, selected, specs, database, stage_dir,
+        started=started, source_commit=source_commit, identity=identity,
+        artifact_dir=artifact_dir, artifact_receipt=artifact_receipt,
+        cache_hit=cache_hit, inherited=inherited, cache_reason=cache_reason,
+        force_reason=force_reason, validate_only=validate_only, transfer=transfer,
+    )
 
 
 def run_owner(
@@ -641,7 +733,7 @@ def _owner_receipt_inventory(
                 )
             continue
         try:
-            envelope = json.loads(path.read_text(encoding="utf-8"))
+            envelope = _read_json(path)
         except (OSError, json.JSONDecodeError) as exc:
             raise CloudGeneratedArtifactError(
                 f"Assembled bundle owner receipt is malformed: {spec.id}"
@@ -878,7 +970,7 @@ def _read_bundle_receipt(
     if not receipt_path.is_file():
         receipt_path = bundle / "_cloud" / "bundle.json"
     try:
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        receipt = _read_json(receipt_path)
     except (OSError, json.JSONDecodeError) as exc:
         raise CloudGeneratedArtifactError(
             "Downloaded cloud bundle has no valid receipt"
@@ -1024,9 +1116,8 @@ def _promote_bundle_owners(
 
 def _projected_bundle_source_fingerprint(bundle: Path, output_blobs: Mapping[str, str]) -> str:
     """Substitute only declared, prevalidated generated outputs before copying."""
-    result = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    paths = sorted(path.decode("utf-8") for path in result.stdout.split(b"\0") if path)
+    raw = _tooling_run_git(ROOT, "ls-files", "-z")
+    paths = sorted(path.decode("utf-8") for path in raw.split(b"\0") if path)
     included = [path for path in paths if not is_generated_report(
         path, bundle / path if path in output_blobs else ROOT / path,
     )]
