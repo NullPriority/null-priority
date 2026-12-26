@@ -158,18 +158,26 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
         scenario.accepted_action(self, game.act, "pilot:B",
                                  {"action_id": offer["id"], "pay": "auto", "targets": [target.ref]})
 
-    def _select_entrant(self, game, card):
+    def _select_entrant(self, game, card, *, first_replacement=None):
         scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": card.ref})
         # Several independent entry effects may require the affected controller's order.
         for _ in range(8):
             pending = game.state.pending_decision
             if pending is None or pending.kind != "replacement.order":
+                self.assertIsNone(first_replacement, "Expected an entry replacement order choice")
                 return game.state.cards[card.object_id]
             principal, = game.pending_principals()
             self.assertEqual("pilot:A", principal)
             options = game.packet(principal, full=True)["decision"]["ctx"]["options"]
+            selected = options[0]["id"]
+            if first_replacement is not None:
+                self.assertEqual(2, len(options))
+                for prefix in ("replacement.zone.self-entry-counter.v1:", "replacement.counter.quantity."):
+                    self.assertEqual(1, sum(row["id"].startswith(prefix) for row in options))
+                selected, = (row["id"] for row in options if row["id"].startswith(first_replacement))
+                first_replacement = None
             scenario.accepted_action(self, game.act, principal,
-                                     {"action_id": "choose", "replacement": options[0]["id"]})
+                                     {"action_id": "choose", "replacement": selected})
         self.fail("Entry replacement choices did not finish")
 
     def test_private_entry_activation_costs_and_priority(self):
@@ -342,9 +350,17 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
 
     def test_creature_enters_with_additional_counters_before_triggers(self):
         observed = set()
-        for replacement, expected in ((None, 3), ("Generic Bound Counter Doubler", 6),
-                                      ("Generic Bound Counter Adder", 4)):
-            with self.subTest(replacement=replacement):
+        # CR 616.1e-f. Scott supplies two counters. The printed entry effect
+        # and the multiplier can then apply in either order, exactly once each.
+        printed = "replacement.zone.self-entry-counter.v1:"
+        quantity = "replacement.counter.quantity."
+        for replacement, first, expected in (
+            (None, None, 3),
+            ("Generic Bound Counter Doubler", printed, 6),
+            ("Generic Bound Counter Doubler", quantity, 5),
+            ("Generic Bound Counter Adder", printed, 4),
+        ):
+            with self.subTest(replacement=replacement, first=first):
                 game, source = self._deployment_game(287055, ("Forest", "Island"))
                 watcher = self.add(game.engine, "Generic Collection Watcher")
                 if replacement:
@@ -363,7 +379,7 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
                     return dispatch(engine, card, *args, **kwargs)
 
                 with patch.object(type(game.engine), "_dispatch_zone_change_events", new=observe):
-                    entered = self._select_entrant(game, body)
+                    entered = self._select_entrant(game, body, first_replacement=first)
                 self.assertEqual([(expected, 0)], arrivals)
                 self.assertEqual("battlefield", entered.zone)
                 self.assertEqual(expected, entered.counters.get("+1/+1"))
@@ -375,7 +391,7 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
                 self.assertEqual(life + 1, game.state.players["A"].life)
                 self.replay(game, load=True)
                 observed.add(expected)
-        self.assertEqual({3, 4, 6}, observed)
+        self.assertEqual({3, 4, 5, 6}, observed)
 
     def test_spacecraft_and_dual_type_receive_distinct_entry_counters(self):
         from quorune.entry_counter_model import EffectEntryCounter, EntryCounterError
