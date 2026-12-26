@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from fixture_db_support import attach_fixture_db_deck
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.linked_exile_return_model import CONTROLLER_LIBRARY_TOP_HAND_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
@@ -27,9 +28,13 @@ class LatestLinkedExileTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import DB_PATH
-        from native_database_fixture import finish_native_database
 
-        finish_native_database(cls, DB_PATH, deck_name="Latest linked exile", cleanup_database=True)
+        attach_fixture_db_deck(
+            cls, DB_PATH, "Latest linked exile",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _scene(self, seed, *, zone="battlefield", energy=0):
         game = self.session(seed)
