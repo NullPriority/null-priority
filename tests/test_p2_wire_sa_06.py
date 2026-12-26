@@ -198,6 +198,33 @@ class AttackSacrificeSubtypeTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
+    def test_attack_sacrifice_and_target_value_energy_share_version_without_sharing_ownership(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantic_choices import target_value_energy
+
+        game = self.session(50830603)
+        source = self.add(game.engine, KOR_NAME)
+        self.assertEqual("fc8d8c51-428c-4b2f-965d-c43ec94997c3", source.oracle_id)
+        self.assert_closed(game, source)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        offer, = program.effects
+        self.assertEqual(("player.attacks", "attack_sacrifice_draw_subtype_bonus", 64),
+                         (program.event, offer["action"], offer["schema_version"]))
+        self.assertEqual((), target_value_energy.runtime_dependencies(program))
+
+        def strict(candidate):
+            return bind_semantic_program_runtime(
+                candidate, capability_registry=self.registry, profile="commander_review",
+            )["strict"]
+
+        self.assertTrue(strict(program))
+        for delta in ({"action": "unknown"}, {"target_value_energy": "gain_control"},
+                      {"exclude": None}, {"schema_version": 65}):
+            with self.subTest(delta=delta):
+                self.assertFalse(strict(replace(program, effects=[{**offer, **delta}])))
+
     def test_one_declaration_sacrifice_draw_then_subtype_union_or_decline(self):
         from quorune.record import authoritative_state_hash
 

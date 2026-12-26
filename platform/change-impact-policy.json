@@ -7187,6 +7187,7 @@
         "quorune/semantic_choices/payments.py",
         "quorune/semantic_choices/target_value_energy.py",
         "tests/test_p2_wire_b33_control_steal.py",
+        "tests/test_p2_wire_sa_06.py",
         "tests/test_p2_wire_sa_66.py",
         "tests/test_resolved_energy_cost.py"
       ],
@@ -7195,6 +7196,7 @@
         "test_fixed_energy_payments",
         "test_fixed_target_reanimation",
         "test_p2_wire_b33_control_steal",
+        "test_p2_wire_sa_06",
         "test_p2_wire_sa_66",
         "test_resolved_energy_cost"
       ]

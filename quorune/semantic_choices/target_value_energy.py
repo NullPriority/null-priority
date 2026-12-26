@@ -52,9 +52,17 @@ def spell_parts(kind):
 
 
 def marks(effect):
-    return isinstance(effect, Mapping) and (FIELD in effect or (
-        effect.get("op") == "offer_optional_mana_payment" and effect.get("schema_version") == VERSION
-    ))
+    if not isinstance(effect, Mapping):
+        return False
+    if FIELD in effect:
+        return True
+    if effect.get("op") != "offer_optional_mana_payment" or effect.get("schema_version") != VERSION:
+        return False
+    # Version 64 also predates these spells on action-based creature payments.
+    # Keep unclaimed or incomplete energy offers on the validating path.
+    from .optional_creature_payments import payment_owner
+
+    return payment_owner(effect.get("action")) is None
 
 
 def requirements(effects, schema, mechanics):

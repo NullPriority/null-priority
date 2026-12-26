@@ -518,9 +518,7 @@ def _dispatch_optional_mana_payment(effects, target_schema, mechanic_ids, deps):
          )),
         (lambda: any(uses_life_gain_life_draw(e) for e in effects),
          lambda: life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)),
-        (lambda: any("target_value_energy" in e or (
-            e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION and e.get("schema_version") == 64
-        ) for e in effects),
+        (lambda: any(map(_lazy_attr("..semantic_choices.target_value_energy", "marks"), effects)),
          lambda: _lazy_attr("..semantic_choices.target_value_energy", "requirements")(
              effects, target_schema, mechanic_ids,
          )),
