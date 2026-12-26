@@ -1,7 +1,7 @@
 import type { Group } from "three";
 import { Sculpt, metal, gold, brass, shine, sides, tau, type V } from "../../characters/sculpt.ts";
 import {
-  type Pose, sin, PI,
+  type Pose, sin, cos, PI,
   oldGold, jade, honey, sun, frost,
   zAxis, wire, brush, stone, mountedGem, plinth,
 } from "./craft.ts";
