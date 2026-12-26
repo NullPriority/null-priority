@@ -415,14 +415,38 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
                                                  profile="commander_review")
 
         self.assertTrue(binding(program)["strict"])
-        for out in (SOURCE_ENTRY_PHASE_OUT_CAPABILITY, "permanent.phasing.fixed_phase_out",
-                    "untap.phasing.keyword", "target.revalidate_resolution"):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+
+        record = self.db.lookup(self.spacecraft, fuzzy=False)
+        baseline = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        discovered = set(discover_tests(ROOT).values())
+        required = (SOURCE_ENTRY_PHASE_OUT_CAPABILITY, "permanent.phasing.fixed_phase_out",
+                    "untap.phasing.keyword", "target.revalidate_resolution",
+                    "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+        self.assertLessEqual(set(required), set(program.capability_dependencies))
+        for out in required:
             with self.subTest(withdrawn=out):
                 remaining = [key for key in program.capability_dependencies if key != out]
                 closure = self.registry.closure(remaining, profile="commander_review").to_dict()
                 failed = binding(replace(program, capability_dependencies=remaining, capability_closure=closure))
                 self.assertFalse(failed["strict"])
                 self.assertIn("capability:undeclared_runtime_dependency:" + out, failed["blockers"])
+
+                # Blocking the authority itself must also close the original entry line.
+                raw = deepcopy(baseline)
+                row, = (r for r in raw["capabilities"] if r["id"] == out)
+                row.update(status="blocked", blockers=["Entry phasing control"])
+                denied = build_verified_capability_registry(
+                    raw, declaration_source=declarations, discovered_test_ids=discovered,
+                )
+                changed = compile_oracle_card(record, capability_registry=denied,
+                                              capability_profile="commander_review")
+                entry, = (n for n in changed.faces[0].nodes if n.node_id == "front:n2")
+                self.assertFalse(entry.exact)
+                blockers = {b for r in changed.material_residuals if r.span.line == 2 for b in r.blockers}
+                self.assertIn(f"capability:status:{out}:blocked", blockers)
         for change in (
             {"event": "permanent.leave.self"}, {"active_zone": "stack"},
             {"target_schema": {**schema, "controller_relation": "opponent"}},
@@ -441,10 +465,74 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         for cards in ([], ["first", "second"], ["first", "first"]):
             with self.subTest(cards=cards), self.assertRaises(SemanticNodeError):
                 handlers.lower({**effect, "cards": cards}, context)
-        with patch("quorune.compiler.source_self_effect_templates._entry_target_effect", return_value=None):
-            omitted = compile_oracle_card(self.db.lookup(self.spacecraft, fuzzy=False),
-                                          capability_registry=self.registry, capability_profile="commander_review")
+        from quorune.compiler import source_self_effect_templates as compiler
+        original = compiler._entry_target_effect
+        observed = []
+
+        def omit_entry(body, *, card_name):
+            result = original(body, card_name=card_name)
+            if result and result[0] == "entry-phase-out-source-and-optional-controlled-creature-v1":
+                observed.append(body)
+                return None
+            return result
+
+        with patch.object(compiler, "_entry_target_effect", omit_entry):
+            omitted = compile_oracle_card(record, capability_registry=self.registry,
+                                          capability_profile="commander_review")
+        self.assertTrue(observed)
         self.assertNotEqual("exact", omitted.status)
+        self.assertTrue(any(r.span.line == 2 for r in omitted.material_residuals))
+        self.assertEqual({"front:n1:flash", "front:n3", "front:n4", "front:station-symbol-scope"},
+                         {n.node_id for n in omitted.faces[0].nodes if n.exact and n.lowerable})
+        self.assertTrue(binding(program)["strict"])
+        self._check_entry_phase_omissions()
+
+    def _check_entry_phase_omissions(self):
+        from quorune import phasing
+        from quorune.attachments import attach_objects
+
+        phase = phasing.phase_out_permanents
+        children = phasing._attachment_children
+        for fault in ("none", "source", "attachment", "restored"):
+            game, ship = self._registered_spacecraft(603274)
+            ally = self.add(game.engine, "Grizzly Bears", ref="ally")
+            blade = self.add(game.engine, "Bonesplitter", seat="C", ref="blade")
+            attach_objects(game.state.cards, blade, ally, source_timestamp=blade.zone_timestamp,
+                           players=game.state.players)
+            scenario.prepare_checkpoint(self, game, active="B", actor="A", mana={"C": 2})
+            self.assertEqual({ally.ref}, self._entry_choice(game, ship))
+            self._announce_entry(game, [ally.ref])
+            expected = {ship.ref, ally.ref, blade.ref}
+            removed = set()
+
+            def omit_ship(host, identities, **kwargs):
+                self.assertCountEqual([ship.object_id, ally.object_id], [i.object_id for i in identities])
+                removed.add(ship.ref)
+                return phase(host, tuple(i for i in identities if i.object_id != ship.object_id), **kwargs)
+
+            def omit_attachment(host, battlefield):
+                groups = children(host, battlefield)
+                if blade.object_id in groups.get(ally.object_id, ()):
+                    groups[ally.object_id].remove(blade.object_id)
+                    removed.add(blade.ref)
+                return groups
+
+            if fault == "source":
+                with patch.object(phasing, "phase_out_permanents", omit_ship):
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual({ship.ref}, removed)
+            elif fault == "attachment":
+                with patch.object(phasing, "_attachment_children", omit_attachment):
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual({blade.ref}, removed)
+            else:
+                self.assertIsNone(self.resolve(game))
+            self.assertIs(phase, phasing.phase_out_permanents)
+            self.assertIs(children, phasing._attachment_children)
+            group, = [e.details["out"] for e in game.state.events if e.code == "permanent.phase_out"]
+            self.assertCountEqual(expected - removed, group)
+            self.assertEqual(expected - removed, {c.ref for c in (ship, ally, blade)
+                                                  if game.state.cards[c.object_id].phased_out})
 
     def test_convoke_phases_only_controlled_nonlands_in_one_batch_and_replays(self):
         session = self.session(702_281)
