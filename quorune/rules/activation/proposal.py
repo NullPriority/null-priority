@@ -575,6 +575,42 @@ def _validate_activation_variables(response):
         raise ActivationProposalError("Unsupported activation variable", reason="unsupported_activation_variable")
 
 
+def _activation_target_submission(
+    host, request, source, ability, program, response, *, announced_x, random_target, advertised,
+):
+    """Bind X and modes before making any single-use random target choice."""
+    target_schema = (
+        thaw_value(ability.target_schema)
+        if ability.target_schema is not None
+        else getattr(program, "target_schema", None)
+    )
+    from .graveyard_copy import bind_activation_targets
+    try:
+        target_schema = bind_activation_targets(program, ability, target_schema, response, announced_x=announced_x,
+            target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
+    except ValueError as exc:
+        raise ActivationProposalError(str(exc), reason="invalid_announced_target_count") from exc
+    raw_modes = response.get("modes", ())
+    if ("modes" in response and (
+        not isinstance(raw_modes, (tuple, list))
+        or any(type(value) is not str or not value for value in raw_modes)
+        or tuple(raw_modes) != request.modes
+    )):
+        raise ActivationProposalError("Malformed activation modes", reason="invalid_modes")
+    selected_modes = _announced_modes(target_schema, request.modes)
+    target_submission = response.get("targets")
+    if random_target:
+        if advertised.offer is None:
+            raise ActivationProposalError(
+                "Random activation has no available target or payment", status=advertised.status,
+                reason=advertised.reason,
+            )
+        target_submission = [choose_random_activated_target(
+            host, request.actor, source, ability, advertised.random_target_refs,
+        )]
+    return target_schema, selected_modes, target_submission
+
+
 def _activation_targets(host, activator, program, source, target_schema, selected_modes,
                         target_submission, *, record_optimization):
     return host._validate_semantic_targets(
@@ -683,35 +719,10 @@ def build_activation_proposal(
         raise ActivationProposalError("This Equip alternative does not pay the printed Equip cost", reason="equip_payment_fields")
     _validate_activation_cost_contract(host, request, source, ability, priced_ability=priced_ability)
     validate_source_symbols(host, request.actor, source, priced_ability)
-    target_schema = (
-        thaw_value(ability.target_schema)
-        if ability.target_schema is not None
-        else getattr(program, "target_schema", None)
+    target_schema, selected_modes, target_submission = _activation_target_submission(
+        host, request, source, ability, program, response,
+        announced_x=announced_x, random_target=random_target, advertised=advertised,
     )
-    from .graveyard_copy import bind_activation_targets
-    try:
-        target_schema = bind_activation_targets(program, ability, target_schema, response, announced_x=announced_x,
-            target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
-    except ValueError as exc:
-        raise ActivationProposalError(str(exc), reason="invalid_announced_target_count") from exc
-    raw_modes = response.get("modes", ())
-    if ("modes" in response and (
-        not isinstance(raw_modes, (tuple, list))
-        or any(type(value) is not str or not value for value in raw_modes)
-        or tuple(raw_modes) != request.modes
-    )):
-        raise ActivationProposalError("Malformed activation modes", reason="invalid_modes")
-    selected_modes = _announced_modes(target_schema, request.modes)
-    target_submission = response.get("targets")
-    if random_target:
-        if advertised.offer is None:
-            raise ActivationProposalError(
-                "Random activation has no available target or payment", status=advertised.status,
-                reason=advertised.reason,
-            )
-        target_submission = [choose_random_activated_target(
-            host, request.actor, source, ability, advertised.random_target_refs,
-        )]
     targets, target_groups = _activation_targets(
         host, activator, program, source, target_schema, selected_modes, target_submission,
         record_optimization=record_optimization,

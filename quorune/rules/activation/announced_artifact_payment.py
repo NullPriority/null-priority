@@ -197,6 +197,35 @@ def quote_announced_artifact_taps(host, seat, source, ability, response, require
     return plan
 
 
+def revalidate_announced_artifact_taps(host, proposal, source, ability, response):
+    """Require exactly the reserved source and selected artifact incarnations."""
+    from ..action_proposals import thaw_json
+    from .model import ActivationProposalError
+
+    try:
+        current = quote_announced_artifact_taps(
+            host, proposal.seat, source, ability, response, thaw_json(proposal.requirements),
+            thaw_json(proposal.details).get("announced_x"),
+        )
+        if current != proposal.artifact_taps:
+            raise ValueError("A selected artifact changed after announcement")
+    except ValueError as exc:
+        raise ActivationProposalError(str(exc), reason="tap_cost_unpayable") from exc
+
+
+def commit_announced_artifact_taps(host, proposal):
+    """The symbol alone is paid separately when zero artifacts were chosen."""
+    from ..activation_costs import FixedTapActivationCostError, commit_fixed_tap_cost
+    from .model import ActivationProposalError
+
+    if proposal.artifact_taps is None:
+        return []
+    try:
+        return commit_fixed_tap_cost(host, proposal.artifact_taps, tap_source=True)
+    except FixedTapActivationCostError as exc:
+        raise ActivationProposalError(str(exc), reason="tap_cost_unpayable") from exc
+
+
 def validate_announced_artifact_payment(host, seat, source, ability, response, requirements, value):
     choice, = ability.choices
     refs = response.get("cost_cards") or response.get("cost_objects") or ()
