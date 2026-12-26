@@ -4,7 +4,7 @@ Load only for an OpenAI-led campaign. Keep the common skill, queue and acceptanc
 
 ## Resolve the live model inventory
 
-Select the highest **available 6.x Sol** for normal subagents and the highest **available 6.x Luna** for qualified simple work. Compare numeric versions within each family: 6.10 outranks 6.3; an unqualified 6 is 6.0. Do not select Astra because its number is higher, invent a future alias, or substitute a generic "latest" model from another family.
+Follow the user's explicit model, effort and speed first. Record the actual model, reasoning effort and service tier separately. For an Astra team request, retain the requested Persistent coordinator, High workers and Extra High difficult mechanics or repairs when available. Standard speed is independent of effort. Native agents sharing the root's tier inherit changes on subsequent turns. The exact independent review contract below still applies. When the user has not selected a worker family, use these defaults and compare versions numerically within each family.
 
 | Role | Model selection | Normal effort |
 | --- | --- | --- |
@@ -18,14 +18,14 @@ Select the highest **available 6.x Sol** for normal subagents and the highest **
 
 Use supported runtime configuration and record the actual model and effort for each launched agent. Map Extra High to the runtime's documented value, such as `xhigh`; do not guess enum spellings. A prompt does not change a running session. Read effective settings and overrides rather than trusting a tracked config file or an agent's statement.
 
-When a preferred new family version is absent, choose the highest available version **within that same family**. If Luna is unavailable, use Sol Medium for that work. If Sol is unavailable, do not silently replace it with an unqualified Luna route. Preserve ready work and report the concrete missing route. Required Astra Medium review remains mandatory for OpenAI implementations; split large candidates instead of raising its effort automatically. Any newly instructed reviewer route must be recorded explicitly.
+For default allocation, use the highest available version in the selected family. If Luna is unavailable, use Sol Medium for that work. Do not silently substitute an unqualified route. Resolve and record the real reviewer requirements from the live guard before dispatch. OpenAI implementation review currently requires independent `gpt-6.3-astra` at exactly Medium. Keep one certifier responsible for every included clause and the complete integrated diff. Extra High risk review is supplemental. Split oversized candidates along existing batch boundaries before sealing.
 
 The family/version preference is an allocation rule, not proof of lower usage. Compare total attributable implementation, failed-attempt, repair, hub and review usage per accepted ID. Keep cached input as a subset. Do not infer subscription percentage from token count.
 
 ## Scope effort and qualify inexpensive lanes
 
-Use Sol Medium for bounded owner mapping, normal implementation and integration. Use High for novel rules, uncertain dependency closures or repeated semantic repairs; record why and narrow the packet. Return routine follow-on work to Medium once the contract is proved.
+When using the default allocation, assign Sol Medium to bounded mapping, implementation and integration. Use High for novel rules, uncertain dependency closures or repeated semantic repairs. Keep the scope specific. Honor explicit effort settings throughout the run.
 
 Luna trends higher in reasoning effort than Sol: use Extra High for narrow work with complete evidence and an established owner. Low complexity means no new shared semantic contract, registry redesign or ambiguous rules interaction. Qualify the task family with representative work that passes the full independent review and acceptance gates. Do not give Luna independent review, unfamiliar foundations or authority to prune the queue.
 
-Use the common roughly 30-card ownership batches after lane qualification; difficulty and shared dependencies may justify a smaller batch. The goal is twelve implementers when actual capacity permits, with support roles accounted for separately. Use isolated fresh briefs. Where the runtime exposes them, set the resolved model, reasoning effort and `fork_turns="none"` through supported controls. Reuse a warm worker for adjacent work and repairs. Count all support roles against runtime limits, and reserve host resources for verification. The current root setting, family selection and concurrency are separate facts.
+Use the common [family and verification plan](../throughput-tuning.md). Reuse warm workers for adjacent owners and repairs with small, source-pinned briefs. Where supported, set the resolved model, reasoning effort and `fork_turns="none"` for new agents through actual runtime controls. Count support roles against the user-approved team and reserve host resources for verification. Record an unavailable route explicitly.
