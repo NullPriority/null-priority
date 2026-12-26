@@ -161,9 +161,16 @@ class ChosenColorNativeTests(unittest.TestCase):
         original = next(item for item in session.state.stack if item.card_object_id == shock.object_id)
         self.priority(session, 'A')
         self.cast(session, copy, (original.ref,))
-        # Complete any copied-spell retarget choice without inventing a new cast.
-        from test_crime import CrimeNativeTests
-        CrimeNativeTests.settle(self, session)
+        # Retain Shock's target. A spell copy accepts only a target selection.
+        pending = self.resolve(session)
+        self.assertIsNotNone(pending)
+        self.assertEqual("semantic.choice", pending.kind)
+        self.assertEqual(["pilot:A"], session.pending_principals())
+        context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual("copy_stack_item", context["operation"])
+        copied = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
+        self.assertTrue(copied.ok, copied.summary)
+        self.assertIsNone(self.resolve(session))
         self.assertEqual(42, session.state.players['A'].life)
         self.assertEqual(36, session.state.players['B'].life)
         self.cast(session, second, ('B',))

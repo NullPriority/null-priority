@@ -2749,7 +2749,7 @@ class CompositionOrderChoiceTests(unittest.TestCase):
         from quorune.errors import GameRuleError
         _, request = self.request()
         original={'op':'destroy','card':'ROOT'}
-        host=SimpleNamespace(semantics=SimpleNamespace(get=lambda key:SimpleNamespace(effects=(original,))),
+        host=SimpleNamespace(semantics=SimpleNamespace(get=lambda key:SimpleNamespace(effects=(original,), provenance={})),
             semantic_program_is_current_trusted=lambda program:True,_semantic_value=lambda effect,item:dict(effect))
         item=SimpleNamespace(semantic_key='parent')
         validate_original_composition_effect(host,item,original,0,request)

@@ -64,7 +64,7 @@ class SagaForms(unittest.TestCase):
         engine.state.players["C"].zones["battlefield"].remove(source.object_id)
         source.zone = "stack"
         spec = EntryCopySpec(ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",)))
-        program = SimpleNamespace(key="fixture-copy", handlers=({
+        program = SimpleNamespace(key="fixture-copy", capability_dependencies=(), handlers=({
             "handler_id": ENTRY_COPY_HANDLER, "schema_version": 1, "event": "zone.change", "copy": spec.to_dict(),
         },))
         before = authoritative_state_hash(engine.state)

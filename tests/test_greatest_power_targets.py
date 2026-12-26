@@ -85,8 +85,15 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
                 ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
                 self.assertEqual("exact", ir.status, ir.material_residuals)
                 expected = {"resolve"} if name == TOPPLE else {f"saga.chapter.{n}" for n in (1, 2, 3)}
-                self.assertEqual(expected, {program.event for program in programs})
+                if name == TRIUMPH:
+                    expected.add("intrinsic_entry")
+                self.assertCountEqual(expected, [program.event for program in programs])
                 for program in programs:
+                    if program.event == "intrinsic_entry":
+                        self.assertIsNone(program.target_schema)
+                        self.assertEqual({"counter.producer.saga_lore", "state_based.saga_final_chapter"},
+                                         set(program.capability_dependencies))
+                        continue
                     schema = thaw_value(program.target_schema)
                     self.assertEqual(GREATEST_CREATURE_POWER_PREDICATE, schema["predicate"])
                     self.assertEqual((1, ["creature"]), (schema["count"], schema["types_any"]))
