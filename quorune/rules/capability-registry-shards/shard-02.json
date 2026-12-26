@@ -69998,6 +69998,71 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.travel_through_caradhras.councils_dilemma_vote"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.travel_through_caradhras.councils_dilemma_vote"
+        ],
+        "summary": "Council's dilemma non-secret vote (Redhorn Pass or Mines of Moria) starting with controller in APNAP order; search for basic lands tapped and shuffle for each Redhorn Pass vote, and return graveyard cards to hand for each Mines of Moria vote."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_travel_through_caradhras_vote_search_return_exile.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.travel_through_caradhras.councils_dilemma_vote",
+      "implementation_components": [
+        "quorune.semantic_runtime.draw_library_travel_azor_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_travel_through_caradhras_vote_search_return_exile.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "negative_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "official_rules": [
+        "608.2c",
+        "701.19",
+        "701.20",
+        "701.38"
+      ],
+      "positive_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "replay_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

@@ -139,6 +139,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .triggered_token_movement import TriggeredTokenMovementAbilityHandler
     from ..rules.activation.battlefield_grants import (
         BattlefieldCreatureActivationGrantHandler, GraveyardCreatureActivationGrantHandler,
+        ControllerGraveyardArtifactActivationGrantHandler,
         OpponentCreatureActivationGrantHandler,
     )
     registry = AbilityFragmentRegistry(
@@ -182,6 +183,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             AttachedActivationRuleHandler(),
             BattlefieldCreatureActivationGrantHandler(),
             GraveyardCreatureActivationGrantHandler(),
+            ControllerGraveyardArtifactActivationGrantHandler(),
             OpponentCreatureActivationGrantHandler(),
             DeclarationRequirementComponentHandler(),
             DeclarationRestrictionAbilityFragmentHandler(),

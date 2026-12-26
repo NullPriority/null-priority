@@ -3448,58 +3448,113 @@
       "applicability": {
         "exclusions": [
           "Necron Overlord cannot tap itself as one of the X artifacts",
-          "fizzles with no life loss if target opponent is eliminated before resolution"
+          "fizzles with no life loss if target opponent is eliminated before resolution",
+          "Extra printed mana, substituted roles, multiple uses of one payer, stale object identities and incomplete choices",
+          "Payment or sickness bypass flags, competing legacy wire producers and non-opponent targets"
         ],
         "inputs": [
           "non-negative integer X",
           "X distinct untapped artifacts controlled by actor other than Necron Overlord",
-          "target active opponent"
+          "target active opponent",
+          "An untapped controlled source with priority and legal tap-symbol timing",
+          "An explicit announced X, no printed fixed mana, and separate mana funding after cost modifiers"
         ],
         "outputs": [
-          "stack item targeting chosen opponent; on resolution target opponent loses X life if still legal"
+          "stack item targeting chosen opponent; on resolution target opponent loses X life if still legal",
+          "An issued X range with feasible distinct artifact choices, atomic tap payment and independent targeted resolution"
         ],
         "summary": "Activated ability for Necron Overlord (Relentless March): pay {X}, tap Necron Overlord, tap X other untapped artifacts you control, and target an opponent to lose X life on resolution."
       },
       "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_94.P2Sb94NecronOverlordTests.test_necron_overlord_rejects_self_tap_and_illegal_costs_p2_sb_94.",
+      "dependencies": [
+        "activation.mana_cost.announced_x",
+        "activation.selected_tap.fixed",
+        "quantity_expression.declared_effect_amount",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Removing announced X, the selected tap authority, declared result amounts or resolution revalidation must block strict admission. The direct selected-tap withdrawal is covered by tests.test_announced_activation_x.AnnouncedActivationXCompilerTests.test_selected_artifact_tap_x_rejects_price_schema_and_result_mutants.",
       "dependency_fail_closed_status": "passed",
       "id": "activated.necron_overlord.tap_x_artifacts_lose_life",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.p2_b3_34",
-        "quorune.semantic_runtime.static_control_10_runtime.activate_necron_overlord_ability",
-        "quorune.semantic_runtime.static_control_10_runtime.NecronOverlordIntent",
-        "quorune.semantic_runtime.static_control_10_runtime.execute_p2_b3_34_intent",
-        "quorune.semantic_runtime.static_control_10_runtime.bind_p2_b3_34_effect",
-        "quorune.semantic_choices.static_control_06_choices.NecronOverlordChoiceHandler"
+        "quorune.compiler.activation_x_costs.announced_x_activation_cost",
+        "quorune.compiler.activation_x_costs.announced_x_activation_effect",
+        "quorune.compiler.activated_costs.activated_ability_cost_capabilities",
+        "quorune.activation_cost_choice.CostChoice",
+        "quorune.activation_x.announced_artifact_tap_dependencies",
+        "quorune.rules.activation.announced_artifact_payment.artifact_tap_x_offer",
+        "quorune.rules.activation.announced_artifact_payment.quote_announced_artifact_taps",
+        "quorune.rules.activation.announced_selected_zone_cost.variable_object_activation_offer",
+        "quorune.rules.activation.proposal.build_activation_proposal",
+        "quorune.rules.activation_costs.prepare_announced_artifact_tap",
+        "quorune.rules.activation_costs.commit_fixed_tap_cost",
+        "quorune.rules.activation.commit.commit_activation",
+        "quorune.cost_payments.cost_affordability_quote",
+        "quorune.mana_planning.ordered_mana_selection"
       ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_94.P2Sb94NecronOverlordTests.test_necron_overlord_activate_and_resolve_x_2_p2_sb_94.",
+      "implementation_mutation_rationale": "An implementation that trusts matching forged static mana or omits either selected-tap guard must fail tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_issued_cost_target_and_private_replay. The schema and declaration controls alone do not prove an implementation mutation was killed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_nexos_mana_pays_for_necron_overlord_x_cost_p2_sb_94"
+        "test_nexos_mana_pays_for_necron_overlord_x_cost_p2_sb_94",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_resolves_independently_and_rechecks_opponent",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_rejects_stale_double_payment_and_rolls_back",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_issued_cost_target_and_private_replay"
       ],
       "multiplayer_tests": [
-        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94"
+        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_issued_cost_target_and_private_replay",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_resolves_independently_and_rechecks_opponent"
       ],
       "negative_tests": [
         "test_necron_overlord_rejects_self_tap_and_illegal_costs_p2_sb_94",
-        "test_necron_overlord_fizzles_when_target_eliminated_p2_sb_94"
+        "test_necron_overlord_fizzles_when_target_eliminated_p2_sb_94",
+        "tests.test_announced_activation_x.AnnouncedActivationXCompilerTests.test_selected_artifact_tap_x_rejects_price_schema_and_result_mutants",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_rejects_stale_double_payment_and_rolls_back",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_zero_and_priority_timing",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_resolves_independently_and_rechecks_opponent"
       ],
       "official_rules": [
         "107.3",
         "119.3",
         "602.2",
-        "608.2b"
+        "608.2b",
+        "107.1a",
+        "107.1b",
+        "107.3a",
+        "107.5",
+        "113.7a",
+        "115.1c",
+        "117.1b",
+        "118.3",
+        "118.7",
+        "118.10",
+        "302.6",
+        "601.2b",
+        "601.2c",
+        "601.2f",
+        "601.2g",
+        "601.2h",
+        "602.2b",
+        "602.5a",
+        "701.26a",
+        "734.1"
       ],
       "positive_tests": [
         "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94",
-        "test_necron_overlord_x_zero_allowed_p2_sb_94"
+        "test_necron_overlord_x_zero_allowed_p2_sb_94",
+        "tests.test_announced_activation_x.AnnouncedActivationXCompilerTests.test_selected_artifact_tap_x_exact_source_and_strict_registration",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_zero_and_priority_timing",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_issued_cost_target_and_private_replay"
       ],
       "privacy_tests": [
-        "test_wire_spec_and_choice_registry_registration_p2_sb_94"
+        "test_wire_spec_and_choice_registry_registration_p2_sb_94",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_issued_cost_target_and_private_replay"
       ],
       "replay_tests": [
-        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94"
+        "test_necron_overlord_activate_and_resolve_x_2_p2_sb_94",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_issued_cost_target_and_private_replay",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_zero_and_priority_timing",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_rejects_stale_double_payment_and_rolls_back",
+        "tests.test_announced_activation_x.AnnouncedActivationXRuntimeTests.test_artifact_tap_x_resolves_independently_and_rechecks_opponent"
       ],
       "required_evidence": [
         "positive",
@@ -3515,7 +3570,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -71291,6 +71346,107 @@
         "negative",
         "interaction",
         "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Nonartifact donors, noncard objects, other players' graveyards, nonactivated abilities, mismatched or untrusted descriptors, zones or costs unavailable to the recipient"
+        ],
+        "inputs": [
+          "Current controller's public graveyard, a surviving battlefield Layer 6 grant, and each artifact card's current activation catalog and execution authority"
+        ],
+        "outputs": [
+          "Instance-bound battlefield activations with the recipient as source, the donor's scoped restrictions and the original cost and result owners"
+        ],
+        "summary": "Grant a current battlefield permanent the represented activated abilities of all artifact cards in its current controller's graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_query_grant",
+        "activation.tap_untap_cost.haste"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing the battlefield grant or the donor activation authority must block admission or remove the offer without mutating the current state.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.controller_graveyard_artifact_activation_grant",
+      "implementation_components": [
+        "quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node",
+        "quorune.rules.activation.battlefield_grants.ControllerGraveyardArtifactActivationGrantHandler",
+        "quorune.rules.activation.battlefield_grants.battlefield_grant_runtime_dependencies",
+        "quorune.rules.activation.battlefield_grants.graveyard_creature_activated_abilities",
+        "quorune.rules.activation.query.bind_card_donor_activations",
+        "quorune.rules.activation.query.represented_donor_activation_catalog",
+        "quorune.rules.activation.query.bind_donor_activation_catalog",
+        "quorune.rules.activation.query.current_activation_catalog"
+      ],
+      "implementation_mutation_rationale": "Removing the compiler production, changing the donor controller or type, or substituting an untrusted donor must invalidate the positive grant witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_trazyn_activated_keywords_and_nonbattlefield_costs",
+        "test_trazyn_graveyard_changes_stale_offers_and_private_replay",
+        "test_trazyn_rebinds_sacrifice_and_target_after_donor_departure"
+      ],
+      "multiplayer_tests": [
+        "test_trazyn_rebinds_sacrifice_and_target_after_donor_departure",
+        "test_trazyn_uses_only_controller_graveyard_artifacts_and_current_grant"
+      ],
+      "negative_tests": [
+        "test_controller_graveyard_artifact_grant_exact_trust_and_negative_domains",
+        "test_trazyn_rejects_untrusted_and_mismatched_donor_programs",
+        "test_trazyn_uses_only_controller_graveyard_artifacts_and_current_grant"
+      ],
+      "official_rules": [
+        "113.2c",
+        "113.3b",
+        "113.6",
+        "113.7a",
+        "113.10",
+        "201.5b",
+        "201.5c",
+        "207.2d",
+        "302.6",
+        "400.7",
+        "404.2",
+        "602.1",
+        "602.2",
+        "602.5c",
+        "605.1a",
+        "605.3b",
+        "611.3b",
+        "613.1f",
+        "701.3b",
+        "702.6a",
+        "702.122a"
+      ],
+      "positive_tests": [
+        "test_controller_graveyard_artifact_grant_exact_trust_and_negative_domains",
+        "test_trazyn_activated_keywords_and_nonbattlefield_costs",
+        "test_trazyn_cast_deathtouch_and_inherited_damage_use_current_source",
+        "test_trazyn_granted_mana_tap_timer_and_duplicate_donors"
+      ],
+      "privacy_tests": [
+        "test_trazyn_graveyard_changes_stale_offers_and_private_replay"
+      ],
+      "replay_tests": [
+        "test_trazyn_cast_deathtouch_and_inherited_damage_use_current_source",
+        "test_trazyn_graveyard_changes_stale_offers_and_private_replay",
+        "test_trazyn_rebinds_sacrifice_and_target_after_donor_departure",
+        "test_trazyn_uses_only_controller_graveyard_artifacts_and_current_grant"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
         "replay"
       ],
       "status": "trusted",

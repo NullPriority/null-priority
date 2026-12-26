@@ -6,71 +6,6 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
-          "Stage B verified inputs for spell.travel_through_caradhras.councils_dilemma_vote"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.travel_through_caradhras.councils_dilemma_vote"
-        ],
-        "summary": "Council's dilemma non-secret vote (Redhorn Pass or Mines of Moria) starting with controller in APNAP order; search for basic lands tapped and shuffle for each Redhorn Pass vote, and return graveyard cards to hand for each Mines of Moria vote."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_travel_through_caradhras_vote_search_return_exile.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.travel_through_caradhras.councils_dilemma_vote",
-      "implementation_components": [
-        "quorune.semantic_runtime.draw_library_travel_azor_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_travel_through_caradhras_vote_search_return_exile.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
-      ],
-      "multiplayer_tests": [
-        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
-      ],
-      "negative_tests": [
-        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
-      ],
-      "official_rules": [
-        "608.2c",
-        "701.19",
-        "701.20",
-        "701.38"
-      ],
-      "positive_tests": [
-        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
-      ],
-      "privacy_tests": [
-        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
-      ],
-      "replay_tests": [
-        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
           "Stage B verified inputs for spell.travel_through_caradhras.exile_self"
         ],
         "outputs": [
@@ -70346,6 +70281,153 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.return_non_assassin_historic_graveyard_to_hand and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_charge_storage_all_five_cards_exact, test_p2_wire_charge_storage_fail_closed_missing_cap_and_none, test_p2_wire_charge_storage_already_exact_nodes_untouched, test_p2_wire_charge_storage_elena_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.return_non_assassin_historic_graveyard_to_hand (P2_wire_charge_storage_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "card.return.own_graveyard_to_owner_hand",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (card.return.own_graveyard_to_owner_hand, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_charge_storage_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sb_3",
+        "quorune.rules.p2_charge_storage.is_historic",
+        "quorune.rules.p2_charge_storage.elena_etb_target_valid",
+        "quorune.rules.p2_charge_storage.elena_cast_counter_gain"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_charge_storage_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"
+      ],
+      "official_rules": [
+        "115.1d",
+        "603.2",
+        "603.6a",
+        "700.6"
+      ],
+      "positive_tests": [
+        "test_p2_wire_charge_storage_all_five_cards_exact",
+        "test_p2_wire_charge_storage_already_exact_nodes_untouched",
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_charge_storage_all_five_cards_exact",
+        "test_p2_wire_charge_storage_already_exact_nodes_untouched",
+        "test_p2_wire_charge_storage_elena_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.sa_29_42",
+        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "401.1",
+        "401.3",
+        "404.1",
+        "603.2",
+        "603.6a",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "test_p2_wire_sa_40_preserves_exact_nodes",
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "test_p2_wire_sa_40_preserves_exact_nodes",
+        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
         "commander_review"
       ],
       "version": 1

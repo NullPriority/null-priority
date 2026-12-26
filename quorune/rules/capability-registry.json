@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4397,
+  "capability_count": 4401,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -307,11 +307,11 @@
   "shard_count": 5,
   "shards": [
     {
-      "count": 880,
+      "count": 881,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.other_nonhuman_undying_anthem",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "38ccd75efa1f69d5a09227ebe7386e5a167f317677a65def9276ef6ce928107f"
+      "sha256": "bd4e3af724c9b0a7684241779c29ad7e2267c7b867db53e79f4d3741a9263ce8"
     },
     {
       "count": 880,
@@ -321,25 +321,25 @@
       "sha256": "fc4c34dbca3afa768c2c1846d40e945d6fb7f2ebd4e2a01dd052d096db2a9e4a"
     },
     {
-      "count": 879,
+      "count": 880,
       "first_id": "permanent.destroy.attached_set",
-      "last_id": "spell.tragic_lesson.draw_two_bounce_land_or_discard",
+      "last_id": "spell.travel_through_caradhras.councils_dilemma_vote",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "83c3dd534b282296480bc7a3ed5ff14880ef888675d79851246d4b1985acf767"
+      "sha256": "714fb28ac964b64300f82e6de77664170c8c819cb8903472c549fb46507e698f"
     },
     {
-      "count": 879,
-      "first_id": "spell.travel_through_caradhras.councils_dilemma_vote",
-      "last_id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
+      "count": 880,
+      "first_id": "spell.travel_through_caradhras.exile_self",
+      "last_id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "a046b8a3f1338976e439b9acd802aa16bbcf63ec715440e0d0bbef030c276edc"
+      "sha256": "a4b3ec76a153ef907f64519b60fa81612c51373e01048a478bc871f449973046"
     },
     {
-      "count": 879,
-      "first_id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
+      "count": 880,
+      "first_id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "49393bd70c75d3ca73aab7157ee3a0aaa421ef633ac7c0d1fadb092de0390e98"
+      "sha256": "bdf80cdd36c90f6f9cbd804d37e4bae2de30efebb01d52811266dca829a4c1b1"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

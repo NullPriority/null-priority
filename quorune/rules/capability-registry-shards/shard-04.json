@@ -6,153 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.return_non_assassin_historic_graveyard_to_hand and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_charge_storage_all_five_cards_exact, test_p2_wire_charge_storage_fail_closed_missing_cap_and_none, test_p2_wire_charge_storage_already_exact_nodes_untouched, test_p2_wire_charge_storage_elena_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.return_non_assassin_historic_graveyard_to_hand (P2_wire_charge_storage_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "card.return.own_graveyard_to_owner_hand",
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (card.return.own_graveyard_to_owner_hand, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_charge_storage_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.return_non_assassin_historic_graveyard_to_hand",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_3",
-        "quorune.rules.p2_charge_storage.is_historic",
-        "quorune.rules.p2_charge_storage.elena_etb_target_valid",
-        "quorune.rules.p2_charge_storage.elena_cast_counter_gain"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_charge_storage_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_charge_storage_elena_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_charge_storage_elena_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"
-      ],
-      "official_rules": [
-        "115.1d",
-        "603.2",
-        "603.6a",
-        "700.6"
-      ],
-      "positive_tests": [
-        "test_p2_wire_charge_storage_all_five_cards_exact",
-        "test_p2_wire_charge_storage_already_exact_nodes_untouched",
-        "test_p2_wire_charge_storage_elena_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_charge_storage_all_five_cards_exact",
-        "test_p2_wire_charge_storage_already_exact_nodes_untouched",
-        "test_p2_wire_charge_storage_elena_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by trigger.etb.reveal_top_five_land_to_bf_rest_graveyard and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_40_all_cards_exact_with_caps, test_p2_wire_sa_40_fail_closed_without_caps_or_none, test_p2_wire_sa_40_preserves_exact_nodes, test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.reveal_top_five_land_to_bf_rest_graveyard (P2_wire_sa_40_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_40_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_29_42",
-        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "401.1",
-        "401.3",
-        "404.1",
-        "603.2",
-        "603.6a",
-        "608.2c"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_40_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_40_all_cards_exact_with_caps",
-        "test_p2_wire_sa_40_preserves_exact_nodes",
-        "test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
         ],
         "outputs": [
@@ -25132,6 +24985,124 @@
       ],
       "replay_tests": [
         "test_inti_attack_once_and_targets_only_after_original_controller_discards"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "A controller-wide attack, other attackers, parent targets, required or multiple discards, and a conditional result without a new trigger",
+          "Targets controlled by other players, an unrelated source incarnation, or an illegal target at resolution",
+          "Other zones, other players’ cards, graveyard tokens, a live recalculated modifier after resolution and different count formulas"
+        ],
+        "inputs": [
+          "A source-bound creature.attacks occurrence with current ability, locked controller and retained targeting source",
+          "Optional payment of one card from the controller’s hand, including destination replacement",
+          "The applicable defending player for that attacker incarnation, including a changed attack recipient or the last attack before departure",
+          "A public count of controlled battlefield artifacts and a separate count of owned graveyard artifact cards"
+        ],
+        "outputs": [
+          "No child on decline or no payment. One ordinary APNAP trigger on a committed discard, with independent targeting and response timing",
+          "One revalidated creature receives a resolution-locked paired negative stat modifier until cleanup"
+        ],
+        "summary": "An individual creature attack offers its controller a private discard of one card. A committed discard creates a separate trigger targeting one creature of that attacker’s defending player. At resolution, reduce both stats until end of turn by the controller’s current artifact count plus the artifact cards in their graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_self_attack",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "trigger.reflexive.fixed_action_result",
+        "effect.choice.optional_fixed_mana_payment",
+        "choice.affected_player.fixed_discard",
+        "zone.change.destination_replacement",
+        "zone.discard.typed_cause",
+        "target.ability_source.current_or_lki",
+        "target.revalidate_resolution",
+        "quantity_expression.public_query_effect_amount",
+        "quantity_expression.declared_effect_amount",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn"
+      ],
+      "dependency_fail_closed_rationale": "Require independent reconstruction of the exact source event, typed discard, deferred defender target, public signed sum, shared declaration and temporary modifier. Withdraw each declaration separately against the production binder.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.reflexive.discard_defender_artifact_stat_result",
+      "implementation_components": [
+        "quorune.compiler.reflexive_payment_templates.bound_discard_defender_stat_result",
+        "quorune.compiler.trigger_result_templates._binding_reflexive_payment_fallback",
+        "quorune.compiler.trigger_runtime_coverage.fixed_typed_result_requires_current_ability",
+        "quorune.rules.reflexive_payment_shapes.bound_discard_defender_stat_child",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_runtime_dependencies",
+        "quorune.semantic_choices.reflexive_payment.complete_reflexive_payment",
+        "quorune.rules.reflexive_triggers.enqueue_reflexive_occurrences",
+        "quorune.rules.reflexive_triggers.recheck_reflexive_defender",
+        "quorune.semantic_runtime.query_effect_amounts.resolve_public_query_amount"
+      ],
+      "implementation_mutation_rationale": "Compare the emitted attack result with a run suppressing its actual compiler production while retaining the independent Partner node. Mutate the original payment, defender relation, quantity and revalidation independently.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_live_artifact_sum_locks_both_stats_and_expires",
+        "test_discard_replacement_commits_once_before_reflexive_target"
+      ],
+      "multiplayer_tests": [
+        "test_committed_discard_defender_selection_and_response_window",
+        "test_defender_control_identity_revalidation_and_source_departure"
+      ],
+      "negative_tests": [
+        "test_discard_attack_rejects_malformed_scopes_and_withdrawals",
+        "test_self_attack_private_optional_discard_and_no_target_replay",
+        "test_defender_control_identity_revalidation_and_source_departure"
+      ],
+      "official_rules": [
+        "113.7a",
+        "115.1d",
+        "400.7",
+        "508.3a",
+        "508.5",
+        "508.5a",
+        "508.7a",
+        "514.2",
+        "603.2c",
+        "603.3b",
+        "603.3d",
+        "603.12",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "611.2a",
+        "611.2c",
+        "611.2d",
+        "613.4c",
+        "701.9a",
+        "701.9b",
+        "704.5f"
+      ],
+      "positive_tests": [
+        "test_armix_complete_source_partner_and_reflexive_capabilities",
+        "test_committed_discard_defender_selection_and_response_window",
+        "test_live_artifact_sum_locks_both_stats_and_expires"
+      ],
+      "privacy_tests": [
+        "test_self_attack_private_optional_discard_and_no_target_replay"
+      ],
+      "replay_tests": [
+        "test_self_attack_private_optional_discard_and_no_target_replay",
+        "test_committed_discard_defender_selection_and_response_window",
+        "test_discard_replacement_commits_once_before_reflexive_target",
+        "test_defender_control_identity_revalidation_and_source_departure"
       ],
       "required_evidence": [
         "positive",
@@ -61472,6 +61443,106 @@
     {
       "applicability": {
         "exclusions": [
+          "Hidden and face-down destinations, older cards and changed incarnations",
+          "Other trigger subjects, recipients, optional or alternate prices, amounts, token definitions and extra riders",
+          "All-player paid-X tapped graveyard-only token production remains separate"
+        ],
+        "inputs": [
+          "Sealed source attack subscription with controller-only fixed three-card Mill",
+          "Unique committed arrival identities at their public destinations",
+          "One closed 2/2 black Necron Warrior artifact creature definition"
+        ],
+        "outputs": [
+          "One controller Mill followed by zero or one grouped token creation instruction"
+        ],
+        "summary": "Resolve a current Vehicle source attack by milling three for its trigger controller and creating one fixed untapped artifact creature token per actual face-up public creature card in that single committed Mill."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "zone.change.destination_replacement",
+        "zone.mill.committed_public_cards",
+        "zone.mill.fixed"
+      ],
+      "dependency_fail_closed_rationale": "The controller, fixed quantity, exact attack subscription, public committed Mill authority and fixed token production all have independent checks.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.mill.committed_creature_public_tokens",
+      "implementation_components": [
+        "quorune.compiler.trigger_binding_result_fallback.source_attack_mill_creature_tokens",
+        "quorune.rules.milled_creature_tokens.MilledPublicCreatureTokens",
+        "quorune.rules.milled_creature_tokens.milled_creature_token_program_dependencies",
+        "quorune.semantic_runtime.generic.MillHandler",
+        "quorune.semantic_runtime.zone_move_intent.MillCardsIntent",
+        "quorune.milling.current_public_milled_card",
+        "quorune.rules.committed_quantity_followups.quantity_followup_from_count"
+      ],
+      "implementation_mutation_rationale": "Removing the committed source attack production leaves the full second clause residual. Missing its declaration or tampered follow-up must fail independent binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_source_attack_mills_controller_and_creates_necron_warriors_after_departure",
+        "test_attack_mill_public_replacements_short_libraries_and_token_modifiers",
+        "test_flying_indestructible_vehicle_combat_and_non_destruction_removal"
+      ],
+      "multiplayer_tests": [
+        "test_source_attack_mills_controller_and_creates_necron_warriors_after_departure",
+        "test_crew_four_payment_animation_and_summoning_restrictions",
+        "test_attack_mill_public_replacements_short_libraries_and_token_modifiers"
+      ],
+      "negative_tests": [
+        "test_source_attack_mill_creature_tokens_requires_complete_current_binding",
+        "test_source_attack_mills_controller_and_creates_necron_warriors_after_departure",
+        "test_attack_mill_public_replacements_short_libraries_and_token_modifiers"
+      ],
+      "official_rules": [
+        "111.2",
+        "111.4",
+        "113.7a",
+        "400.7j",
+        "508.3a",
+        "603.2c",
+        "603.3a",
+        "608.2c",
+        "609.3",
+        "614.6",
+        "701.7a",
+        "701.17a",
+        "701.17b",
+        "701.17c"
+      ],
+      "positive_tests": [
+        "test_source_attack_mills_controller_and_creates_necron_warriors_after_departure",
+        "test_attack_mill_public_replacements_short_libraries_and_token_modifiers",
+        "test_crew_four_payment_animation_and_summoning_restrictions"
+      ],
+      "privacy_tests": [
+        "test_attack_mill_public_replacements_short_libraries_and_token_modifiers",
+        "test_source_attack_mills_controller_and_creates_necron_warriors_after_departure"
+      ],
+      "replay_tests": [
+        "test_source_attack_mills_controller_and_creates_necron_warriors_after_departure",
+        "test_attack_mill_public_replacements_short_libraries_and_token_modifiers",
+        "test_flying_indestructible_vehicle_combat_and_non_destruction_removal",
+        "test_crew_four_payment_animation_and_summoning_restrictions"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "nonlands, later incarnations, and lands outside the original Mill",
           "life when the movement fails or is redirected"
         ],
@@ -71918,6 +71989,108 @@
       "replay_tests": [
         "test_partner_choice_is_private_to_the_actor_and_moves_one_public_commander",
         "test_a_commander_returning_during_the_wait_is_offered_in_its_new_incarnation"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Targeted choices or other graveyards",
+          "Only cards milled this way, one-card or two-card limits, other totals and artifact-or-creature unions"
+        ],
+        "inputs": [
+          "Untargeted permanent.enter.self on the battlefield, fixed controller mill three followed by the owned graveyard choice",
+          "Version 13 physical artifact creature selection, original logical identities and current public mana values"
+        ],
+        "outputs": [
+          "One optional choice after the mill and its replacement decisions",
+          "A simultaneous entry for the legal selected incarnations under the resolving controller"
+        ],
+        "summary": "A resolving self-entry trigger mills three, then may return any number of distinct artifact creature cards with combined mana value at most six from its controller's entire current graveyard in one simultaneous entry."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.return.own_graveyard_choice",
+        "zone.change.destination_replacement",
+        "zone.mill.fixed",
+        "resolution.effect_sequence.fixed_clauses"
+      ],
+      "dependency_fail_closed_rationale": "Withholding the owned choice, exact selection, ordered effects or fixed mill leaves material residuals. Runtime closure requires source entry and the original ordered instructions.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.return.own_graveyard_artifact_creature_total_mana_value",
+      "implementation_components": [
+        "quorune.rules.graveyard_return_choices.GraveyardReturnSelection",
+        "quorune.rules.graveyard_return_choices.graveyard_return_choice_node_capabilities",
+        "quorune.rules.graveyard_return_choices.graveyard_return_choice_runtime_dependencies",
+        "quorune.compiler.graveyard_return_choice_templates.graveyard_return_choice_template",
+        "quorune.semantic_choices.graveyard_return.GraveyardReturnChoiceHandler.prepare",
+        "quorune.semantic_choices.graveyard_return.GraveyardReturnChoiceHandler.complete",
+        "quorune.semantic_runtime.zone_move_intent.FrontFaceGraveyardCreatureReturnIntent"
+      ],
+      "implementation_mutation_rationale": "Changed mill counts, instruction order, per-card ceilings, wrong type predicates, mismatched incarnations and a disabled live sum invalidate the independent selection witnesses.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_choose_old_and_new_artifact_creatures_in_one_batch_and_replay",
+        "test_short_empty_and_replaced_mill_still_offer_old_cards",
+        "test_countered_entry_and_source_departure_preserve_trigger_timing"
+      ],
+      "multiplayer_tests": [
+        "test_choose_old_and_new_artifact_creatures_in_one_batch_and_replay",
+        "test_issued_budget_visibility_denials_and_stale_recovery",
+        "test_countered_entry_and_source_departure_preserve_trigger_timing"
+      ],
+      "negative_tests": [
+        "test_entry_binds_one_untargeted_mill_and_return_sequence",
+        "test_short_empty_and_replaced_mill_still_offer_old_cards",
+        "test_issued_budget_visibility_denials_and_stale_recovery",
+        "test_native_selection_mutants_and_legacy_two_card_boundary"
+      ],
+      "official_rules": [
+        "107.1c",
+        "110.2a",
+        "113.7a",
+        "115.10a",
+        "117.2e",
+        "202.3e",
+        "400.7",
+        "603.3a",
+        "603.6a",
+        "608.2c",
+        "608.2d",
+        "608.2f",
+        "609.3",
+        "614.6",
+        "701.17a",
+        "701.17b"
+      ],
+      "positive_tests": [
+        "test_entry_binds_one_untargeted_mill_and_return_sequence",
+        "test_choose_old_and_new_artifact_creatures_in_one_batch_and_replay",
+        "test_aggregate_six_includes_zero_x_and_allows_more_than_two"
+      ],
+      "privacy_tests": [
+        "test_choose_old_and_new_artifact_creatures_in_one_batch_and_replay",
+        "test_issued_budget_visibility_denials_and_stale_recovery"
+      ],
+      "replay_tests": [
+        "test_choose_old_and_new_artifact_creatures_in_one_batch_and_replay",
+        "test_short_empty_and_replaced_mill_still_offer_old_cards",
+        "test_issued_budget_visibility_denials_and_stale_recovery",
+        "test_countered_entry_and_source_departure_preserve_trigger_timing"
       ],
       "required_evidence": [
         "positive",
