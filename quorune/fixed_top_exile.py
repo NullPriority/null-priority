@@ -52,7 +52,7 @@ DISTINCT_LANDS_MECHANIC = "opponent-top-distinct-lands-one-spell"
 DISTINCT_LANDS_CAPABILITY = "activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random"
 DISTINCT_LANDS_DEPENDENCIES = (
     DISTINCT_LANDS_CAPABILITY, "activation.mana_cost.static_generic",
-    "casting.alternative_cost.conditional_zero_mana", "quantity_expression.distinct_public_names",
+    "quantity_expression.distinct_public_names",
     "target.revalidate_resolution", FIXED_TOP_EXILE_CAPABILITY,
     "casting.permission.one_shot_exile_without_mana", "zone.change.destination_replacement",
     "library.exile_until_instant_or_sorcery.cast_and_return",  # supplier-scoped cleanup handler
