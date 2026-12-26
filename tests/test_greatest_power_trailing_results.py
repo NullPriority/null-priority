@@ -30,6 +30,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -163,9 +164,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
                 self.assertNotIn(ref, json.dumps(game.packet("pilot:" + seat, full=True)))
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_ferocity_triggers_on_empty_and_checks_for_a_new_tie_after_response(self):
         for tie in (False, True):

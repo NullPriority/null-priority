@@ -6,20 +6,19 @@ import hashlib
 from pathlib import Path
 from random import Random
 import statistics
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns, process_time_ns
 
 if __package__:
-    from scripts.tooling_io import read_json, sha256_file as sha256, write_json as _tooling_write_json
+    from scripts.tooling_io import read_json, run_git, sha256_file as sha256, write_json as _tooling_write_json
 else:
     from pathlib import Path as _ToolingPath
     import sys as _tooling_sys
     _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
     if _tooling_dir not in _tooling_sys.path:
         _tooling_sys.path.insert(0, _tooling_dir)
-    from tooling_io import read_json, sha256_file as sha256, write_json as _tooling_write_json
+    from tooling_io import read_json, run_git, sha256_file as sha256, write_json as _tooling_write_json
 
 
 def write_json(path: Path, payload):
@@ -28,8 +27,8 @@ def write_json(path: Path, payload):
 
 def source_fingerprint(source: Path) -> str:
     """Attest tracked changes and newly added source without including ignored match data."""
-    changed = hashlib.sha256(subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=source))
-    paths = subprocess.check_output(["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=source)
+    changed = hashlib.sha256(run_git(source, "diff", "--binary", "HEAD"))
+    paths = run_git(source, "ls-files", "-z", "--others", "--exclude-standard")
     for path in filter(None, paths.split(b"\0")):
         changed.update(path + b"\0")
         changed.update(bytes.fromhex(sha256(source / path.decode("utf-8"))))
@@ -186,7 +185,7 @@ def run(database, source: Path, fixture: Path, output: Path, rounds: int, refere
     total = {metric: sum(median[metric] for case in cases.values() for median in case["median"].values())
              for metric in ("wall_ms", "cpu_ms")}
     report = {"fixture": signature, "catalog_sha256": catalog, "rounds": rounds, "cases": cases, "total_medians": total,
-              "source": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),
+              "source": run_git(source, "rev-parse", "HEAD", text=True, strip=True),
               "native_sha256": sha256(Path(native.__file__)),
               "source_changes_sha256": source_fingerprint(source),
               "driver_sha256": sha256(Path(__file__))}

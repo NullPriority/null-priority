@@ -381,6 +381,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
@@ -665,9 +666,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
                 game.engine.move_card(oid, "library", log=False, semantic_events=False)
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose_opponent(self, game, seat, opponent):
         decision = game.state.pending_decision

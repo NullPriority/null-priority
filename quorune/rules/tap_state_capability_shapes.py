@@ -457,6 +457,73 @@ def _controlled_source_untap_target_is_closed(target_schema, *, optional):
     return normalized in (opponent, {**opponent, "colors_any": ["G", "R"]})
 
 
+def _tap_state_two_effect_capabilities(
+    effects: Sequence[Mapping[str, object]],
+    target_schema: Mapping[str, object] | None,
+    mechanics: set[str],
+) -> tuple[str, ...]:
+    if target_schema is None:
+        if isinstance(effects[1], Mapping) and is_next_player_untap_instruction(effects[1]):
+            return _destroy_creatures_and_controller_untap_capabilities(effects, mechanics)
+        if isinstance(effects[1], Mapping) and ATTACKING_CREATURES_NEXT_UNTAP_FIELD in effects[1]:
+            return _combat_prevention_attackers_untap_capabilities(effects, target_schema, mechanics)
+        return event_next_untap_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if 'tap-and-untap' in mechanics:
+        if is_next_player_untap_instruction(effects[1]):
+            return _control_and_next_own_lands_capabilities(effects, target_schema, mechanics)
+        if (list(effects) != [{'op': 'tap', 'card': '$target.0'}, {'op': 'prohibit_next_untap', 'card': '$target.0'}]
+                or 'cr-115-targets' not in mechanics or not direct_permanent_target_schema_is_closed(target_schema)):
+            return ()
+        return ('permanent.tap.effect', 'untap.step.prohibit_next_controller',
+                *direct_target_predicate_capabilities(target_schema), 'target.revalidate_resolution')
+    return ()
+
+
+def _optional_target_tap_state_capabilities(
+    effect: Mapping[str, object],
+    target_capabilities: tuple[str, ...],
+) -> tuple[str, ...]:
+    if set(effect) != {
+        "op",
+        "player",
+        "prompt",
+        "options",
+        "then_by_choice",
+    } or effect.get("op") != "choose_option":
+        return ()
+    options = effect.get("options")
+    then_by_choice = effect.get("then_by_choice")
+    choice_rows = (
+        {key: list(value) for key, value in then_by_choice.items()}
+        if isinstance(then_by_choice, Mapping)
+        and all(isinstance(value, (list, tuple)) for value in then_by_choice.values())
+        else None
+    )
+    if (
+        effect.get("player") not in ("$controller", "$context.player")
+        or effect.get("prompt") != "Tap, untap, or leave the target unchanged."
+        or not isinstance(options, (list, tuple))
+        or list(options) != [
+            {"id": "tap", "label": "Tap"},
+            {"id": "untap", "label": "Untap"},
+            {"id": "decline", "label": "Leave unchanged"},
+        ]
+        or choice_rows is None
+        or set(choice_rows) != {"tap", "untap", "decline"}
+        or choice_rows["tap"] != [{"op": "tap", "card": "$target.0"}]
+        or choice_rows["untap"] != [{"op": "untap", "card": "$target.0"}]
+        or choice_rows["decline"] != []
+    ):
+        return ()
+    return (
+        "permanent.tap.effect",
+        "permanent.tap_state.optional_choice",
+        "permanent.untap.effect",
+        *target_capabilities,
+        "target.revalidate_resolution",
+    )
+
+
 def targeted_tap_state_node_capabilities(
     *,
     effects: Sequence[Mapping[str, object]],
@@ -468,20 +535,10 @@ def targeted_tap_state_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if len(effects) == 3:
         return _target_combat_prevention_two_untaps_capabilities(effects, target_schema, mechanics)
-    if target_schema is None and len(effects) == 2:
-        if isinstance(effects[1], Mapping) and is_next_player_untap_instruction(effects[1]):
-            return _destroy_creatures_and_controller_untap_capabilities(effects, mechanics)
-        if isinstance(effects[1], Mapping) and ATTACKING_CREATURES_NEXT_UNTAP_FIELD in effects[1]:
-            return _combat_prevention_attackers_untap_capabilities(effects, target_schema, mechanics)
-        return event_next_untap_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if 'tap-and-untap' in mechanics and len(effects) == 2 and target_schema is not None:
-        if is_next_player_untap_instruction(effects[1]):
-            return _control_and_next_own_lands_capabilities(effects, target_schema, mechanics)
-        if (list(effects) != [{'op': 'tap', 'card': '$target.0'}, {'op': 'prohibit_next_untap', 'card': '$target.0'}]
-                or 'cr-115-targets' not in mechanics or not direct_permanent_target_schema_is_closed(target_schema)):
-            return ()
-        return ('permanent.tap.effect', 'untap.step.prohibit_next_controller',
-                *direct_target_predicate_capabilities(target_schema), 'target.revalidate_resolution')
+    if len(effects) == 2 and (
+        target_schema is None or 'tap-and-untap' in mechanics
+    ):
+        return _tap_state_two_effect_capabilities(effects, target_schema, mechanics)
     if "tap-and-untap" not in mechanics or len(effects) != 1:
         return ()
     from ..compiler.direct_target import DirectPermanentTargetSpec
@@ -584,52 +641,7 @@ def targeted_tap_state_node_capabilities(
             *((SOURCE_CONTROL_UNTAP_CAPABILITY,) if control_restraint else ()),
         )
 
-    if set(effect) != {
-        "op",
-        "player",
-        "prompt",
-        "options",
-        "then_by_choice",
-    } or operation != "choose_option":
-        return ()
-    options = effect.get("options")
-    then_by_choice = effect.get("then_by_choice")
-    choice_rows = (
-        {key: list(value) for key, value in then_by_choice.items()}
-        if isinstance(then_by_choice, Mapping)
-        and all(
-            isinstance(value, (list, tuple))
-            for value in then_by_choice.values()
-        )
-        else None
-    )
-    if (
-        effect.get("player") not in ("$controller", "$context.player")
-        or effect.get("prompt")
-        != "Tap, untap, or leave the target unchanged."
-        or not isinstance(options, (list, tuple))
-        or list(options)
-        != [
-            {"id": "tap", "label": "Tap"},
-            {"id": "untap", "label": "Untap"},
-            {"id": "decline", "label": "Leave unchanged"},
-        ]
-        or choice_rows is None
-        or set(choice_rows) != {"tap", "untap", "decline"}
-        or choice_rows["tap"]
-        != [{"op": "tap", "card": "$target.0"}]
-        or choice_rows["untap"]
-        != [{"op": "untap", "card": "$target.0"}]
-        or choice_rows["decline"] != []
-    ):
-        return ()
-    return (
-        "permanent.tap.effect",
-        "permanent.tap_state.optional_choice",
-        "permanent.untap.effect",
-        *target_capabilities,
-        "target.revalidate_resolution",
-    )
+    return _optional_target_tap_state_capabilities(effect, target_capabilities)
 
 
 __all__ = ["event_next_untap_node_capabilities", "targeted_tap_state_node_capabilities", "target_set_next_untap_dependencies"]

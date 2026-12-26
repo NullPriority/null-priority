@@ -46,13 +46,10 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
 from engine_advance_support import start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 class CastingPaymentKeywordCompilerTests(unittest.TestCase):

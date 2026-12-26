@@ -12,6 +12,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -52,9 +53,7 @@ class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.Test
         return game.state.cards[card.object_id]
 
     def reject(self, game, command, seat="A"):
-        before = authoritative_state_hash(game.state)
-        invalid = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_legal_offer_filters_arrivals_and_the_original_surviving_target_returns_tapped(self):
         game = self.session(60824001)

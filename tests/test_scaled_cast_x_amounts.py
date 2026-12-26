@@ -106,6 +106,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -118,9 +119,7 @@ class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def reject(self, s, seat, command):
-        before = authoritative_state_hash(s.state)
-        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:'+seat, command)
 
     def cast_x(self, s, spell, x, targets=()):
         self.priority(s, 'A')

@@ -217,214 +217,225 @@ async def site_controls(
         return {"controls": state, "failed": failed}
 
 
+def _admin_overview(
+    query: Annotated[str, Query(max_length=80)] = "",
+    profile: Annotated[str | None, Query(pattern=HEX_ID_32_PATTERN)] = None,
+    guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    store = runtime.store
+    actor = guest["guest_id"]
+    with store._connection() as connection:
+        keys = effective_permissions(connection, store, actor)
+        if not keys.intersection(ACCOUNT_CONTROLS | MATCH_CONTROLS):
+            raise HTTPException(403, "Administration access required")
+        if profile is not None and not {"account.read", "admin.manage_roles"} <= keys:
+            raise HTTPException(403, "Dashboard access required")
+        accounts = []
+        if keys.intersection(ACCOUNT_CONTROLS):
+            accounts = [dict(row) for row in connection.execute("""
+                SELECT guest_id, display_name,
+                       EXISTS(SELECT 1 FROM guest_discord_identities d WHERE d.guest_id = g.guest_id) AS discord_linked
+                FROM guest_sessions g
+                WHERE revoked_at IS NULL AND is_system_account = 0
+                  AND (? IS NULL OR guest_id = (SELECT guest_id FROM profile_social WHERE public_id = ?))
+                  AND (instr(lower(display_name), lower(?)) > 0 OR guest_id = ?)
+                ORDER BY display_name COLLATE NOCASE, guest_id LIMIT 60
+            """, (profile, profile, query.strip(), query.strip()))]
+            for account in accounts:
+                account["discord_linked"] = bool(account["discord_linked"])
+                account["bootstrap"] = bootstrap_admin(connection, store, account["guest_id"])
+        roles = []
+        if "admin.manage_roles" in keys:
+            roles = [{"role_id": row["role_id"], "name": row["name"],
+                      "permissions": role_permissions(row["permissions_json"])}
+                     for row in connection.execute("SELECT * FROM access_roles ORDER BY name")]
+        return {"accounts": accounts, "roles": roles, "permissions": [
+            {"key": key, "label": label, "match_scope": scoped}
+            for key, (label, scoped) in PERMISSIONS.items()
+        ]}
+
+
+def _admin_matches(
+    guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    store = runtime.store
+    actor = guest["guest_id"]
+    with store._connection() as connection:
+        keys = effective_permissions(connection, store, actor)
+        if keys.intersection(MATCH_CONTROLS):
+            rows = connection.execute("""
+                SELECT game_id, status FROM games WHERE status IN ('active', 'paused')
+                ORDER BY updated_at DESC, game_id LIMIT 60
+            """).fetchall()
+        else:
+            rows = connection.execute("""
+                SELECT DISTINCT g.game_id, g.status, g.updated_at FROM games g
+                JOIN access_grants a ON a.game_scope = g.game_id
+                JOIN access_roles r USING (role_id)
+                JOIN json_each(r.permissions_json) p
+                WHERE a.guest_id = ? AND g.status IN ('active', 'paused')
+                  AND p.value IN ('match.pause', 'match.resume', 'match.abandon')
+                ORDER BY g.updated_at DESC, g.game_id LIMIT 60
+            """, (actor,)).fetchall()
+            if not rows:
+                raise HTTPException(403, "Match administration access required")
+        return {"games": [{"game_id": row["game_id"], "status": row["status"]} for row in rows]}
+
+
+def _admin_read_match(
+    game_id: str, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    store = runtime.store
+    with store._connection() as connection:
+        keys = effective_permissions(connection, store, guest["guest_id"], game_id)
+        match_controls = keys.intersection(MATCH_CONTROLS)
+        if not match_controls:
+            raise HTTPException(403, "Match administration access required")
+        game = connection.execute("SELECT game_id, status FROM games WHERE game_id = ?", (game_id,)).fetchone()
+        if game is None:
+            raise HTTPException(404, "Match not found")
+        return {"game": dict(game), "permissions": sorted(match_controls)}
+
+
+def _admin_edit_role(
+    role_id: str, body: RoleEdit, request: Request, guest: dict = Depends(_guest),
+    runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    name = body.name.strip()
+    if not name or not body.permissions <= PERMISSIONS.keys():
+        raise HTTPException(422, "Enter a valid name and supported permissions")
+    # Delegated role managers may distribute only rights they already hold.
+    with runtime.store._connection(write=True) as connection:
+        actor = guest["guest_id"]
+        _require(connection, runtime.store, actor, "admin.manage_roles", request)
+        keys = effective_permissions(connection, runtime.store, actor)
+        if not body.permissions <= keys:
+            raise HTTPException(403, "You can only grant permissions you hold")
+        role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (role_id,)).fetchone()
+        if role and not set(role_permissions(role[0])) <= keys:
+            raise HTTPException(403, "This role holds permissions you cannot manage")
+        if not role and role_id != "new":
+            raise HTTPException(404, "Role not found")
+        role_id = uuid.uuid4().hex if role_id == "new" else role_id
+        try:
+            connection.execute("""
+                INSERT INTO access_roles VALUES (?, ?, ?)
+                ON CONFLICT(role_id) DO UPDATE SET name = excluded.name, permissions_json = excluded.permissions_json
+            """, (role_id, name, json.dumps(sorted(body.permissions))))
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, "A role with that name already exists") from exc
+    return {"role_id": role_id}
+
+
+def _admin_remove_role(
+    role_id: str, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    store = runtime.store
+    with store._connection(write=True) as connection:
+        actor = guest["guest_id"]
+        _require(connection, store, actor, "admin.manage_roles", request)
+        role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (role_id,)).fetchone()
+        if role is None:
+            raise HTTPException(404, "Role not found")
+        if not set(role_permissions(role[0])) <= effective_permissions(connection, store, actor):
+            raise HTTPException(403, "This role holds permissions you cannot manage")
+        connection.execute("DELETE FROM access_roles WHERE role_id = ?", (role_id,))
+    return {"ok": True}
+
+
+def _admin_read_grants(
+    account_id: str, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    with runtime.store._connection() as connection:
+        _require(connection, runtime.store, guest["guest_id"], "admin.manage_roles", request)
+        rows = connection.execute(
+            "SELECT role_id, NULLIF(game_scope, '') AS game_id FROM access_grants WHERE guest_id = ?",
+            (account_id,),
+        )
+        return {"grants": [dict(row) for row in rows]}
+
+
+def _admin_edit_grant(
+    body: GrantEdit, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    store = runtime.store
+    scope = body.game_id or ""
+    with store._connection(write=True) as connection:
+        actor = guest["guest_id"]
+        _require(connection, store, actor, "admin.manage_roles", request)
+        role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (body.role_id,)).fetchone()
+        target = connection.execute(
+            "SELECT 1 FROM guest_sessions WHERE guest_id = ? AND revoked_at IS NULL AND is_system_account = 0",
+            (body.guest_id,),
+        ).fetchone()
+        if role is None or target is None:
+            raise HTTPException(404, "Role or account not found")
+        keys = set(role_permissions(role[0]))
+        if not keys <= effective_permissions(connection, store, actor):
+            raise HTTPException(403, "You can only grant permissions you hold")
+        if scope and body.enabled:
+            if not any(PERMISSIONS[key][1] for key in keys):
+                raise HTTPException(422, "This role has no match permissions")
+            if not connection.execute("SELECT 1 FROM games WHERE game_id = ?", (scope,)).fetchone():
+                raise HTTPException(404, "Match not found")
+        identity = (body.guest_id, body.role_id, scope)
+        if body.enabled:
+            connection.execute("INSERT OR IGNORE INTO access_grants VALUES (?, ?, ?)", identity)
+        else:
+            connection.execute("DELETE FROM access_grants WHERE guest_id = ? AND role_id = ? AND game_scope = ?", identity)
+    return {"enabled": body.enabled}
+
+
+def _change_account(store: ServerStore, actor: str, account_id: str, action: str, request: Request) -> list[str]:
+    attach_artwork = action == "delete" and store.path.with_name("deck-artwork.sqlite3").is_file()
+    with store._connection(write=True, attach_artwork=attach_artwork) as connection:
+        permission = "account.delete" if action == "delete" else "account.credentials"
+        _require(connection, store, actor, permission, request)
+        if not connection.execute(
+            "SELECT 1 FROM guest_sessions WHERE guest_id = ? AND revoked_at IS NULL AND is_system_account = 0",
+            (account_id,),
+        ).fetchone():
+            raise HTTPException(404, "Account not found")
+        if bootstrap_admin(connection, store, account_id) and actor != account_id:
+            raise HTTPException(403, "The bootstrap administrator is protected")
+        if action == "delete" and store.admin_guest_id == account_id:
+            raise HTTPException(409, "Transfer bootstrap administration before deleting this account")
+        game_ids = [row["game_id"] for row in connection.execute("""
+            SELECT g.game_id FROM room_members m JOIN games g USING (room_id)
+            WHERE m.guest_id = ?
+        """, (account_id,))]
+        now = utc_now()
+        _revoke_credentials(connection, account_id, now)
+        if action == "delete":
+            _erase_account(connection, account_id, now)
+    return game_ids
+
+
+async def _administer_account(
+    account_id: str, action: Literal["revoke-sessions", "delete"], request: Request,
+    guest: dict = Depends(_guest), runtime: _Runtime = Depends(_runtime),
+) -> dict:
+    game_ids = await asyncio.to_thread(_change_account, runtime.store, guest["guest_id"], account_id, action, request)
+    for game_id in game_ids:
+        runtime.hub.notify(game_id)
+    return {"ok": True}
+
+
 def register_user_admin_routes(app: FastAPI) -> None:
     router = APIRouter(prefix="/api/v1/admin")
 
     app.get("/api/v1/me/permissions")(my_permissions)
     router.get("/dashboard")(admin_dashboard)
     router.get("/analytics")(admin_analytics)
-
     router.put("/site-controls", dependencies=[Depends(_csrf)])(site_controls)
 
-    @router.get("")
-    def administration(
-        query: Annotated[str, Query(max_length=80)] = "",
-        profile: Annotated[str | None, Query(pattern=HEX_ID_32_PATTERN)] = None,
-        guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        store = runtime.store
-        actor = guest["guest_id"]
-        with store._connection() as connection:
-            keys = effective_permissions(connection, store, actor)
-            if not keys.intersection(ACCOUNT_CONTROLS | MATCH_CONTROLS):
-                raise HTTPException(403, "Administration access required")
-            if profile is not None and not {"account.read", "admin.manage_roles"} <= keys:
-                raise HTTPException(403, "Dashboard access required")
-            accounts = []
-            if keys.intersection(ACCOUNT_CONTROLS):
-                accounts = [dict(row) for row in connection.execute("""
-                    SELECT guest_id, display_name,
-                           EXISTS(SELECT 1 FROM guest_discord_identities d WHERE d.guest_id = g.guest_id) AS discord_linked
-                    FROM guest_sessions g
-                    WHERE revoked_at IS NULL AND is_system_account = 0
-                      AND (? IS NULL OR guest_id = (SELECT guest_id FROM profile_social WHERE public_id = ?))
-                      AND (instr(lower(display_name), lower(?)) > 0 OR guest_id = ?)
-                    ORDER BY display_name COLLATE NOCASE, guest_id LIMIT 60
-                """, (profile, profile, query.strip(), query.strip()))]
-                for account in accounts:
-                    account["discord_linked"] = bool(account["discord_linked"])
-                    account["bootstrap"] = bootstrap_admin(connection, store, account["guest_id"])
-            roles = []
-            if "admin.manage_roles" in keys:
-                roles = [{"role_id": row["role_id"], "name": row["name"],
-                          "permissions": role_permissions(row["permissions_json"])}
-                         for row in connection.execute("SELECT * FROM access_roles ORDER BY name")]
-            return {"accounts": accounts, "roles": roles, "permissions": [
-                {"key": key, "label": label, "match_scope": scoped}
-                for key, (label, scoped) in PERMISSIONS.items()
-            ]}
-
-    @router.get("/matches")
-    def matches(
-        guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        store = runtime.store
-        actor = guest["guest_id"]
-        with store._connection() as connection:
-            keys = effective_permissions(connection, store, actor)
-            if keys.intersection(MATCH_CONTROLS):
-                rows = connection.execute("""
-                    SELECT game_id, status FROM games WHERE status IN ('active', 'paused')
-                    ORDER BY updated_at DESC, game_id LIMIT 60
-                """).fetchall()
-            else:
-                rows = connection.execute("""
-                    SELECT DISTINCT g.game_id, g.status, g.updated_at FROM games g
-                    JOIN access_grants a ON a.game_scope = g.game_id
-                    JOIN access_roles r USING (role_id)
-                    JOIN json_each(r.permissions_json) p
-                    WHERE a.guest_id = ? AND g.status IN ('active', 'paused')
-                      AND p.value IN ('match.pause', 'match.resume', 'match.abandon')
-                    ORDER BY g.updated_at DESC, g.game_id LIMIT 60
-                """, (actor,)).fetchall()
-                if not rows:
-                    raise HTTPException(403, "Match administration access required")
-            return {"games": [{"game_id": row["game_id"], "status": row["status"]} for row in rows]}
-
-    @router.get("/matches/{game_id}")
-    def read_match(game_id: str, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)) -> dict:
-        store = runtime.store
-        with store._connection() as connection:
-            keys = effective_permissions(connection, store, guest["guest_id"], game_id)
-            controls = keys.intersection(MATCH_CONTROLS)
-            if not controls:
-                raise HTTPException(403, "Match administration access required")
-            game = connection.execute("SELECT game_id, status FROM games WHERE game_id = ?", (game_id,)).fetchone()
-            if game is None:
-                raise HTTPException(404, "Match not found")
-            return {"game": dict(game), "permissions": sorted(controls)}
-
-    @router.put("/roles/{role_id}", dependencies=[Depends(_csrf)])
-    def edit_role(
-        role_id: str, body: RoleEdit, request: Request, guest: dict = Depends(_guest),
-        runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        name = body.name.strip()
-        if not name or not body.permissions <= PERMISSIONS.keys():
-            raise HTTPException(422, "Enter a valid name and supported permissions")
-        # Delegated role managers may distribute only rights they already hold.
-        with runtime.store._connection(write=True) as connection:
-            actor = guest["guest_id"]
-            _require(connection, runtime.store, actor, "admin.manage_roles", request)
-            keys = effective_permissions(connection, runtime.store, actor)
-            if not body.permissions <= keys:
-                raise HTTPException(403, "You can only grant permissions you hold")
-            role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (role_id,)).fetchone()
-            if role and not set(role_permissions(role[0])) <= keys:
-                raise HTTPException(403, "This role holds permissions you cannot manage")
-            if not role and role_id != "new":
-                raise HTTPException(404, "Role not found")
-            role_id = uuid.uuid4().hex if role_id == "new" else role_id
-            try:
-                connection.execute("""
-                    INSERT INTO access_roles VALUES (?, ?, ?)
-                    ON CONFLICT(role_id) DO UPDATE SET name = excluded.name, permissions_json = excluded.permissions_json
-                """, (role_id, name, json.dumps(sorted(body.permissions))))
-            except sqlite3.IntegrityError as exc:
-                raise HTTPException(409, "A role with that name already exists") from exc
-        return {"role_id": role_id}
-
-    @router.delete("/roles/{role_id}", dependencies=[Depends(_csrf)])
-    def remove_role(
-        role_id: str, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        store = runtime.store
-        with store._connection(write=True) as connection:
-            actor = guest["guest_id"]
-            _require(connection, store, actor, "admin.manage_roles", request)
-            role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (role_id,)).fetchone()
-            if role is None:
-                raise HTTPException(404, "Role not found")
-            if not set(role_permissions(role[0])) <= effective_permissions(connection, store, actor):
-                raise HTTPException(403, "This role holds permissions you cannot manage")
-            connection.execute("DELETE FROM access_roles WHERE role_id = ?", (role_id,))
-        return {"ok": True}
-
-    @router.get("/accounts/{account_id}/grants")
-    def read_grants(
-        account_id: str, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        with runtime.store._connection() as connection:
-            _require(connection, runtime.store, guest["guest_id"], "admin.manage_roles", request)
-            rows = connection.execute(
-                "SELECT role_id, NULLIF(game_scope, '') AS game_id FROM access_grants WHERE guest_id = ?",
-                (account_id,),
-            )
-            return {"grants": [dict(row) for row in rows]}
-
-    @router.put("/grants", dependencies=[Depends(_csrf)])
-    def edit_grant(
-        body: GrantEdit, request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        store = runtime.store
-        scope = body.game_id or ""
-        with store._connection(write=True) as connection:
-            actor = guest["guest_id"]
-            _require(connection, store, actor, "admin.manage_roles", request)
-            role = connection.execute("SELECT permissions_json FROM access_roles WHERE role_id = ?", (body.role_id,)).fetchone()
-            target = connection.execute(
-                "SELECT 1 FROM guest_sessions WHERE guest_id = ? AND revoked_at IS NULL AND is_system_account = 0",
-                (body.guest_id,),
-            ).fetchone()
-            if role is None or target is None:
-                raise HTTPException(404, "Role or account not found")
-            keys = set(role_permissions(role[0]))
-            if not keys <= effective_permissions(connection, store, actor):
-                raise HTTPException(403, "You can only grant permissions you hold")
-            if scope and body.enabled:
-                if not any(PERMISSIONS[key][1] for key in keys):
-                    raise HTTPException(422, "This role has no match permissions")
-                if not connection.execute("SELECT 1 FROM games WHERE game_id = ?", (scope,)).fetchone():
-                    raise HTTPException(404, "Match not found")
-            identity = (body.guest_id, body.role_id, scope)
-            if body.enabled:
-                connection.execute("INSERT OR IGNORE INTO access_grants VALUES (?, ?, ?)", identity)
-            else:
-                connection.execute("DELETE FROM access_grants WHERE guest_id = ? AND role_id = ? AND game_scope = ?", identity)
-        return {"enabled": body.enabled}
-
-    def change_account(store: ServerStore, actor: str, account_id: str, action: str, request: Request) -> list[str]:
-        attach_artwork = action == "delete" and store.path.with_name("deck-artwork.sqlite3").is_file()
-        with store._connection(write=True, attach_artwork=attach_artwork) as connection:
-            permission = "account.delete" if action == "delete" else "account.credentials"
-            _require(connection, store, actor, permission, request)
-            if not connection.execute(
-                "SELECT 1 FROM guest_sessions WHERE guest_id = ? AND revoked_at IS NULL AND is_system_account = 0",
-                (account_id,),
-            ).fetchone():
-                raise HTTPException(404, "Account not found")
-            if bootstrap_admin(connection, store, account_id) and actor != account_id:
-                raise HTTPException(403, "The bootstrap administrator is protected")
-            if action == "delete" and store.admin_guest_id == account_id:
-                raise HTTPException(409, "Transfer bootstrap administration before deleting this account")
-            game_ids = [row["game_id"] for row in connection.execute("""
-                SELECT g.game_id FROM room_members m JOIN games g USING (room_id)
-                WHERE m.guest_id = ?
-            """, (account_id,))]
-            now = utc_now()
-            _revoke_credentials(connection, account_id, now)
-            if action == "delete":
-                _erase_account(connection, account_id, now)
-        return game_ids
-
-    @router.post("/accounts/{account_id}/{action}", dependencies=[Depends(_csrf)])
-    async def administer_account(
-        account_id: str, action: Literal["revoke-sessions", "delete"], request: Request,
-        guest: dict = Depends(_guest), runtime: _Runtime = Depends(_runtime),
-    ) -> dict:
-        game_ids = await asyncio.to_thread(change_account, runtime.store, guest["guest_id"], account_id, action, request)
-        for game_id in game_ids:
-            runtime.hub.notify(game_id)
-        return {"ok": True}
+    router.get("")(_admin_overview)
+    router.get("/matches")(_admin_matches)
+    router.get("/matches/{game_id}")(_admin_read_match)
+    router.put("/roles/{role_id}", dependencies=[Depends(_csrf)])(_admin_edit_role)
+    router.delete("/roles/{role_id}", dependencies=[Depends(_csrf)])(_admin_remove_role)
+    router.get("/accounts/{account_id}/grants")(_admin_read_grants)
+    router.put("/grants", dependencies=[Depends(_csrf)])(_admin_edit_grant)
+    router.post("/accounts/{account_id}/{action}", dependencies=[Depends(_csrf)])(_administer_account)
 
     app.include_router(router)

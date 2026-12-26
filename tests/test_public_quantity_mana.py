@@ -34,6 +34,7 @@ THRESHOLD_MANA_CARD = "Leafkin Druid"
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PublicQuantityManaCompilerTests(unittest.TestCase):
@@ -961,9 +962,7 @@ class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
         return [row for row in offered if row["id"].startswith(f"activate:{source.ref}:")]
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose(self, game, source, color):
         action, = self.actions(game, source)

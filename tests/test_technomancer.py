@@ -14,6 +14,7 @@ from quorune.power_sacrifice_model import ENTRY_SACRIFICE_POWER_TREASURE_CAPABIL
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_artifact_sacrifice_return import ARTIFACT_SACRIFICE_X_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
@@ -59,9 +60,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
                                                          or action.get("card") == card.ref))
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        receipt = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _treasures(self, game):
         return [game.state.cards[oid] for oid in game.state.players["A"].zones["battlefield"]

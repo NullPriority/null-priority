@@ -25,15 +25,11 @@ def _public_deck_viewer(request: Request, runtime=Depends(_runtime)) -> str | No
         return None
 
 
-def register_public_deck_routes(
+def _register_public_deck_browse_routes(
     app: FastAPI,
     catalog_card_details: Callable[[Any, Any], Any],
-    *,
-    max_export_bytes_fn: Callable[[], int] | None = None,
+    limit_fn: Callable[[], int],
 ) -> None:
-    """Register public deck discovery, export, follow, like, and copy routes."""
-    limit_fn = max_export_bytes_fn or (lambda: PORTABLE_DECK_MAX_BYTES)
-
     @app.get("/api/v1/public/decks", dependencies=[Depends(_uncached_public_deck_response)])
     def public_decks(
         query: str = Query(default="", max_length=200),
@@ -85,6 +81,8 @@ def register_public_deck_routes(
             "X-Content-Type-Options": "nosniff",
         })
 
+
+def _register_public_deck_social_routes(app: FastAPI) -> None:
     @app.put("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
     def follow_public_deck(
         deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
@@ -115,6 +113,11 @@ def register_public_deck_routes(
     ):
         return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=False)}
 
+
+def _register_followed_deck_routes(
+    app: FastAPI,
+    catalog_card_details: Callable[[Any, Any], Any],
+) -> None:
     @app.get("/api/v1/me/deck-likes", dependencies=[Depends(_uncached_public_deck_response)])
     def liked_decks(guest=Depends(_guest), runtime=Depends(_runtime)):
         decks = runtime.store.followed_decks(guest["guest_id"], liked=True)
@@ -164,3 +167,16 @@ def register_public_deck_routes(
             return {"deck": deck}
         except (StoreNotFound, StoreForbidden) as exc:
             raise _translate_store_error(exc) from exc
+
+
+def register_public_deck_routes(
+    app: FastAPI,
+    catalog_card_details: Callable[[Any, Any], Any],
+    *,
+    max_export_bytes_fn: Callable[[], int] | None = None,
+) -> None:
+    """Register public deck discovery, export, follow, like, and copy routes."""
+    limit_fn = max_export_bytes_fn or (lambda: PORTABLE_DECK_MAX_BYTES)
+    _register_public_deck_browse_routes(app, catalog_card_details, limit_fn)
+    _register_public_deck_social_routes(app)
+    _register_followed_deck_routes(app, catalog_card_details)

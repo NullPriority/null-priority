@@ -14,6 +14,20 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+NO_STORE = "no-store"
+PRIVATE_NO_STORE = "private, no-store"
+
+
+def no_store(response: Response) -> None:
+    """Mark a response as uncacheable without replacing its builder."""
+    response.headers["Cache-Control"] = NO_STORE
+
+
+def private_no_store(response: Response) -> None:
+    """Mark a response as private and uncacheable without replacing its builder."""
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
+
+
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
@@ -39,14 +53,6 @@ class PrivateResponseHeaders:
             await send(message)
 
         await self.app(scope, receive, send_with_private_headers)
-
-
-PRIVATE_NO_STORE = "private, no-store"
-
-
-def private_no_store(response: Response) -> None:
-    """Mark a response as private and uncacheable without replacing its builder."""
-    response.headers["Cache-Control"] = PRIVATE_NO_STORE
 
 
 def private_json(payload: Any, *, status: int = 200) -> JSONResponse:

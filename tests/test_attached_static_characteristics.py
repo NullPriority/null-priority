@@ -79,6 +79,7 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2755,9 +2756,7 @@ class BrotherhoodRegaliaTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(fixed_static_declaration_grant_handler(unrepresented))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def equip_offers(self, game, equipment):
         self.priority(game, "A")

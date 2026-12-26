@@ -28,6 +28,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -132,9 +133,7 @@ class AttackingDividedDamageAlternativePriceTests(InheritedNativeFixture, unitte
         return {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
 
     def _reject(self, game, command, seat="B"):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _attackers(self, game):
         attackers = [self.add(game.engine, name, ref="arrow-attacker-" + str(index))

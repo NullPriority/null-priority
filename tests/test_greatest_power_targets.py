@@ -23,6 +23,7 @@ from quorune.rules.greatest_power_target_shapes import GREATEST_POWER_TARGET_CAP
 from quorune.zone_object_state import mark_card_manifested
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -109,9 +110,7 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(ir.material_residuals, ir)
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _zone(self, game, card):
         return game.state.cards[card.object_id].zone

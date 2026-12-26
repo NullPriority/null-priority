@@ -20,6 +20,7 @@ from quorune.rules.controlled_counter_monstrosity import (
     controlled_counter_monstrosity_effect,
     controlled_counter_monstrosity_node_capabilities,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -121,9 +122,7 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def pick_combat_target(self, game, source, target):
         self.until(game, lambda g: g.state.pending_decision.kind == "semantic.target")

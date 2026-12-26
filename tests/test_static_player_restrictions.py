@@ -27,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAMES = ('Dosan the Falling Leaf', 'Drannith Magistrate', 'City of Solitude', 'Grand Abolisher', 'Ethersworn Canonist')
@@ -144,9 +145,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def reject(self, s, command, *, seat='A'):
-        before = authoritative_state_hash(s.state)
-        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:'+seat, command)
 
     def activate(self, s, card, *, seat='A'):
         self.priority(s, seat)

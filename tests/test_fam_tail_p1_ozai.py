@@ -33,14 +33,6 @@ class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    def _demoted_registry(self, capability_id):
-        demoted = registry_downgrading(
-            capability_id,
-            registry_path=ROOT / "quorune/rules/capability-registry.json",
-        )
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
-
     def _keywords(self, game, card):
         data = game.engine._effective_card_data(game.state.cards[card.object_id])
         return {kw.casefold() for kw in data.get("keywords", ())}
@@ -58,7 +50,7 @@ class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(expected_count, len(progs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in progs))
                 for cap in ("continuous.characteristics.query_count_modifier", "mana.pool.static_color_retention", "quantity_expression.controller_unspent_green_mana"):
-                    demoted = self._demoted_registry(cap)
+                    demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
                     self.assertNotEqual("exact", compile_oracle_card(rec, capability_registry=demoted, capability_profile="commander_review").status)
 
     def test_fam_tail_p1_ozai_negative_quantity_guards(self):

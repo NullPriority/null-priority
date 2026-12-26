@@ -31,14 +31,6 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    def _demoted_registry(self, capability_id):
-        demoted = registry_downgrading(
-            capability_id,
-            registry_path=ROOT / "quorune/rules/capability-registry.json",
-        )
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
-
     def test_fam_tail_wave1_compile_exact_trusted_and_fail_closed(self):
         cases = (
             ("Rakshasa Gravecaller", 2, "token.creation.fixed_definition"),
@@ -58,7 +50,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(expected_count, len(programs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in programs))
 
-                demoted = self._demoted_registry(required_cap)
+                demoted = registry_downgrading(required_cap, verified_fingerprint=self.registry.evidence_fingerprint)
                 demoted_ir = compile_oracle_card(
                     record,
                     capability_registry=demoted,

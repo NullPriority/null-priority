@@ -14,6 +14,7 @@ from quorune.rules.announced_x_modal import (
     COMMANDER_CAST_X_DRAW_MILL_CAPABILITY, commander_cast_x_draw_mill_matches,
 )
 from quorune.rules.modal_selection import COMMANDER_CAST_BOTH_MODES_CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 CARD = "Drown in Dreams"
 PROFILE = "commander_review"
@@ -51,9 +52,7 @@ class CommanderCastXDrawMillModeTests(InheritedNativeFixture, TestCase):
         return {"action_id": offer["id"], "modes": modes, "x": x, "targets": targets, "pay": "auto"}
 
     def reject(self, game, command, *, seat="A"):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def cast_modes(self, game, command):
         receipt = scenario.accepted_action(self, game.act, "pilot:A", command)

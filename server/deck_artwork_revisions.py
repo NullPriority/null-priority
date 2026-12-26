@@ -12,6 +12,37 @@ if TYPE_CHECKING:
     from .deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkPresentation, ArtworkStore
 
 
+def _retry_generation_attempt(
+    db: sqlite3.Connection, store: ArtworkStore, deck: ArtworkDeck, candidate: str, queued: bool,
+) -> tuple[str, int, str, str, str]:
+    from . import deck_artwork as _da
+
+    row = store._candidate(db, deck, candidate)
+    if row["origin"] != "generation" or store._generation_state(row)["status"] == "pending":
+        raise _da.ArtworkConflict("This candidate cannot be retried right now.")
+    attempt = row["attempt"] + 1
+    db.execute(
+        """UPDATE art_candidates SET status='pending', approved=0, attempt=?, asset=NULL WHERE id=?""",
+        (attempt, candidate),
+    )
+    db.execute("UPDATE art_candidate_presentations SET reviewed_asset=NULL WHERE candidate=?", (candidate,))
+    db.execute("DELETE FROM art_candidate_text_warnings WHERE candidate=?", (candidate,))
+    proofs = db.execute(
+        "SELECT role,asset FROM art_candidate_layer_proofs WHERE candidate=?",
+        (candidate,),
+    ).fetchall()
+    # On a failed lettering pass, spend only one new request using the saved composite.
+    if row["status"] != "failed" or not any(proof["role"] == "composite" for proof in proofs):
+        db.execute("DELETE FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
+        for proof in proofs:
+            store._delete_orphan(db, proof["asset"])
+    if row["presentation_kind"] == "full_card":
+        _da.typography.pin(db, deck, candidate, row["theme"])
+    store._start_generation_attempt(db, candidate, queued)
+    store._delete_orphan(db, row["asset"])
+    return candidate, attempt, row["theme"], row["reference"], row["subject"]
+
+
 def begin_generation(
     store: ArtworkStore,
     deck: ArtworkDeck,
@@ -51,30 +82,7 @@ def begin_generation(
                     f"Wait for one of your {pending_limit} pending artwork renders to finish."
                 )
         if candidate is not None:
-            row = store._candidate(db, deck, candidate)
-            if row["origin"] != "generation" or store._generation_state(row)["status"] == "pending":
-                raise _da.ArtworkConflict("This candidate cannot be retried right now.")
-            attempt = row["attempt"] + 1
-            db.execute(
-                """UPDATE art_candidates SET status='pending', approved=0, attempt=?, asset=NULL WHERE id=?""",
-                (attempt, candidate),
-            )
-            db.execute("UPDATE art_candidate_presentations SET reviewed_asset=NULL WHERE candidate=?", (candidate,))
-            db.execute("DELETE FROM art_candidate_text_warnings WHERE candidate=?", (candidate,))
-            proofs = db.execute(
-                "SELECT role,asset FROM art_candidate_layer_proofs WHERE candidate=?",
-                (candidate,),
-            ).fetchall()
-            # On a failed lettering pass, spend only one new request using the saved composite.
-            if row["status"] != "failed" or not any(proof["role"] == "composite" for proof in proofs):
-                db.execute("DELETE FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
-                for proof in proofs:
-                    store._delete_orphan(db, proof["asset"])
-            if row["presentation_kind"] == "full_card":
-                _da.typography.pin(db, deck, candidate, row["theme"])
-            store._start_generation_attempt(db, candidate, queued)
-            store._delete_orphan(db, row["asset"])
-            return candidate, attempt, row["theme"], row["reference"], row["subject"]
+            return _retry_generation_attempt(db, store, deck, candidate, queued)
         profile = store._profile(db, deck)
         theme = art_direction if art_direction is not None else profile["theme"] if profile else ""
         reference = profile["reference"] if profile else ""
@@ -312,6 +320,77 @@ def apply_ready_faces(
         return {"revision": revision, "applied": applied, "manual_review": manual, "overridden_review": overridden}
 
 
+def _copy_carried_revision(
+    db: sqlite3.Connection,
+    source: ArtworkDeck,
+    target: ArtworkDeck,
+    plan: ArtworkCarry,
+    revision: str,
+    name: str,
+    retained: list[sqlite3.Row],
+    copies: list[sqlite3.Row],
+) -> None:
+    db.execute("INSERT INTO deck_artwork.art_revisions VALUES(?,?,?,?,?)", (revision, *target.key, name))
+    # Carrying a selection must never reverse an explicit withdrawal.
+    db.execute(
+        """
+        INSERT OR IGNORE INTO deck_artwork_opt_out(deck_id)
+        SELECT ? WHERE EXISTS (SELECT 1 FROM deck_artwork_opt_out WHERE deck_id=?)
+          OR EXISTS (SELECT 1 FROM deck_artwork.art_publication_tokens
+                     WHERE (owner,deck,digest)=(?,?,?) AND token='withdrawn')
+        """,
+        (target.deck_id, source.deck_id, *source.key),
+    )
+    db.execute(
+        """
+        INSERT INTO deck_artwork.art_revision_frames(revision, specification)
+        SELECT ?, specification FROM deck_artwork.art_revision_frames WHERE revision=?
+        """,
+        (revision, plan.artwork_revision),
+    )
+    db.executemany(
+        "INSERT INTO deck_artwork.art_revision_faces VALUES(?,?,?,?)",
+        [(revision, row["oracle"], row["face"], row["asset"]) for row in retained],
+    )
+    db.executemany(
+        "INSERT INTO deck_artwork.art_revision_face_recipes VALUES(?,?,?,?)",
+        [(revision, row["oracle"], row["face"], row["recipe_brief"]) for row in retained if row["recipe_brief"]],
+    )
+    db.executemany(
+        "INSERT INTO deck_artwork.art_revision_face_presentations VALUES(?,?,?,?,?,?)",
+        [
+            (revision, row["oracle"], row["face"], row["kind"], row["face_digest"], row["display_name"])
+            for row in retained
+            if row["kind"] is not None
+        ],
+    )
+    db.executemany(
+        "INSERT INTO deck_artwork.art_revision_face_pins VALUES(?,?,?,?)",
+        [
+            (revision, row["oracle"], row["face"], row["face_digest"])
+            for row in retained
+            if row["kind"] is None
+        ],
+    )
+    db.executemany(
+        "INSERT INTO deck_artwork.art_revision_face_crops VALUES(?,?,?,?)",
+        [
+            (revision, row["oracle"], row["face"], row["crop_specification"])
+            for row in retained
+            if row["crop_specification"] is not None
+        ],
+    )
+    db.executemany(
+        "INSERT INTO deck_artwork.art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
+        [(revision, *tuple(row)[1:]) for row in copies],
+    )
+    db.execute(
+        """INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
+           ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""",
+        (*target.key, revision),
+    )
+
+
 def carry_selected(
     db: sqlite3.Connection,
     source: ArtworkDeck,
@@ -371,65 +450,7 @@ def carry_selected(
             copies.append(row)
     revision = _da.uuid4().hex if retained or copies else None
     if revision:
-        db.execute("INSERT INTO deck_artwork.art_revisions VALUES(?,?,?,?,?)", (revision, *target.key, selected["name"]))
-        # Carrying a selection must never reverse an explicit withdrawal.
-        db.execute(
-            """
-            INSERT OR IGNORE INTO deck_artwork_opt_out(deck_id)
-            SELECT ? WHERE EXISTS (SELECT 1 FROM deck_artwork_opt_out WHERE deck_id=?)
-              OR EXISTS (SELECT 1 FROM deck_artwork.art_publication_tokens
-                         WHERE (owner,deck,digest)=(?,?,?) AND token='withdrawn')
-            """,
-            (target.deck_id, source.deck_id, *source.key),
-        )
-        db.execute(
-            """
-            INSERT INTO deck_artwork.art_revision_frames(revision, specification)
-            SELECT ?, specification FROM deck_artwork.art_revision_frames WHERE revision=?
-            """,
-            (revision, plan.artwork_revision),
-        )
-        db.executemany(
-            "INSERT INTO deck_artwork.art_revision_faces VALUES(?,?,?,?)",
-            [(revision, row["oracle"], row["face"], row["asset"]) for row in retained],
-        )
-        db.executemany(
-            "INSERT INTO deck_artwork.art_revision_face_recipes VALUES(?,?,?,?)",
-            [(revision, row["oracle"], row["face"], row["recipe_brief"]) for row in retained if row["recipe_brief"]],
-        )
-        db.executemany(
-            "INSERT INTO deck_artwork.art_revision_face_presentations VALUES(?,?,?,?,?,?)",
-            [
-                (revision, row["oracle"], row["face"], row["kind"], row["face_digest"], row["display_name"])
-                for row in retained
-                if row["kind"] is not None
-            ],
-        )
-        db.executemany(
-            "INSERT INTO deck_artwork.art_revision_face_pins VALUES(?,?,?,?)",
-            [
-                (revision, row["oracle"], row["face"], row["face_digest"])
-                for row in retained
-                if row["kind"] is None
-            ],
-        )
-        db.executemany(
-            "INSERT INTO deck_artwork.art_revision_face_crops VALUES(?,?,?,?)",
-            [
-                (revision, row["oracle"], row["face"], row["crop_specification"])
-                for row in retained
-                if row["crop_specification"] is not None
-            ],
-        )
-        db.executemany(
-            "INSERT INTO deck_artwork.art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
-            [(revision, *tuple(row)[1:]) for row in copies],
-        )
-        db.execute(
-            """INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
-               ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""",
-            (*target.key, revision),
-        )
+        _copy_carried_revision(db, source, target, plan, revision, selected["name"], retained, copies)
     return {
         "revision": revision,
         "carried": len(retained) + len(copies),

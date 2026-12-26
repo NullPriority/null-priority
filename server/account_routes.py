@@ -23,13 +23,13 @@ from .discord_auth import (
     exchange_discord_identity,
 )
 from .request_auth import (
-    COOKIE_NAME, CSRF_COOKIE_NAME, TAB_ID_RE, RequestRuntime, StrictModel, _COOKIE_SUFFIX,
-    _bearer, _csrf, _guest, _request_tab_id, _runtime, _tab_cookie_name, _translate_store_error,
+    COOKIE_NAME, CSRF_COOKIE_NAME, NO_STORE, TAB_ID_RE, RequestRuntime, StrictModel, _COOKIE_SUFFIX,
+    _bearer, _csrf, _guest, _request_tab_id, _runtime, _tab_cookie_name, _translate_store_error, no_store,
 )
 from .store import DiscordAttemptExpired, StoreConflict, StoreForbidden, discord_browser_proof
 from .table_settings import TableSettingsPatch
 
-_DISCORD_CALLBACK_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+_DISCORD_CALLBACK_HEADERS = {"Cache-Control": NO_STORE, "Referrer-Policy": "no-referrer"}
 _DISCORD_STATE_RE = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 _DISCORD_LEGACY_COOKIE = DISCORD_STATE_COOKIE + _COOKIE_SUFFIX
 _DISCORD_SESSION_MAX_AGE = 7 * 24 * 60 * 60
@@ -98,7 +98,7 @@ class GuestRequest(StrictModel):
 def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> None:
     @app.get("/api/v1/auth/providers")
     async def authentication_providers(response: Response) -> dict[str, bool]:
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         return {"discord": resolved.discord_oauth is not None}
 
     @app.post("/api/v1/auth/discord/start")
@@ -131,7 +131,7 @@ def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> No
             _discord_tab_cookie(tab_id), discord_browser_proof(state, verifier), max_age=8 * 60, httponly=True,
             secure=callback.scheme == "https", samesite="lax", path=DISCORD_CALLBACK_PATH,
         )
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         return {"authorization_url": oauth.authorize_url(state=state, verifier=verifier)}
 
     @app.get(DISCORD_CALLBACK_PATH)
@@ -191,9 +191,29 @@ def _register_discord_routes(app: FastAPI, resolved: AccountRouteSettings) -> No
         return response
 
 
-def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> None:
-    _register_discord_routes(app, resolved)
+def _register_table_preference_routes(app: FastAPI) -> None:
+    @app.get("/api/v1/me/table-preferences")
+    async def read_player_table_settings(
+        response: Response,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: RequestRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        no_store(response)
+        return runtime.store.table_settings(guest["guest_id"])
 
+    @app.patch("/api/v1/me/table-preferences", dependencies=[Depends(_csrf)])
+    async def update_player_table_settings(
+        body: TableSettingsPatch,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: RequestRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        try:
+            return runtime.store.update_table_settings(guest["guest_id"], body)
+        except StoreForbidden as exc:
+            raise _translate_store_error(exc) from exc
+
+
+def _register_logout_route(app: FastAPI, resolved: AccountRouteSettings) -> None:
     @app.post("/api/v1/auth/logout", dependencies=[Depends(_csrf)])
     def sign_out(
         request: Request,
@@ -216,8 +236,14 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
                 _signed_out_tab_cookie(browser_tab), "1", max_age=_DISCORD_SESSION_MAX_AGE,
                 path="/", secure=secure, httponly=True, samesite="strict",
             )
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         return {"signed_out": True}
+
+
+def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> None:
+    _register_discord_routes(app, resolved)
+    _register_logout_route(app, resolved)
+    _register_table_preference_routes(app)
 
     @app.post("/api/v1/guests", status_code=201)
     async def create_guest(
@@ -228,7 +254,7 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
     ) -> dict[str, Any]:
         tab_id = _request_tab_id(request)
         guest, token = runtime.store.create_guest(body.display_name, discord_tab_id=tab_id)
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         csrf = secrets.token_urlsafe(24)
         response.set_cookie(
             COOKIE_NAME,
@@ -295,25 +321,5 @@ def register_account_routes(app: FastAPI, resolved: AccountRouteSettings) -> Non
             response.set_cookie(name, token, httponly=True, **cookie_options)
             if not request.cookies.get(CSRF_COOKIE_NAME):
                 response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(24), **cookie_options)
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         return {"guest": {**guest, "discord_linked": linked}}
-
-    @app.get("/api/v1/me/table-preferences")
-    async def read_player_table_settings(
-        response: Response,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
-        return runtime.store.table_settings(guest["guest_id"])
-
-    @app.patch("/api/v1/me/table-preferences", dependencies=[Depends(_csrf)])
-    async def update_player_table_settings(
-        body: TableSettingsPatch,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        try:
-            return runtime.store.update_table_settings(guest["guest_id"], body)
-        except StoreForbidden as exc:
-            raise _translate_store_error(exc) from exc

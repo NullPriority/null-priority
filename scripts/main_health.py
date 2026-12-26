@@ -6,7 +6,6 @@ from dataclasses import dataclass
 import json
 from pathlib import Path, PurePosixPath
 import re
-import subprocess
 import sys
 from typing import Any, Mapping, Sequence
 
@@ -15,7 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.tooling_io import run_git as _tooling_run_git
+from scripts.tooling_io import (
+    read_json as _tooling_read_json,
+    run_git as _tooling_run_git,
+)
 MAIN_BROAD_WORKFLOW = ".github/workflows/main-broad.yml"
 RECOVERY_LABEL = "main-red-recovery"
 FIX_FORWARD_LABEL = "main-red-fix-forward"
@@ -341,7 +343,7 @@ def validate_recovery_test_changes(
 def _json_documents(directory: Path) -> tuple[tuple[Path, dict[str, Any]], ...]:
     documents: list[tuple[Path, dict[str, Any]]] = []
     for path in sorted(directory.rglob("*.json")):
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = _tooling_read_json(path)
         if not isinstance(value, dict):
             raise MainHealthError(f"recovery artifact {path} must be an object")
         documents.append((path, value))
@@ -795,8 +797,8 @@ def main() -> int:
     parser.add_argument("--head-sha")
     args = parser.parse_args()
     try:
-        runs = json.loads(Path(args.runs_json).read_text(encoding="utf-8"))
-        event = json.loads(Path(args.event).read_text(encoding="utf-8"))
+        runs = _tooling_read_json(args.runs_json)
+        event = _tooling_read_json(args.event)
         requested = recovery_requested(event)
         fix_forward = fix_forward_requested(event)
         state = verify_main_health(
@@ -821,7 +823,7 @@ def main() -> int:
                 )
             plan = verify_recovery_route(
                 runs=runs,
-                jobs=json.loads(Path(args.jobs_json).read_text(encoding="utf-8")),
+                jobs=_tooling_read_json(args.jobs_json),
                 results_dir=Path(args.results_dir),
                 base_sha=args.base_sha,
                 head_sha=args.head_sha,

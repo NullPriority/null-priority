@@ -38,13 +38,10 @@ from engine_advance_support import (
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _record(

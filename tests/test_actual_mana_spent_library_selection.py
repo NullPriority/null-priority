@@ -14,6 +14,7 @@ from quorune.record import authoritative_state_hash
 from quorune.spell_mana_conditions import actual_cast_mana_total_reference
 from quorune.spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ActualManaSpentLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase):
@@ -75,9 +76,7 @@ class ActualManaSpentLibrarySelectionTests(InheritedNativeFixture, unittest.Test
         return refs
 
     def reject(self, game, seat, cards):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": cards})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": "choose", "cards": cards})
 
     def select(self, game, selected, remainder):
         result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in selected]})

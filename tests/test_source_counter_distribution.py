@@ -16,6 +16,7 @@ from quorune.rules.source_counter_distribution import (
     SOURCE_COUNTER_DISTRIBUTION_CAPABILITY, source_counter_distribution_effect,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 DONOR = "Generic Upkeep Donor"
@@ -35,9 +36,7 @@ class SourceCounterDistributionTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def submit(self, game, seat, **choices):
         action = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **choices})

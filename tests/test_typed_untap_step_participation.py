@@ -30,13 +30,10 @@ from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import make_object_query_row
 from card_setup_support import make_default_test_session
 from engine_advance_support import clear_engine_priority
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(

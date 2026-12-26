@@ -16,13 +16,10 @@ from quorune.semantic_runtime.casting_activation_metadata import (
 )
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 class LoyaltyAbilityRuleTests(unittest.TestCase):

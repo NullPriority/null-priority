@@ -23,6 +23,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discard_result_shapes import discard_result_node_capabilities
 from quorune.semantic_choices.library_and_hand import DiscardDrawChoiceHandler
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedSubsetDiscardDrawCompilerTests(unittest.TestCase):
@@ -199,9 +200,7 @@ class FableMirrorBreakerNativeTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def select(self, game, cards):
         result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in cards]})

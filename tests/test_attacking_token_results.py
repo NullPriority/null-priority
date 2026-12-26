@@ -221,6 +221,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -668,9 +669,7 @@ class OtherAttackerTokenModeNativeTests(InheritedNativeFixture, unittest.TestCas
         return game, source, attackers, bounce, walker, battle, hidden
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose_mode(self, game, mode):
         command = {"action_id": "choose", "modes": [mode]}

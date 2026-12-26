@@ -29,14 +29,6 @@ class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    def _demoted_registry(self, capability_id):
-        demoted = registry_downgrading(
-            capability_id,
-            registry_path=ROOT / "quorune/rules/capability-registry.json",
-        )
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
-
     def test_fam_tail_oath_of_eorl_compiles_exact_trusted_and_fail_closed(self):
         record = self.db.lookup("Oath of Eorl", fuzzy=False)
         ir, programs = compile_exact_card_and_programs(
@@ -47,7 +39,7 @@ class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(3, len(programs))
         self.assertTrue(all(p.trust_level == "trusted" for p in programs))
         for cap in ("variant.monarch.designate", "permanent.indestructible.ordinary", "resolution.target_set.ordered_results"):
-            demoted = self._demoted_registry(cap)
+            demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
             demoted_ir = compile_oracle_card(
                 record,
                 capability_registry=demoted,

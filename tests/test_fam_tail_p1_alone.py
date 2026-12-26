@@ -28,14 +28,6 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    def _demoted_registry(self, capability_id):
-        demoted = registry_downgrading(
-            capability_id,
-            registry_path=ROOT / "quorune/rules/capability-registry.json",
-        )
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
-
     def _advance_to_combat_attackers(self, game):
         for _ in range(40):
             dec = game.state.pending_decision
@@ -58,7 +50,7 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assertEqual(2, len(progs))
         self.assertTrue(all(p.trust_level == "trusted" for p in progs))
-        demoted = self._demoted_registry("combat.declaration.typed_components")
+        demoted = registry_downgrading("combat.declaration.typed_components", verified_fingerprint=self.registry.evidence_fingerprint)
         self.assertNotEqual("exact", compile_oracle_card(err, capability_registry=demoted, capability_profile="commander_review").status)
 
         # Master of Cruelties: static line exact (full card now compiles exact with unblocked trigger).

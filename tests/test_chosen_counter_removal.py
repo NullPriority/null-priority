@@ -32,6 +32,7 @@ from quorune.rules.chosen_counter_removal import chosen_counter_removal_node_cap
 from quorune.semantic_choices.chosen_counter_removal import ChosenCounterRemovalHandler
 from quorune.semantic_choices.model import SemanticChoiceError
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 FIXTURE = ROOT / 'tests/fixtures/chosen-counter-removal-cards.json'
 CAPABILITY = 'counter.removal.chosen_kind'
@@ -217,9 +218,7 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
         return session, source, target, private, extra
 
     def reject(self, session, command, seat='A'):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, command)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:' + seat, command)
 
     def cast_offered(self, session, card, *, targets=(), seat='A'):
         self.closed(session, card)

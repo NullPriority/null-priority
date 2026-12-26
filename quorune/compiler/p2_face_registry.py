@@ -553,7 +553,7 @@ def _default_wire_module_path(source: str) -> Path | None:
     return candidate
 
 
-def register_p2_face_handler(
+def register_face_handler(
     face_names: str | Iterable[str],
     compile_fn: CompileFacesFn | None = None,
     *,
@@ -626,12 +626,12 @@ def register_p2_face_handler(
     return _register
 
 
-def clear_manual_p2_face_handlers() -> None:
+def clear_manual_face_handlers() -> None:
     """Clear manually registered handlers (for isolated unit tests)."""
     _MANUAL_HANDLERS.clear()
 
 
-def reset_p2_face_registry_cache() -> None:
+def reset_face_registry_cache() -> None:
     """Clear cached auto-discovery results (for isolated unit tests)."""
     _DISCOVERED_CACHE.clear()
 
@@ -714,9 +714,9 @@ def _discover_with_index(
                 collected.extend(module_handlers)
     spec_handlers: tuple[P2FaceHandler, ...] = ()
     if spec_paths:
-        from .p2_wire_specs import load_p2_wire_spec_handlers
+        from .p2_wire_specs import load_face_spec_handlers
 
-        spec_handlers = load_p2_wire_spec_handlers(specs_dir, existing_handlers=collected)
+        spec_handlers = load_face_spec_handlers(specs_dir, existing_handlers=collected)
         collected.extend(spec_handlers)
     discovered = _validate_no_collisions(collected)
     face_index = _build_face_index(discovered)
@@ -757,7 +757,7 @@ def lookup_spec_capabilities(
     return frozenset()
 
 
-def discover_p2_face_handlers(
+def discover_face_handlers(
     search_dir: Path | None = None,
     *,
     refresh: bool = False,
@@ -834,7 +834,7 @@ def _enforce_required_capabilities_fail_closed(
     return tuple(updated)
 
 
-def dispatch_p2_face_handlers(
+def dispatch_face_handlers(
     faces: tuple[OracleFaceIR, ...],
     *,
     material_line_for: Any,
@@ -863,7 +863,7 @@ def dispatch_p2_face_handlers(
         if not matching:
             return faces
     else:
-        active_handlers = discover_p2_face_handlers() if handlers is None else tuple(handlers)
+        active_handlers = discover_face_handlers() if handlers is None else tuple(handlers)
         if not active_handlers:
             return faces
         face_names = {face.face_name for face in faces}
@@ -960,11 +960,11 @@ def enforce_supported_effect_ops(faces: tuple[OracleFaceIR, ...]) -> tuple[Oracl
 
 
 FaceHandler = P2FaceHandler
-register_face_handler = register_p2_face_handler
-clear_manual_face_handlers = clear_manual_p2_face_handlers
-reset_face_registry_cache = reset_p2_face_registry_cache
-discover_face_handlers = discover_p2_face_handlers
-dispatch_face_handlers = dispatch_p2_face_handlers
+register_p2_face_handler = register_face_handler
+clear_manual_p2_face_handlers = clear_manual_face_handlers
+reset_p2_face_registry_cache = reset_face_registry_cache
+discover_p2_face_handlers = discover_face_handlers
+dispatch_p2_face_handlers = dispatch_face_handlers
 
 __all__ = [
     "FaceHandler",

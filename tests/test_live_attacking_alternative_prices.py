@@ -28,6 +28,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -132,9 +133,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
         return {"action_id": action["id"], "cost_option": choice["id"], "pay": "auto"}
 
     def _reject(self, game, command):
-        before = authoritative_state_hash(game.state)
-        invalid = scenario.rejected_action(self, game.act, "pilot:B", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
 
     def _no_price(self, game, trap, targets=()):
         action = self._quote(game, trap)

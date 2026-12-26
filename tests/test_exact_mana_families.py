@@ -8,6 +8,7 @@ from common import keep_all, load_assets, make_session
 from quorune.rules.activation import activation_condition_status
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ExactManaFamilyTests(unittest.TestCase):
@@ -84,9 +85,7 @@ class ExactManaFamilyTests(unittest.TestCase):
                     return session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
 
                 def reject(principal, command):
-                    before = authoritative_state_hash(session.state)
-                    result = scenario.rejected_action(self, session.act, principal, command)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, principal, command)
 
                 if name == "Spire of Industry":
                     self.assertTrue(any(row["id"] == f"activate:{source.ref}:ab1" for row in actions()))

@@ -24,6 +24,7 @@ from quorune.semantic_runtime.battlefield_ripple_grants import (
     RIPPLE_GRANT_EVENT,
 )
 from quorune.semantics import SemanticRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase):
@@ -51,9 +52,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
                 if item.source_object_id == card.object_id and RIPPLE_CAST_CONTEXT in item.context]
 
     def _reject(self, session, seat, command):
-        prior = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, "pilot:" + seat, command)
-        self.assertEqual(prior, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:" + seat, command)
 
     def test_actual_stone_reveals_only_four_casts_twice_orders_remainder_and_replays(self):
         session = self.session(702600201)

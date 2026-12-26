@@ -16,13 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "platform" / "change-impact-policy.json"
 
 if __package__:
-    from .tooling_io import read_json
+    from .tooling_io import read_json, run_git
 else:
     import sys as _sys
     _scripts_dir = str(Path(__file__).resolve().parent)
     if _scripts_dir not in _sys.path:
         _sys.path.insert(0, _scripts_dir)
-    from tooling_io import read_json
+    from tooling_io import read_json, run_git
 
 
 @dataclass(frozen=True)
@@ -75,31 +75,24 @@ def changed_files(
     diff_filter: str = "ACMRD",
     root: Path = ROOT,
 ) -> tuple[str, ...]:
-    subprocess.run(
-        ["git", "rev-parse", "--verify", f"{base}^{{commit}}"],
-        cwd=root,
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
     separator = "" if include_worktree else "...HEAD"
-    output = subprocess.check_output(
-        [
-            "git",
-            "diff",
-            "--name-only",
-            f"--diff-filter={diff_filter}",
-            f"{base}{separator}",
-        ],
-        cwd=root,
+    output = run_git(
+        root,
+        "diff",
+        "--name-only",
+        f"--diff-filter={diff_filter}",
+        f"{base}{separator}",
         text=True,
         encoding="utf-8",
     ).splitlines()
     if include_worktree:
         output.extend(
-            subprocess.check_output(
-                ["git", "ls-files", "--others", "--exclude-standard"],
-                cwd=root,
+            run_git(
+                root,
+                "ls-files",
+                "--others",
+                "--exclude-standard",
                 text=True,
                 encoding="utf-8",
             ).splitlines()
@@ -177,37 +170,31 @@ def changed_python_symbols(
 ) -> tuple[str, ...]:
     """Map changed Python hunks to their current qualified function owners."""
 
-    subprocess.run(
-        ["git", "rev-parse", "--verify", f"{base}^{{commit}}"],
-        cwd=root,
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
     separator = "" if include_worktree else "...HEAD"
     comparison_base = (
         base
         if include_worktree
-        else subprocess.check_output(
-            ["git", "merge-base", base, "HEAD"],
-            cwd=root,
+        else run_git(
+            root,
+            "merge-base",
+            base,
+            "HEAD",
             text=True,
             encoding="ascii",
-        ).strip()
+            strip=True,
+        )
     )
-    diff = subprocess.check_output(
-        [
-            "git",
-            "diff",
-            "--no-ext-diff",
-            "--no-color",
-            "--unified=0",
-            "--diff-filter=ACMR",
-            f"{base}{separator}",
-            "--",
-            "*.py",
-        ],
-        cwd=root,
+    diff = run_git(
+        root,
+        "diff",
+        "--no-ext-diff",
+        "--no-color",
+        "--unified=0",
+        "--diff-filter=ACMR",
+        f"{base}{separator}",
+        "--",
+        "*.py",
         text=True,
         encoding="utf-8",
     ).splitlines()
@@ -234,9 +221,13 @@ def changed_python_symbols(
             (old_start, old_end, match.group("context").strip())
         )
     if include_worktree:
-        untracked = subprocess.check_output(
-            ["git", "ls-files", "--others", "--exclude-standard", "--", "*.py"],
-            cwd=root,
+        untracked = run_git(
+            root,
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "*.py",
             text=True,
             encoding="utf-8",
         ).splitlines()
@@ -259,12 +250,12 @@ def changed_python_symbols(
         selected.update(f"{relative}:{symbol}" for symbol in symbols)
     for relative, ranges in old_ranges_by_path.items():
         try:
-            source = subprocess.check_output(
-                ["git", "show", f"{comparison_base}:{relative}"],
-                cwd=root,
+            source = run_git(
+                root,
+                "show",
+                f"{comparison_base}:{relative}",
                 text=True,
                 encoding="utf-8",
-                stderr=subprocess.DEVNULL,
             )
             symbols = _symbols_for_ranges(source, ranges)
         except (subprocess.CalledProcessError, SyntaxError, UnicodeDecodeError):
@@ -281,6 +272,143 @@ def _string_tuple(value: object, *, field: str) -> tuple[str, ...]:
     ):
         raise ValueError(f"{field} must be a list of nonempty strings")
     return tuple(value)
+
+
+def _validate_risk_rules(risk_rules: object) -> set[str]:
+    if not isinstance(risk_rules, list) or not risk_rules:
+        raise ValueError("risk_rules must be a nonempty list")
+    risk_rule_ids: set[str] = set()
+    for index, rule in enumerate(risk_rules):
+        if not isinstance(rule, dict) or set(rule) != {
+            "id",
+            "patterns",
+            "risk_class",
+        }:
+            raise ValueError(f"risk_rules[{index}] has invalid fields")
+        rule_id = rule.get("id")
+        if (
+            not isinstance(rule_id, str)
+            or not rule_id
+            or rule_id in risk_rule_ids
+        ):
+            raise ValueError(f"risk_rules[{index}].id must be unique and nonempty")
+        risk_rule_ids.add(rule_id)
+        patterns = _string_tuple(
+            rule.get("patterns"), field=f"risk_rules[{index}].patterns"
+        )
+        if not patterns:
+            raise ValueError(f"risk_rules[{index}].patterns cannot be empty")
+        if rule.get("risk_class") not in {
+            "governance_only",
+            "high_risk_source",
+        }:
+            raise ValueError(
+                f"risk_rules[{index}].risk_class must be governance_only or high_risk_source"
+            )
+    return risk_rule_ids
+
+
+def _validate_selection_rule(
+    rule: object,
+    *,
+    section: str,
+    index: int,
+    allowed_fields: set[str],
+    seen: set[str],
+    browser_focuses: dict,
+    require_symbols: bool = False,
+) -> None:
+    if not isinstance(rule, dict) or not set(rule).issubset(allowed_fields):
+        raise ValueError(f"{section}[{index}] has invalid fields")
+    rule_id = rule.get("id")
+    if not isinstance(rule_id, str) or not rule_id or rule_id in seen:
+        raise ValueError(f"{section}[{index}].id must be unique and nonempty")
+    seen.add(rule_id)
+    patterns = _string_tuple(
+        rule.get("patterns"), field=f"{section}[{index}].patterns"
+    )
+    if require_symbols:
+        symbols = _string_tuple(
+            rule.get("symbols"), field=f"{section}[{index}].symbols"
+        )
+        if not patterns or not symbols:
+            raise ValueError(
+                f"{section}[{index}] requires patterns and symbols"
+            )
+    elif not patterns:
+        raise ValueError(f"{section}[{index}].patterns cannot be empty")
+    _string_tuple(
+        rule.get("test_suites"), field=f"{section}[{index}].test_suites"
+    )
+    test_modules = _string_tuple(
+        rule.get("test_modules"),
+        field=f"{section}[{index}].test_modules",
+    )
+    if any(
+        re.fullmatch(r"test_[A-Za-z0-9_]+", item) is None
+        for item in test_modules
+    ):
+        raise ValueError(
+            f"{section}[{index}].test_modules must name test modules"
+        )
+    _string_tuple(rule.get("checks"), field=f"{section}[{index}].checks")
+    selected_focuses = _string_tuple(
+        rule.get("browser_focuses"),
+        field=f"{section}[{index}].browser_focuses",
+    )
+    unknown_focuses = sorted(set(selected_focuses).difference(browser_focuses))
+    if unknown_focuses:
+        raise ValueError(
+            f"{section}[{index}].browser_focuses are unknown: "
+            + ", ".join(unknown_focuses)
+        )
+    bool_fields = (
+        ("browser_full", "windows_full")
+        if require_symbols
+        else ("collect_test_module", "browser_full", "windows_full")
+    )
+    for field in bool_fields:
+        if field in rule and not isinstance(rule[field], bool):
+            raise ValueError(f"{section}[{index}].{field} must be boolean")
+
+
+def _validate_fallback_test_suites(fallbacks: object) -> None:
+    if not isinstance(fallbacks, list):
+        raise ValueError("fallback_test_suites must be a list")
+    for index, fallback in enumerate(fallbacks):
+        if not isinstance(fallback, dict) or set(fallback) != {
+            "id",
+            "patterns",
+            "test_suite",
+        }:
+            raise ValueError(f"fallback_test_suites[{index}] has invalid fields")
+        if not isinstance(fallback["id"], str) or not fallback["id"]:
+            raise ValueError(f"fallback_test_suites[{index}].id must be nonempty")
+        _string_tuple(
+            fallback["patterns"],
+            field=f"fallback_test_suites[{index}].patterns",
+        )
+        if not isinstance(fallback["test_suite"], str) or not fallback["test_suite"]:
+            raise ValueError(
+                f"fallback_test_suites[{index}].test_suite must be nonempty"
+            )
+
+
+def _validate_forced_labels(labels: object, browser_focuses: dict) -> None:
+    if not isinstance(labels, dict) or not all(
+        isinstance(key, str)
+        and key
+        and (
+            target in {"browser_full", "windows_full", "high_risk_source"}
+            or (
+                isinstance(target, str)
+                and target.startswith("browser_focus:")
+                and target.removeprefix("browser_focus:") in browser_focuses
+            )
+        )
+        for key, target in labels.items()
+    ):
+        raise ValueError("forced_labels must map labels to supported platform gates")
 
 
 def load_impact_policy(path: Path = POLICY_PATH) -> tuple[dict, str]:
@@ -318,37 +446,7 @@ def load_impact_policy(path: Path = POLICY_PATH) -> tuple[dict, str]:
         raise ValueError(
             "browser_focuses must map nonempty IDs to Playwright tags"
         )
-    risk_rules = value["risk_rules"]
-    if not isinstance(risk_rules, list) or not risk_rules:
-        raise ValueError("risk_rules must be a nonempty list")
-    risk_rule_ids: set[str] = set()
-    for index, rule in enumerate(risk_rules):
-        if not isinstance(rule, dict) or set(rule) != {
-            "id",
-            "patterns",
-            "risk_class",
-        }:
-            raise ValueError(f"risk_rules[{index}] has invalid fields")
-        rule_id = rule.get("id")
-        if (
-            not isinstance(rule_id, str)
-            or not rule_id
-            or rule_id in risk_rule_ids
-        ):
-            raise ValueError(f"risk_rules[{index}].id must be unique and nonempty")
-        risk_rule_ids.add(rule_id)
-        patterns = _string_tuple(
-            rule.get("patterns"), field=f"risk_rules[{index}].patterns"
-        )
-        if not patterns:
-            raise ValueError(f"risk_rules[{index}].patterns cannot be empty")
-        if rule.get("risk_class") not in {
-            "governance_only",
-            "high_risk_source",
-        }:
-            raise ValueError(
-                f"risk_rules[{index}].risk_class must be governance_only or high_risk_source"
-            )
+    seen = _validate_risk_rules(value["risk_rules"])
     package_patterns = _string_tuple(
         value["package_patterns"], field="package_patterns"
     )
@@ -368,43 +466,15 @@ def load_impact_policy(path: Path = POLICY_PATH) -> tuple[dict, str]:
         "browser_full",
         "windows_full",
     }
-    seen: set[str] = set(risk_rule_ids)
     for index, rule in enumerate(rules):
-        if not isinstance(rule, dict) or not set(rule).issubset(allowed_rule_fields):
-            raise ValueError(f"path_rules[{index}] has invalid fields")
-        rule_id = rule.get("id")
-        if not isinstance(rule_id, str) or not rule_id or rule_id in seen:
-            raise ValueError(f"path_rules[{index}].id must be unique and nonempty")
-        seen.add(rule_id)
-        _string_tuple(rule.get("patterns"), field=f"path_rules[{index}].patterns")
-        if not rule.get("patterns"):
-            raise ValueError(f"path_rules[{index}].patterns cannot be empty")
-        _string_tuple(rule.get("test_suites"), field=f"path_rules[{index}].test_suites")
-        test_modules = _string_tuple(
-            rule.get("test_modules"),
-            field=f"path_rules[{index}].test_modules",
+        _validate_selection_rule(
+            rule,
+            section="path_rules",
+            index=index,
+            allowed_fields=allowed_rule_fields,
+            seen=seen,
+            browser_focuses=browser_focuses,
         )
-        if any(
-            re.fullmatch(r"test_[A-Za-z0-9_]+", item) is None
-            for item in test_modules
-        ):
-            raise ValueError(
-                f"path_rules[{index}].test_modules must name test modules"
-            )
-        _string_tuple(rule.get("checks"), field=f"path_rules[{index}].checks")
-        selected_focuses = _string_tuple(
-            rule.get("browser_focuses"),
-            field=f"path_rules[{index}].browser_focuses",
-        )
-        unknown_focuses = sorted(set(selected_focuses).difference(browser_focuses))
-        if unknown_focuses:
-            raise ValueError(
-                f"path_rules[{index}].browser_focuses are unknown: "
-                + ", ".join(unknown_focuses)
-            )
-        for field in ("collect_test_module", "browser_full", "windows_full"):
-            if field in rule and not isinstance(rule[field], bool):
-                raise ValueError(f"path_rules[{index}].{field} must be boolean")
     symbol_rules = value["symbol_rules"]
     if not isinstance(symbol_rules, list):
         raise ValueError("symbol_rules must be a list")
@@ -412,91 +482,17 @@ def load_impact_policy(path: Path = POLICY_PATH) -> tuple[dict, str]:
         allowed_rule_fields.difference({"collect_test_module"}) | {"symbols"}
     )
     for index, rule in enumerate(symbol_rules):
-        if (
-            not isinstance(rule, dict)
-            or not set(rule).issubset(allowed_symbol_rule_fields)
-        ):
-            raise ValueError(f"symbol_rules[{index}] has invalid fields")
-        rule_id = rule.get("id")
-        if not isinstance(rule_id, str) or not rule_id or rule_id in seen:
-            raise ValueError(f"symbol_rules[{index}].id must be unique and nonempty")
-        seen.add(rule_id)
-        patterns = _string_tuple(
-            rule.get("patterns"), field=f"symbol_rules[{index}].patterns"
+        _validate_selection_rule(
+            rule,
+            section="symbol_rules",
+            index=index,
+            allowed_fields=allowed_symbol_rule_fields,
+            seen=seen,
+            browser_focuses=browser_focuses,
+            require_symbols=True,
         )
-        symbols = _string_tuple(
-            rule.get("symbols"), field=f"symbol_rules[{index}].symbols"
-        )
-        if not patterns or not symbols:
-            raise ValueError(
-                f"symbol_rules[{index}] requires patterns and symbols"
-            )
-        _string_tuple(
-            rule.get("test_suites"),
-            field=f"symbol_rules[{index}].test_suites",
-        )
-        test_modules = _string_tuple(
-            rule.get("test_modules"),
-            field=f"symbol_rules[{index}].test_modules",
-        )
-        if any(
-            re.fullmatch(r"test_[A-Za-z0-9_]+", item) is None
-            for item in test_modules
-        ):
-            raise ValueError(
-                f"symbol_rules[{index}].test_modules must name test modules"
-            )
-        _string_tuple(
-            rule.get("checks"), field=f"symbol_rules[{index}].checks"
-        )
-        selected_focuses = _string_tuple(
-            rule.get("browser_focuses"),
-            field=f"symbol_rules[{index}].browser_focuses",
-        )
-        unknown_focuses = sorted(set(selected_focuses).difference(browser_focuses))
-        if unknown_focuses:
-            raise ValueError(
-                f"symbol_rules[{index}].browser_focuses are unknown: "
-                + ", ".join(unknown_focuses)
-            )
-        for field in ("browser_full", "windows_full"):
-            if field in rule and not isinstance(rule[field], bool):
-                raise ValueError(f"symbol_rules[{index}].{field} must be boolean")
-    fallbacks = value["fallback_test_suites"]
-    if not isinstance(fallbacks, list):
-        raise ValueError("fallback_test_suites must be a list")
-    for index, fallback in enumerate(fallbacks):
-        if not isinstance(fallback, dict) or set(fallback) != {
-            "id",
-            "patterns",
-            "test_suite",
-        }:
-            raise ValueError(f"fallback_test_suites[{index}] has invalid fields")
-        if not isinstance(fallback["id"], str) or not fallback["id"]:
-            raise ValueError(f"fallback_test_suites[{index}].id must be nonempty")
-        _string_tuple(
-            fallback["patterns"],
-            field=f"fallback_test_suites[{index}].patterns",
-        )
-        if not isinstance(fallback["test_suite"], str) or not fallback["test_suite"]:
-            raise ValueError(
-                f"fallback_test_suites[{index}].test_suite must be nonempty"
-            )
-    labels = value["forced_labels"]
-    if not isinstance(labels, dict) or not all(
-        isinstance(key, str)
-        and key
-        and (
-            target in {"browser_full", "windows_full", "high_risk_source"}
-            or (
-                isinstance(target, str)
-                and target.startswith("browser_focus:")
-                and target.removeprefix("browser_focus:") in browser_focuses
-            )
-        )
-        for key, target in labels.items()
-    ):
-        raise ValueError("forced_labels must map labels to supported platform gates")
+    _validate_fallback_test_suites(value["fallback_test_suites"])
+    _validate_forced_labels(value["forced_labels"], browser_focuses)
     fingerprint = hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -507,44 +503,23 @@ def _matches_patterns(path: str, patterns: Sequence[str]) -> bool:
     return any(fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def classify_changes(
-    paths: Sequence[str],
+def _apply_path_rules(
+    changed: Sequence[str],
     *,
-    changed_symbols: Sequence[str] = (),
-    labels: Sequence[str] = (),
-    removed_paths: Sequence[str] = (),
-    force_high_risk: bool = False,
-    additive_selection_paths: Sequence[str] = (),
-    policy_path: Path = POLICY_PATH,
-) -> ImpactPlan:
-    changed = _normalized(paths)
-    removed = set(_normalized(removed_paths))
-    additive_selection = set(_normalized(additive_selection_paths))
-    allowed_additive_selection = {
-        "platform/change-impact-policy.json",
-        "platform/test-shards.json",
-    }
-    if not additive_selection.issubset(allowed_additive_selection):
-        raise ValueError("additive_selection_paths contains unsupported authority")
-    if not additive_selection.issubset(changed) or additive_selection & removed:
-        raise ValueError("additive selection authority must be changed and present")
-    normalized_symbols = tuple(sorted(set(changed_symbols)))
-    normalized_labels = {label.casefold() for label in labels}
-    policy, policy_fingerprint = load_impact_policy(policy_path)
-    suites: set[str] = set()
-    modules: set[str] = set()
-    checks = set(_string_tuple(policy["default_checks"], field="default_checks"))
-    matched_rule_ids: set[str] = set()
-    browser_reasons: set[str] = set()
-    browser_focuses: set[str] = set()
-    windows_reasons: set[str] = set()
-    risk_reasons: set[str] = set()
-    path_risks: list[str] = []
-    package_reasons: set[str] = set()
-
-    if force_high_risk:
-        risk_reasons.add("independent-sentinel")
-
+    policy: dict,
+    removed: set[str],
+    additive_selection: set[str],
+    suites: set[str],
+    modules: set[str],
+    checks: set[str],
+    matched_rule_ids: set[str],
+    browser_reasons: set[str],
+    browser_focuses: set[str],
+    windows_reasons: set[str],
+    risk_reasons: set[str],
+    path_risks: list[str],
+    package_reasons: set[str],
+) -> None:
     for path in changed:
         path_has_suite = False
         path_has_rule = False
@@ -628,6 +603,19 @@ def classify_changes(
         if _matches_patterns(path, policy["package_patterns"]):
             package_reasons.add(f"path:{path}")
 
+
+def _apply_symbol_rules(
+    normalized_symbols: Sequence[str],
+    *,
+    policy: dict,
+    suites: set[str],
+    modules: set[str],
+    checks: set[str],
+    matched_rule_ids: set[str],
+    browser_reasons: set[str],
+    browser_focuses: set[str],
+    windows_reasons: set[str],
+) -> None:
     for entry in normalized_symbols:
         path, separator, symbol = entry.rpartition(":")
         if not separator or not path or not symbol:
@@ -666,6 +654,17 @@ def classify_changes(
             if rule.get("windows_full"):
                 windows_reasons.add(f"symbol:{path}:{symbol}:{rule_id}")
 
+
+def _apply_forced_labels(
+    normalized_labels: set[str],
+    *,
+    policy: dict,
+    force_high_risk: bool,
+    browser_reasons: set[str],
+    browser_focuses: set[str],
+    windows_reasons: set[str],
+    risk_reasons: set[str],
+) -> bool:
     for label, target in policy["forced_labels"].items():
         if label.casefold() not in normalized_labels:
             continue
@@ -678,6 +677,83 @@ def classify_changes(
             risk_reasons.add(f"label:{label}")
         elif target.startswith("browser_focus:"):
             browser_focuses.add(target.removeprefix("browser_focus:"))
+    return force_high_risk
+
+
+def classify_changes(
+    paths: Sequence[str],
+    *,
+    changed_symbols: Sequence[str] = (),
+    labels: Sequence[str] = (),
+    removed_paths: Sequence[str] = (),
+    force_high_risk: bool = False,
+    additive_selection_paths: Sequence[str] = (),
+    policy_path: Path = POLICY_PATH,
+) -> ImpactPlan:
+    changed = _normalized(paths)
+    removed = set(_normalized(removed_paths))
+    additive_selection = set(_normalized(additive_selection_paths))
+    allowed_additive_selection = {
+        "platform/change-impact-policy.json",
+        "platform/test-shards.json",
+    }
+    if not additive_selection.issubset(allowed_additive_selection):
+        raise ValueError("additive_selection_paths contains unsupported authority")
+    if not additive_selection.issubset(changed) or additive_selection & removed:
+        raise ValueError("additive selection authority must be changed and present")
+    normalized_symbols = tuple(sorted(set(changed_symbols)))
+    normalized_labels = {label.casefold() for label in labels}
+    policy, policy_fingerprint = load_impact_policy(policy_path)
+    suites: set[str] = set()
+    modules: set[str] = set()
+    checks = set(_string_tuple(policy["default_checks"], field="default_checks"))
+    matched_rule_ids: set[str] = set()
+    browser_reasons: set[str] = set()
+    browser_focuses: set[str] = set()
+    windows_reasons: set[str] = set()
+    risk_reasons: set[str] = set()
+    path_risks: list[str] = []
+    package_reasons: set[str] = set()
+
+    if force_high_risk:
+        risk_reasons.add("independent-sentinel")
+
+    _apply_path_rules(
+        changed,
+        policy=policy,
+        removed=removed,
+        additive_selection=additive_selection,
+        suites=suites,
+        modules=modules,
+        checks=checks,
+        matched_rule_ids=matched_rule_ids,
+        browser_reasons=browser_reasons,
+        browser_focuses=browser_focuses,
+        windows_reasons=windows_reasons,
+        risk_reasons=risk_reasons,
+        path_risks=path_risks,
+        package_reasons=package_reasons,
+    )
+    _apply_symbol_rules(
+        normalized_symbols,
+        policy=policy,
+        suites=suites,
+        modules=modules,
+        checks=checks,
+        matched_rule_ids=matched_rule_ids,
+        browser_reasons=browser_reasons,
+        browser_focuses=browser_focuses,
+        windows_reasons=windows_reasons,
+    )
+    force_high_risk = _apply_forced_labels(
+        normalized_labels,
+        policy=policy,
+        force_high_risk=force_high_risk,
+        browser_reasons=browser_reasons,
+        browser_focuses=browser_focuses,
+        windows_reasons=windows_reasons,
+        risk_reasons=risk_reasons,
+    )
     risk_class = (
         "high_risk_source"
         if force_high_risk or "high_risk_source" in path_risks or not changed

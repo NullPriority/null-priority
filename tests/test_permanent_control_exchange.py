@@ -26,6 +26,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.control_capability_shapes import permanent_control_exchange_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SWITCH = "Switcheroo"
@@ -120,9 +121,7 @@ class PermanentControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, *, actor="A"):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _act(self, game, command, *, actor="A"):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)

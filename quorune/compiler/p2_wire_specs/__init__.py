@@ -424,7 +424,7 @@ def _load_spec_file(
     return built
 
 
-def load_p2_wire_spec_handlers(
+def load_face_spec_handlers(
     specs_dir: Path | None = None,
     *,
     existing_handlers: Iterable[FaceHandler] = (),
@@ -459,7 +459,7 @@ def load_p2_wire_spec_handlers(
     return tuple(collected)
 
 
-load_face_spec_handlers = load_p2_wire_spec_handlers
+load_p2_wire_spec_handlers = load_face_spec_handlers
 
 __all__ = [
     "DEFAULT_SPECS_DIR",

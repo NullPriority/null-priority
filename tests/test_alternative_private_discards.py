@@ -210,6 +210,7 @@ import json
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -222,9 +223,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
     )
 
     def reject(self,s,seat,command):
-        before=authoritative_state_hash(s.state)
-        result = scenario.rejected_action(self, s.act, 'pilot:'+seat,command)
-        self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:'+seat, command)
 
     def choose(self,s,seat,refs,mode):
         self.assertEqual('choice.apnap',s.state.pending_decision.kind)

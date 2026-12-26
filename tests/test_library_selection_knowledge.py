@@ -20,6 +20,7 @@ from quorune.rules.hand_or_top_reveal import CAPABILITY, FIELD, reveal_program_d
 from quorune.turn_step_owner import TURN_STEPS
 import test_bound_effect_programs as bound_witnesses
 from engine_advance_support import start_precombat_main
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LibrarySelectionKnowledgeOwnerTests(unittest.TestCase):
@@ -219,9 +220,7 @@ class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
-        prior = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(prior, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def actions(self, game, seat):
         ctx = (game.packet("pilot:" + seat, full=True)["decision"] or {}).get("ctx", {})

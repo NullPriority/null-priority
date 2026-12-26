@@ -27,6 +27,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting_additional_costs import fixed_zone_change_additional_cost
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -150,9 +151,7 @@ class AnnouncedXPitchAlternativeTests(InheritedNativeFixture, unittest.TestCase)
                 "exile_cards": [card.ref], "targets": list(targets), "pay": "auto"}
 
     def _reject(self, game, command, seat="A"):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _cast(self, game, command, source, x):
         result = scenario.accepted_action(self, game.act, "pilot:A", command)

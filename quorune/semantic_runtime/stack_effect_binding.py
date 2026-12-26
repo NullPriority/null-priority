@@ -909,232 +909,277 @@ def _bind_scheduled_and_attack_results(host, scoped_item, raw_effect):
     return bind_attack_history_tokens(host, scoped_item, raw_effect)
 
 
-def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction):
-    from ..rules.fractional_player_result_shapes import bind_half_library_draw
-    from ..rules.other_spell_history_shapes import bind_other_spell_draw
-    from ..rules.scheduled_player_shapes import bind_upkeep_hand_count_mill, bind_upkeep_source_counter_draw
-    from ..rules.owner_library_position_shapes import bind_draw_source_owner_top_move
-    from ..rules.attack_batches import bind_attacking_opponent_draw, bind_attacking_opponent_token
-    from ..rules.death_controller_opponents import bind_death_opponent_result
+def _bind_pre_scope_referenced_results(
+    host,
+    bind_emblem_cast_target_control,
+    bind_grouped_controlled_tap_state,
+    item,
+    raw_effect,
+):
     from ..rules.announced_token_sweep import TOKEN_SWEEP_RESULT_FIELD, validate_token_sweep_result
-
-    from ..rules.source_counter_mill_choice import bind_source_counter_mill
-    from ..rules.repeat_top_hand_life import bind_repeat_top_hand_life
-    from ..rules.recipient_counter_damage import bind_recipient_counter_damage
-    from ..rules.paid_discard_damage import bind_paid_nonland_damage
-    from ..rules.private_look_land_or_hand import bind_private_land_hand
-    from ..rules.apnap_type_return import bind_type_return
-    from ..rules.linked_landfall_play import bind_exploration_settlement
-    from ..rules.prior_qualified_cast_copy import bind_prior_cast_copy
-    from ..rules.impulse_spawn_settlement import RECEIPT_FIELD, bind_spawn_settlement
+    from ..rules.creature_control_draw_wipe import bind_creature_control_draw
+    from ..rules.entrant_x_reflexive import bind_paid_entrant_counters
+    from ..rules.ertai_entry_modes import bind as bind_ertai_entry
+    from ..rules.first_cast_reveal import bind as bind_first_cast_reveal
+    from ..rules.florian_top_selection import bind_count as bind_florian_count
+    from ..rules.level_up_granted_attack import bind_draw as bind_level_up_draw
     from ..rules.loyalty_spell_results import (
         bind_loyalty_hand_count_counters, is_loyalty_hand_count_counters,
     )
-    from ..rules.token_creation_reflexive import bind_empower_jace
-    from ..rules.loyalty_spell_results import bind_loyalty_removal_impulse
-    from ..rules.power_counted_impulse import bind_resolution as bind_power_counted_impulse
-    from ..rules.entrant_x_reflexive import bind_paid_entrant_counters
-
-    from ..rules.combat_receiving_life import bind_combat_receiving_life
+    from ..rules.monarch_combat_creatures import bind as bind_monarch_creature_damage
+    from ..rules.mythos_keep_types import bind as bind_mythos_keeper
+    from ..rules.random_survivor import bind_random_survivor
+    from ..rules.sphinx_attack_mill_cast import bind_count as bind_sphinx_mill_count
     from ..rules.variable_private_draw import FIELD, VERSION, bind as bind_variable_draw
+
+    if FIELD in raw_effect or (raw_effect.get("op") == "offer_optional_effect"
+                               and raw_effect.get("schema_version") == VERSION):
+        return True, (item, bind_variable_draw(host, item, raw_effect))
+    if raw_effect.get("op") == "destroy_all" and "followup" in raw_effect:
+        from ..rules.committed_zombie import bind_order
+        raw_effect = bind_order(host, item, raw_effect)
+    if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
+        validate_token_sweep_result(host, item, raw_effect)
+    raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
+    if raw_effect is None:
+        return True, (item, None)
+    raw_effect = bind_emblem_cast_target_control(host.state, item, raw_effect)
+    if raw_effect is None:
+        return True, (item, None)
+    if is_loyalty_hand_count_counters(raw_effect):
+        hand_size = len(host.state.players[item.controller].zones["hand"])
+        raw_effect = bind_loyalty_hand_count_counters(item, raw_effect, amount=hand_size)
+        if raw_effect is None:
+            return True, (item, None)
+    if "controls_permanent_named" in raw_effect:
+        from ..rules.named_controller_draw import bind as bind_named_draw
+
+        raw_effect = bind_named_draw(host, item, raw_effect)
+        if raw_effect is None:
+            return True, (item, None)
+    raw_effect = bind_sphinx_mill_count(host, item, raw_effect)
+    for binder in (bind_first_cast_reveal, bind_level_up_draw, bind_mythos_keeper,
+                   bind_ertai_entry, bind_florian_count):
+        raw_effect = binder(host, item, raw_effect)
+        if raw_effect is None:
+            return True, (item, None)
+    raw_effect = bind_monarch_creature_damage(host, item, raw_effect)
+    raw_effect = bind_random_survivor(host, item, raw_effect)
+    raw_effect = bind_creature_control_draw(host, item, raw_effect)
+    raw_effect = bind_grouped_controlled_tap_state(host, item, raw_effect)
+    return False, raw_effect
+
+
+def _bind_saddled_top_hand_branch(host, scoped_item, raw_effect):
+    from ..rules.library_selection_capability_shapes import (
+        revealed_top_hand_life_effect,
+        revealed_top_hand_opponent_life_effect,
+        validate_revealed_top_hand_life,
+    )
+    from ..saddle import SADDLED_ATTACK_FIELD, is_saddled
+
     try:
-        if FIELD in raw_effect or (raw_effect.get("op") == "offer_optional_effect"
-                                   and raw_effect.get("schema_version") == VERSION):
-            return item, bind_variable_draw(host, item, raw_effect)
-        if raw_effect.get("op") == "destroy_all" and "followup" in raw_effect:
-            from ..rules.committed_zombie import bind_order
-            raw_effect = bind_order(host, item, raw_effect)
-        if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
-            validate_token_sweep_result(host, item, raw_effect)
-        raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
+        validate_revealed_top_hand_life(raw_effect, allow_saddled_branch=True)
+    except (TypeError, ValueError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+    source_card = (
+        host.state.cards.get(scoped_item.source_object_id)
+        if scoped_item.source_object_id
+        else None
+    )
+    if (source_card is not None
+            and source_card.zone == "battlefield"
+            and not source_card.phased_out
+            and source_card.logical_object_id == scoped_item.source_logical_object_id):
+        saddled = is_saddled(source_card)
+    else:
+        saddled = (scoped_item.context or {}).get(SADDLED_ATTACK_FIELD) is True
+    return (
+        revealed_top_hand_opponent_life_effect("lose_life_each_opponent")
+        if saddled
+        else revealed_top_hand_life_effect()
+    )
+
+
+def _bind_scoped_event_results(
+    host,
+    bind_combat_damaged_player_metric,
+    bind_damaged_player_artifact_treasures,
+    bind_event_player_count_effect,
+    scoped_item,
+    raw_effect,
+):
+    from ..hand_entry_queries import bind_cast_x_permanent_hand_query
+    from ..rules.fractional_player_result_shapes import bind_half_library_draw
+    from ..rules.library_selection_capability_shapes import SADDLED_TOP_HAND_BRANCH_FIELD
+    from ..rules.nonhand_cast_draw import bind_nonhand_cast_draw
+    from ..rules.owner_library_position_shapes import bind_draw_source_owner_top_move
+    from ..rules.paid_exile_creature_power import bind_paid_exile_power_damage
+    from ..rules.paired_kicker_entry_life import bind_paired_kicker_entry_life
+    from ..rules.scheduled_player_shapes import bind_upkeep_hand_count_mill, bind_upkeep_source_counter_draw
+    from ..rules.turned_face_up_pump import bind_turned_face_up_pump
+
+    raw_effect = bind_combat_damaged_player_metric(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_draw_source_owner_top_move(scoped_item, raw_effect)
+    raw_effect = bind_half_library_draw(host.state, scoped_item, raw_effect)
+    raw_effect = bind_nonhand_cast_draw(host.state, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_paid_exile_power_damage(host.state, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_cast_x_permanent_hand_query(scoped_item, raw_effect)
+    raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
+    raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
+    raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
+    raw_effect = bind_upkeep_hand_count_mill(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_turned_face_up_pump(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_paired_kicker_entry_life(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    if SADDLED_TOP_HAND_BRANCH_FIELD in raw_effect:
+        raw_effect = _bind_saddled_top_hand_branch(host, scoped_item, raw_effect)
+    return raw_effect
+
+
+def _bind_scheduled_and_impulse_results(host, scoped_item, raw_effect):
+    from ..rules.loyalty_spell_results import bind_loyalty_removal_impulse
+    from ..rules.opponent_mana_tap_lands import bind_opponent_mana_tap_lands
+    from ..rules.other_spell_history_shapes import bind_other_spell_draw
+    from ..rules.power_counted_impulse import bind_resolution as bind_power_counted_impulse
+    from ..rules.source_power_firebending import bind_source_power_firebending
+    from ..rules.token_creation_reflexive import bind_empower_jace
+    from ..rules.upkeep_fade_counter_tap import bind_upkeep_fade_tap
+
+    raw_effect = _bind_scheduled_and_attack_results(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
+    raw_effect = bind_opponent_mana_tap_lands(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_upkeep_fade_tap(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    raw_effect = bind_source_power_firebending(host, scoped_item, raw_effect)
+    raw_effect = bind_counter_scaled_annihilator(host, scoped_item, raw_effect)
+    raw_effect = bind_other_spell_draw(host.state, scoped_item, raw_effect)
+    raw_effect = bind_qualified_token_creators(host, raw_effect)
+    raw_effect = bind_loyalty_removal_impulse(host, scoped_item, raw_effect)
+    raw_effect = bind_empower_jace(host, scoped_item, raw_effect)
+    return bind_power_counted_impulse(host, scoped_item, raw_effect)
+
+
+def _bind_trailing_resolution_results(host, scoped_item, raw_effect):
+    from ..rules.apnap_type_return import bind_type_return
+    from ..rules.attack_batches import bind_attacking_opponent_draw, bind_attacking_opponent_token
+    from ..rules.combat_receiving_life import bind_combat_receiving_life
+    from ..rules.death_controller_opponents import bind_death_opponent_result
+    from ..rules.impulse_spawn_settlement import RECEIPT_FIELD, bind_spawn_settlement
+    from ..rules.linked_landfall_play import bind_exploration_settlement
+    from ..rules.paid_discard_damage import bind_paid_nonland_damage
+    from ..rules.prior_qualified_cast_copy import bind_prior_cast_copy
+    from ..rules.private_look_land_or_hand import bind_private_land_hand
+    from ..rules.recipient_counter_damage import bind_recipient_counter_damage
+    from ..rules.repeat_top_hand_life import bind_repeat_top_hand_life
+    from ..rules.source_counter_mill_choice import bind_source_counter_mill
+
+    def _bind_attack_discard_lazy(h, it, eff):
+        from ..rules.attack_discard import bind as bind_attack_discard
+        return bind_attack_discard(h, it, eff)
+
+    def _bind_attacking_opponent_untap_lazy(h, it, eff):
+        from ..rules.attacking_opponent_untap import bind_attacking_opponent_untap
+        return bind_attacking_opponent_untap(h, it, eff)
+
+    def _bind_departure_counter_mutagen_lazy(h, it, eff):
+        from ..rules.departure_counter_copy import bind_departure_counter_mutagen
+        return bind_departure_counter_mutagen(h, it, eff)
+
+    def _bind_owner_transform_lazy(h, it, eff):
+        from ..rules.cast_coin_transform import bind_owner_transform_resolution
+        return bind_owner_transform_resolution(h, it, eff)
+
+    def _bind_settlement(h, it, eff):
+        return (bind_spawn_settlement(h, it, eff) if RECEIPT_FIELD in eff
+                else bind_exploration_settlement(h, it, eff))
+
+    def _bind_defending_artifact_damage_lazy(h, it, eff):
+        from ..rules.defending_artifact_damage import bind_damage as bind_defending_artifact_damage
+        return bind_defending_artifact_damage(h, it, eff)
+
+    def _bind_defending_equipped_damage_lazy(h, it, eff):
+        from ..rules.defending_equipped_damage import bind_damage as bind_defending_equipped_damage
+        return bind_defending_equipped_damage(h, it, eff)
+
+    def _bind_end_step_nonattacker_damage_lazy(h, it, eff):
+        from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
+        return bind_end_step_nonattacker_damage(h, it, eff)
+
+    def _bind_off_turn_cast_draw_lazy(h, it, eff):
+        from ..rules.spell_cast_events import bind_off_turn_cast_draw
+        return bind_off_turn_cast_draw(h, it, eff)
+
+    def _bind_source_power_self_counters_lazy(h, it, eff):
+        from ..rules.source_power_self_counters import bind as bind_source_power_self_counters
+        return bind_source_power_self_counters(h, it, eff)
+
+    for binder in (
+        bind_death_opponent_result,
+        bind_attacking_opponent_token,
+        _bind_attack_discard_lazy,
+        bind_attacking_opponent_draw,
+        _bind_attacking_opponent_untap_lazy,
+        _bind_departure_counter_mutagen_lazy,
+        _bind_owner_transform_lazy,
+        bind_source_counter_mill,
+        bind_repeat_top_hand_life,
+        bind_recipient_counter_damage,
+        bind_paid_nonland_damage,
+        bind_private_land_hand,
+        bind_type_return,
+        _bind_settlement,
+        bind_prior_cast_copy,
+        bind_combat_receiving_life,
+        _bind_defending_artifact_damage_lazy,
+        _bind_defending_equipped_damage_lazy,
+        _bind_end_step_nonattacker_damage_lazy,
+        _bind_off_turn_cast_draw_lazy,
+        _bind_source_power_self_counters_lazy,
+    ):
         if raw_effect is None:
-            return item, None
-        raw_effect = bind_emblem_cast_target_control(host.state, item, raw_effect)
-        if raw_effect is None:
-            return item, None
-        if is_loyalty_hand_count_counters(raw_effect):
-            hand_size = len(host.state.players[item.controller].zones["hand"])
-            raw_effect = bind_loyalty_hand_count_counters(item, raw_effect, amount=hand_size)
-            if raw_effect is None:
-                return item, None
-        from ..rules.creature_control_draw_wipe import bind_creature_control_draw
+            return None
+        raw_effect = binder(host, scoped_item, raw_effect)
+    return raw_effect
 
-        if "controls_permanent_named" in raw_effect:
-            from ..rules.named_controller_draw import bind as bind_named_draw
 
-            raw_effect = bind_named_draw(host, item, raw_effect)
-            if raw_effect is None:
-                return item, None
-
-        from ..rules.sphinx_attack_mill_cast import bind_count as bind_sphinx_mill_count
-        raw_effect = bind_sphinx_mill_count(host, item, raw_effect)
-        from ..rules.ertai_entry_modes import bind as bind_ertai_entry
-        from ..rules.first_cast_reveal import bind as bind_first_cast_reveal
-        from ..rules.florian_top_selection import bind_count as bind_florian_count
-        from ..rules.level_up_granted_attack import bind_draw as bind_level_up_draw
-        from ..rules.mythos_keep_types import bind as bind_mythos_keeper
-
-        for binder in (bind_first_cast_reveal, bind_level_up_draw, bind_mythos_keeper,
-                       bind_ertai_entry, bind_florian_count):
-            raw_effect = binder(host, item, raw_effect)
-            if raw_effect is None:
-                return item, None
-        from ..rules.monarch_combat_creatures import bind as bind_monarch_creature_damage
-
-        raw_effect = bind_monarch_creature_damage(host, item, raw_effect)
-        from ..rules.random_survivor import bind_random_survivor
-        raw_effect = bind_random_survivor(host, item, raw_effect)
-        raw_effect = bind_creature_control_draw(host, item, raw_effect)
-        raw_effect = bind_grouped_controlled_tap_state(host, item, raw_effect)
-        scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)
-        raw_effect = bind_combat_damaged_player_metric(host, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        raw_effect = bind_draw_source_owner_top_move(scoped_item, raw_effect)
-        raw_effect = bind_half_library_draw(host.state, scoped_item, raw_effect)
-        from ..rules.nonhand_cast_draw import bind_nonhand_cast_draw
-
-        raw_effect = bind_nonhand_cast_draw(host.state, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        from ..rules.paid_exile_creature_power import bind_paid_exile_power_damage
-
-        raw_effect = bind_paid_exile_power_damage(host.state, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        from ..hand_entry_queries import bind_cast_x_permanent_hand_query
-
-        raw_effect = bind_cast_x_permanent_hand_query(scoped_item, raw_effect)
-        raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
-        raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
-        raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
-        raw_effect = bind_upkeep_hand_count_mill(host, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        from ..rules.turned_face_up_pump import bind_turned_face_up_pump
-
-        raw_effect = bind_turned_face_up_pump(host, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        from ..rules.paired_kicker_entry_life import bind_paired_kicker_entry_life
-
-        raw_effect = bind_paired_kicker_entry_life(host, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        from ..rules.library_selection_capability_shapes import (
-            SADDLED_TOP_HAND_BRANCH_FIELD,
-            revealed_top_hand_life_effect,
-            revealed_top_hand_opponent_life_effect,
-            validate_revealed_top_hand_life,
+def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction):
+    try:
+        done, value = _bind_pre_scope_referenced_results(
+            host, bind_emblem_cast_target_control, bind_grouped_controlled_tap_state, item, raw_effect,
         )
-
-        if SADDLED_TOP_HAND_BRANCH_FIELD in raw_effect:
-            from ..saddle import SADDLED_ATTACK_FIELD, is_saddled
-
-            try:
-                validate_revealed_top_hand_life(raw_effect, allow_saddled_branch=True)
-            except (TypeError, ValueError) as exc:
-                raise SemanticNodeError(str(exc)) from exc
-            source_card = (
-                host.state.cards.get(scoped_item.source_object_id)
-                if scoped_item.source_object_id
-                else None
-            )
-            if (source_card is not None
-                    and source_card.zone == "battlefield"
-                    and not source_card.phased_out
-                    and source_card.logical_object_id == scoped_item.source_logical_object_id):
-                saddled = is_saddled(source_card)
-            else:
-                saddled = (scoped_item.context or {}).get(SADDLED_ATTACK_FIELD) is True
-            raw_effect = (
-                revealed_top_hand_opponent_life_effect("lose_life_each_opponent")
-                if saddled
-                else revealed_top_hand_life_effect()
-            )
-        raw_effect = _bind_scheduled_and_attack_results(host, scoped_item, raw_effect)
+        if done:
+            return value
+        scoped_item, raw_effect = scoped_cast_text_instruction(item, value)
+        raw_effect = _bind_scoped_event_results(
+            host,
+            bind_combat_damaged_player_metric,
+            bind_damaged_player_artifact_treasures,
+            bind_event_player_count_effect,
+            scoped_item,
+            raw_effect,
+        )
         if raw_effect is None:
             return scoped_item, None
-        raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
-        from ..rules.opponent_mana_tap_lands import bind_opponent_mana_tap_lands
-        from ..rules.upkeep_fade_counter_tap import bind_upkeep_fade_tap
-
-        raw_effect = bind_opponent_mana_tap_lands(host, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        raw_effect = bind_upkeep_fade_tap(host, scoped_item, raw_effect)
-        if raw_effect is None:
-            return scoped_item, None
-        from ..rules.source_power_firebending import bind_source_power_firebending
-
-        raw_effect = bind_source_power_firebending(host, scoped_item, raw_effect)
-        raw_effect = bind_counter_scaled_annihilator(host, scoped_item, raw_effect)
-        raw_effect = bind_other_spell_draw(host.state, scoped_item, raw_effect)
-        raw_effect = bind_qualified_token_creators(host, raw_effect)
-        raw_effect = bind_loyalty_removal_impulse(host, scoped_item, raw_effect)
-        raw_effect = bind_empower_jace(host, scoped_item, raw_effect)
-        raw_effect = bind_power_counted_impulse(host, scoped_item, raw_effect)
+        raw_effect = _bind_scheduled_and_impulse_results(host, scoped_item, raw_effect)
         if raw_effect is not None:
-            raw_effect = bind_death_opponent_result(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            raw_effect = bind_attacking_opponent_token(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            from ..rules.attack_discard import bind as bind_attack_discard
-            raw_effect = bind_attack_discard(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            raw_effect = bind_attacking_opponent_draw(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            from ..rules.attacking_opponent_untap import bind_attacking_opponent_untap
-
-            raw_effect = bind_attacking_opponent_untap(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            from ..rules.departure_counter_copy import bind_departure_counter_mutagen
-
-            raw_effect = bind_departure_counter_mutagen(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            from ..rules.cast_coin_transform import bind_owner_transform_resolution
-
-            raw_effect = bind_owner_transform_resolution(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_source_counter_mill(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_repeat_top_hand_life(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_recipient_counter_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_paid_nonland_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_private_land_hand(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_type_return(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = (bind_spawn_settlement(host, scoped_item, raw_effect) if RECEIPT_FIELD in raw_effect
-                              else bind_exploration_settlement(host, scoped_item, raw_effect))
-            if raw_effect is not None:
-                raw_effect = bind_prior_cast_copy(host, scoped_item, raw_effect)
-
-            if raw_effect is not None:
-                raw_effect = bind_combat_receiving_life(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                from ..rules.defending_artifact_damage import bind_damage as bind_defending_artifact_damage
-
-                raw_effect = bind_defending_artifact_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                from ..rules.defending_equipped_damage import bind_damage as bind_defending_equipped_damage
-
-                raw_effect = bind_defending_equipped_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
-
-                raw_effect = bind_end_step_nonattacker_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                from ..rules.spell_cast_events import bind_off_turn_cast_draw
-
-                raw_effect = bind_off_turn_cast_draw(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                from ..rules.source_power_self_counters import bind as bind_source_power_self_counters
-
-                raw_effect = bind_source_power_self_counters(host, scoped_item, raw_effect)
+            raw_effect = _bind_trailing_resolution_results(host, scoped_item, raw_effect)
     except ValueError as exc:
         raise SemanticNodeError(str(exc)) from exc
     return scoped_item, raw_effect

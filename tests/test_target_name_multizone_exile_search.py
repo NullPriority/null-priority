@@ -14,6 +14,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.rules.targeted_library_exile import (
     TARGET_NAME_MULTIZONE_EXILE_CAPABILITY, TargetNameMultizoneExileSpec,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 PROFILE = "commander_review"
 
@@ -39,9 +40,7 @@ class TargetNameMultizoneExileSearchTests(InheritedNativeFixture, unittest.TestC
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def shuffles(self, game):
         return {seat: game.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"}

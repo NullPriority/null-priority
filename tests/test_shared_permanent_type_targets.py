@@ -24,6 +24,7 @@ from quorune.target_forms import (
 from quorune.targets import target_plan
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ROLE = "Role Reversal"
@@ -99,9 +100,7 @@ class SharedPermanentTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, *, actor="A"):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _accept(self, game, command, *, actor="A"):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)

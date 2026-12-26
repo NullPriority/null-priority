@@ -279,13 +279,7 @@ def _check_definition(runtime, owner: str, body: WorkspaceDraft, *, coverage: bo
     }
 
 
-def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
-    def catalog_card_details(card_db, names):
-        # A draft may contain a name the catalog cannot resolve.
-        return card_details(card_db, names, card_summary)
-
-    register_deck_share_routes(app)
-
+def _register_deck_primer_routes(app: FastAPI) -> None:
     @app.get("/api/v1/me/decks/{deck_id}/primer")
     def saved_primer(deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
@@ -303,9 +297,8 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
 
-    _register_deck_advice_routes(app, catalog_card_details)
-    _register_public_deck_routes(app, catalog_card_details)
 
+def _register_deck_revision_routes(app: FastAPI, card_summary) -> None:
     @app.get("/api/v1/me/decks/{deck_id}/performance")
     def deck_performance(
         deck_id: str, response: Response, guest=Depends(_guest), runtime=Depends(_runtime),
@@ -364,6 +357,8 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             "current": _revision_legality(loader, current, revision + 1, checked_on),
         }}
 
+
+def _register_deck_editor_write_routes(app: FastAPI, card_summary, catalog_card_details) -> None:
     @app.post("/api/v1/me/decks/draft", dependencies=[Depends(_csrf)])
     async def save_draft(body: WorkspaceSave, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
@@ -439,6 +434,19 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             raise _translate_store_error(exc) from exc
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
+    def catalog_card_details(card_db, names):
+        # A draft may contain a name the catalog cannot resolve.
+        return card_details(card_db, names, card_summary)
+
+    register_deck_share_routes(app)
+    _register_deck_primer_routes(app)
+    _register_deck_advice_routes(app, catalog_card_details)
+    _register_public_deck_routes(app, catalog_card_details)
+    _register_deck_revision_routes(app, card_summary)
+    _register_deck_editor_write_routes(app, card_summary, catalog_card_details)
 
 
 def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:

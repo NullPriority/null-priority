@@ -60,6 +60,7 @@ from capability_registry_support import load_trusted_registry
 from stack_item_support import prepare_session_main_priority
 from engine_advance_support import reset_session_checkpoint_and_logs
 from tests.engine_card_fixture_support import place_zone_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -1117,9 +1118,7 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
                 **({"exile_cards": [self._current(game, blue).ref]} if alternate else {})}
 
     def _reject(self, game, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:A", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
 
     def _submit(self, game, force, command, *, expected_mana):
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
@@ -1279,9 +1278,7 @@ class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
         return response, option
 
     def _reject(self, game, response):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:A", response)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", response)
 
     def _cast_result(self, game, source, response, *, origin, mana, taps):
         result = scenario.accepted_action(self, game.act, "pilot:A", response)

@@ -10,6 +10,7 @@ import test_riot_rules as riot
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.activated_companion import qualify_starting_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class KeywordControls(unittest.TestCase):
@@ -22,9 +23,7 @@ class KeywordControls(unittest.TestCase):
         return Isolated()
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_commander_counts_but_sideboard_does_not_for_zirda(self):
         f = self.fixture(companion.ActivatedCompanionTests)

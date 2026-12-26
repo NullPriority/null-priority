@@ -5,6 +5,7 @@ import unittest
 import station_symbol_fixture as station_fixtures
 import optional_result_followup_fixture as actions
 from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class StationSymbolNativeTests(station_fixtures.StationSymbolFixture, unittest.TestCase):
@@ -161,9 +162,7 @@ class SpacecraftFlightTests(station_fixtures.StationSymbolFixture, unittest.Test
     )
 
     def _reject(self, game, targets):
-        before = authoritative_state_hash(game.state)
-        response = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": targets})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "targets": targets})
 
     def _flying(self, game, card):
         return "flying" in game.engine._combat_keywords(game.state.cards[card.object_id])

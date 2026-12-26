@@ -9,7 +9,9 @@ import {
 import { deckEditorText, DeckEditor } from "./DeckEditor";
 import { useArtworkSession } from "./ArtworkSession";
 import { rowArtwork as artworkRowsFrom, readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
-import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImportInput } from "./DeckWorkspaceImport";
+import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin } from "./DeckWorkspaceImport";
+import { readLocalDraft, writeLocalDraft } from "./deckWorkspace/deckWorkspaceDraft.ts";
+import { DeckActivity, InlineDeckStyle } from "./deckWorkspace/DeckWorkspaceBits";
 import { DeckExport } from "./DeckExport";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import { readLook, saveLook } from "./tabletop/deckAppearance";
@@ -50,56 +52,10 @@ function carryResult(outcome: ArtworkCarryOutcome): string {
   ].filter(Boolean).join(" ");
 }
 
-type LocalDraft = {
-  name: string; entries: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin;
-  details: Record<string, DeckCardSummary>;
-  public: boolean; bracket: DeckBracket | null; publication: NonNullable<WorkspaceDeckSave["publication"]>;
-  primer: SavedDeckPrimer; view: "visual" | "transfer"; transfer?: DeckImportInput;
-};
-
-function readLocalDraft(key: string): LocalDraft | undefined {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (value && typeof value.name === "string" && Array.isArray(value.entries) && value.details
-      && value.publication && typeof value.primer?.markdown === "string") return value;
-  } catch {
-    // Local drafts may be disabled by the browser or contain an older format.
-  }
-}
-
-function writeLocalDraft(key: string, draft?: LocalDraft) {
-  try {
-    if (draft) localStorage.setItem(key, JSON.stringify(draft));
-    else localStorage.removeItem(key);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function retainedOrigin(result: SavedDeckWorkspace | undefined) {
   if (!result) return undefined;
   const value = workspaceDeckOrigin(result.deck);
   return value.source_url || value.format ? value : undefined;
-}
-
-function InlineDeckStyle({ deck, guest, name }: { deck: string; guest: string; name: string }) {
-  const [opened, setOpened] = useState(false);
-  return <details className="deck-inline-style" onToggle={event => setOpened(event.currentTarget.open)}>
-    <summary>Deck style</summary>
-    {opened && <DeckAppearance embedded deck={deck} name={name} guest={guest} />}
-  </details>;
-}
-
-function DeckActivity({ deck }: { deck: SavedDeck }) {
-  const counters = [
-    [deck.like_count ?? 0, "like"],
-    [deck.follower_count ?? 0, "follower"],
-    [deck.viewer_count ?? 0, "unique viewer"],
-  ] as const;
-  return <ul className="deck-activity" aria-label="Deck activity">
-    {counters.map(([count, label]) => <li key={label}><strong>{count.toLocaleString()}</strong> {label}{count === 1 ? "" : "s"}</li>)}
-  </ul>;
 }
 
 export function DeckWorkspace({ meridian = false, sharing = false, activity, initial, guestId, navigate, focused, navigationGuard, initialArtwork, restoreArtworkOracle, initialStatus, onRemove, onSaved,

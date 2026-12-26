@@ -25,6 +25,7 @@ from quorune.targeted_graveyard_cast_model import (
 )
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class TargetedGraveyardCastCompilerTests(unittest.TestCase):
@@ -526,9 +527,7 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.stack[-1]
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def actions(self, game, actor="A"):
         self.priority(game, actor)

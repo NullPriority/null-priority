@@ -29,14 +29,6 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
 
     tearDownClass = native_database_teardown()
 
-    def _demoted_registry(self, capability_id):
-        demoted = registry_downgrading(
-            capability_id,
-            registry_path=ROOT / "quorune/rules/capability-registry.json",
-        )
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
-
     def _advance_to_combat_attackers(self, game):
         for _ in range(40):
             dec = game.state.pending_decision
@@ -98,7 +90,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
             "mana.production.player_attack_combat_retained",
             "choice.affected_player.fixed_sacrifice",
         ):
-            demoted = self._demoted_registry(cap)
+            demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
             self.assertNotEqual(
                 "exact",
                 compile_oracle_card(witness, capability_registry=demoted, capability_profile="commander_review").status,

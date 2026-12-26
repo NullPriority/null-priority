@@ -41,13 +41,10 @@ from fixture_db_support import build_fixture_card_database, attach_fixture_db_de
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import keep_all_and_clear_pending, start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _record(

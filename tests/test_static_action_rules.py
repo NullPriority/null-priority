@@ -47,13 +47,10 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import reset_session_checkpoint_and_logs
 from tests.engine_card_fixture_support import place_zone_card
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(text: str, *, suffix: int) -> CardRecord:

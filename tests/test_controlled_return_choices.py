@@ -14,6 +14,7 @@ from quorune.compiler import fixed_entry_return_requirements as return_owner
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 UPKEEP = "At the beginning of your upkeep, return a green creature you control to its owner's hand."
@@ -106,9 +107,7 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
 
     def reject(self, session, seat, ref):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, f"pilot:{seat}", {"action_id": "choose", "cards": [ref]})
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, f"pilot:{seat}", {"action_id": "choose", "cards": [ref]})
 
     def test_self_entry_copy_keeps_prototype_values_and_does_not_retrigger_on_the_tokens(self):
         for prototype in (False, True):

@@ -93,6 +93,213 @@ def _build_optional_costs(host: Any, seat: str, enabled_map: Mapping[str, bool],
     return result
 
 
+def _preview_error(
+    code: str,
+    expected_view_revision: int,
+    decision_id: str,
+    action_id: str,
+    reason: str,
+    optional_costs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "code": code,
+        "expected_view_revision": expected_view_revision,
+        "decision_id": decision_id,
+        "action_id": action_id,
+        "plans": [],
+        "available_optional_costs": optional_costs if optional_costs is not None else [],
+        "reason": reason,
+    }
+
+
+def _validate_preview_offer(
+    host: Any,
+    seat: str,
+    decision_id: str,
+    action_id: str,
+    expected_view_revision: int,
+    capability: str | None,
+) -> tuple[Mapping[str, Any] | None, dict[str, Any] | None]:
+    state = host.state
+    if state.revision != expected_view_revision:
+        return None, _preview_error(
+            "stale_revision",
+            expected_view_revision,
+            decision_id,
+            action_id,
+            f"Expected revision {expected_view_revision}, current revision is {state.revision}",
+        )
+    decision = state.pending_decision
+    if decision is None or decision.decision_id != decision_id:
+        return None, _preview_error(
+            "stale_revision", state.revision, decision_id, action_id, "The decision is no longer active.",
+        )
+    if capability is not None:
+        expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
+        if expected_cap is None or expected_cap.token != capability:
+            return None, _preview_error(
+                "unsupported",
+                state.revision,
+                decision_id,
+                action_id,
+                "Capability token does not match the active decision.",
+            )
+    legal_actions = decision.payload_by_actor.get(seat, {}).get("legal", {}).get("actions", ())
+    offer = next((row for row in legal_actions if row.get("id") == action_id), None)
+    if offer is None:
+        return None, _preview_error(
+            "unsupported", state.revision, decision_id, action_id, "Action is not currently offered to this seat.",
+        )
+    return offer, None
+
+
+def _build_preview_step(
+    host: Any,
+    state: Any,
+    cards_by_ref: Mapping[str, Any],
+    idx: int,
+    step: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, int], dict[str, int], int, bool, bool, bool]:
+    src_ref = str(step.get("source_ref") or step.get("source") or "")
+    card = cards_by_ref.get(src_ref)
+    src_name = host.display_name(card.object_id) if card is not None else src_ref
+    spends = _nonzero_bundle(step.get("input", {}).get("payment", {}))
+    bundle = _nonzero_bundle(step.get("bundle", {}))
+    side_effects = step.get("side_effects", ())
+    life_cost = sum(int(eff.get("amount", 0)) for eff in side_effects if eff.get("op") in {"damage_self", "pay_life"})
+    life_kind = None
+    requires_confirm = False
+    if life_cost > 0:
+        life_kind = "pay_life" if any(eff.get("op") == "pay_life" for eff in side_effects) else "damage"
+        requires_confirm = True
+    taps_source = step.get("tap_source", True) is not False
+    consumes_source = any(eff.get("op") in {"sacrifice_self", "exile_self"} for eff in side_effects)
+    if consumes_source:
+        requires_confirm = True
+    ability_id = str(step.get("input", {}).get("ability_id") or "")
+    mana_tag = None
+    if card is not None:
+        abilities = host._activated_abilities(card)
+        ab = next((a for a in abilities if a.ability_id == ability_id), None)
+        if ab is None:
+            ab = next((a for a in abilities if a.mana_ability), None)
+        if ab is not None:
+            mana_tag = mana_tag_for_ability(ab, state=state, side_effects=side_effects)
+    if mana_tag is None:
+        mana_tag = {
+            "cr_rule": "605.3a",
+            "kind": "filtered_tap" if spends else ("pure_tap" if taps_source else "costed_other"),
+            "self_funding": not spends,
+            "spends_mana": bool(spends),
+            "reversible_if_unspent": bool(taps_source and not side_effects and not consumes_source),
+            "has_side_effect": bool(side_effects),
+            "fixed_output": True,
+        }
+    breaks_undo = bool(not mana_tag["reversible_if_unspent"])
+    if breaks_undo:
+        requires_confirm = True
+    step_wire = {
+        "step_index": idx,
+        "source_ref": src_ref,
+        "source_name": src_name,
+        "ability_id": ability_id,
+        "mana_tag": mana_tag,
+        "spends_pool": spends,
+        "produces": bundle,
+        "life_cost": life_cost,
+        **({"life_cost_kind": life_kind} if life_kind else {}),
+        "taps_source": taps_source,
+        "consumes_source": consumes_source,
+        "triggers_mana_ability": bool(step.get("triggered_mana_option")),
+        "breaks_undo_chain": breaks_undo,
+        **({"breaks_undo_reason": "side_effect" if side_effects else "restriction_or_special"} if breaks_undo else {}),
+    }
+    return step_wire, spends, bundle, life_cost, taps_source, consumes_source, requires_confirm
+
+
+def _check_extort_payable(
+    extort_specs: Any,
+    sources: tuple[Any, ...],
+    tapped_refs: set[str],
+    floating_after: Mapping[str, int],
+) -> bool:
+    if not extort_specs:
+        return False
+    rem_sources = tuple(src for src in sources if src.ref not in tapped_refs)
+    for col in ("W", "B"):
+        try:
+            auto_plan_payment({col: 1}, rem_sources, starting_pool=floating_after, prefer_lower_life_cost=True)
+            return True
+        except ManaPlanError:
+            continue
+    return False
+
+
+def _assemble_preview_plan(
+    host: Any,
+    seat: str,
+    state: Any,
+    plan: Any,
+    starting_pool: Any,
+    sources: tuple[Any, ...],
+    extort_specs: Any,
+    enabled_map: Mapping[str, bool],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    cards_by_ref = {card.ref: card for card in state.cards.values()}
+    pool_after = normalize_mana_bundle(starting_pool)
+    produced_total = normalize_mana_bundle(None)
+    pool_spent = normalize_mana_bundle(plan.payment)
+    steps_wire: list[dict[str, Any]] = []
+    total_life = 0
+    tapped_count = 0
+    consumed_count = 0
+    requires_confirm = False
+
+    for idx, step in enumerate(plan.activations):
+        step_wire, spends, bundle, life_cost, taps_source, consumes_source, step_confirm = _build_preview_step(
+            host, state, cards_by_ref, idx, step,
+        )
+        for color, amt in spends.items():
+            pool_after[color] -= amt
+        for color, amt in bundle.items():
+            pool_after[color] += amt
+            produced_total[color] += amt
+        total_life += life_cost
+        tapped_count += int(taps_source)
+        consumed_count += int(consumes_source)
+        requires_confirm = requires_confirm or step_confirm
+        steps_wire.append(step_wire)
+
+    for color, amt in plan.payment.items():
+        pool_after[color] -= amt
+    for color, amt in plan.snow_payment.items():
+        pool_after[color] -= amt
+    floating_after = _nonzero_bundle({k: max(0, v) for k, v in pool_after.items()})
+
+    # Check whether Extort ({W} OR {B}) stays payable from remaining sources + floating.
+    tapped_refs = {s["source_ref"] for s in steps_wire}
+    payable_extort = _check_extort_payable(extort_specs, sources, tapped_refs, floating_after)
+    opt_costs = _build_optional_costs(host, seat, enabled_map, payable_extort)
+    selected_opt_ids = [o["id"] for o in opt_costs if o["selected"]]
+    label = f"Lowest pain ({total_life} life)" if total_life > 0 else "0 life cost"
+    plan_wire = {
+        "plan_id": _plan_id(steps_wire, _nonzero_bundle(pool_spent), selected_opt_ids),
+        "label": label,
+        "steps": steps_wire,
+        "pool_spent": _nonzero_bundle(pool_spent),
+        "produced": _nonzero_bundle(produced_total),
+        "floating_after": floating_after,
+        "total_life_cost": total_life,
+        "tapped_count": tapped_count,
+        "consumed_count": consumed_count,
+        "is_default": True,
+        "requires_confirmation": requires_confirm,
+        "optional_costs": opt_costs,
+    }
+    return plan_wire, opt_costs
+
+
 def compute_mana_preview(
     host: Any,
     seat: str,
@@ -108,55 +315,11 @@ def compute_mana_preview(
 ) -> dict[str, Any]:
     """Read-only, zero-mutation mana auto-tap preview matching the live solver."""
     state = host.state
-    if state.revision != expected_view_revision:
-        return {
-            "ok": False,
-            "code": "stale_revision",
-            "expected_view_revision": expected_view_revision,
-            "decision_id": decision_id,
-            "action_id": action_id,
-            "plans": [],
-            "available_optional_costs": [],
-            "reason": f"Expected revision {expected_view_revision}, current revision is {state.revision}",
-        }
-    decision = state.pending_decision
-    if decision is None or decision.decision_id != decision_id:
-        return {
-            "ok": False,
-            "code": "stale_revision",
-            "expected_view_revision": state.revision,
-            "decision_id": decision_id,
-            "action_id": action_id,
-            "plans": [],
-            "available_optional_costs": [],
-            "reason": "The decision is no longer active.",
-        }
-    if capability is not None:
-        expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
-        if expected_cap is None or expected_cap.token != capability:
-            return {
-                "ok": False,
-                "code": "unsupported",
-                "expected_view_revision": state.revision,
-                "decision_id": decision_id,
-                "action_id": action_id,
-                "plans": [],
-                "available_optional_costs": [],
-                "reason": "Capability token does not match the active decision.",
-            }
-    legal_actions = decision.payload_by_actor.get(seat, {}).get("legal", {}).get("actions", ())
-    offer = next((row for row in legal_actions if row.get("id") == action_id), None)
-    if offer is None:
-        return {
-            "ok": False,
-            "code": "unsupported",
-            "expected_view_revision": state.revision,
-            "decision_id": decision_id,
-            "action_id": action_id,
-            "plans": [],
-            "available_optional_costs": [],
-            "reason": "Action is not currently offered to this seat.",
-        }
+    offer, error = _validate_preview_offer(
+        host, seat, decision_id, action_id, expected_view_revision, capability,
+    )
+    if error is not None or offer is None:
+        return error
 
     reqs, spend_ctx, snow_req = _extract_requirements_for_offer(host, seat, offer, choices or {})
     if not reqs and not snow_req:
@@ -208,127 +371,18 @@ def compute_mana_preview(
             preferred_sources=preferred_sources or (),
         )
     except ManaPlanError as exc:
-        return {
-            "ok": False,
-            "code": "unpayable",
-            "expected_view_revision": state.revision,
-            "decision_id": decision_id,
-            "action_id": action_id,
-            "plans": [],
-            "available_optional_costs": _build_optional_costs(host, seat, enabled_map, False),
-            "reason": str(exc),
-        }
+        return _preview_error(
+            "unpayable",
+            state.revision,
+            decision_id,
+            action_id,
+            str(exc),
+            _build_optional_costs(host, seat, enabled_map, False),
+        )
 
-    cards_by_ref = {card.ref: card for card in state.cards.values()}
-    pool_after = normalize_mana_bundle(starting_pool)
-    produced_total = normalize_mana_bundle(None)
-    pool_spent = normalize_mana_bundle(plan.payment)
-    steps_wire: list[dict[str, Any]] = []
-    total_life = 0
-    tapped_count = 0
-    consumed_count = 0
-    requires_confirm = False
-
-    for idx, step in enumerate(plan.activations):
-        src_ref = str(step.get("source_ref") or step.get("source") or "")
-        card = cards_by_ref.get(src_ref)
-        src_name = host.display_name(card.object_id) if card is not None else src_ref
-        spends = _nonzero_bundle(step.get("input", {}).get("payment", {}))
-        bundle = _nonzero_bundle(step.get("bundle", {}))
-        for color, amt in spends.items():
-            pool_after[color] -= amt
-        for color, amt in bundle.items():
-            pool_after[color] += amt
-            produced_total[color] += amt
-        side_effects = step.get("side_effects", ())
-        life_cost = sum(int(eff.get("amount", 0)) for eff in side_effects if eff.get("op") in {"damage_self", "pay_life"})
-        life_kind = None
-        if life_cost > 0:
-            life_kind = "pay_life" if any(eff.get("op") == "pay_life" for eff in side_effects) else "damage"
-            requires_confirm = True
-        total_life += life_cost
-        taps_source = step.get("tap_source", True) is not False
-        if taps_source:
-            tapped_count += 1
-        consumes_source = any(eff.get("op") in {"sacrifice_self", "exile_self"} for eff in side_effects)
-        if consumes_source:
-            consumed_count += 1
-            requires_confirm = True
-        ability_id = str(step.get("input", {}).get("ability_id") or "")
-        mana_tag = None
-        if card is not None:
-            abilities = host._activated_abilities(card)
-            ab = next((a for a in abilities if a.ability_id == ability_id), None)
-            if ab is None:
-                ab = next((a for a in abilities if a.mana_ability), None)
-            if ab is not None:
-                mana_tag = mana_tag_for_ability(ab, state=state, side_effects=side_effects)
-        if mana_tag is None:
-            mana_tag = {
-                "cr_rule": "605.3a",
-                "kind": "filtered_tap" if spends else ("pure_tap" if taps_source else "costed_other"),
-                "self_funding": not spends,
-                "spends_mana": bool(spends),
-                "reversible_if_unspent": bool(taps_source and not side_effects and not consumes_source),
-                "has_side_effect": bool(side_effects),
-                "fixed_output": True,
-            }
-        breaks_undo = bool(not mana_tag["reversible_if_unspent"])
-        if breaks_undo:
-            requires_confirm = True
-        steps_wire.append({
-            "step_index": idx,
-            "source_ref": src_ref,
-            "source_name": src_name,
-            "ability_id": ability_id,
-            "mana_tag": mana_tag,
-            "spends_pool": spends,
-            "produces": bundle,
-            "life_cost": life_cost,
-            **({"life_cost_kind": life_kind} if life_kind else {}),
-            "taps_source": taps_source,
-            "consumes_source": consumes_source,
-            "triggers_mana_ability": bool(step.get("triggered_mana_option")),
-            "breaks_undo_chain": breaks_undo,
-            **({"breaks_undo_reason": "side_effect" if side_effects else "restriction_or_special"} if breaks_undo else {}),
-        })
-
-    for color, amt in plan.payment.items():
-        pool_after[color] -= amt
-    for color, amt in plan.snow_payment.items():
-        pool_after[color] -= amt
-    floating_after = _nonzero_bundle({k: max(0, v) for k, v in pool_after.items()})
-
-    # Check whether Extort ({W} OR {B}) stays payable from remaining sources + floating.
-    tapped_refs = {s["source_ref"] for s in steps_wire}
-    payable_extort = False
-    if extort_specs:
-        rem_sources = tuple(src for src in sources if src.ref not in tapped_refs)
-        for col in ("W", "B"):
-            try:
-                auto_plan_payment({col: 1}, rem_sources, starting_pool=floating_after, prefer_lower_life_cost=True)
-                payable_extort = True
-                break
-            except ManaPlanError:
-                continue
-
-    opt_costs = _build_optional_costs(host, seat, enabled_map, payable_extort)
-    selected_opt_ids = [o["id"] for o in opt_costs if o["selected"]]
-    label = f"Lowest pain ({total_life} life)" if total_life > 0 else "0 life cost"
-    plan_wire = {
-        "plan_id": _plan_id(steps_wire, _nonzero_bundle(pool_spent), selected_opt_ids),
-        "label": label,
-        "steps": steps_wire,
-        "pool_spent": _nonzero_bundle(pool_spent),
-        "produced": _nonzero_bundle(produced_total),
-        "floating_after": floating_after,
-        "total_life_cost": total_life,
-        "tapped_count": tapped_count,
-        "consumed_count": consumed_count,
-        "is_default": True,
-        "requires_confirmation": requires_confirm,
-        "optional_costs": opt_costs,
-    }
+    plan_wire, opt_costs = _assemble_preview_plan(
+        host, seat, state, plan, starting_pool, sources, extort_specs, enabled_map,
+    )
     return {
         "ok": True,
         "code": "ok",

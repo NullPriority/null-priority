@@ -18,6 +18,7 @@ from quorune.rules.opponent_event_mana_payment import (
     OPPONENT_EVENT_MANA_PAYMENT_CAPABILITY, opponent_event_mana_payment_program_dependencies,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -40,9 +41,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def pay_offer(self, game, actor, amount, payable=True, *, automatic_decline=False):
         decision = self.resolve(game)

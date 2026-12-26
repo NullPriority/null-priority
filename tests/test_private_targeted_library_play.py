@@ -15,6 +15,7 @@ from quorune.rules.targeted_library_exile import (
     PRIVATE_TARGET_LIBRARY_PLAY_CAPABILITY, targeted_library_exile_node_capabilities,
 )
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORACLE = (
@@ -84,9 +85,7 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
         )["strict"])
 
     def reject(self, game, seat, action):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, action)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, action)
 
     def paid_search(self, game, selected_name, mana, *, seed):
         source = self.add(game.engine, "Praetor's Grasp", zone="hand")

@@ -25,7 +25,7 @@ for path in (str(ROOT), str(TESTS)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from scripts.tooling_io import read_json as _read_json
+from scripts.tooling_io import read_json as _read_json, write_json as _write_json
 
 
 class TestShardError(ValueError):
@@ -314,7 +314,7 @@ def load_observed_module_timings(root: Path) -> dict[str, float]:
     timings: dict[str, float] = {}
     for path in sorted(root.rglob("*.json")):
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = _read_json(path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise TestShardError(
                 f"Observed timing artifact is unreadable: {path}"
@@ -730,11 +730,12 @@ def run_modules(
             "collection_parity": "authoritative",
             "module_timings": module_timings,
         }
-        result_json.parent.mkdir(parents=True, exist_ok=True)
-        result_json.write_text(
-            json.dumps(document, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        _write_json(
+            result_json,
+            document,
+            indent=2,
+            sort_keys=True,
+            trailing_newline=True,
         )
     return successful
 
@@ -768,10 +769,13 @@ def run_modules_pytest_xdist(
     started = perf_counter()
     with TemporaryDirectory(prefix="quorune-pytest-collection-") as raw:
         collection_path = Path(raw) / "expected.json"
-        collection_path.write_text(
-            json.dumps(list(identifiers), indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        _write_json(
+            collection_path,
+            list(identifiers),
+            indent=2,
+            sort_keys=False,
+            trailing_newline=True,
+            mkdir=False,
         )
         os.environ[EXPECTED_COLLECTION_ENV] = str(
             collection_path.resolve()
@@ -843,11 +847,12 @@ def run_modules_pytest_xdist(
             "collection_parity": "enforced",
             "module_timings": recorder.module_timings(),
         }
-        result_json.parent.mkdir(parents=True, exist_ok=True)
-        result_json.write_text(
-            json.dumps(document, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        _write_json(
+            result_json,
+            document,
+            indent=2,
+            sort_keys=True,
+            trailing_newline=True,
         )
     return successful
 
@@ -893,8 +898,9 @@ def main() -> int:
 
     try:
         manifest = load_manifest()
-        validate_impact_references(manifest, json.loads(
-            (ROOT / 'platform/change-impact-policy.json').read_text(encoding='utf-8')))
+        validate_impact_references(
+            manifest, _read_json(ROOT / "platform/change-impact-policy.json")
+        )
         summary = validate_partition(manifest)
         if args.operation == "validate":
             print(json.dumps({"ok": True, **summary}, sort_keys=True))
@@ -926,10 +932,13 @@ def main() -> int:
                 estimated_timings=estimates,
             )
             if args.write:
-                MANIFEST.write_text(
-                    json.dumps(balanced, indent=2) + "\n",
-                    encoding="utf-8",
-                    newline="\n",
+                _write_json(
+                    MANIFEST,
+                    balanced,
+                    indent=2,
+                    sort_keys=False,
+                    trailing_newline=True,
+                    mkdir=False,
                 )
             print(
                 json.dumps(

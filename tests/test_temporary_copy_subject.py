@@ -25,6 +25,7 @@ from quorune.rules.temporary_copy_subject import (
 from quorune.target_count_cost_model import TARGET_COUNT_COST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CYTO = "Cytoshape"
@@ -109,9 +110,7 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _reject(self, game, command, *, actor="A"):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _subject_offer(self, game):
         pending = self.resolve(game)

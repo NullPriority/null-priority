@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import partial
 import json
 import logging
@@ -379,6 +380,276 @@ def _choose_pilot_action(provider, authorize, starting_list, **inputs):
                 {**json.loads(body), "starting_deck": deck}, ensure_ascii=False, separators=(",", ":"))
     return provider.choose(**inputs)
 
+@dataclass(slots=True)
+class _RunnerState:
+    game_id: str
+    seats: Mapping[str, CodexSeatProfile]
+    actor: GameActor
+    hub: _Hub
+    choose: Callable[..., tuple[dict[str, Any], str]]
+    reserve_call: Callable[[str, str], CodexCallReservation | None]
+    remember_thread: Callable[[str, str, str, int, int], None]
+    require_thread: Callable[[str, str, str, int, int], None] | None
+    release_call: Callable[[str, str, int, int], None] | None
+    forget_thread: Callable[[str, str, str, int, int], None] | None
+    provider_slots: asyncio.Semaphore | None
+    game_slot: asyncio.Semaphore | None
+    authorize: Callable[[], None] | None
+    table_talk: Callable[[str], Sequence[Mapping[str, str]]] | None
+    admission: dict[str, Callable[[], None]]
+    cursors: dict[str, str]
+    definitions: dict[str, dict[str, Mapping[str, Any]]]
+    thread_owners: dict[str, str]
+    frames: dict[str, _PilotFrame]
+    passes: dict[str, _PilotPass]
+    unseen: dict[str, deque[Mapping[str, Any]]]
+    public_activity: deque[Mapping[str, Any]]
+    retries: _Retries
+
+
+async def _wait_quiet(hub: _Hub, game_id: str, version: int) -> None:
+    with suppress(TimeoutError):
+        await hub.wait(game_id, version, timeout=_QUIET_CHECK_SECONDS)
+
+
+async def _select_turn_target(
+    state: _RunnerState, lifecycle: Mapping[str, Any], version: int,
+) -> tuple[str, _Decision | None] | None:
+    pending = lifecycle["pending_principals"]
+    seat = next((candidate for candidate in state.cursors if f"pilot:{candidate}" in pending), None)
+    loop_watch_seats = state.cursors if lifecycle.get("loop_pending") else (() if seat is None else (seat,))
+    shortcut = await _available_shortcut(state.actor, loop_watch_seats)
+    if shortcut is not None:
+        stage = shortcut["stage"]
+        state.passes.clear()
+        if stage == "offer" and shortcut["proposer"] in state.cursors and shortcut.get("kind") is None:
+            await _open_proven_loop(state.actor, shortcut, state.admission)
+            return None
+        if stage == "consent" and any(
+            opponent not in state.cursors and opponent not in shortcut["responses"]
+            for opponent in shortcut["opponents"]
+        ):
+            # Give connected people the prompt before a model can end
+            # the proposal by requesting immediate interaction.
+            await _wait_quiet(state.hub, state.game_id, version)
+            return None
+    shortcut_decision = None
+    if shortcut is not None:
+        for candidate_seat in state.cursors:
+            shortcut_decision = _shortcut_decision(shortcut, candidate_seat)
+            if shortcut_decision is not None:
+                seat = candidate_seat
+                break
+    if seat is None or (shortcut is not None and shortcut_decision is None):
+        await _wait_quiet(state.hub, state.game_id, version)
+        return None
+    return seat, shortcut_decision
+
+
+async def _observe_turn_decision(
+    state: _RunnerState, seat: str, version: int, shortcut_decision: _Decision | None,
+) -> tuple[str, Any, _Decision, Callable[[], Awaitable[bool]], _PilotPass | None, Any, Sequence[Mapping[str, str]], _PassOption | None] | str | None:
+    principal = f"pilot:{seat}"
+    known = state.definitions[seat]
+    capture = await state.actor.observe(
+        principal, full=True, cursor_key=state.cursors[seat], include_lifecycle=True, include_pilot_priority=True,
+    )
+    life = capture["lifecycle"]
+    if life["status"] != "active":
+        return "stop"
+    packet = capture["packet"]
+    previous = state.passes.pop(seat, None)
+    if packet.get("principal") == principal:
+        _remember_definitions(packet, known)
+        state.unseen[seat].extend(packet.get("events", ()))
+        packet = {**packet, "events": list(state.unseen[seat])}
+    if shortcut_decision is not None:
+        decision = shortcut_decision
+        is_current: Callable[[], Awaitable[bool]] = partial(_shortcut_current, state.actor, principal, decision)
+        if not await is_current():
+            return None
+    else:
+        if state.hub.version(state.game_id) != version or principal not in life["pending_principals"]:
+            return None
+        try:
+            decision = _read_decision(packet, seat)
+        except _DecisionUnavailable:
+            revision = life["state_revision"]
+            state.retries.select((seat, revision, None))
+            reason = state.retries.failure("its current decision could not be read safely")
+            if reason and await _pause_current(state.actor, state.hub, seat, revision, None, reason):
+                return "stop"
+            return None
+        is_current = partial(_is_current, state.actor, state.hub, version, principal, decision)
+    state.retries.select((seat, decision.revision, decision.decision_id))
+    window = capture.get("pilot_priority") if not state.retries.failures and shortcut_decision is None else None
+    talk = state.table_talk(seat) if state.table_talk is not None else ()
+    option = _pass_option(window, packet, decision, known, talk) if state.require_thread is not None else None
+    return principal, packet, decision, is_current, previous, window, talk, option
+
+
+async def _handle_provider_failure(
+    state: _RunnerState, exc: Exception, *, seat: str, principal: str, decision: _Decision,
+    is_current: Callable[[], Awaitable[bool]], binding: CodexCallReservation | None,
+    is_shortcut: bool,
+) -> str:
+    if not await is_current():
+        return "continue"
+    if (is_shortcut and isinstance(exc, CodexPilotProviderError)
+            and exc.stage == "connect"
+            and any(row["action"] == "pass" for row in decision.actions)):
+        _logger.info(
+            "Codex defaulted to passing the loop after a connection failure (seat=%s revision=%d)",
+            seat, decision.revision,
+        )
+        await _answer_shortcut(state.actor, principal, decision, "pass", {}, state.admission)
+        return "continue"
+    reason = await _failed_attempt_reason(
+        exc, game_id=state.game_id, seat=seat, decision=decision, retries=state.retries,
+        binding=binding, forget_thread=state.forget_thread,
+    )
+    if is_shortcut:
+        if reason is not None:
+            _logger.info("Codex shortcut ballot unavailable (seat=%s revision=%d kind=%s)",
+                         seat, decision.revision, type(exc).__name__)
+            await state.actor.fail_loop_ballot(principal, decision.decision_id, **state.admission)
+        return "continue"
+    if reason and await _pause_current(state.actor, state.hub, seat, decision.revision, decision.decision_id, reason):
+        return "stop"
+    return "continue"
+
+
+async def _choose_with_provider(
+    state: _RunnerState, *, seat: str, principal: str, packet: Mapping[str, Any],
+    decision: _Decision, is_current: Callable[[], Awaitable[bool]], talk: Sequence[Mapping[str, str]],
+    option: _PassOption | None, is_shortcut: bool,
+) -> tuple[str, dict[str, Any], CodexCallReservation, _PilotPass | None, tuple[float, float, float] | None] | str:
+    profile = state.seats[seat]
+    binding: CodexCallReservation | None = None
+    claimed_slots: list[asyncio.Semaphore] = []
+    unstarted_reservation: tuple[int, int] | None = None
+    consent: _PilotPass | None = None
+    provider_timing: tuple[float, float, float] | None = None
+    try:
+        prompt, payload = _full_decision_frame(
+            seat, packet, decision, profile.instructions, state.definitions[seat],
+            tuple(state.public_activity), state.retries.feedback,
+            table_talk=talk, priority_pass=option.prompt() if option else None,
+        )
+        for slot in (state.game_slot, state.provider_slots):
+            if slot is not None:
+                await asyncio.wait_for(slot.acquire(), timeout=_QUEUE_TIMEOUT)
+                claimed_slots.append(slot)
+        if claimed_slots and not await is_current():
+            return "continue"
+        binding = await _reserve(state.reserve_call, state.release_call, state.game_id, seat)
+        if binding is None:
+            if state.authorize is not None:
+                await asyncio.to_thread(state.authorize)
+            raise _SeatPause("its current seat reservation was unavailable")
+        thread_id, used, ultrafast, generation = binding
+        unstarted_reservation = (used, generation)
+        if not await is_current():
+            return "continue"
+        if thread_id is not None and not _thread_is_for_seat(state.thread_owners, thread_id, seat):
+            raise _SeatPause("its Codex thread identity could not be verified")
+        worker = _start_provider_turn(
+            state.choose, profile, binding, prompt, payload, decision, state.game_id, seat,
+            state.frames.pop(seat, None), is_shortcut, tuple(claimed_slots),
+        )
+        unstarted_reservation = None
+        claimed_slots.clear()
+        answer, returned_thread = await asyncio.wait_for(asyncio.shield(worker), timeout=_CHOOSE_TIMEOUT)
+        provider_done = perf_counter() if _logger.isEnabledFor(logging.DEBUG) else None
+        if state.authorize is not None:
+            await asyncio.to_thread(state.authorize)
+        if (returned_thread == state.retries.replaced_thread
+                or thread_id is not None and returned_thread != thread_id
+                or not _thread_is_for_seat(state.thread_owners, returned_thread, seat)):
+            raise _SeatPause("its Codex thread identity could not be verified")
+        if not await is_current():
+            return "continue"
+        recheck_done = perf_counter() if provider_done is not None else None
+        await asyncio.to_thread(state.remember_thread, state.game_id, seat, returned_thread, used, generation)
+        if provider_done is not None and recheck_done is not None:
+            provider_timing = (provider_done, recheck_done, perf_counter())
+        binding = (returned_thread, used, ultrafast, generation)
+        stops = option.stops if option and "priority_pass" in payload else ()
+        action_id, choices = _validate_response(answer, decision, stops=stops)
+        state.unseen[seat].clear()
+        if option and action_id == "pass" and "pass_until" in choices:
+            consent = _PilotPass(option, choices.pop("pass_until"), returned_thread, used, generation)
+        if not is_shortcut:
+            state.frames[seat] = _PilotFrame(returned_thread, generation, decision.revision, payload)
+        return action_id, choices, binding, consent, provider_timing
+    except (*_SERVICE_ERRORS, StoreForbidden):
+        raise
+    except Exception as exc:
+        return await _handle_provider_failure(
+            state, exc, seat=seat, principal=principal, decision=decision,
+            is_current=is_current, binding=binding, is_shortcut=is_shortcut,
+        )
+    finally:
+        if unstarted_reservation is not None and state.release_call is not None:
+            with suppress(Exception):
+                await asyncio.to_thread(state.release_call, state.game_id, seat, *unstarted_reservation)
+        for slot in claimed_slots:
+            slot.release()
+
+
+async def _run_turn(state: _RunnerState) -> bool:
+    """Process one loop iteration; return True when the runner should exit."""
+    version = state.hub.version(state.game_id)
+    lifecycle = await state.actor.inspect()
+    if lifecycle["status"] != "active":
+        return True
+    if state.authorize is not None:
+        await asyncio.to_thread(state.authorize)
+    target = await _select_turn_target(state, lifecycle, version)
+    if target is None:
+        return False
+    seat, shortcut_decision = target
+    observed = await _observe_turn_decision(state, seat, version, shortcut_decision)
+    if observed is None:
+        return False
+    if observed == "stop":
+        return True
+    principal, packet, decision, is_current, previous, window, talk, option = observed
+    action_id, consent = _automatic_choice(
+        decision, packet, seat, window, previous, option, state.frames.get(seat),
+    )
+    choices: dict[str, Any] = {}
+    binding: CodexCallReservation | None = None
+    provider_timing: tuple[float, float, float] | None = None
+    if action_id is None:
+        outcome = await _choose_with_provider(
+            state, seat=seat, principal=principal, packet=packet, decision=decision,
+            is_current=is_current, talk=talk, option=option, is_shortcut=shortcut_decision is not None,
+        )
+        if outcome == "stop":
+            return True
+        if outcome == "continue":
+            return False
+        action_id, choices, binding, consent, provider_timing = outcome
+    if shortcut_decision is not None:
+        if await is_current():
+            await _answer_shortcut(state.actor, principal, decision, action_id, choices, state.admission)
+        return False
+    submit_admission = state.admission
+    if window is not None and (consent is not None or binding is None):
+        guard = _pass_admission(
+            state.actor, window, previous if binding is None else consent, state.authorize,
+            state.require_thread, state.table_talk, talk, state.hub, version,
+        )
+        submit_admission = {"admit": guard}
+    return await _submit_current_choice(
+        state.actor, state.hub, seat=seat, decision=decision, action_id=action_id, choices=choices,
+        is_current=is_current, binding=binding, retries=state.retries, forget_thread=state.forget_thread,
+        provider_timing=provider_timing, admission=submit_admission, pending_pass=consent,
+        passes=state.passes,
+    )
+
+
 async def run_codex_seats(
     *,
     game_id: str,
@@ -403,202 +674,25 @@ async def run_codex_seats(
     ):
         raise ValueError("Codex seat runner requires a fixed game and configured seats.")
     cursors = {seat: f"codex-seat:{uuid4().hex}" for seat in sorted(seats)}
-    definitions: dict[str, dict[str, Mapping[str, Any]]] = {seat: {} for seat in cursors}
-    thread_owners: dict[str, str] = {}
-    frames: dict[str, _PilotFrame] = {}
-    passes: dict[str, _PilotPass] = {}
-    unseen = {seat: deque(maxlen=16) for seat in cursors}
     if not cursors:
         return
-    public_activity: deque[Mapping[str, Any]] = deque(maxlen=48)
-    retries = _Retries()
+    state = _RunnerState(
+        game_id=game_id, seats=seats, actor=actor, hub=hub,
+        choose=partial(_choose_pilot_action, provider, authorize, starting_list),
+        reserve_call=reserve_call, remember_thread=remember_thread, require_thread=require_thread,
+        release_call=release_call, forget_thread=forget_thread, provider_slots=provider_slots,
+        game_slot=game_slot, authorize=authorize, table_talk=table_talk,
+        admission={"admit": authorize} if authorize is not None else {},
+        cursors=cursors, definitions={seat: {} for seat in cursors}, thread_owners={},
+        frames={}, passes={}, unseen={seat: deque(maxlen=16) for seat in cursors},
+        public_activity=deque(maxlen=48), retries=_Retries(),
+    )
     watch_ready = asyncio.Event()
-    admission = {"admit": authorize} if authorize is not None else {}
-
-    choose = partial(_choose_pilot_action, provider, authorize, starting_list)
-    watch = asyncio.create_task(_watch_public_activity(actor, hub, public_activity, watch_ready))
+    watch = asyncio.create_task(_watch_public_activity(actor, hub, state.public_activity, watch_ready))
     try:
         await watch_ready.wait()
         while True:
-            version = hub.version(game_id)
-            lifecycle = await actor.inspect()
-            if lifecycle["status"] != "active":
-                return
-            if authorize is not None:
-                await asyncio.to_thread(authorize)
-            pending = lifecycle["pending_principals"]
-            seat = next((seat for seat in cursors if f"pilot:{seat}" in pending), None)
-            loop_watch_seats = cursors if lifecycle.get("loop_pending") else (() if seat is None else (seat,))
-            shortcut = await _available_shortcut(actor, loop_watch_seats)
-            if shortcut is not None:
-                stage = shortcut["stage"]
-                passes.clear()
-                if stage == "offer" and shortcut["proposer"] in cursors and shortcut.get("kind") is None:
-                    await _open_proven_loop(actor, shortcut, admission)
-                    continue
-                if stage == "consent" and any(
-                    opponent not in cursors and opponent not in shortcut["responses"]
-                    for opponent in shortcut["opponents"]
-                ):
-                    # Give connected people the prompt before a model can end
-                    # the proposal by requesting immediate interaction.
-                    with suppress(TimeoutError):
-                        await hub.wait(game_id, version, timeout=_QUIET_CHECK_SECONDS)
-                    continue
-            shortcut_decision = None
-            if shortcut is not None:
-                for candidate_seat in cursors:
-                    shortcut_decision = _shortcut_decision(shortcut, candidate_seat)
-                    if shortcut_decision is not None:
-                        seat = candidate_seat
-                        break
-            if seat is None or (shortcut is not None and shortcut_decision is None):
-                with suppress(TimeoutError):
-                    await hub.wait(game_id, version, timeout=_QUIET_CHECK_SECONDS)
-                continue
-            principal = f"pilot:{seat}"
-            cursor = cursors[seat]
-            known = definitions[seat]
-            capture = await actor.observe(
-                principal, full=True, cursor_key=cursor, include_lifecycle=True, include_pilot_priority=True,
-            )
-            life = capture["lifecycle"]
-            if life["status"] != "active":
-                return
-            packet = capture["packet"]
-            previous = passes.pop(seat, None)
-            if packet.get("principal") == principal:
-                _remember_definitions(packet, known)
-                unseen[seat].extend(packet.get("events", ()))
-                packet = {**packet, "events": list(unseen[seat])}
-            if shortcut_decision is not None:
-                decision = shortcut_decision
-                is_current = partial(_shortcut_current, actor, principal, decision)
-                if not await is_current():
-                    continue
-            else:
-                if hub.version(game_id) != version or principal not in life["pending_principals"]:
-                    continue
-                try:
-                    decision = _read_decision(packet, seat)
-                except _DecisionUnavailable:
-                    revision = life["state_revision"]
-                    retries.select((seat, revision, None))
-                    reason = retries.failure("its current decision could not be read safely")
-                    if reason and await _pause_current(actor, hub, seat, revision, None, reason):
-                        return
-                    continue
-                is_current = partial(_is_current, actor, hub, version, principal, decision)
-            retries.select((seat, decision.revision, decision.decision_id))
-            window = capture.get("pilot_priority") if not retries.failures and shortcut_decision is None else None
-            talk = table_talk(seat) if table_talk is not None else ()
-            option = _pass_option(window, packet, decision, known, talk) if require_thread is not None else None
-            action_id, consent = _automatic_choice(decision, packet, seat, window, previous, option, frames.get(seat))
-            choices: dict[str, Any] = {}
-            binding = None
-            provider_timing = None
-            if action_id is None:
-                profile = seats[seat]
-                claimed_slots: list[asyncio.Semaphore] = []
-                unstarted_reservation = None
-                try:
-                    prompt, payload = _full_decision_frame(
-                        seat, packet, decision, profile.instructions, known, tuple(public_activity), retries.feedback,
-                        table_talk=talk, priority_pass=option.prompt() if option else None,
-                    )
-                    for slot in (game_slot, provider_slots):
-                        if slot is not None:
-                            await asyncio.wait_for(slot.acquire(), timeout=_QUEUE_TIMEOUT)
-                            claimed_slots.append(slot)
-                    if claimed_slots and not await is_current():
-                        continue
-                    binding = await _reserve(reserve_call, release_call, game_id, seat)
-                    if binding is None:
-                        if authorize is not None:
-                            await asyncio.to_thread(authorize)
-                        raise _SeatPause("its current seat reservation was unavailable")
-                    thread_id, used, ultrafast, generation = binding
-                    unstarted_reservation = (used, generation)
-                    if not await is_current():
-                        continue
-                    if thread_id is not None and not _thread_is_for_seat(thread_owners, thread_id, seat):
-                        raise _SeatPause("its Codex thread identity could not be verified")
-                    worker = _start_provider_turn(
-                        choose, profile, binding, prompt, payload, decision, game_id, seat,
-                        frames.pop(seat, None), shortcut_decision is not None, tuple(claimed_slots),
-                    )
-                    unstarted_reservation = None
-                    claimed_slots.clear()
-                    answer, returned_thread = await asyncio.wait_for(asyncio.shield(worker), timeout=_CHOOSE_TIMEOUT)
-                    provider_done = perf_counter() if _logger.isEnabledFor(logging.DEBUG) else None
-                    if authorize is not None:
-                        await asyncio.to_thread(authorize)
-                    if (returned_thread == retries.replaced_thread or thread_id is not None and returned_thread != thread_id
-                            or not _thread_is_for_seat(thread_owners, returned_thread, seat)):
-                        raise _SeatPause("its Codex thread identity could not be verified")
-                    if not await is_current():
-                        continue
-                    recheck_done = perf_counter() if provider_done is not None else None
-                    await asyncio.to_thread(remember_thread, game_id, seat, returned_thread, used, generation)
-                    if provider_done is not None and recheck_done is not None:
-                        provider_timing = (provider_done, recheck_done, perf_counter())
-                    binding = (returned_thread, used, ultrafast, generation)
-                    stops = option.stops if option and "priority_pass" in payload else ()
-                    action_id, choices = _validate_response(answer, decision, stops=stops)
-                    unseen[seat].clear()
-                    if option and action_id == "pass" and "pass_until" in choices:
-                        consent = _PilotPass(option, choices.pop("pass_until"), returned_thread, used, generation)
-                    if shortcut_decision is None:
-                        frames[seat] = _PilotFrame(returned_thread, generation, decision.revision, payload)
-                except (*_SERVICE_ERRORS, StoreForbidden):
-                    raise
-                except Exception as exc:
-                    if not await is_current():
-                        continue
-                    if (shortcut_decision is not None and isinstance(exc, CodexPilotProviderError)
-                            and exc.stage == "connect"
-                            and any(row["action"] == "pass" for row in decision.actions)):
-                        _logger.info(
-                            "Codex defaulted to passing the loop after a connection failure (seat=%s revision=%d)",
-                            seat, decision.revision,
-                        )
-                        await _answer_shortcut(actor, principal, decision, "pass", {}, admission)
-                        continue
-                    reason = await _failed_attempt_reason(
-                        exc, game_id=game_id, seat=seat, decision=decision, retries=retries,
-                        binding=binding, forget_thread=forget_thread,
-                    )
-                    if shortcut_decision is not None:
-                        if reason is not None:
-                            _logger.info("Codex shortcut ballot unavailable (seat=%s revision=%d kind=%s)",
-                                         seat, decision.revision, type(exc).__name__)
-                            await actor.fail_loop_ballot(principal, decision.decision_id, **admission)
-                        continue
-                    if reason and await _pause_current(actor, hub, seat, decision.revision, decision.decision_id, reason):
-                        return
-                    continue
-                finally:
-                    if unstarted_reservation is not None and release_call is not None:
-                        with suppress(Exception):
-                            await asyncio.to_thread(release_call, game_id, seat, *unstarted_reservation)
-                    for slot in claimed_slots:
-                        slot.release()
-            if shortcut_decision is not None:
-                if await is_current():
-                    await _answer_shortcut(actor, principal, decision, action_id, choices, admission)
-                continue
-            submit_admission = admission
-            if window is not None and (consent is not None or binding is None):
-                guard = _pass_admission(
-                    actor, window, previous if binding is None else consent, authorize, require_thread,
-                    table_talk, talk, hub, version,
-                )
-                submit_admission = {"admit": guard}
-            if await _submit_current_choice(
-                actor, hub, seat=seat, decision=decision, action_id=action_id, choices=choices,
-                is_current=is_current, binding=binding, retries=retries, forget_thread=forget_thread,
-                provider_timing=provider_timing, admission=submit_admission, pending_pass=consent, passes=passes,
-            ):
+            if await _run_turn(state):
                 return
     except StoreForbidden:
         with suppress(*_SERVICE_ERRORS, GameLifecycleConflict):
@@ -610,6 +704,6 @@ async def run_codex_seats(
     finally:
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)
-        for cursor in cursors.values():
+        for cursor in state.cursors.values():
             with suppress(*_SERVICE_ERRORS):
                 await actor.drop_projection_cursor(cursor)

@@ -25,6 +25,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.mana_pool_payment import MANA_POOL_PAYMENT_FIELD, PoolManaUnit
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FIXTURES = (
@@ -63,9 +64,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         return next(row for row in options if row["id"] == f"activate:{land.ref}:{ability.ability_id}")
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{actor}", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{actor}", command)
 
     def activate_paid(self, game, land, color, *, payment):
         offer = self.activation(game, land, paid=True)

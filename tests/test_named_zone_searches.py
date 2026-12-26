@@ -23,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_attachment_followup_bindings as attachment_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Dovin's Dismissal",
@@ -234,9 +235,7 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
     def shuffles(self, session):return session.state.players["A"].stats.get("shuffle_count", 0)
 
     def reject(self, session, principal, response):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, principal, response)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, principal, response)
 
     def test_graveyard_only_and_decline_never_open_or_shuffle_the_library(self):
         for index, choice in enumerate(("graveyard", "decline")):

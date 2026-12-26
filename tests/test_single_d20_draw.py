@@ -521,9 +521,7 @@ class ThunderwaveTests(InheritedNativeFixture, unittest.TestCase):
         ))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_thunderwave_roll_ranges_and_untargeted_spare_replay(self):
         from quorune import fixed_damage_set

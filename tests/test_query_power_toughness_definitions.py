@@ -39,17 +39,14 @@ from quorune.semantic_runtime.ability_fragments import fragments_from_descriptor
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from engine_advance_support import grant_priority_and_reset_checkpoint
+from stub_state_support import NoRulingsDatabase
 
 
 HANDLER_ID = "ability.static.query-power-toughness-definition.v1"
 CAPABILITY_ID = "continuous.characteristics.query_power_toughness_definition"
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def permanent(text: str, *, suffix: int, name: str = "Definition Source") -> CardRecord:

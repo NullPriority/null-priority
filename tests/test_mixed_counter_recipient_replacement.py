@@ -14,6 +14,7 @@ from quorune.semantic_runtime.counter_replacements import (
     MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY, CounterPlacementEventSpec,
     CounterReplacementSourceContext, default_counter_placement_replacement_registry,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 PROFILE = "commander_review"
 
@@ -38,9 +39,7 @@ class MixedCounterRecipientReplacementTests(InheritedNativeFixture, unittest.Tes
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def counters(self, game, card):
         return game.state.cards[card.object_id].counters

@@ -8,7 +8,6 @@ import math
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import time
 from typing import Any, Mapping, Sequence
@@ -34,9 +33,17 @@ from scripts.generated_owner_cache import (
     verify_owner_artifact,
 )
 if __package__:
-    from .tooling_io import run_git as _tooling_run_git, write_json as _tooling_write_json
+    from .tooling_io import (
+        read_json as _tooling_read_json,
+        run_git as _tooling_run_git,
+        write_json as _tooling_write_json,
+    )
 else:
-    from scripts.tooling_io import run_git as _tooling_run_git, write_json as _tooling_write_json
+    from scripts.tooling_io import (
+        read_json as _tooling_read_json,
+        run_git as _tooling_run_git,
+        write_json as _tooling_write_json,
+    )
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -71,9 +78,8 @@ def _clean_source(root: Path, expected_head: str) -> dict[str, str]:
     git_dir = Path(_git(root, "rev-parse", "--absolute-git-dir"))
     if any((git_dir / name).exists() for name in _PENDING_OPERATIONS):
         raise RefreshDeferred("unfinished_git_operation_or_index_lock")
-    branch = subprocess.run(
-        ["git", "symbolic-ref", "--quiet", "HEAD"], cwd=root,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    branch = _tooling_run_git(
+        root, "symbolic-ref", "--quiet", "HEAD", check=False, return_result=True,
     )
     if branch.returncode == 0:
         raise RefreshDeferred("checkout_is_on_a_branch_instead_of_detached_tracking_mode")
@@ -146,7 +152,7 @@ def _read_state(path: Path) -> Mapping[str, Any] | None:
     try:
         if path.is_symlink():
             return None
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = _tooling_read_json(path)
         return value if isinstance(value, Mapping) else None
     except (OSError, ValueError):
         return None
@@ -246,7 +252,9 @@ def refresh(
             receipts = {}
             for spec in selected:
                 if spec.reuse_policy == "safe":
-                    envelope = json.loads((root / "local/cloud-receipts/owners" / f"{spec.id}.json").read_text(encoding="utf-8"))
+                    envelope = _tooling_read_json(
+                        root / "local/cloud-receipts/owners" / f"{spec.id}.json"
+                    )
                     if envelope.get("source_commit") != expected_head:
                         raise GeneratedOwnerCacheError("Warm owner envelope belongs to another source: " + spec.id)
                     receipts[spec.id] = envelope.get("artifact_receipt")

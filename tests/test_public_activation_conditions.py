@@ -56,6 +56,7 @@ from fixture_db_support import build_fixture_card_database, attach_fixture_db_de
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
+from stub_state_support import NoRulingsDatabase
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -64,11 +65,7 @@ FIXTURE_PATH = (
 )
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def trusted_registry() -> CapabilityRegistry:

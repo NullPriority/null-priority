@@ -31,6 +31,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.turn_history import reset_turn_history
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -253,9 +254,7 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + principal, {"action_id": "choose", **fields})
 
     def reject(self, game, principal, **fields):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + principal, {"action_id": "choose", **fields})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + principal, {"action_id": "choose", **fields})
 
     def settlement(self, game, *, actor="A", principal="A"):
         pending = game.state.pending_decision

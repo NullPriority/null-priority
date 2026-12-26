@@ -19,6 +19,7 @@ from quorune.rules.void_counter_play import CAPABILITY, CHOICE_FIELD, PERMISSION
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -60,9 +61,7 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
         return {entry["id"]: entry for entry in actions}
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activate_void(self, game, source):
         action_id = f"activate:{source.ref}:ab3"

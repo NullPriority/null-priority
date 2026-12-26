@@ -74,7 +74,7 @@ def _bind_opponent_draw_result(host, item, raw_effect):
     return begin_opponent_draw(item) if raw_effect == opening else opponent_draw_reward(item)
 
 
-def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
+def _prepare_marker_and_emblem_effect(host, item, raw_effect, instruction_pointer):
     from ..emblem_program_model import (
         EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD,
         each_opponent_upkeep_damage_emblem_spec,
@@ -122,6 +122,10 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
     if BARRACKS_MARKER in raw_effect:
         execute_barracks_gnome_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
         return True, None
+    return None
+
+
+def _prepare_event_and_announced_effect(host, item, raw_effect, instruction_pointer):
     from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
 
     if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
@@ -167,6 +171,10 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
             return True, bind_announced_damage_draw(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
+def _prepare_op_bound_effect(host, item, raw_effect):
     from ..rules.sorcerer_class_cast_damage import OPERATION as SORCERER_CLASS_DAMAGE, bind as bind_sorcerer_class_damage
     from ..rules.discarded_creature_zombie_copy import (
         OPERATION as DISCARD_ZOMBIE, COPY_OPERATION as DISCARD_ZOMBIE_COPY,
@@ -209,6 +217,10 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
             return True, binding(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
+def _prepare_combat_and_entry_effect(host, item, raw_effect):
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
     from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
     from ..rules.attacker_declared_defender_token import (
@@ -282,6 +294,22 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
             return True, bind_landfall_damage_mana(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
+def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
+    prepared = _prepare_marker_and_emblem_effect(host, item, raw_effect, instruction_pointer)
+    if prepared is not None:
+        return prepared
+    prepared = _prepare_event_and_announced_effect(host, item, raw_effect, instruction_pointer)
+    if prepared is not None:
+        return prepared
+    prepared = _prepare_op_bound_effect(host, item, raw_effect)
+    if prepared is not None:
+        return prepared
+    prepared = _prepare_combat_and_entry_effect(host, item, raw_effect)
+    if prepared is not None:
+        return prepared
     return False, None
 
 
@@ -546,6 +574,185 @@ def _prepare_die_resolution(host, item, raw_effect, instruction_pointer):
     return None
 
 
+def _prepare_staged_and_triggered_effect(host, item, raw_effect, instruction_pointer):
+    try:
+        prepared = _prepare_die_resolution(host, item, raw_effect, instruction_pointer)
+        if prepared is not None:
+            return prepared
+        from ..rules.command_the_dreadhorde import MARKER_FIELD as DREADHORDE_MARKER, execute_command_the_dreadhorde
+        if DREADHORDE_MARKER in raw_effect:
+            return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.hostile_negotiations import OPERATION as HN_OP, resolve_hostile_negotiations_exile
+        if raw_effect.get("op") == HN_OP and raw_effect.get("stage") == "start" and "pile_1" not in raw_effect:
+            source_object_id = item.source_object_id or item.card_object_id or item.stack_id or None
+            source_card = host.state.cards.get(source_object_id) if source_object_id else None
+            ctx_logical = item.context.get("source_logical_object_id")
+            source_logical_object_id = (
+                ctx_logical
+                if isinstance(ctx_logical, str) and ctx_logical
+                else (source_card.logical_object_id if source_card is not None else source_object_id)
+            )
+            instruction_id = f"{item.stack_id}:{instruction_pointer}" if item.stack_id else f"inst:{instruction_pointer}"
+            p1, p2 = resolve_hostile_negotiations_exile(
+                host,
+                controller=item.controller,
+                pile_size=int(raw_effect.get("pile_size", 3)),
+                source_object_id=source_object_id,
+                source_logical_object_id=source_logical_object_id,
+                instruction_id=instruction_id,
+            )
+            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "pile_1": p1, "pile_2": p2}
+        if raw_effect.get("op") == HN_OP and raw_effect.get("face_up_pile") in ("pile_1", "pile_2"):
+            from ..zone_object_state import reveal_exiled_card
+
+            revealed_refs = set(raw_effect.get(raw_effect["face_up_pile"]) or ())
+            for card in host.state.cards.values():
+                if card.zone == "exile" and card.ref in revealed_refs and card.face_down:
+                    reveal_exiled_card(card, viewers=host.active_seats)
+        from ..rules.chefs_kiss import MARKER_FIELD as CK_MARKER, execute_chefs_kiss
+        if CK_MARKER in raw_effect:
+            return True, execute_chefs_kiss(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.zoyowas_justice import MARKER_FIELD as ZJ_MARKER, execute_zoyowas_justice
+        if ZJ_MARKER in raw_effect:
+            return True, execute_zoyowas_justice(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.balor import MARKER_FIELD as BALOR_MARKER, execute_balor_mode
+        if BALOR_MARKER in raw_effect:
+            return True, execute_balor_mode(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.mishra_claimed_by_gix import MARKER_FIELD as MISHRA_MARKER, execute_mishra_attack_trigger
+        if MISHRA_MARKER in raw_effect:
+            return True, execute_mishra_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.redoubled_stormsinger import (
+            DUE_FIELD as STORMSINGER_DUE,
+            MARKER_FIELD as STORMSINGER_MARKER,
+            execute_stormsinger_attack_trigger,
+        )
+        if STORMSINGER_MARKER in raw_effect or STORMSINGER_DUE in raw_effect:
+            return True, execute_stormsinger_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.wand_of_wonder import MARKER_FIELD as WOW_MARKER, execute_wand_of_wonder
+        if WOW_MARKER in raw_effect:
+            return True, execute_wand_of_wonder(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.murmurs_from_beyond import OPERATION as MFB_OP, reveal_top_cards
+        if raw_effect.get("op") == MFB_OP and raw_effect.get("stage") == "start" and "revealed" not in raw_effect:
+            revealed = reveal_top_cards(
+                host, controller=item.controller, count=int(raw_effect.get("count", 3)),
+            )
+            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "revealed": revealed}
+    except (ValueError, TypeError, KeyError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
+def _prepare_upkeep_and_rad_effect(host, item, raw_effect):
+    from ..rules.attached_copy_payment import uses_attached_copy_payment
+
+    if uses_attached_copy_payment(raw_effect):
+        from ..token_copy_references import bind_attached_copy_payment
+
+        try:
+            return True, bind_attached_copy_payment(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.upkeep_game_win import SHARED_ARTIFACT_NAME_WIN_FIELD, bind_shared_artifact_name_win
+
+    if SHARED_ARTIFACT_NAME_WIN_FIELD in raw_effect:
+        try:
+            return True, bind_shared_artifact_name_win(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.upkeep_game_win import COLLECTIVE_RESOLUTION_WIN_FIELD, bind_collective_resolution_win
+
+    if COLLECTIVE_RESOLUTION_WIN_FIELD in raw_effect:
+        try:
+            return True, bind_collective_resolution_win(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.upkeep_dungeon_creature_untap import FIELD as DUNGEON_UNTAP, bind_upkeep_dungeon_untap
+
+    if DUNGEON_UNTAP in raw_effect:
+        try:
+            return True, bind_upkeep_dungeon_untap(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.upkeep_power_counter_balance import bind_upkeep_power_counter_balance, has_upkeep_power_counter_effect
+
+    if has_upkeep_power_counter_effect(raw_effect):
+        try:
+            return True, bind_upkeep_power_counter_balance(host, item, raw_effect)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rad_counters import bind_rad_instruction, is_rad_instruction
+    from ..rules.controlled_creature_counter_tokens import COUNT_FIELD, bind_controlled_creature_counter_tokens
+
+    if COUNT_FIELD in raw_effect:
+        try:
+            return True, bind_controlled_creature_counter_tokens(host, item, raw_effect)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    if is_rad_instruction(raw_effect):
+        return True, bind_rad_instruction(host, item, raw_effect)
+    return None
+
+
+def _prepare_draw_and_combat_followup(host, item, raw_effect, instruction_pointer):
+    from ..rules.opponent_draw_result import OPPONENT_DRAW_RESULT_FIELD
+
+    if OPPONENT_DRAW_RESULT_FIELD in raw_effect:
+        try:
+            return True, _bind_opponent_draw_result(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.selected_discard_draw import SELECTED_DISCARD_DRAW_FIELD, bind_selected_discard_draw
+
+    if raw_effect.get("op") == "draw" and SELECTED_DISCARD_DRAW_FIELD in raw_effect:
+        try:
+            return True, bind_selected_discard_draw(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    from ..rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD, bind_watched_combat_draw
+
+    if WATCHED_COMBAT_DRAW_FIELD in raw_effect:
+        try:
+            return True, bind_watched_combat_draw(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    from ..rules.other_attacker_token_modes import bind_other_attacker_token_result, uses_other_attacker_token_result
+
+    if uses_other_attacker_token_result(raw_effect):
+        try:
+            return True, bind_other_attacker_token_result(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD, bind_controlled_combat_monarch
+
+    if CONTROLLED_COMBAT_MONARCH_FIELD in raw_effect:
+        try:
+            return True, bind_controlled_combat_monarch(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    from ..rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD, bind_controlled_combat_token
+
+    if COMBAT_TOKEN_FIELD in raw_effect:
+        try:
+            return True, bind_controlled_combat_token(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    from ..rules.opponent_draw_followup import DISTINCT_DRAW_PHASE
+
+    if DISTINCT_DRAW_PHASE in raw_effect:
+        from ..drawing.transaction import prepare_distinct_draw_followup
+
+        try:
+            return True, prepare_distinct_draw_followup(host, item, raw_effect, instruction_pointer)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
     from ..compiler.attraction_templates import ATTRACTION_OPERATION
@@ -639,173 +846,15 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
                 or snapshot.get("zone_change_counter") is None
                 or not target_identity_matches_snapshot(host, target, snapshot)):
             return True, None
-    try:
-        prepared = _prepare_die_resolution(host, item, raw_effect, instruction_pointer)
-        if prepared is not None:
-            return prepared
-        from ..rules.command_the_dreadhorde import MARKER_FIELD as DREADHORDE_MARKER, execute_command_the_dreadhorde
-        if DREADHORDE_MARKER in raw_effect:
-            return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.hostile_negotiations import OPERATION as HN_OP, resolve_hostile_negotiations_exile
-        if raw_effect.get("op") == HN_OP and raw_effect.get("stage") == "start" and "pile_1" not in raw_effect:
-            source_object_id = item.source_object_id or item.card_object_id or item.stack_id or None
-            source_card = host.state.cards.get(source_object_id) if source_object_id else None
-            ctx_logical = item.context.get("source_logical_object_id")
-            source_logical_object_id = (
-                ctx_logical
-                if isinstance(ctx_logical, str) and ctx_logical
-                else (source_card.logical_object_id if source_card is not None else source_object_id)
-            )
-            instruction_id = f"{item.stack_id}:{instruction_pointer}" if item.stack_id else f"inst:{instruction_pointer}"
-            p1, p2 = resolve_hostile_negotiations_exile(
-                host,
-                controller=item.controller,
-                pile_size=int(raw_effect.get("pile_size", 3)),
-                source_object_id=source_object_id,
-                source_logical_object_id=source_logical_object_id,
-                instruction_id=instruction_id,
-            )
-            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "pile_1": p1, "pile_2": p2}
-        if raw_effect.get("op") == HN_OP and raw_effect.get("face_up_pile") in ("pile_1", "pile_2"):
-            from ..zone_object_state import reveal_exiled_card
-
-            revealed_refs = set(raw_effect.get(raw_effect["face_up_pile"]) or ())
-            for card in host.state.cards.values():
-                if card.zone == "exile" and card.ref in revealed_refs and card.face_down:
-                    reveal_exiled_card(card, viewers=host.active_seats)
-        from ..rules.chefs_kiss import MARKER_FIELD as CK_MARKER, execute_chefs_kiss
-        if CK_MARKER in raw_effect:
-            return True, execute_chefs_kiss(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.zoyowas_justice import MARKER_FIELD as ZJ_MARKER, execute_zoyowas_justice
-        if ZJ_MARKER in raw_effect:
-            return True, execute_zoyowas_justice(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.balor import MARKER_FIELD as BALOR_MARKER, execute_balor_mode
-        if BALOR_MARKER in raw_effect:
-            return True, execute_balor_mode(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.mishra_claimed_by_gix import MARKER_FIELD as MISHRA_MARKER, execute_mishra_attack_trigger
-        if MISHRA_MARKER in raw_effect:
-            return True, execute_mishra_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.redoubled_stormsinger import (
-            DUE_FIELD as STORMSINGER_DUE,
-            MARKER_FIELD as STORMSINGER_MARKER,
-            execute_stormsinger_attack_trigger,
-        )
-        if STORMSINGER_MARKER in raw_effect or STORMSINGER_DUE in raw_effect:
-            return True, execute_stormsinger_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.wand_of_wonder import MARKER_FIELD as WOW_MARKER, execute_wand_of_wonder
-        if WOW_MARKER in raw_effect:
-            return True, execute_wand_of_wonder(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        from ..rules.murmurs_from_beyond import OPERATION as MFB_OP, reveal_top_cards
-        if raw_effect.get("op") == MFB_OP and raw_effect.get("stage") == "start" and "revealed" not in raw_effect:
-            revealed = reveal_top_cards(
-                host, controller=item.controller, count=int(raw_effect.get("count", 3)),
-            )
-            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "revealed": revealed}
-    except (ValueError, TypeError, KeyError) as exc:
-        raise SemanticNodeError(str(exc)) from exc
-    from ..rules.attached_copy_payment import uses_attached_copy_payment
-
-    if uses_attached_copy_payment(raw_effect):
-        from ..token_copy_references import bind_attached_copy_payment
-
-        try:
-            return True, bind_attached_copy_payment(host, item, raw_effect)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.upkeep_game_win import SHARED_ARTIFACT_NAME_WIN_FIELD, bind_shared_artifact_name_win
-
-    if SHARED_ARTIFACT_NAME_WIN_FIELD in raw_effect:
-        try:
-            return True, bind_shared_artifact_name_win(host, item, raw_effect)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.upkeep_game_win import COLLECTIVE_RESOLUTION_WIN_FIELD, bind_collective_resolution_win
-
-    if COLLECTIVE_RESOLUTION_WIN_FIELD in raw_effect:
-        try:
-            return True, bind_collective_resolution_win(host, item, raw_effect)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.upkeep_dungeon_creature_untap import FIELD as DUNGEON_UNTAP, bind_upkeep_dungeon_untap
-
-    if DUNGEON_UNTAP in raw_effect:
-        try:
-            return True, bind_upkeep_dungeon_untap(host, item, raw_effect)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.upkeep_power_counter_balance import bind_upkeep_power_counter_balance, has_upkeep_power_counter_effect
-
-    if has_upkeep_power_counter_effect(raw_effect):
-        try:
-            return True, bind_upkeep_power_counter_balance(host, item, raw_effect)
-        except ValueError as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rad_counters import bind_rad_instruction, is_rad_instruction
-    from ..rules.controlled_creature_counter_tokens import COUNT_FIELD, bind_controlled_creature_counter_tokens
-
-    if COUNT_FIELD in raw_effect:
-        try:
-            return True, bind_controlled_creature_counter_tokens(host, item, raw_effect)
-        except ValueError as exc:
-            raise SemanticNodeError(str(exc)) from exc
-
-    if is_rad_instruction(raw_effect):
-        return True, bind_rad_instruction(host, item, raw_effect)
-    from ..rules.opponent_draw_result import OPPONENT_DRAW_RESULT_FIELD
-
-    if OPPONENT_DRAW_RESULT_FIELD in raw_effect:
-        try:
-            return True, _bind_opponent_draw_result(host, item, raw_effect)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.selected_discard_draw import SELECTED_DISCARD_DRAW_FIELD, bind_selected_discard_draw
-
-    if raw_effect.get("op") == "draw" and SELECTED_DISCARD_DRAW_FIELD in raw_effect:
-        try:
-            return True, bind_selected_discard_draw(host, item, raw_effect)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-
-    from ..rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD, bind_watched_combat_draw
-
-    if WATCHED_COMBAT_DRAW_FIELD in raw_effect:
-        try:
-            return True, bind_watched_combat_draw(host, item, raw_effect)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-
-    from ..rules.other_attacker_token_modes import bind_other_attacker_token_result, uses_other_attacker_token_result
-
-    if uses_other_attacker_token_result(raw_effect):
-        try:
-            return True, bind_other_attacker_token_result(host, item, raw_effect)
-        except (TypeError, ValueError, KeyError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD, bind_controlled_combat_monarch
-
-    if CONTROLLED_COMBAT_MONARCH_FIELD in raw_effect:
-        try:
-            return True, bind_controlled_combat_monarch(host, item, raw_effect)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-
-    from ..rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD, bind_controlled_combat_token
-
-    if COMBAT_TOKEN_FIELD in raw_effect:
-        try:
-            return True, bind_controlled_combat_token(host, item, raw_effect)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-
-    from ..rules.opponent_draw_followup import DISTINCT_DRAW_PHASE
-
-    if DISTINCT_DRAW_PHASE in raw_effect:
-        from ..drawing.transaction import prepare_distinct_draw_followup
-
-        try:
-            return True, prepare_distinct_draw_followup(host, item, raw_effect, instruction_pointer)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
+    prepared = _prepare_staged_and_triggered_effect(host, item, raw_effect, instruction_pointer)
+    if prepared is not None:
+        return prepared
+    prepared = _prepare_upkeep_and_rad_effect(host, item, raw_effect)
+    if prepared is not None:
+        return prepared
+    prepared = _prepare_draw_and_combat_followup(host, item, raw_effect, instruction_pointer)
+    if prepared is not None:
+        return prepared
     return _prepare_faction_or_fixed_source_result(host, instruction_pointer, item, raw_effect)
 
 
