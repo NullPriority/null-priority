@@ -106,7 +106,7 @@ def controlled_commander_counter_land_capabilities(effects, target_schema):
         return ()
     return tuple(dict.fromkeys((
         COUNTER_LAND_CAPABILITY, "state_query.commander.designation",
-        "format.commander.designated_construction", "trigger.event.normalized_zone_change",
+        "trigger.event.normalized_zone_change",
         "trigger.event.normalized_public_action", "trigger.placement.apnap", "trigger.subscription.fixed_multi_event",
         *placement, *selection,
     )))

@@ -376,7 +376,10 @@ class NornsChoirmasterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("reveal_until_library_selection", "battlefield", True, "library_bottom", "random"),
                          tuple(reveal[key] for key in ("op", "selected_destination", "entry_tapped",
                                                         "remainder_destination", "remainder_order")))
-        for change in ({"event": "creature.attacks"}, {"event_condition": owned_commander_event_condition()},
+        # The primary event must match the first subscription before runtime binding.
+        with self.assertRaisesRegex(ValueError, "primary event must match its first subscription"):
+            replace(trigger, event="creature.attacks")
+        for change in ({"event_condition": owned_commander_event_condition()},
                        {"effects": [reveal, counter]}, {"effects": [counter]},
                        {"effects": [counter, {**reveal, "stop_count": 2}]},
                        {"effects": [counter, {**reveal, "remainder_order": "chosen"}]},
