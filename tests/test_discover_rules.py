@@ -1314,7 +1314,10 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             "bargain-cards.json", "external-entry-tapped-cards.json", "revealed-entry-followup-cards.json",
             "counter-doubling-cards.json", "counter-placement-event-cards.json", "fixed-extra-turn-cards.json",
             "lazotep-plating-cards.json")]
-        build_fixture_database([*files, officer], path)
+        visibility = write_fixture_card_subset(ROOT / "tests/fixtures", path.parent,
+            "public-library-action-permission-cards.json",
+            {"Generic Library Look Permission", "Generic Library Reveal Permission"})
+        build_fixture_database([*files, officer, visibility], path)
         cls.db = CardDatabase(path)
         attach_fixture_db_deck(cls, path, 'Fixed top exile witness', db=cls.db)
 
@@ -1581,13 +1584,31 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotIn(secret.ref, packet)
                 self.assertNotIn("Blaze", packet)
 
-    def test_library_replacement_journal_follows_the_actual_arrival_audience(self):
+    def _redirect_exile(self, game, top, destination, viewers):
         from unittest.mock import patch
-        from quorune.permissions import is_public_visibility
         from quorune.replacement.model import ReplacementClass, ReplacementEffect
         from quorune.replacement.operations import SetField
         from quorune.semantic_runtime import zone_replacements
         from quorune.zone_transitions import ZoneTransitionOwner
+
+        original = zone_replacements.collect_zone_change_replacement_effects
+        redirect = ReplacementEffect(
+            effect_id="fixture:redirect", source_id="fixture:redirect",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
+                        "logical_object_id": {"eq": top.logical_object_id}},
+            operations=(SetField("destination", destination),),
+        )
+
+        def replace_destination(host, **kwargs):
+            return (*original(host, **kwargs), redirect)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", replace_destination):
+            ZoneTransitionOwner(game.engine).move_card(top.object_id, "exile", reveal_to=viewers,
+                                                     reason="Replacement audience")
+
+    def test_library_replacement_journal_follows_the_actual_arrival_audience(self):
+        from quorune.permissions import is_public_visibility
 
         for destination, viewers in (("hand", ()), ("hand", ("A",)), ("hand", tuple("ABCD")), ("graveyard", ())):
             with self.subTest(destination=destination, revealed_to=viewers):
@@ -1595,21 +1616,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (top, secret):
                     card.known_to.clear()
                     card.revealed_to.clear()
-                original = zone_replacements.collect_zone_change_replacement_effects
-                redirect = ReplacementEffect(
-                    effect_id="fixture:redirect", source_id="fixture:redirect",
-                    event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
-                    conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
-                                "logical_object_id": {"eq": top.logical_object_id}},
-                    operations=(SetField("destination", destination),),
-                )
-
-                def replace_destination(host, **kwargs):
-                    return (*original(host, **kwargs), redirect)
-
-                with patch.object(zone_replacements, "collect_zone_change_replacement_effects", replace_destination):
-                    ZoneTransitionOwner(game.engine).move_card(top.object_id, "exile", reveal_to=viewers,
-                                                             reason="Replacement audience")
+                self._redirect_exile(game, top, destination, viewers)
                 event, = [e for e in game.state.events
                           if e.code == "replacement.apply" and e.details.get("object") == top.ref]
                 self.assertEqual(destination, game.state.cards[top.object_id].zone)
@@ -1625,6 +1632,61 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                     visible = public or principal == "pilot:C" or principal in {"pilot:" + seat for seat in viewers}
                     self.assertEqual(visible, top.ref in packet, principal)
                     self.assertNotIn(secret.ref, packet)
+
+    def test_redirected_library_top_keeps_prior_public_identity(self):
+        for origin in ("public permission", "already revealed"):
+            with self.subTest(origin=origin):
+                self._assert_redirected_top_audience(origin, public=True)
+
+    def test_redirected_library_top_does_not_publish_private_knowledge(self):
+        for origin in ("controller look", "unknown"):
+            with self.subTest(origin=origin):
+                self._assert_redirected_top_audience(origin, public=False)
+
+    def _assert_redirected_top_audience(self, origin, *, public):
+        from quorune.permissions import is_public_visibility
+        from quorune.semantic_runtime.action_permissions import LibraryTopVisibility, library_top_visibility
+
+        game, _, (top, following) = self._prefix_game(1190422, ["Blaze", "Forest"], supplier="C")
+        for card in (top, following):
+            card.known_to.clear()
+            card.revealed_to.clear()
+        if origin == "already revealed":
+            top.known_to = list(game.engine.seats)
+            top.revealed_to = list(game.engine.seats)
+        elif origin == "public permission":
+            permission = self.add(game.engine, "Generic Library Reveal Permission", seat="C")
+            self.assert_closed(game, permission)
+            self.assertIs(LibraryTopVisibility.PUBLIC, library_top_visibility(game.engine, "C", ""))
+        elif origin == "controller look":
+            permission = self.add(game.engine, "Generic Library Look Permission", seat="C")
+            self.assert_closed(game, permission)
+            self.assertIs(LibraryTopVisibility.CONTROLLER, library_top_visibility(game.engine, "C", "C"))
+            self.assertIsNone(library_top_visibility(game.engine, "C", ""))
+
+        self.assertEqual(top.object_id, game.state.players["C"].zones["library"][-1])
+        self._redirect_exile(game, top, "hand", ())
+        arrived = game.state.cards[top.object_id]
+        self.assertEqual("hand", arrived.zone)
+        self.assertCountEqual(game.engine.seats if public else ("C",), arrived.known_to)
+        self.assertFalse(arrived.revealed_to)
+        self.assertEqual(following.object_id, game.state.players["C"].zones["library"][-1])
+        event, = [row for row in game.state.events
+                  if row.code == "replacement.apply" and row.details.get("object") == top.ref]
+        self.assertEqual(("exile", "hand"), (event.details["replaced_destination"], event.details["destination"]))
+        self.assertEqual(public, is_public_visibility(event.visibility, game.engine.seats))
+        if not public:
+            self.assertCountEqual(("C", "analyst"), event.visibility)
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(viewer, full=True)
+            player = packet["state"]["players"]["C"]
+            hand = player.get("hand", player.get("known_hand", ()))
+            self.assertEqual(viewer == "pilot:C" or (public and viewer != "spectator"),
+                             any(row["id"] == top.ref for row in hand), viewer)
+            self.assertEqual(public or viewer == "pilot:C", top.ref in str(packet), viewer)
+            # Continuing permission can show the next card. Old knowledge cannot.
+            sees_next = origin == "public permission" or (origin == "controller look" and viewer == "pilot:C")
+            self.assertEqual(sees_next, following.ref in str(packet), viewer)
 
     def test_opponent_exile_offers_a_single_legal_spell_face_during_resolution(self):
         game, source, (split, modal, permanent, land, spell) = self._prefix_game(
