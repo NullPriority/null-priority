@@ -59,8 +59,6 @@ class AnnouncedActivationXCompilerTests(unittest.TestCase):
             self.assertFalse(binding["unregistered_legacy_operations"])
 
     def test_selected_artifact_tap_x_rejects_price_schema_and_result_mutants(self):
-        from quorune.activation_x import ARTIFACT_TAP_X_CAPABILITY
-
         text = "{X}, {T}, Tap X untapped artifacts you control: Target opponent loses X life."
         raw, = parse_activated_abilities(card_name="Test", oracle_text=text, keywords=())
         typed = announced_x_activation_cost(raw)
@@ -82,12 +80,61 @@ class AnnouncedActivationXCompilerTests(unittest.TestCase):
                 ir = compile_oracle_card(record(changed, "Artifact Creature"),
                                          capability_registry=registry, capability_profile="commander_review")
                 self.assertTrue(ir.material_residuals)
-        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        next(row for row in document["capabilities"] if row["id"] == ARTIFACT_TAP_X_CAPABILITY).update(
-            status="blocked", blockers=["withdrawn announced tap"])
-        ir = compile_oracle_card(record(text, "Artifact Creature"), capability_registry=CapabilityRegistry(document),
-                                 capability_profile="commander_review")
-        self.assertTrue(ir.material_residuals)
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.by_oracle_id("2c0de95f-4269-439c-a1bc-faa11348b185")
+            self._verified_artifact_tap_withdrawals(card, registry)
+
+    def _verified_artifact_tap_withdrawals(self, card, registry):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.activation_x import ARTIFACT_TAP_X_CAPABILITY
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        profile = "commander_review"
+        authorities = {ANNOUNCED_ACTIVATION_X_CAPABILITY, "activation.selected_tap.fixed",
+                       "quantity_expression.declared_effect_amount", "target.revalidate_resolution"}
+        owner = registry.capability(ARTIFACT_TAP_X_CAPABILITY)
+        self.assertEqual(authorities, set(owner["dependencies"]))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        tests = set(discover_tests(ROOT).values())
+
+        def compile_card(current):
+            return compile_oracle_card(card, capability_registry=current, capability_profile=profile)
+
+        original = compile_card(registry)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        control = registry.closure([ARTIFACT_TAP_X_CAPABILITY], profile=profile)
+        self.assertTrue(control.trusted)
+        observed = {}
+        for missing in sorted(authorities | {ARTIFACT_TAP_X_CAPABILITY}):
+            value = deepcopy(raw)
+            next(row for row in value["capabilities"] if row["id"] == missing).update(
+                status="blocked", blockers=["Withdrawn announced artifact tap authority"])
+            withdrawn = build_verified_capability_registry(
+                value, declaration_source=declarations, discovered_test_ids=tests,
+            )
+            self.assertTrue(withdrawn.evidence_fingerprint)
+            closure = withdrawn.closure([ARTIFACT_TAP_X_CAPABILITY], profile=profile)
+            marker = "status:" + missing + ":blocked"
+            self.assertFalse(closure.trusted)
+            self.assertIn(marker, closure.blockers)
+            self.assertNotIn("evidence_index:unverified", closure.blockers)
+            denied = compile_card(withdrawn)
+            reasons = [b for residual in denied.material_residuals for b in residual.blockers]
+            self.assertNotEqual("exact", denied.status)
+            self.assertTrue(any(marker in b for b in reasons), (missing, reasons))
+            self.assertFalse(any("evidence_index:unverified" in b for b in reasons), reasons)
+            observed[missing] = dict(registry=withdrawn.fingerprint, evidence=withdrawn.evidence_fingerprint,
+                                     closure=closure.fingerprint, reason=marker, residuals=len(denied.material_residuals))
+        self.assertEqual(control.fingerprint,
+                         registry.closure([ARTIFACT_TAP_X_CAPABILITY], profile=profile).fingerprint)
+        self.assertEqual(original.semantic_hash, compile_card(registry).semantic_hash)
+        return observed
 
     def test_corpus_assurance_requires_the_printed_cost_and_activation_x_authority(self):
         from quorune.compiler.target_effect_corpus_assurance import TargetEffectCorpusCollector, TargetEffectAssuranceError
@@ -288,6 +335,56 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 40, 40, 38], [game.state.players[seat].life for seat in "ABCD"])
         self.private_replay(game, private)
+
+        self._artifact_tap_commit_omission()
+
+    def _artifact_tap_commit_omission(self):
+        from quorune.rules import activation_costs
+
+        commit = activation_costs.commit_fixed_tap_cost
+        seen = []
+
+        def omit_second(host, plan, *, tap_source=False):
+            # Feed the real mutation owner a well-formed but incomplete plan.
+            self.assertTrue(tap_source)
+            self.assertEqual(2, plan.cost.count)
+            self.assertEqual(2, len(plan.selected))
+            seen.append(plan.selected[-1].object_ref)
+            shorter = replace(plan, cost=replace(plan.cost, count=1), selected=plan.selected[:1])
+            return commit(host, shorter, tap_source=tap_source)
+
+        def observe():
+            game = self.session(71304215)
+            source = self.add(game.engine, "Necron Overlord")
+            source.acquired_control_turn_count = -1
+            first = self.add(game.engine, "Panacea", ref="tool-first")
+            second = self.add(game.engine, "Sands of Delirium", ref="tool-second")
+            self.prepare(game, mana={"C": 2})
+            self.checkpoint(game)
+            action = self.action(game, source)
+            result = game.act("pilot:A", {"action_id": action["id"], "targets": ["D"], "x": 2,
+                                          "cost_objects": [first.ref, second.ref], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual([2], [item.x_value for item in game.state.stack])
+            self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+            self.assertEqual(40, game.state.players["D"].life)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(38, game.state.players["D"].life)
+            return tuple(game.state.cards[c.object_id].tapped for c in (source, first, second))
+
+        expected = (True, True, True)
+        before = observe()
+        self.assertEqual(expected, before)
+        with patch.object(activation_costs, "commit_fixed_tap_cost", omit_second):
+            omitted = observe()
+        self.assertEqual(["tool-second"], seen)
+        self.assertEqual((True, True, False), omitted)
+        with self.assertRaises(AssertionError):
+            self.assertEqual(expected, omitted)
+        self.assertIs(activation_costs.commit_fixed_tap_cost, commit)
+        restored = observe()
+        self.assertEqual(expected, restored)
+        return dict(before=before, omitted=omitted, restored=restored, interceptions=len(seen))
 
     def test_artifact_tap_x_rejects_stale_double_payment_and_rolls_back(self):
         self._assert_artifact_tap_offer_budget()

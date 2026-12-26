@@ -155,7 +155,8 @@ def artifact_tap_x_offer(host, seat, source, ability, refs, targets):
                 if total - reserved >= price.get("GENERIC", 0):
                     return True
             elif specific is not None:
-                if affordable(price, exclude_sources={source.object_id, specific}):
+                if affordable(price, exclude_sources={source.object_id, specific},
+                              source_budget=(candidates, len(candidates) - 1)):
                     return True
             elif affordable(price, exclude_sources={source.object_id},
                             source_budget=(candidates, len(candidates) - count)):
@@ -187,8 +188,10 @@ def quote_announced_artifact_taps(host, seat, source, ability, response, require
     if plan is not None:
         reserved.update(card.object_id for card in plan.selected)
     context = _artifact_tap_context(host, seat, source, ability)
-    if sum(requirements.values()) and not host._cost_is_affordable(
-        seat, requirements, exclude_sources=reserved, spend_context=context,
+    from ...cost_payments import cost_affordability_quote
+
+    if sum(requirements.values()) and not cost_affordability_quote(host, seat, spend_context=context)(
+        requirements, exclude_sources=reserved, source_budget=(frozenset(), 0),
     ):
         raise ValueError("The source and selected tap costs cannot also pay the activation mana")
     return plan
