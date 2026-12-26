@@ -68,7 +68,7 @@ from quorune.rules.transfigure import (
     transfigure_candidate_ids,
 )
 from quorune.util import normalize_mana_bundle
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import finish_native_database, native_database_teardown
 from session_fixture_support import make_kept_session_engine
 
 
@@ -319,15 +319,14 @@ class B6w3HauntLiveTests(unittest.TestCase):
 class HauntTriggerTests(InheritedNativeFixture, unittest.TestCase):
     """CR 702.55 and the February 2006 ruling on independent mode choices."""
 
-    setUpClass = native_database_setup(
-        filename="linked-haunt.sqlite3", deck_name="Linked Haunt",
-        sources=(
-            "commander-runtime-dependencies.json", "optional-death-exile-return-cards.json",
-            "entry-aura-reattachment-cards.json", "activation-paid-creature-subtype-cards.json",
-            "source-attack-alone-cards.json", "face-up-exiled-card-owner-shuffle-cards.json",
-            "graveyard-exile-replacement-cards.json", "additional-conditional-modifier-cards.json",
-        ),
-    )
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        # Each lane supplies its own catalog through MTG_CARD_DB.
+        finish_native_database(cls, DB_PATH, deck_name="Linked Haunt")
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _scene(self, seed, *, owner="A", zone="battlefield"):
         game = self.session(seed)
