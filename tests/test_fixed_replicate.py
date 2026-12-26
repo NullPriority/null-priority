@@ -24,6 +24,7 @@ from quorune.util import mana_cost_to_vector
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
+import test_fixed_stack_spell_copy as copy_actions
 import test_self_public_zone_casting as zone_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
@@ -317,3 +318,260 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         self.assertTrue(changed_prices)
         self.assertEqual(1, len(result.failures))
         self.assertIn("sum(session.state.players['A'].mana_pool.values())", result.failures[0][1])
+
+
+class GrantedReplicateArtifactTests(unittest.TestCase):
+    """A live grant, independent payments, and CR 608.3f permanent spell copies."""
+
+    register_fixture_cards_on_add = True
+    session = FixedReplicateRuntimeTests.session
+    add = FixedReplicateRuntimeTests.add
+    checkpoint = FixedReplicateRuntimeTests.checkpoint
+    prepare = FixedReplicateRuntimeTests.prepare
+    assert_closed = FixedReplicateRuntimeTests.assert_closed
+    cast = FixedReplicateRuntimeTests.cast
+    reject = FixedReplicateRuntimeTests.reject
+    resolve = FixedReplicateRuntimeTests.resolve
+    replay = FixedReplicateRuntimeTests.replay
+    replicated_cast = FixedReplicateRuntimeTests.replicated_cast
+    resolve_top = copy_actions.FixedStackSpellCopyRuntimeTests.resolve_top
+
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = cls.enterClassContext(CardDatabase(DB_PATH))
+        cls.registry = load_default_capability_registry()
+        leader = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Replicate", [DeckEntry(leader, 1, "commander"), DeckEntry("Plains", 99)], [leader])
+
+    def grant(self, game, *, zone="battlefield", ref="grant", seat="A"):
+        source = self.add(game.engine, "Hugh, First of Many", zone=zone, ref=ref, seat=seat)
+        self.assert_closed(game, source)
+        return source
+
+    def offers(self, game, card):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer = next(row for row in actions if row["id"] == "cast:" + card.ref)
+        return [row["id"] for row in offer.get("cost_options") or () if "+replicate:" in row["id"]]
+
+    def copies(self, game, source):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"
+                and game.engine.display_name(card.object_id) == source.printed_name]
+
+    def test_replicate_original(self):
+        from quorune.replicate_model import ARTIFACT_REPLICATE_CAPABILITY, ARTIFACT_REPLICATE_TEMPLATE
+        from quorune.rules.casting.replicate_costs import compiled_replicate_specs
+        from quorune.semantic_runtime.replicate import ArtifactReplicateGrantHandler, FixedManaReplicateHandler
+        from capability_registry_support import registry_without_caps
+
+        record = self.db.by_oracle_id("9964f2fe-b7f4-40f5-8e71-948756d27f0a")
+        self.assertEqual("Hugh, First of Many", record.name)
+        self.assertEqual("Artifact spells you cast have replicate {2}{U}.", record.oracle_text.split(" (")[0])
+        self.assertTrue(any("countered individually" in ruling.comment for ruling in self.db.rulings(record)))
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertEqual((ARTIFACT_REPLICATE_TEMPLATE, "battlefield", "cast.cost"),
+                         (node.template_id, node.active_zone, node.event))
+        self.assertEqual({REPLICATE_CAPABILITY, ARTIFACT_REPLICATE_CAPABILITY}, set(node.capability_dependencies))
+        descriptor, = node.handlers
+        handler = ArtifactReplicateGrantHandler()
+        self.assertEqual({"scope": "artifact_spells_you_cast", "cost": "{2}{U}"}, handler.validate(descriptor).to_dict())
+        with self.assertRaises(SemanticNodeError):
+            FixedManaReplicateHandler().validate(descriptor)
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "grant": {**descriptor["grant"], "cost": "{U}"}})
+        for cap in node.capability_dependencies:
+            withdrawn = registry_without_caps(self.registry, cap)
+            self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=withdrawn,
+                                capability_profile="commander_review").status)
+        for changed in ("Creature spells you cast have replicate {2}{U}.",
+                        "Artifact spells your opponents cast have replicate {2}{U}.",
+                        "Artifact spells you cast have replicate {X}."):
+            control = replace(record, name="Grant boundary", oracle_id="fixture:grant-boundary", oracle_text=changed)
+            result = compile_oracle_card(control, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotIn(ARTIFACT_REPLICATE_TEMPLATE, {n.template_id for n in result.faces[0].nodes})
+
+        game = self.session(70256101)
+        source = self.grant(game, zone="hand")
+        artifact = self.add(game.engine, "Memnite", zone="hand")
+        other = self.add(game.engine, "Grizzly Bears", zone="hand")
+        foreign = self.add(game.engine, "Sol Ring", zone="hand", seat="B")
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 1, "U": 3, "B": 1, "G": 1})
+        self.assertFalse(self.offers(game, source))
+        self.assertFalse(self.offers(game, artifact))
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self.offers(game, artifact)))
+        self.assertFalse(self.offers(game, other))
+        self.assertFalse(compiled_replicate_specs(game.engine, foreign, seat="B"))
+        self.assertFalse(compiled_replicate_specs(game.engine, artifact, seat="A", cast_type_line="Creature"))
+        self.assertEqual(1, len(compiled_replicate_specs(game.engine, other, seat="A", cast_type_line="Artifact Creature")))
+        self.reject(game, "cast:" + other.ref, replicate_count=1, pay="auto")
+        self.replay(game)
+
+    def test_replicate_payments(self):
+        for count in (0, 2):
+            with self.subTest(count=count):
+                game = self.session(70256102 + count)
+                self.grant(game)
+                source = self.add(game.engine, "Sol Ring", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "U": 2})
+                paid, = self.offers(game, source)
+                for bad in (-1, True, "2", 1.5, 3, 0):
+                    self.reject(game, "cast:" + source.ref, cost_option=paid, replicate_count=bad, pay="auto")
+                self.reject(game, "cast:" + source.ref, cost_option=paid, replicate_count=2, pay="manual", payment={"C": 5})
+                if count:
+                    self.replicated_cast(game, source, count)
+                    trigger = game.state.stack[-1]
+                    self.assertEqual(("builtin:replicate", count), (trigger.semantic_key, trigger.context["copy_count"]))
+                    self.assertEqual((2, 1), tuple(trigger.context["replicate_spec"]["requirements"][k]
+                                                   for k in ("GENERIC", "U")))
+                else:
+                    scenario.accepted_action(self, game.act, "pilot:A", {
+                        "action_id": "cast:" + source.ref, "replicate_count": 0, "pay": "auto"})
+                    self.assertNotIn("replicate_paid", game.state.stack[0].context)
+                self.assertEqual(1 + int(bool(count)), len(game.state.stack))
+                self.assertEqual(6 - 3 * count, sum(game.state.players["A"].mana_pool.values()))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(count, len(self.copies(game, source)))
+                self.assertEqual(1, len(game.engine._current_turn_history("spell_cast")))
+                self.replay(game)
+
+    def test_replicate_independent(self):
+        game = self.session(70256105)
+        gallery = self.add(game.engine, "Mirror Gallery")
+        self.grant(game)
+        second = self.grant(game, seat="B", ref="other-grant")
+        game.engine.change_control(second.object_id, "A", reason="Second live grant")
+        source = self.add(game.engine, "Memnite", zone="hand")
+        scenario.prepare_checkpoint(self, game, gallery, mana={"C": 6, "U": 3})
+        first, other = self.offers(game, source)
+        self.assertNotEqual(first, other)
+        action = "cast:" + source.ref
+        for wrong in ({"replicate_count": 1}, {"replicate_count_1": 1, "replicate_count_3": 1},
+                      {"replicate_count_1": 1, "replicate_count_2": -1}, {"replicate_count_2": 2}):
+            self.reject(game, action, cost_option=first, pay="auto", **wrong)
+        # Pay the second grant alone on an independent replay branch.
+        branch = self.replay(game, load=True)
+        scenario.accepted_action(self, branch.act, "pilot:A", {"action_id": action, "cost_option": other,
+            "replicate_count_2": 1, "pay": "auto"})
+        original, trigger = branch.state.stack
+        fact, = original.context["replicate_paid"]["instances"]
+        self.assertEqual(fact, trigger.context["replicate_paid"])
+        self.assertTrue(other.endswith("+replicate:" + fact["instance_id"]))
+        self.assertEqual(6, sum(branch.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(branch))
+        self.assertEqual(1, len(self.copies(branch, source)))
+        self.replay(branch)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "cost_option": first,
+            "replicate_count_1": 1, "replicate_count_2": 2, "pay": "auto"})
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        decision = game.state.pending_decision
+        self.assertEqual("trigger.order", decision.kind)
+        refs = [r["id"] for r in game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]]
+        self.assertEqual(2, len(set(refs)))
+        self.reject(game, "order", "B", triggers=refs)
+        self.reject(game, "order", triggers=[refs[0], refs[0]])
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs[::-1]})
+        spell, lower, upper = game.state.stack
+        self.assertEqual(refs[::-1], [lower.ref, upper.ref])
+        facts = spell.context["replicate_paid"]["instances"]
+        self.assertEqual([1, 2], [f["count"] for f in facts])
+        self.assertEqual(2, len({f["instance_id"] for f in facts}))
+        self.assertCountEqual(facts, [t.context["replicate_paid"] for t in (lower, upper)])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, len(self.copies(game, source)))
+        self.assertEqual(1, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game)
+
+    def test_replicate_departure(self):
+        game = self.session(70256106)
+        grant = self.grant(game)
+        source = self.add(game.engine, "Memnite", zone="hand")
+        next_spell = self.add(game.engine, "Sol Ring", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        counter = self.add(game.engine, "Counterspell", zone="hand", seat="B")
+        game.state.players["B"].mana_pool["U"] = 3
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2})
+        self.replicated_cast(game, source, 1)
+        original, trigger = game.state.stack
+        self.cast(game, "B", bounce, [grant.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[grant.object_id].zone)
+        self.cast(game, "B", counter, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual([trigger.ref], [t.ref for t in game.state.stack])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self.copies(game, source)))
+        self.assertFalse(self.offers(game, next_spell))
+        self.assertEqual(3, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game)
+
+    def test_replicate_copy(self):
+        game = self.session(70256107)
+        self.grant(game)
+        doubler = self.add(game.engine, "Anointed Procession")
+        source = self.add(game.engine, "Memnite", zone="hand")
+        counter = self.add(game.engine, "Counterspell", zone="hand", seat="B")
+        game.state.players["B"].mana_pool["U"] = 2
+        scenario.prepare_checkpoint(self, game, doubler, mana={"C": 4, "U": 2})
+        self.replicated_cast(game, source, 2)
+        self.resolve_top(game)
+        original, one, two = game.state.stack
+        self.assertEqual(["spell", "spell_copy", "spell_copy"], [x.kind for x in game.state.stack])
+        for item in (one, two):
+            copy = game.state.cards[item.card_object_id]
+            self.assertTrue(copy.is_spell_copy)
+            self.assertFalse(copy.is_token)
+        self.cast(game, "B", counter, [one.ref])
+        self.resolve_top(game)
+        self.assertEqual([original.ref, two.ref], [x.ref for x in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        token, = self.copies(game, source)
+        self.assertEqual(two.card_object_id, token.object_id)
+        self.assertFalse(game.state.cards[source.object_id].is_token)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(2, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game)
+
+    def test_replicate_decisions(self):
+        from quorune.impulse_access import grant_temporary_cast_permission
+        from quorune.impulse_access_model import TemporaryCastPermissionGrant, ImpulseAccessDuration
+
+        game = self.session(70256108)
+        self.grant(game)
+        ballista = self.add(game.engine, "Walking Ballista", seat="B", zone="exile")
+        private = self.add(game.engine, "Island", seat="D", zone="hand", ref="hidden-replicate-control")
+        grant_temporary_cast_permission(game.engine, card=ballista,
+            grant=TemporaryCastPermissionGrant(player="A", duration=ImpulseAccessDuration.END_OF_TURN,
+                not_before_turn_sequence=None, without_mana_cost=False, source="permission"),
+            reason="Cast another player's artifact")
+        scenario.prepare_checkpoint(self, game, ballista, mana={"C": 6, "U": 1})
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        option, = self.offers(game, ballista)
+        action = "cast:" + ballista.ref
+        self.reject(game, action, "B", cost_option=option, x=2, replicate_count=1, pay="auto")
+        self.reject(game, action, cost_option=option, x=3, replicate_count=1, pay="auto")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "cost_option": option,
+            "x": 2, "replicate_count": 1, "pay": "auto"})
+        self.resolve_top(game)
+        original, copy = game.state.stack
+        self.assertEqual(("spell_copy", "A", 2, 2), (copy.kind, copy.controller, original.x_value, copy.x_value))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        token, = self.copies(game, ballista)
+        self.assertEqual(("A", "A"), (token.owner, token.controller))
+        self.assertEqual("B", game.state.cards[ballista.object_id].owner)
+        for card in (token, game.state.cards[ballista.object_id]):
+            self.assertEqual(2, card.counters.get("+1/+1", 0))
+        self.assertEqual(1, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game)

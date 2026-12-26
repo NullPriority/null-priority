@@ -15,7 +15,7 @@ from .storm import spell_copy_template
 
 def replicate_trigger_items(host, *, spell, card, program):
     try:
-        payments = validate_replicate_commit(host, card, spell.context)
+        payments = validate_replicate_commit(host, card, spell.context, seat=spell.controller)
     except (ValueError, TypeError) as exc:
         raise StateInvariantError("Replicate trigger does not match its paid source instance") from exc
     # Validate the full ordered batch before reserving any stack references.

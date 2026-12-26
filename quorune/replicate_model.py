@@ -3,7 +3,9 @@ from __future__ import annotations
 """One fixed-mana Replicate instance and its correlated paid count."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 from .repeated_mana_costs import FixedRepeatedManaCostSpec, validate_repeated_mana_payment
+from .util import stable_json
 
 
 REPLICATE_CAPABILITY = 'casting.additional_cost.replicate_fixed_mana'
@@ -11,11 +13,29 @@ REPLICATE_HANDLER = 'casting.replicate.fixed-mana.v1'
 REPLICATE_FIELD = 'replicate_paid'
 REPLICATE_COUNT_FIELD = 'replicate_count'
 REPLICATE_SEMANTIC_KEY = 'builtin:replicate'
+ARTIFACT_REPLICATE_CAPABILITY = 'continuous.ability.grant_artifact_spells_replicate_2u'
+ARTIFACT_REPLICATE_TEMPLATE = 'artifact-spells-granted-replicate-v1'
+ARTIFACT_REPLICATE_HANDLER = 'casting.replicate.artifact-grant.v1'
 
 
 @dataclass(frozen=True, slots=True)
 class FixedManaReplicateSpec(FixedRepeatedManaCostSpec):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactReplicateGrant:
+    """A battlefield declaration. Each granting incarnation owns a separate payment."""
+
+    def instance(self, source, key: str) -> FixedManaReplicateSpec:
+        identity = stable_json([source.object_id, source.logical_object_id, key])
+        return FixedManaReplicateSpec(
+            'artifact_' + sha256(identity.encode()).hexdigest(),
+            {'GENERIC': 2, 'U': 1, 'W': 0, 'B': 0, 'R': 0, 'G': 0, 'C': 0},
+        )
+
+    def to_dict(self):
+        return {'scope': 'artifact_spells_you_cast', 'cost': '{2}{U}'}
 
 
 def validate_replicate_fact(value):
