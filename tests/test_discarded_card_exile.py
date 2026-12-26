@@ -890,6 +890,8 @@ class MoonstoneDiscardPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_shared_capability_required(self.oracle_id, NEXT_TURN_DISCARD_PLAY_CAPABILITY)
         self.assert_shared_capability_required(self.oracle_id, DISCARD_EXILE_CAPABILITY)
         for change in (
+            {"effects": [wrapper, wrapper]},
+            {"effects": [{**wrapper, "effects": [leaf, leaf]}]},
             {"effects": [discarded_card_play_effect()]},
             {"event": "card.discarded.batch"},
             {"event_condition": None},
