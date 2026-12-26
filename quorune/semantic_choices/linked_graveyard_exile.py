@@ -10,17 +10,23 @@ from .model import (
 )
 
 
-def _round(query, stack, controller, program, phase, prior):
+def _pair(key, trigger_key):
+    try:
+        return linked.choice_binding(key, trigger_key)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SemanticChoiceError("Invalid linked activation or companion slot") from exc
+
+
+def _round(query, stack, controller, program, phase, prior, trigger_key):
     key, version = program
     source, bound = round_binding(query, stack, controller, key)
     origin = query.resolution_source
-    suffix = ":ability:ab1"
-    if (type(key) is not str or not key.endswith(suffix) or type(version) is not int or version < 1
+    if (type(key) is not str or type(version) is not int or version < 1
             or source is None or source.kind not in ("activated_ability", "activated_ability_copy")
             or source.targets or origin is None or not origin.object_id or not origin.logical_object_id
             or phase not in ("opponents", "self") or not isinstance(prior, (tuple, list))):
         raise SemanticChoiceError("Graveyard selection requires its original untargeted activation")
-    pair = linked.binding(key[:-len(suffix)])
+    pair = _pair(key, trigger_key)
     cards = tuple(row for row in query.objects(zones=("graveyard",)) if row.physical_card)
     groups = linked.eligible_groups(phase, controller, tuple(query.apnap_order), query.team_groups, cards)
     if not groups and not prior:
@@ -29,7 +35,7 @@ def _round(query, stack, controller, program, phase, prior):
         raise SemanticChoiceError("Invalid or stale prior graveyard selections")
     player, options = groups[len(prior)]
     checkpoint = round_checkpoint({
-        **linked.instruction(pair, phase), "player": player, "prior": prior, "groups": groups,
+        **linked.choice_instruction(pair, trigger_key, phase), "player": player, "prior": prior, "groups": groups,
         "stack": stack, "source": bound, "controller": controller,
     }, program)
     optional = phase == "self"
@@ -40,7 +46,8 @@ def _round(query, stack, controller, program, phase, prior):
 
 def _revalidate(saved, query, stack, controller, program):
     require_private_checkpoint(saved)
-    result = _round(query, stack, controller, program, saved.get(linked.FIELD), saved.get("prior"))
+    result = _round(query, stack, controller, program, saved.get(linked.FIELD), saved.get("prior"),
+                    saved.get(linked.COMPANION))
     if result is None or immutable_fingerprint(result[0]) != immutable_fingerprint(saved):
         raise SemanticChoiceError("Stale graveyard choice, source or responder")
     return result[1]
@@ -55,7 +62,7 @@ class LinkedGraveyardExileChoiceHandler:
     rule_references: tuple[str, ...] = ("101.4", "101.4b", "406.1", "607.2a", "608.2c")
     capability_dependencies: tuple[str, ...] = linked.ACTIVATION_DEPS
     continuation_fields: tuple[str, ...] = (
-        linked.FIELD, "binding_id", "schema_version", "player", "prior", "groups", "stack", "source",
+        linked.FIELD, linked.COMPANION, "binding_id", "schema_version", "player", "prior", "groups", "stack", "source",
         "controller", "_checkpoint_version", "_digest",
     )
     private_data: tuple[str, ...] = ()
@@ -74,10 +81,11 @@ class LinkedGraveyardExileChoiceHandler:
             if context.actor != saved["player"]:
                 raise SemanticChoiceError("Wrong graveyard responder")
         else:
-            result = _round(*scope, phase, ())
-            pair = linked.binding(context.semantic_program_id.removesuffix(":ability:ab1"))
+            trigger_key = effect.get(linked.COMPANION)
+            result = _round(*scope, phase, (), trigger_key)
+            pair = _pair(program[0], trigger_key)
             if (type(effect.get("schema_version")) is not int or context.actor != context.stack_controller
-                    or FrozenMap(effect) != FrozenMap(linked.instruction(pair, phase))):
+                    or FrozenMap(effect) != FrozenMap(linked.choice_instruction(pair, trigger_key, phase))):
                 raise SemanticChoiceError("Malformed initial graveyard selection")
             if result is None:
                 return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No eligible graveyard cards")
@@ -97,7 +105,8 @@ class LinkedGraveyardExileChoiceHandler:
         program = frame.semantic_program_id, frame.semantic_program_version
         choice = _revalidate(saved, query, continuation.stack_ref, frame.controller, program)
         phase, pair = saved[linked.FIELD], saved["binding_id"]
-        expected = (FrozenMap(linked.instruction(pair, "self")),) if phase == "opponents" else ()
+        trigger_key = saved[linked.COMPANION]
+        expected = (FrozenMap(linked.choice_instruction(pair, trigger_key, "self")),) if phase == "opponents" else ()
         if (continuation.handler_id != self.handler_id or type(continuation.handler_version) is not int
                 or continuation.handler_version != self.schema_version or frame.stack_object != continuation.stack_ref
                 or immutable_fingerprint(continuation.remaining) != immutable_fingerprint(expected)
@@ -113,7 +122,7 @@ class LinkedGraveyardExileChoiceHandler:
         selected = next(row for row in groups[len(prior)][1] if row["ref"] == refs[0])
         picks = (*prior, selected)
         if len(picks) < len(groups):
-            next_round, _ = _round(query, continuation.stack_ref, frame.controller, program, phase, picks)
+            next_round, _ = _round(query, continuation.stack_ref, frame.controller, program, phase, picks, trigger_key)
             return SemanticChoiceCompletion(repeat_effect=next_round)
         origin = query.resolution_source
         move = linked.move_instruction(pair, phase, continuation.stack_ref, origin.object_id,

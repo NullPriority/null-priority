@@ -1,5 +1,7 @@
 """A single tap ability and its Station-scoped combat damage payoff (CR 607.2a)."""
 
+from collections.abc import Mapping
+
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..errors import GameRuleError
@@ -32,10 +34,73 @@ def legacy_owners(registry, dependencies):
                  and (registry.capability(owner) or {}).get("version") != 2)
 
 
-def binding(oracle_id):
-    if not isinstance(oracle_id, str) or not oracle_id:
-        raise ValueError("A linked activation must retain its source")
-    identity = (oracle_id, "front", ACTIVATION_TEMPLATE, RETURN_TEMPLATE)
+COMPANION = "graveyard_return_key"
+_STATION = "ordinary-station-activation-v1"
+_FLYING = "printed-keyword-list-v1"
+_SCOPE = "station-symbol-scopes-v1"
+_PRINTED_SLOTS = {
+    ACTIVATION_TEMPLATE: ("activated_ability", 1),
+    _STATION: ("activated_ability", 2),
+    _FLYING: ("keyword_ability", 3),
+    _SCOPE: ("static_ability", 3),
+    RETURN_TEMPLATE: ("triggered_ability", 4),
+}
+
+
+def _source_part(value):
+    return type(value) is str and bool(value.strip()) and value == value.strip() and len(value.split(":")) == 1
+
+
+def _slot(template, face, line):
+    from ..compiler.generated_program_identity import generated_ability_id
+
+    if not _source_part(face) or template not in _PRINTED_SLOTS:
+        raise ValueError("Missing linked source face or printed role")
+    kind, position = _PRINTED_SLOTS[template]
+    if type(line) is not int or line != position:
+        raise ValueError("Linked program moved outside its printed slot")
+    node = f"{face}:station-symbol-scope" if template == _SCOPE else f"{face}:n{line}"
+    return generated_ability_id(kind=kind, face_id=face, line=line, node_id=node,
+                                static_declaration=template in (_FLYING, _SCOPE))
+
+
+def _printed_source(program):
+    provenance = program.provenance
+    span = provenance.get("source_span")
+    face = provenance.get("face_id")
+    template = provenance.get("template_id")
+    if (not _source_part(program.oracle_id) or not isinstance(span, Mapping)
+            or any(type(span.get(key)) is not int for key in ("start", "end", "line"))
+            or span["start"] < 0 or span["end"] <= span["start"]
+            or provenance.get("granted_only") or "components" in provenance):
+        raise ValueError("Invalid linked source provenance")
+    role = _slot(template, face, span["line"])
+    if not role or program.ability_id != role or program.key != f"{program.oracle_id}:{role}":
+        raise ValueError("Linked program does not match its printed source slot")
+    return face, template
+
+
+def return_key(oracle_id, face, line):
+    return f"{oracle_id}:{_slot(RETURN_TEMPLATE, face, line)}"
+
+
+def choice_binding(activation_key, trigger_key):
+    """The activation key is unqualified. Its compiled trigger carries the matching face."""
+    parts = trigger_key.split(":") if type(trigger_key) is str else ()
+    if len(parts) != 4:
+        raise ValueError("Missing linked return program")
+    oracle_id, _, face, _ = parts
+    activation = _slot(ACTIVATION_TEMPLATE, face, _PRINTED_SLOTS[ACTIVATION_TEMPLATE][1])
+    if (activation_key != f"{oracle_id}:{activation}"
+            or trigger_key != return_key(oracle_id, face, _PRINTED_SLOTS[RETURN_TEMPLATE][1])):
+        raise ValueError("Changed activation or linked return program")
+    return binding(oracle_id, face=face)
+
+
+def binding(oracle_id, *, face):
+    if not _source_part(oracle_id) or not _source_part(face):
+        raise ValueError("A linked activation must retain its source and face")
+    identity = (oracle_id, face, ACTIVATION_TEMPLATE, RETURN_TEMPLATE)
     return LINKED_ABILITY_BINDING_PREFIX + immutable_fingerprint(identity)[:24]
 
 
@@ -46,8 +111,12 @@ def instruction(pair, phase):
             FIELD: phase, "schema_version": 1, "binding_id": pair}
 
 
-def activation_effects(pair):
-    return (instruction(pair, "opponents"), instruction(pair, "self"))
+def choice_instruction(pair, trigger_key, phase):
+    return {**instruction(pair, phase), COMPANION: trigger_key}
+
+
+def activation_effects(pair, trigger_key):
+    return tuple(choice_instruction(pair, trigger_key, phase) for phase in ("opponents", "self"))
 
 
 def registered_choice():
@@ -69,7 +138,8 @@ def _validate_activation(program):
             or not plain_tap_activation_price_is_closed(program.cost_schema)):
         raise ValueError("The graveyard activation costs only a tap")
     ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
-    if (ability.ability_id != "ab1" or ability.line_index != 0 or ability.oracle_line != LINE
+    if (program.ability_id != f"ability:{ability.ability_id}" or type(ability.line_index) is not int
+            or ability.line_index + 1 != program.provenance["source_span"]["line"] or ability.oracle_line != LINE
             or ability.builtin_semantic_key != program.key or ability.zones != ("battlefield",)
             or ability.effect_text != LINE.split(": ", 1)[1] or not ability.compiled_cost or ability.target_schema
             or ability.activation_limit or ability.activation_conditions or ability.sorcery_speed or ability.mana_ability
@@ -91,17 +161,14 @@ def _claimed(program):
 def dependencies(program):
     if not _claimed(program):
         return ()
-    pair = binding(program.oracle_id)
-    activation = program.ability_id == "ability:ab1"
-    role = "ability:ab1" if activation else "trigger:front:n4"
-    expected = activation_effects(pair) if activation else (instruction(pair, "return"),)
-    provenance = program.provenance
-    if (program.active_zone != "battlefield" or program.trigger_limit is not None or program.target_schema is not None
-            or provenance.get("face_id") != "front" or provenance.get("granted_only")
-            or provenance.get("template_id") != (ACTIVATION_TEMPLATE if activation else RETURN_TEMPLATE)
-            or type((provenance.get("source_span") or {}).get("line")) is not int
-            or provenance["source_span"]["line"] != (1 if activation else 4)
-            or program.ability_id != role or program.key != f"{program.oracle_id}:{role}"
+    face, template = _printed_source(program)
+    pair = binding(program.oracle_id, face=face)
+    activation = template == ACTIVATION_TEMPLATE
+    trigger_key = return_key(program.oracle_id, face, _PRINTED_SLOTS[RETURN_TEMPLATE][1])
+    expected = activation_effects(pair, trigger_key) if activation else (instruction(pair, "return"),)
+    if (template not in (ACTIVATION_TEMPLATE, RETURN_TEMPLATE)
+            or program.active_zone != "battlefield" or program.trigger_limit is not None
+            or program.target_schema is not None
             or immutable_fingerprint(program.effects) != immutable_fingerprint(expected)):
         raise ValueError("Linked graveyard ability requires its exact printed pair and closed scope")
     if activation:
@@ -115,20 +182,24 @@ def dependencies(program):
 
 
 def _validate_station(abilities, oracle_id):
-    by_id = {program.ability_id: program for program in abilities}
-    expected = {"ability:ab1", "ability:ab2", "static:front:n3", "static:front:n3:station-symbol-scope",
-                "trigger:front:n4"}
-    if len(abilities) != len(expected) or by_id.keys() != expected:
-        raise ValueError("Incomplete or duplicated Station pair")
-    activation, trigger = by_id["ability:ab1"], by_id["trigger:front:n4"]
+    slots = {}
+    for program in abilities:
+        _, template = _printed_source(program)
+        if template in slots or program.oracle_id != oracle_id:
+            raise ValueError("Foreign or duplicate Station member")
+        slots[template] = program
+    if slots.keys() != _PRINTED_SLOTS.keys():
+        raise ValueError("Incomplete Station pair")
+    activation, trigger = slots[ACTIVATION_TEMPLATE], slots[RETURN_TEMPLATE]
     if dependencies(activation) != ACTIVATION_DEPS or dependencies(trigger) != RETURN_DEPS:
         raise ValueError("Missing source branch")
-    if (len({program.provenance.get("source_oracle_hash") for program in abilities}) != 1
-            or any(program.oracle_id != oracle_id or program.provenance.get("face_id") != "front"
-                   for program in abilities)):
-        raise ValueError("Linked Station abilities must come from the same face")
-    station, flying = by_id["ability:ab2"], by_id["static:front:n3"]
-    scope = by_id["static:front:n3:station-symbol-scope"]
+    for field in ("face_id", "source_oracle_hash", "source_rulings_hash", "semantic_hash"):
+        value = trigger.provenance.get(field)
+        if type(value) is not str or not value or any(p.provenance.get(field) != value for p in abilities):
+            raise ValueError("Linked Station abilities must come from the same printed face")
+    if any(effect.get(COMPANION) != trigger.key for effect in activation.effects):
+        raise ValueError("The activation does not reference its actual combat trigger")
+    station, flying, scope = slots[_STATION], slots[_FLYING], slots[_SCOPE]
     if (station.provenance.get("template_id") != "ordinary-station-activation-v1"
             or "counter.producer.station" not in station.capability_dependencies
             or "combat.block.flying" not in flying.capability_dependencies or "flying" not in flying.coverage
@@ -233,7 +304,7 @@ def apply_linked_graveyard_combat(host, effect, *, actor, reason):
     if program is None or not host.semantic_program_is_current_trusted(program):
         raise GameRuleError("Missing trusted source program")
     try:
-        pair = binding(program.oracle_id)
+        pair = binding(program.oracle_id, face=program.provenance.get("face_id"))
         source = ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
         required = RETURN_DEPS if phase == "return" else ACTIVATION_DEPS
         if dependencies(program) != required or not set(required).issubset(program.capability_dependencies):

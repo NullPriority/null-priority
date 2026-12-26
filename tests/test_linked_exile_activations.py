@@ -746,6 +746,13 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(all(card.ref in refs for card in cards))
         self._issue(game, seat, "choose", objects=[card.ref for card in cards])
 
+    def _paired_trigger(self, game):
+        from quorune.rules.linked_graveyard_combat import RETURN_TEMPLATE
+
+        trigger, = (program for program in game.engine.semantics.programs_for_oracle(self.oracle_id)
+                    if program.provenance.get("template_id") == RETURN_TEMPLATE)
+        return trigger
+
     def _links(self, game, ship, *, identity=None, pair=None):
         from quorune.continuous_effect_model import ContinuousObjectIdentity
         from quorune.linked_ability_exile_state import current_linked_ability_exile
@@ -754,7 +761,7 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         logical = identity or self._live(game, ship).logical_object_id
         return {value.object_id: value.logical_object_id for value in current_linked_ability_exile(
             game.engine, source=ContinuousObjectIdentity(ship.object_id, logical),
-            ability_pair=pair or binding(self.oracle_id),
+            ability_pair=pair or binding(self.oracle_id, face=self._paired_trigger(game).provenance["face_id"]),
         )}
 
     def _damage(self, game, ship, seat="A"):
@@ -802,6 +809,11 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(linked.ACTIVATION_DEPS, linked.dependencies(activation))
         self.assertEqual(linked.RETURN_DEPS, linked.dependencies(trigger))
         self.assertEqual(activation.effects[0]["binding_id"], trigger.effects[0]["binding_id"])
+        face = trigger.provenance["face_id"]
+        self.assertEqual(linked.binding(self.oracle_id, face=face), trigger.effects[0]["binding_id"])
+        self.assertEqual([trigger.key, trigger.key], [effect[linked.COMPANION] for effect in activation.effects])
+        self.assertEqual(trigger.effects[0]["binding_id"], linked.choice_binding(activation.key, trigger.key))
+        self.assertFalse(linked.pair_blockers(program.abilities))
         self.assertTrue(activation.cost_schema["tap_source"])
         self.assertFalse(by_id["ability:ab2"].cost_schema["tap_source"])
         for price in ("empty", "counter", "creature"):
@@ -927,7 +939,24 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         trigger = next(p for p in program.abilities if p.ability_id == "trigger:front:n4")
         self.assertTrue(linked.pair_blockers([p for p in program.abilities if p is not trigger]))
         self.assertTrue(linked.pair_blockers([p for p in program.abilities if p is not activation]))
-        for original, changes in ((activation, {"binding_id": linked.binding("unrelated")}),
+        face = trigger.provenance["face_id"]
+        for supplier in (activation, trigger):
+            for edits in ({"face_id": "back"}, {"face_id": "front:variant"}, {"face_id": ""},
+                          {"source_span": {**supplier.provenance["source_span"], "line": True}}):
+                with self.subTest(role=supplier.ability_id, changed=edits):
+                    forged = replace(supplier, provenance={**supplier.provenance, **edits})
+                    with self.assertRaises(ValueError):
+                        linked.dependencies(forged)
+                    self.assertTrue(linked.pair_blockers([forged if p is supplier else p for p in program.abilities]))
+        for supplier in program.abilities:
+            forged = replace(supplier, provenance={**supplier.provenance, "source_oracle_hash": "different"})
+            self.assertTrue(linked.pair_blockers([forged if p is supplier else p for p in program.abilities]))
+        with self.assertRaises(ValueError):
+            linked.choice_binding(activation.key, trigger.key.replace(":n4", ":n3"))
+        with self.assertRaises(ValueError):
+            linked.choice_binding(activation.key, "foreign:" + trigger.ability_id)
+        for original, changes in ((activation, {"binding_id": linked.binding("unrelated", face=face)}),
+                                  (activation, {linked.COMPANION: trigger.key.replace(":n4", ":n3")}),
                                   (activation, {"schema_version": True}), (activation, {linked.FIELD: "self"}),
                                   (trigger, {linked.FIELD: "opponents"})):
             mutant = deepcopy(original)
@@ -1031,11 +1060,13 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         self.assertEqual(before, game.state.pending_decision.continuation)
         self.assertEqual("graveyard", self._live(game, elf).zone)
-        for field in ("owner", "ref", "object_id", "logical_object_id", "order", "source", "stage"):
+        for field in ("owner", "ref", "object_id", "logical_object_id", "order", "source", "stage", "companion"):
             with self.subTest(corrupt=field):
                 checkpoint = game.state.pending_decision.continuation
                 effect = checkpoint["effect"]
-                if field == "order":
+                if field == "companion":
+                    effect["graveyard_return_key"] = "foreign:" + self._paired_trigger(game).ability_id
+                elif field == "order":
                     effect["groups"].reverse()
                 elif field == "source":
                     effect["source"] = "retargeted"
@@ -1104,7 +1135,8 @@ class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual({first.object_id, second.object_id}, set(self._links(game, ship, identity=old)))
         self.assertFalse(self._links(game, ship))
-        self.assertFalse(self._links(game, ship, identity=old, pair=binding("other")))
+        face = self._paired_trigger(game).provenance["face_id"]
+        self.assertFalse(self._links(game, ship, identity=old, pair=binding("other", face=face)))
         self.assertEqual("exile", self._live(game, unrelated).zone)
         self.replay(game, load=True)
 

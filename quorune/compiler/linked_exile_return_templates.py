@@ -137,11 +137,16 @@ def _station_graveyard_pair(fallback, record, rows, card_name, card_types):
     cost = activated_ability_cost(abilities[0])
     if not plain_tap_activation_price_is_closed(cost):
         return fallback
-    pair = linked.binding(record.oracle_id)
+    from ..card_program_faces import printed_face_id
+
+    face = printed_face_id(record)
+    pair = linked.binding(record.oracle_id, face=face)
+    trigger_key = linked.return_key(record.oracle_id, face, last[2].line)
 
     def compile_member(**values):
         span = values["span"]
-        if (span.line not in (1, 4) or values["line"] != rows[span.line - 1][0]
+        if (span.line not in (1, 4) or values["node_id"] != f"{face}:n{span.line}"
+                or values["line"] != rows[span.line - 1][0]
                 or values.get("material_line") != rows[span.line - 1][1]):
             return fallback(**values)
         activation = span.line == 1
@@ -156,7 +161,7 @@ def _station_graveyard_pair(fallback, record, rows, card_name, card_types):
         if activation:
             return build_gated_activated_node(
                 **common, template_id=linked.ACTIVATION_TEMPLATE, cost=cost,
-                effects=linked.activation_effects(pair), mechanics=("cr-602-activating-activated-abilities",),
+                effects=linked.activation_effects(pair, trigger_key), mechanics=("cr-602-activating-activated-abilities",),
             )
         return build_gated_triggered_node(
             **common, template_id=linked.RETURN_TEMPLATE, event="damage.dealt",
