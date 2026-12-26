@@ -430,7 +430,13 @@ def _activate_intrinsic(test, session, land, colors, subtype):
     test.assertFalse(session.state.stack)
     pool = session.state.players["A"].mana_pool
     test.assertEqual({colors[subtype]: 1}, {k: v for k, v in pool.items() if v})
-    test.assertFalse(offers())
+    # The tap cost closes every activation. The unspent mana is reversible.
+    remaining = offers()
+    test.assertFalse(any(a["action"] == "activate" for a in remaining))
+    test.assertEqual(
+        [(f"undo-mana:{land.ref}", "undo_mana", "undo_mana", land.ref)],
+        [(a["id"], a["action"], a["kind"], a["source"]) for a in remaining],
+    )
     for action in actions:
         _deny_unchanged(test, session, "A", action_id=action["id"])
 
