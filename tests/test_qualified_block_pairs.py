@@ -165,7 +165,10 @@ class QualifiedBlockPairOwnerTests(unittest.TestCase):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.compiler import qualified_block_pairs as pairs
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
         from quorune.rules.node_capability_shapes import (
             BLOCKER_SHRINK_GRANT, BLOCKER_SHRINK_REQUIREMENTS, new_blocker_condition,
             validate_blocker_shrink_child,
@@ -235,16 +238,28 @@ class QualifiedBlockPairOwnerTests(unittest.TestCase):
                 validate_blocker_shrink_child(parent, {child.key: alternate}.get)
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        methods = set(discover_tests(ROOT).values())
         for cap in (BLOCKER_SHRINK_GRANT, *BLOCKER_SHRINK_REQUIREMENTS):
             with self.subTest(withdrawn=cap):
                 changed = deepcopy(raw)
                 row = next(r for r in changed["capabilities"] if r["id"] == cap)
-                row.update(status="blocked", blockers=["Withheld grant dependency"])
-                withheld = CapabilityRegistry(changed)
-                withheld.mark_evidence_verified(registry.evidence_fingerprint)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withheld grant dependency"],
+                           dependency_fail_closed_status="not_run")
+                withheld = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=methods,
+                )
+                marker = f"status:{cap}:blocked"
+                closed = withheld.closure((BLOCKER_SHRINK_GRANT,), profile=profile)
+                self.assertFalse(closed.trusted)
+                self.assertIn(marker, closed.blockers)
+                self.assertNotIn("evidence_index:unverified", closed.blockers)
                 denied = compile_card(capabilities=withheld)
                 self.assertNotEqual("exact", denied.status)
                 self.assertTrue(denied.material_residuals)
+                reasons = {b for residual in denied.material_residuals for b in residual.blockers}
+                self.assertTrue(any(marker in reason for reason in reasons), reasons)
                 binding = bind_card_program_runtime(program, capability_registry=withheld, profile=profile)
                 self.assertFalse(binding["strict_capability_ready"])
                 self.assertTrue(binding["blockers"])

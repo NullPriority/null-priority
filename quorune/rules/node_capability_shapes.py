@@ -1013,6 +1013,35 @@ def validate_blocker_shrink_child(program, lookup):
         raise ValueError("Expected one granted trigger shrinking only its original blocking creature")
 
 
+def _block_counterpart_characteristics_capabilities(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: Iterable[str],
+) -> tuple[str, ...]:
+    """Validate the blocking counterpart before checking its ordinary source effect."""
+    from ..compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+    if target_schema is not None or len(effects) != 1:
+        return ()
+    keywords = effects[0].get('keywords')
+    if not isinstance(keywords, list) or len(keywords) > 1:
+        return ()
+    try:
+        if keywords:
+            template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', keywords=tuple(keywords))
+        else:
+            template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', power=-1, toughness=-1)
+            if any(type(effects[0].get(field)) is not int for field in ("power", "toughness")):
+                return ()
+    except ValueError:
+        return ()
+    if effects[0] != {**template.effects[0], 'card': '$event.block_counterpart'}:
+        return ()
+    required = fixed_source_characteristics_node_capabilities(
+        effects=template.effects, target_schema=None, mechanic_ids=mechanic_ids)
+    return (*required, 'trigger.event.block_pair_counterpart') if required else ()
+
+
 def fixed_source_characteristics_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -1031,26 +1060,9 @@ def fixed_source_characteristics_node_capabilities(
             return fixed_attached_characteristic_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
 
     if any(effect.get('card') == '$event.block_counterpart' for effect in effects):
-        from ..compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
-        if target_schema is not None or len(effects) != 1:
-            return ()
-        keywords = effects[0].get('keywords')
-        if not isinstance(keywords, list) or len(keywords) > 1:
-            return ()
-        try:
-            if keywords:
-                template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', keywords=tuple(keywords))
-            else:
-                template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', power=-1, toughness=-1)
-                if any(type(effects[0].get(field)) is not int for field in ("power", "toughness")):
-                    return ()
-        except ValueError:
-            return ()
-        if effects[0] != {**template.effects[0], 'card': '$event.block_counterpart'}:
-            return ()
-        required = fixed_source_characteristics_node_capabilities(
-            effects=template.effects, target_schema=None, mechanic_ids=mechanic_ids)
-        return (*required, 'trigger.event.block_pair_counterpart') if required else ()
+        return _block_counterpart_characteristics_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
 
     if any(effect.get('schema_version')==11 and effect.get('op')=='apply_source_characteristics_until_end_of_turn' for effect in effects):
         from .temporary_keyword_removal import temporary_keyword_removal_capabilities
