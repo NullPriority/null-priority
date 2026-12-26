@@ -870,6 +870,124 @@ class FixedCreaturePowerDamageRuntimeTests(InheritedNativeFixture, unittest.Test
                 self.assertNotIn(oid, packet)
         self.replay(game)
 
+    def test_entry_fight_rejects_a_teammate_and_rechecks_control(self):
+        from quorune.rules.variant_spec import Variant, VariantSpec
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, source, first, rival = self._entry_fight_game(70114961)
+        ally = self.add(game.engine, "Grizzly Bears", seat="C", ref="ally")
+        order = tuple(game.state.turn_order)
+        variant = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
+                                      teams=tuple("blue" if seat in "AC" else "red" for seat in order))
+        game.state.config.multiplayer = variant
+        game.state.influence_snapshot = variant.turn_start(order).influence
+        self._enter_fight(game, source)
+        packet = game.packet("pilot:A", full=True)["decision"]
+        own_group, opposing_group = packet["ctx"]["target_schema"]["groups"]
+        self.assertIn(first.ref, own_group["legal_refs"])
+        self.assertNotIn(source.ref, own_group["legal_refs"])
+        self.assertNotIn(ally.ref, own_group["legal_refs"])
+        self.assertIn(rival.ref, opposing_group["legal_refs"])
+        self.assertNotIn(ally.ref, opposing_group["legal_refs"])
+        for pair in ([first.ref, ally.ref], [ally.ref, rival.ref]):
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:A", {"action_id": "choose", "targets": pair},
+            )
+        self.target(game, "A", [first.ref, rival.ref])
+        self._fight_choice(game, "decline")
+        self.assertIsNone(self.resolve_all(game))
+        self.assertFalse(self._fight_watches(game))
+        self.replay(game)
+
+        # The same two live objects can cease to satisfy their controller roles.
+        game, source, first, rival = self._entry_fight_game(70114962)
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        steal = self.add(game.engine, "Confiscate", seat="B", zone="hand")
+        self._enter_fight(game, source, pair=(first, rival))
+        self.cast_for(game, "B", steal, [first.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[first.object_id].controller)
+        decision = self.resolve_all(game)
+        if decision is not None:
+            self._fight_choice(game)
+        self.assertIsNone(self.resolve_all(game))
+        self.assertFalse(self._fight_watches(game))
+        for card in (first, rival):
+            current = game.state.cards[card.object_id]
+            self.assertEqual(("battlefield", 0), (current.zone, current.marked_damage))
+        self.replay(game)
+
+    def test_two_distinct_fight_sources_draw_in_apnap_order_and_keep_private_refs(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, left, first, rival = self._entry_fight_game(70114963, own="Ornithopter", rival="Phyrexian Walker")
+        right = self.add(game.engine, "T'Pring, Never Parted", seat="B", zone="hand", ref="second-entrant")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        removal = self.add(game.engine, "Murder", seat="C", zone="hand")
+        self._enter_fight(game, left, pair=(first, rival))
+        self._fight_choice(game)
+        self.assertIsNone(self.resolve_all(game))
+        self.assertEqual(2, len(self._fight_watches(game)))
+        self.cast_for(game, "B", right)
+        self.resolve_top(game)
+        self.target(game, "B", [rival.ref, first.ref])
+        decision = self.resolve_all(game)
+        self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
+        apply = {"action_id": "choose", "choice": "apply"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", apply)
+        scenario.accepted_action(self, game.act, "pilot:B", apply)
+        self.assertIsNone(self.resolve_all(game))
+        watches = self._fight_watches(game)
+        self.assertEqual(4, len({w.ref for w in watches}))
+        self.assertCountEqual([(w.controller, w.source_object_id) for w in watches],
+                              [("A", left.object_id)] * 2 + [("B", right.object_id)] * 2)
+        before = {s: len(game.state.players[s].draw_history) for s in "ABCD"}
+        top = {s: game.state.players[s].zones["library"][-1] for s in "AB"}
+        for oid in top.values():
+            ref = game.state.cards[oid].ref
+            for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                self.assertNotIn(ref, json.dumps(game.packet(viewer, full=True)))
+        self.cast_for(game, "C", removal, [first.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.assertEqual([("A", left.object_id), ("B", right.object_id)],
+                         [(item.controller, item.source_object_id) for item in game.state.stack])
+        self.assertTrue(all(item.context.get("delayed_trigger_ref") for item in game.state.stack))
+        self.assertEqual(2, len(self._fight_watches(game)))
+        game = self.replay(game, load=True)
+        for drawer in ("B", "A"):
+            self.assertEqual(drawer, game.state.stack[-1].controller)
+            self.resolve_top(game)
+            before[drawer] += 1
+            self.assertEqual(before, {s: len(game.state.players[s].draw_history) for s in "ABCD"})
+            oid = top[drawer]
+            self.assertIn(oid, game.state.players[drawer].zones["hand"])
+            ref = game.state.cards[oid].ref
+            self.assertIn(ref, json.dumps(game.packet("pilot:" + drawer, full=True)))
+            for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                if viewer != "pilot:" + drawer:
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    self.assertNotIn(oid, packet)
+                    self.assertNotIn(ref, packet)
+        self.assertFalse(game.state.stack)
+        self.replay(game)
+
+    def test_fight_watch_denies_integer_substitution_for_required_creature(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.creature_power_damage_capability_shapes import entry_fight_draw_program_dependencies
+
+        game, source, _, _ = self._entry_fight_game(70114964)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        changed = copy.deepcopy(program.effects)
+        changed[0]["effects"][0]["target_must_be_creature"] = 1
+        invalid = replace(program, effects=changed)
+        with self.assertRaises(ValueError):
+            entry_fight_draw_program_dependencies(invalid)
+        report = bind_semantic_program_runtime(invalid, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(report["strict"])
+        self.assertTrue(report["blockers"])
+
     def test_source_death_trigger_captures_power_and_damage_lki(self):
         session = self.session(40208, card_name="Death Archer")
         engine = session.engine
