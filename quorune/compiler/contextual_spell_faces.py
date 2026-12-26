@@ -37,8 +37,44 @@ def _compile_controlled_combat_monarch_face(*, face_id, face_name, oracle_text, 
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=tuple(residuals))
 
 
+def _creature_parity_exile_face(*, face_id, face_name, oracle_text, material_rows,
+                               capability_registry, capability_profile, residuals, **_unused):
+    """The spell controller chooses a parity on resolution, never as a cast mode."""
+    if len(material_rows) != 1 or " ".join(oracle_text.split()) not in {
+        "Choose odd or even. Exile each creature with mana value of the chosen quality.",
+        "Choose odd or even. Exile each creature with mana value of the chosen quality. (Zero is even.)",
+    }:
+        return None
+
+    from dataclasses import replace
+    from ..rules.creature_parity_exile import CAPABILITY, DEPENDENCIES, TEMPLATE, instruction
+    from .dependency_gate import explicit_capabilities_gate
+    from .gated_node import build_gated_spell_node
+    from .ir_model import OracleFaceIR
+
+    gate = explicit_capabilities_gate(
+        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    if not gate.blockers:
+        owner = capability_registry.capability(CAPABILITY)
+        if not owner or type(owner.get("version")) is not int or owner["version"] != 2:
+            gate = replace(gate, blockers=(f"capability:version:{CAPABILITY}",))
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1", line=oracle_text, span=material_rows[0][2], residuals=residuals,
+        dependencies=DEPENDENCIES, capability_registry=capability_registry,
+        capability_profile=capability_profile, gate=gate, template_id=TEMPLATE,
+        reason="Parity exile requires the resolving controller's choice and one simultaneous movement.",
+        effects=(instruction(),),
+    )
+    return OracleFaceIR(
+        face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=tuple(residuals),
+    )
+
+
 def compile_contextual_spell_face(*, record, effect_template, **face_arguments):
     """Lower a complete spell whose instructions depend on a rules context."""
+    if parity := _creature_parity_exile_face(**face_arguments):
+        return parity
     from .exile_count_reveal import compile_face
     if counted := compile_face(**face_arguments):
         return counted
