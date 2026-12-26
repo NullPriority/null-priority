@@ -50,6 +50,13 @@ def _same(first, second):
     return immutable_fingerprint(first) == immutable_fingerprint(second)
 
 
+def direct_removal_dependencies(effect):
+    """Only the exact mandatory cast trigger removes from its suspended exile source."""
+    if MARKER in effect and _same(effect, instruction(CAST)):
+        return (CAPABILITY, "counter.removal.rule_generated")
+    return ()
+
+
 def _has_marker(effect):
     children = effect.get("effects")
     return MARKER in effect or (isinstance(children, (list, tuple))

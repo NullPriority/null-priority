@@ -138,9 +138,19 @@ class SuspendedTimeTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 origin=ContinuousEffectOrigin.RESOLUTION, duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
                 locked_objects=(ContinuousObjectIdentity(object_id=current.object_id,
                                                         logical_object_id=current.logical_object_id),)))
+        attackers = [(current, "B")]
+        if not allowed:
+            # B must have a real block to choose. Zero power preserves the damage check.
+            companion = self.add(game.engine, "Phyrexian Walker", ref="legal-block")
+            companion.acquired_control_turn_count = -1
+            attackers.append((companion, "B"))
         scenario.prepare_checkpoint(self, game)
-        self.attack(game, [(current, "B")])
+        self.attack(game, attackers)
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        choices = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertEqual(allowed, current.ref in choices.get(rival.ref, ()))
+        if not allowed:
+            self.assertIn(companion.ref, choices[rival.ref])
         attempt = {"action_id": "block", "blocks": {rival.ref: current.ref}}
         before = game.state.players["B"].life
         if allowed:
@@ -442,6 +452,12 @@ class SuspendedTimeTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
 
+    @staticmethod
+    def _arrange_no_time(source):
+        # Seed the intervening state without publishing another last-counter event.
+        source.counters.pop("time")
+        source.keyword_counter_timestamps.pop("time", None)
+
     def _intervening(self, index):
         from quorune.continuous_effect_state import commit_continuous_effect
         from quorune.continuous_effects import (
@@ -480,7 +496,7 @@ class SuspendedTimeTriggerTests(InheritedNativeFixture, unittest.TestCase):
                                                                 logical_object_id=before),)))
                     self.assertIsNone(suspended_card_spec(game.engine, source))
                 elif change == "zero":
-                    source.counters.pop("time")
+                    self._arrange_no_time(source)
                 else:
                     source.counters["time"] += 2
                 amount = self._time(game, source)
@@ -498,7 +514,7 @@ class SuspendedTimeTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 if change == "hidden":
                     source.face_down = True
                 else:
-                    source.counters.clear()
+                    self._arrange_no_time(source)
                 self._bolt(game)
                 self.assertIsNone(self.resolve(game))
                 self.assertFalse(self._occurrences(game, source))
@@ -687,6 +703,17 @@ class SuspendedTimeTriggerTests(InheritedNativeFixture, unittest.TestCase):
              if index else {"trigger.event.normalized_spell_cast"})
         self.assertEqual(required, set(program.capability_dependencies))
         self.assertEqual(required, set(time.runtime_dependencies(program)))
+        if not index:
+            # Without the exile-source descriptor, ordinary permanent removal must still fail.
+            with patch.object(time, "direct_removal_dependencies", return_value=()) as omitted:
+                fallback = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=PROFILE)
+                self.assertTrue(omitted.called)
+                self.assertFalse(fallback["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:counter.removal.fixed_effect",
+                              fallback["blockers"])
+            self.assertEqual((), time.direct_removal_dependencies(dict(child, card="$target.0")))
+            self.assertEqual((), time.direct_removal_dependencies(dict(child, amount=True)))
+            self.assertEqual((), time.direct_removal_dependencies(dict(child, event=EVENTS[1])))
         self.assertTrue(bind_semantic_program_runtime(program, capability_registry=self.registry, profile=PROFILE)["strict"])
         changes = [
             {"event": EVENTS[1 - index]}, {"event_condition": None}, {"active_zone": "battlefield"},
