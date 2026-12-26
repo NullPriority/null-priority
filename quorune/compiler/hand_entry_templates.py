@@ -227,8 +227,22 @@ def _hand_entry_subtype_life_effect(entry, tail: str):
     return effect
 
 
-def fixed_draw_then_hand_entry_template(text: str):
+def fixed_draw_then_hand_entry_template(text: str, *, entry_collection: bool = False):
     from .draw_templates import fixed_draw_effect_template
+
+    if entry_collection:
+        from ..rules.private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_TEMPLATE
+        from .hand_entry_collection_templates import private_hand_collection_template
+
+        prefix, _, remainder = " ".join(text.split()).partition(". ")
+        if prefix.casefold() != "draw three cards":
+            return None
+        draw = fixed_draw_effect_template(prefix + ".")
+        collection = private_hand_collection_template(remainder, after_draw_three=True)
+        if draw is None or collection is None:
+            return None
+        return (DRAW_THEN_LAND_ENTRY_TEMPLATE, (*draw[1], *collection[1]), None,
+                ("closed-effect-program", *draw[3], *collection[3]))
 
     added_life = re.fullmatch(
         r"You gain 3 life and (?P<body>draw a card, then you may put a land card "

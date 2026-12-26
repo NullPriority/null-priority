@@ -33,6 +33,9 @@ COMMITTED_ENTRY_MODAL = (
 )
 DUAL_ENTRY_NAME = "Orchard Rootling"
 GRAVEYARD_RESPONSE_NAME = "Clear the Ledger"
+AREX = "Lt. Arex, Ever-Adapting"
+AREX_ID = "51a2671b-677e-434c-9f1a-d768fe1190c9"
+AREX_COST = {"C": 5, "G": 1, "U": 1}
 
 
 class PrivateHandCollectionCompilerTests(unittest.TestCase):
@@ -74,6 +77,34 @@ class PrivateHandCollectionCompilerTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertNotEqual("exact", self.compile(text).status)
+
+    def test_draw_then_three_tapped_lands_is_a_closed_self_entry_sequence(self):
+        from quorune.private_hand_entry_model import PrivateHandCollectionSpec
+        from quorune.rules.private_hand_entry_shapes import (
+            DRAW_THEN_LAND_ENTRY_CAPABILITY, private_hand_collection_node_capabilities,
+        )
+
+        text = ("When this creature enters, draw three cards. You may put up to three land cards "
+                "from your hand onto the battlefield tapped.")
+        ir = self.compile(text, "Creature")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        draw, entry = node.effects
+        selection = entry["selection"]
+        self.assertEqual(3, PrivateHandCollectionSpec.from_dict(selection).maximum)
+        for change in ({"schema_version": 1}, {"maximum": 2}, {"maximum": 3.0}, {"tapped": False}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                PrivateHandCollectionSpec.from_dict({**selection, **change})
+        for effects in ((entry,), (entry, draw), ({**draw, "count": 2}, entry),
+                        ({**draw, "private": 1}, entry), (draw, {**entry, "player": "$opponent"})):
+            self.assertFalse(private_hand_collection_node_capabilities(
+                effects=effects, target_schema=None, mechanic_ids=node.mechanics,
+            ))
+        self.assertIn(DRAW_THEN_LAND_ENTRY_CAPABILITY, node.capability_dependencies)
+        for wrong in (text.replace("draw three", "draw two"), text.replace("three land", "three creature"),
+                      text.replace("enters", "dies"), text.replace(" tapped", ""), text + " Draw a card."):
+            with self.subTest(text=wrong):
+                self.assertNotEqual("exact", self.compile(wrong, "Creature").status)
 
     def test_collection_codec_and_compiler_omission_fail_closed(self):
         from quorune.private_hand_entry_model import PrivateHandCollectionSpec, private_hand_collection_query
@@ -186,6 +217,8 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
         cls.temporary = tempfile.TemporaryDirectory()
         directory = Path(cls.temporary.name)
         path = directory / "private-hand.sqlite3"
@@ -201,8 +234,20 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
         )
         synthetic.write_text(json.dumps({"schema_version": 1, "cards": [_card_payload(card) for card in records]}),
                              encoding="utf-8")
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/private-hand-collection-cards.json", synthetic], path)
+        fixtures = ROOT / "tests/fixtures"
+        subsets = [
+            write_fixture_card_subset(fixtures, directory, filename, names)
+            for filename, names in (
+                ("pinned-ci-backfill-part-01-cards.json", {AREX}),
+                ("draw-discard-replacement-cards.json", {"Abundance", "Island", "Plains"}),
+                ("distinct-land-names-cards.json", {"Field of the Dead"}),
+                ("external-entry-tapped-cards.json", {"Vesuva"}),
+                ("thespians-stage-cards.json", {"Thespian's Stage"}),
+                ("announced-x-source-discard-cards.json", {"Donate"}),
+            )
+        ]
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+            fixtures / "private-hand-collection-cards.json", synthetic, *subsets], path)
         finish_bound_native_database(cls, path, deck_name="Private collection witness")
 
     tearDownClass = native_database_teardown()
@@ -227,6 +272,266 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
             principal, = session.pending_principals()
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "order", "triggers": refs})
         self.fail("Collection consequences did not settle")
+
+    def _arex_scene(self, seed, *, draws=("Island", DUAL_ENTRY_NAME, "Generic Bound Plains")):
+        session = self.session(seed)
+        engine = session.engine
+        for oid in tuple(session.state.players["A"].zones["hand"]):
+            engine.move_card(oid, "library", log=False)
+        source = self.add(engine, AREX, zone="hand", ref="land-count-creature")
+        self.assertEqual(AREX_ID, source.oracle_id)
+        self.add(engine, "Forest")
+        drawn = [self.add(engine, name, zone="library", ref=f"draw-{i}") for i, name in enumerate(reversed(draws))]
+        session.state.players["A"].land_plays_remaining = 0
+        return session, source, drawn[::-1]
+
+    def _arex_stats(self, session, card):
+        return tuple(session.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def test_distinct_lands_define_both_stats_across_zones(self):
+        # Rulings 26041 and 26042. Only the controller's distinct current English names count.
+        checked = set()
+        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "command"):
+            with self.subTest(zone=zone):
+                session = self.session(291060)
+                engine = session.engine
+                source = self.add(engine, AREX, zone=zone)
+                self.assertEqual(AREX_ID, source.oracle_id)
+                self.add(engine, "Plains", seat="B", ref="foreign-plains")
+                self.assertEqual((0, 0), self._arex_stats(session, source))
+                self.add(engine, "Forest", ref="forest-one")
+                self.add(engine, "Forest", ref="forest-two")
+                self.add(engine, "Island")
+                self.assertEqual((2, 2), self._arex_stats(session, source))
+                checked.add(zone)
+
+        session, source, _ = self._arex_scene(291061)
+        engine = session.engine
+        action = self.ready(session, source, AREX_COST)
+        self.checkpoint(session)
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertEqual("stack", session.state.cards[source.object_id].zone)
+        self.assertEqual((1, 1), self._arex_stats(session, source))
+        checked.add("stack")
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.choose(session, [])
+        self.replay(session, load=True)
+        self.assertEqual({"library", "hand", "stack", "battlefield", "graveyard", "exile", "command"}, checked)
+
+        session = self.session(291062)
+        engine = session.engine
+        source = self.add(engine, AREX)
+        forest = self.add(engine, "Forest")
+        self.add(engine, "Island")
+        stage = self.add(engine, "Thespian's Stage")
+        self.add(engine, "Plains", seat="B")
+        gift = self.add(engine, "Donate", zone="hand")
+        self.ready(session, gift, {"C": 4, "U": 1})
+        self.checkpoint(session)
+        self.assertEqual((3, 3), self._arex_stats(session, source))
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        copy, = (a for a in actions if a["id"].startswith(f"activate:{stage.ref}:") and a.get("target_schema"))
+        scenario.accepted_action(self, session.act, "pilot:A",
+                                 {"action_id": copy["id"], "targets": [forest.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual((2, 2), self._arex_stats(session, source))
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        donate, = (a for a in actions if a.get("card") == gift.ref)
+        scenario.accepted_action(self, session.act, "pilot:A",
+                                 {"action_id": donate["id"], "targets": ["B", source.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("B", session.state.cards[source.object_id].controller)
+        self.assertEqual((1, 1), self._arex_stats(session, source))
+        self.replay(session, load=True)
+
+    def test_distinct_land_creature_tramples_with_current_power(self):
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+        from test_trample_assignment_integration import TrampleAssignmentIntegrationTests
+
+        session = self.session(291063)
+        engine = session.engine
+        attacker = self.add(engine, AREX)
+        self.assertEqual(AREX_ID, attacker.oracle_id)
+        program = compile_best_available_card_program(
+            self.db, self.db.lookup(AREX), semantic_registry=engine.semantics,
+            capability_registry=self.registry, capability_profile="commander_review",
+        )
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"])
+        self.assertCountEqual(["static:front:n1", "static:front:n2", "trigger:front:n3"],
+                              [p.ability_id for p in engine.semantics.programs_for_oracle(AREX_ID)])
+        for name in ("Forest", "Island", "Plains", "Generic Bound Plains"):
+            self.add(engine, name)
+        blocker = self.add(engine, "Generic Collection Watcher", seat="B")
+        self.assertEqual((4, 4), self._arex_stats(session, attacker))
+        engine.state.phase_index, engine.state.phase, engine.state.step = 7, "combat", "combat_damage"
+        attacker.attacking, blocker.blocking = "B", attacker.object_id
+        TrampleAssignmentIntegrationTests.combat(
+            engine, {attacker.object_id: "B"}, {attacker.object_id: [blocker.object_id]},
+        )
+        engine._begin_combat_damage()
+        self.checkpoint(session)
+        before = session.state.players["B"].life
+
+        def assign(amount):
+            return {"a": "dmg", "assignments": [
+                {"source": attacker.ref, "target": blocker.ref, "amount": amount},
+                {"source": attacker.ref, "target": "B", "amount": 4 - amount},
+            ]}
+
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", assign(2))
+        scenario.accepted_action(self, session.act, "pilot:A", assign(3))
+        self.assertEqual(before - 1, session.state.players["B"].life)
+        self.assertEqual("graveyard", session.state.cards[blocker.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_three_draws_finish_before_private_land_selection(self):
+        from runtime_assertion_support import pass_all_priority
+
+        session, source, drawn = self._arex_scene(291064)
+        engine = session.engine
+        murder = self.add(engine, "Murder", seat="B", zone="hand")
+        session.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        action = self.ready(session, source, AREX_COST)
+        self.checkpoint(session)
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+        for seat in "ABCD":
+            scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
+        trigger, = session.state.stack
+        self.assertEqual(("triggered_ability", source.object_id), (trigger.kind, trigger.source_object_id))
+        self.assertFalse(session.state.players["A"].zones["hand"])
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
+        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        kill, = (a for a in actions if a.get("card") == murder.ref)
+        scenario.accepted_action(self, session.act, "pilot:B", {
+            "action_id": kill["id"], "pay": "auto", "targets": [session.state.cards[source.object_id].ref],
+        })
+        pass_all_priority(session, stop_stack_len=1)
+        self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+        self.assertFalse(session.state.players["A"].zones["hand"])
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertEqual([c.object_id for c in drawn], session.state.players["A"].zones["hand"])
+        self.assertIsNone(self.choose(session, [drawn[1].ref]))
+        self.assertTrue(session.state.cards[drawn[1].object_id].tapped)
+        self.replay(session, load=True)
+
+        session, source, drawn = self._arex_scene(291065)
+        self.add(session.engine, "Abundance")
+        self.assertEqual("draw.replacement", self.cast(session, source, AREX_COST).kind)
+        options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        replace_draw, = (option["id"] for option in options if option["id"] != "draw")
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": replace_draw})
+        self.assertEqual("draw.library_kind", session.state.pending_decision.kind)
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "category": "land"})
+        for count in (1, 2):
+            self.assertEqual("draw.replacement", session.state.pending_decision.kind)
+            self.assertEqual([c.object_id for c in drawn[:count]], session.state.players["A"].zones["hand"])
+            scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "draw"})
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertEqual([c.object_id for c in drawn], session.state.players["A"].zones["hand"])
+        self.assertIsNone(self.choose(session, []))
+        self.replay(session, load=True)
+
+        session, source, drawn = self._arex_scene(291066, draws=("Generic Bound Body",) * 3)
+        self.assertIsNone(self.cast(session, source, AREX_COST))
+        self.assertEqual([c.object_id for c in drawn], session.state.players["A"].zones["hand"])
+        self.replay(session, load=True)
+
+    def test_up_to_three_lands_enter_tapped_together_and_replay(self):
+        checked = set()
+        for count in range(4):
+            with self.subTest(count=count):
+                session, source, drawn = self._arex_scene(291070 + count)
+                engine = session.engine
+                self.add(engine, "Field of the Dead")
+                self.add(engine, "Skyline Cascade")
+                self.add(engine, "Generic Bound Plains", ref="existing-basic")
+                held = self.add(engine, "Plains", zone="hand", ref="held-plains")
+                self.assertEqual("semantic.choice", self.cast(session, source, AREX_COST).kind)
+                self.assertEqual((4, 4), self._arex_stats(session, source))
+                chosen = [held, *drawn[:2]][:count]
+                decision = self.choose(session, [c.ref for c in chosen])
+                if count == 3:
+                    # All three landfall occurrences see seven names in the same post-entry state.
+                    self.assertEqual("trigger.order", decision.kind)
+                    self.assertEqual(3, sum(len(batch.items) for batch in session.state.pending_trigger_batches))
+                    self.settle(session)
+                else:
+                    self.assertIsNone(decision)
+                zones = session.state.players["A"].zones
+                zombies = [oid for oid in zones["battlefield"] if session.state.cards[oid].printed_name == "Zombie Token"]
+                self.assertEqual(3 if count == 3 else 0, len(zombies))
+                entrants = [session.state.cards[c.object_id] for c in chosen]
+                self.assertEqual(1 if count else 0, len({c.zone_timestamp for c in entrants}))
+                for card in entrants:
+                    self.assertEqual(("battlefield", "A", True), (card.zone, card.controller, card.tapped))
+                self.assertEqual((4 + count, 4 + count), self._arex_stats(session, source))
+                self.assertEqual(0, session.state.players["A"].land_plays_remaining)
+                self.assertEqual({c.object_id for c in [held, *drawn][count:]}, set(zones["hand"]))
+                self.replay(session, load=True)
+                checked.add(count)
+        self.assertEqual({0, 1, 2, 3}, checked)
+
+        session, source, drawn = self._arex_scene(291074)
+        vesuva = self.add(session.engine, "Vesuva", zone="hand")
+        model = self.add(session.engine, "Plains", seat="B", ref="copy-model")
+        self.assertEqual("semantic.choice", self.cast(session, source, AREX_COST).kind)
+        group = (vesuva, drawn[0])
+        self.assertEqual("replacement.order", self.choose(session, [card.ref for card in group]).kind)
+        self.assertEqual(["hand", "hand"], [session.state.cards[c.object_id].zone for c in group])
+        session = self.replay(session, load=True)
+        options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        copy = next(row["id"] for row in options if model.ref in row["id"] and not row.get("decline"))
+        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": copy})
+        self.assertIsNone(self.resolve(session))
+        copied, other = [session.state.cards[c.object_id] for c in group]
+        self.assertEqual(copied.zone_timestamp, other.zone_timestamp)
+        self.assertTrue(copied.tapped and other.tapped)
+        self.assertIn("plains", session.engine._effective_type_parts(copied)[1])
+        self.replay(session, load=True)
+
+    def test_three_land_choice_rejects_stale_duplicate_and_foreign_refs(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        session, source, drawn = self._arex_scene(291075)
+        held = self.add(session.engine, "Plains", zone="hand", ref="old-land")
+        other = self.add(session.engine, "Island", seat="B", zone="hand", ref="opponent-land")
+        nonland = self.add(session.engine, "Generic Bound Body", zone="hand")
+        decision = self.cast(session, source, AREX_COST)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        options = [held.ref, *(c.ref for c in drawn)]
+        schema = session.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+        self.assertCountEqual(options, schema["legal_refs"])
+        self.assertEqual((0, 3, True), (schema["minimum"], schema["maximum"], schema["optional"]))
+        for seat in "BCD":
+            packet = session.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            for ref in options:
+                self.assertNotIn(ref, json.dumps(packet))
+
+        for actor, refs in (("B", [held.ref]), ("A", [other.ref]), ("A", [nonland.ref]),
+                            ("A", options), ("A", [held.ref, held.ref])):
+            assert_rejected_action_preserves_state_hash(
+                self, session, "pilot:" + actor, {"action_id": "choose", "cards": refs},
+            )
+
+        stale = self.replay(session, load=True)
+        stale.engine.move_card(held.object_id, "library", log=False)
+        stale.engine.move_card(held.object_id, "hand", log=False)
+        self.assertNotEqual(held.logical_object_id, stale.state.cards[held.object_id].logical_object_id)
+        assert_rejected_action_preserves_state_hash(
+            self, stale, "pilot:A", {"action_id": "choose", "cards": [held.ref]},
+        )
+        self.assertIsNone(self.choose(session, [held.ref]))
+        self.assertEqual("battlefield", session.state.cards[held.object_id].zone)
+        for seat in "BCD":
+            view = json.dumps(session.packet("pilot:" + seat, full=True))
+            self.assertIn(held.ref, view)
+            for card in [*drawn, nonland]:
+                self.assertNotIn(card.ref, view)
+        self.replay(session, load=True)
 
     def ghalta_batch(self, seed):
         session = self.session(seed)

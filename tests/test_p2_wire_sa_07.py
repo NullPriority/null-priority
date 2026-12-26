@@ -107,7 +107,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-07-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_FAMILY_CARDS))
+        self.assertEqual(claimed, set(WIRED_FAMILY_CARDS) - {"Lt. Arex, Ever-Adapting"})
         for exact_card in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, claimed)
 
@@ -145,18 +145,35 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                         self.assertEqual(node.residual_ids, ())
 
     def test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable(self) -> None:
+        from quorune.private_hand_entry_model import decode_private_hand_collection
+        from quorune.rules.private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_TEMPLATE
+
         for card_name, wired_ids in _WIRED_NODE_IDS.items():
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 ir = compile_oracle_card(
                     record,
-                    capability_registry=self.reg_with_caps,
+                    capability_registry=(self.default_reg if card_name == "Lt. Arex, Ever-Adapting"
+                                         else self.reg_with_caps),
                     capability_profile="commander_review",
                 )
                 nodes_by_id = {n.node_id: n for face in ir.faces for n in face.nodes}
                 for nid in wired_ids:
                     node = nodes_by_id[nid]
-                    if card_name == "Planet Killer":
+                    if card_name == "Lt. Arex, Ever-Adapting":
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(DRAW_THEN_LAND_ENTRY_TEMPLATE, node.template_id)
+                        self.assertEqual("permanent.enter.self", node.event)
+                        self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
+                        self.assertTrue({AREX_CAPABILITY, "zone.move.private_hand_collection",
+                                         "zone.draw.library_to_hand", "trigger.event.normalized_zone_change",
+                                         "trigger.placement.apnap"} <= set(node.capability_dependencies))
+                        draw, entry = node.effects
+                        self.assertEqual({"op": "draw", "player": "$controller", "count": 3, "private": True}, draw)
+                        spec = decode_private_hand_collection(entry)
+                        self.assertEqual((3, True, ("land",)), (spec.maximum, spec.tapped, spec.query.types_all))
+                    elif card_name == "Planet Killer":
                         self.assertTrue(node.lowerable)
                         self.assertEqual(node.template_id, "fixed-counter-source-combat-damage-player-trigger-v1")
                         self.assertIn(PLANET_KILLER_CAPABILITY, node.capability_dependencies)
@@ -193,7 +210,11 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                 none_blockers = {
                     b for r in ir_none.material_residuals for b in r.blockers
                 }
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+                if card_name == "Lt. Arex, Ever-Adapting":
+                    # The generic grammar reports missing mechanics when there is no registry.
+                    self.assertTrue(none_blockers)
+                else:
+                    self.assertIn(f"capability:{cap_id}", none_blockers)
 
 
 class P2WireSA07RulingsTests(unittest.TestCase):
