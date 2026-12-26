@@ -410,12 +410,20 @@ class GrantedReplicateArtifactTests(unittest.TestCase):
                 ir = compile_oracle_card(self.db.by_oracle_id(source.oracle_id),
                                          capability_registry=registry, capability_profile=profile)
                 self.assertNotEqual("exact", ir.status)
+                # A trusted program must reject the withdrawn closure at construction.
+                current = closure.to_dict()
+                with self.assertRaisesRegex(ValueError, "Trusted semantics require a trusted unblocked"):
+                    replace(program, capability_closure=current)
+                # Bind a provisional value without installing it in the game registry.
+                candidate = replace(program, trust_level="provisional", capability_closure=current)
                 denied = bind_semantic_program_runtime(
-                    replace(program, capability_closure=closure.to_dict()),
-                    capability_registry=registry, profile=profile)
+                    candidate, capability_registry=registry, profile=profile)
                 self.assertFalse(denied["strict"])
+                self.assertEqual(current, denied["capability_closure"])
                 self.assertIn("capability:closure_untrusted", denied["blockers"])
                 self.assertNotIn("capability:closure_binding_mismatch", denied["blockers"])
+        self.assertEqual(bound, bind_semantic_program_runtime(
+            program, capability_registry=self.registry, profile=profile))
 
     def test_replicate_original(self):
         from quorune.replicate_model import ARTIFACT_REPLICATE_CAPABILITY, ARTIFACT_REPLICATE_TEMPLATE
