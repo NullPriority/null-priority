@@ -7,6 +7,7 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -1016,6 +1017,20 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.attack(game, [(other, "B")])
         self.assertEqual(0, self.trigger_count(game, source))
 
+        # CR 603.3c. An attack still occurs if every opponent has hexproof.
+        # There is no legal mode to put on the stack, even the sacrifice mode.
+        game = self.session(7020904)
+        source = self._attacker(game)
+        shields = [self.add(game.engine, "Leyline of Sanctity", seat=seat, ref=f"shield-{seat}")
+                   for seat in "BCD"]
+        scenario.prepare_checkpoint(self, game, source, *shields)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        removed, = [event for event in game.state.events if event.code == "stack.trigger.removed"]
+        self.assertEqual(("A", "no_legal_targets"), (removed.actor, removed.details["reason"]))
+        self.replay(game, load=True)
+
         # In a team game a teammate is a different player but never an opponent.
         game = self.session(7020903)
         source = self._attacker(game)
@@ -1033,6 +1048,28 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
             )
             self.assertCountEqual(list(seats), ordinary["legal_refs"])
             self.assertNotIn("globally_distinct", ordinary)
+        # CR 115.3. Different instances of "target" may ordinarily repeat.
+        # Only an explicit restriction couples these otherwise separate groups.
+        opponent = {**player, "player_relation": "opponent"}
+        pair = {"mode_count": 1, "min_modes": 1, "max_modes": 2, "modes": {
+            "first": {"groups": [{**opponent, "id": "one"}]},
+            "second": {"groups": [{**opponent, "id": "two"}]},
+        }}
+        public = game.engine._public_target_schema("A", pair, source_ref=source.ref)
+        self.assertEqual(2, public["max_modes"])
+        self.assertNotIn("globally_distinct", public)
+        repeated, _ = game.engine._validate_semantic_targets(
+            "A", None, ["B", "B"], modes=["first", "second"], source_ref=source.ref,
+            record_optimization=False, target_schema=pair,
+        )
+        self.assertEqual(["B", "B"], repeated)
+        for second in ({**opponent, "up_to": 1}, {**player, "player_relation": "you"}):
+            pair["modes"]["second"]["groups"] = [{**second, "id": "two"}]
+            public = game.engine._public_target_schema(
+                "A", {**pair, "globally_distinct": True}, source_ref=source.ref,
+            )
+            self.assertEqual(2, public["max_modes"])
+            self.assertTrue(public["globally_distinct"])
         with self.assertRaisesRegex(GameRuleError, "Selected target is not legal"):
             game.engine._validate_semantic_targets(
                 "A", None, ["C"], source_ref=source.ref, record_optimization=False,
@@ -1065,7 +1102,9 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         amount = len(game.state.players["D"].zones["hand"])
         self.assertGreater(amount, 0)
         game = self.replay(game, load=True)
-        choice = self.resolve(game)
+        with patch.object(game.engine, "_dispatch_semantic_event", wraps=game.engine._dispatch_semantic_event) as dispatch:
+            choice = self.resolve(game)
+        discards = [call.args[1] for call in dispatch.call_args_list if call.args[:1] == ("card.discarded",)]
         self.assertEqual(("semantic.choice", ["C"]), (choice.kind, choice.actors))
         self.assertEqual(before, game.state.players["D"].life)
         zones = game.state.players["B"].zones
@@ -1076,6 +1115,16 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         expected = set(random.Random(f"{seed}|{item.ref}|1|random-discard|B").sample(sorted(pool), 3))
         self.assertEqual(expected, set(zones["graveyard"]))
         self.assertEqual(pool - expected, set(zones["hand"]))
+        self.assertCountEqual([game.state.cards[oid].ref for oid in expected], [row["card"] for row in discards])
+        origin = {"schema_version": 1, "stack_ref": item.ref, "controller": "A", "kind": "triggered_ability"}
+        for row in discards:
+            self.assertEqual(("hand", "graveyard", "B", origin),
+                             (row["from"], row["to"], row["owner"], row["discard_effect_origin"]))
+        self.assertCountEqual(
+            [("B", row["card_object_identity"]) for row in discards],
+            [(event.actor, event.object_incarnation) for event in game.state.turn_history.events
+             if event.kind == "card_discarded"],
+        )
         hand_refs = [game.state.cards[oid].ref for oid in zones["hand"]]
         self.assertTrue(hand_refs)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -1085,9 +1134,20 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         ctx = game.packet("pilot:C", full=True)["decision"]["ctx"]
         self.assertCountEqual([first.ref, second.ref], ctx["candidates"])
+        self.assertNotIn("_incarnations", json.dumps(ctx))
+        artifact_identity = game.state.cards[second.object_id].logical_object_id
         command = {"action_id": "choose", "artifact": second.ref}
         self.reject(game, "pilot:A", command)
-        scenario.accepted_action(self, game.act, "pilot:C", command)
+        with patch.object(game.engine, "_dispatch_semantic_event", wraps=game.engine._dispatch_semantic_event) as dispatch:
+            scenario.accepted_action(self, game.act, "pilot:C", command)
+        sacrifice, = [call.args[1] for call in dispatch.call_args_list if call.args[:1] == ("permanent.sacrificed",)]
+        self.assertEqual(
+            ("C", second.ref, artifact_identity, "battlefield", "graveyard"),
+            tuple(sacrifice[key] for key in ("controller", "card", "card_object_identity", "from", "to")),
+        )
+        journal, = [event for event in game.state.turn_history.events if event.kind == "permanent_sacrificed"]
+        self.assertEqual(("C", artifact_identity), (journal.actor, journal.object_incarnation))
+        self.assertIn("artifact", journal.types)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
@@ -1127,6 +1187,69 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
                 if event.code == "effect.damage" and event.details["target"] == "B"]
         self.assertEqual((original, "battlefield", "A", original_count - 1),
                          (hit["source_logical_object_id"], hit["source_zone"], hit["source_controller"], hit["amount"]))
+        self.replay(game, load=True)
+
+        # The owner receives the dead card. Its last controller places the
+        # trigger, may choose that owner, and remains the damage controller.
+        game = self.session(6031002)
+        source = self.add(game.engine, "Balor", seat="B")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, theft, kill, mana={"C": 2, "R": 1, "B": 3})
+        self.cast_for(game, "A", theft, [source.ref], reserve={"B": 3})
+        self.resolve_top(game)
+        borrowed = game.state.cards[source.object_id]
+        self.assertEqual(("A", "B"), (borrowed.controller, borrowed.owner))
+        original = borrowed.logical_object_id
+        self.cast(game, "A", kill, [borrowed.ref])
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertIn(source.object_id, game.state.players["B"].zones["graveyard"])
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.reject(game, "pilot:A", {"action_id": "choose", "modes": ["mode_3"], "targets": ["A"]})
+        item = self._choose(game, source, ["mode_3"], ["B"])
+        self.assertEqual("A", item.controller)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        hit, = [event.details["damage_event"] for event in game.state.events if event.code == "effect.damage"]
+        self.assertEqual((original, "A", "B", "B"),
+                         tuple(hit[key] for key in ("source_logical_object_id", "source_controller",
+                                                   "source_owner", "target")))
+        self.replay(game, load=True)
+
+        # CR 113.7a. A returning permanent is not the source of the original
+        # attack trigger. Exiling it and returning it do not trigger death.
+        game = self.session(6031003)
+        source = self._attacker(game)
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        grant = self.add(game.engine, "Lifelink", zone="hand")
+        self.add(game.engine, "Plains", ref="blink-land")
+        self.add(game.engine, "Plains", ref="aura-land")
+        scenario.prepare_checkpoint(self, game, source, grant, blink)
+        self.cast(game, "A", grant, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("lifelink", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.attack(game, [(source, "B")])
+        original = game.state.cards[source.object_id].logical_object_id
+        self._choose(game, source, ["mode_3"], ["C"])
+        self.cast_for(game, "A", blink, [source.ref])
+        self.resolve_top(game)
+        returned = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", returned.zone)
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertEqual("graveyard", game.state.cards[grant.object_id].zone)
+        self.assertNotIn("lifelink", game.engine._combat_keywords(returned))
+        self.assertEqual(1, self.trigger_count(game, source))
+        before = game.state.players["C"].life
+        controller_life = game.state.players["A"].life
+        amount = len(game.state.players["C"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(before - amount, game.state.players["C"].life)
+        self.assertEqual(controller_life + amount, game.state.players["A"].life)
+        hit, = [event.details["damage_event"] for event in game.state.events if event.code == "effect.damage"]
+        self.assertEqual(original, hit["source_logical_object_id"])
+        self.assertIn("lifelink", {keyword.casefold() for keyword in hit["source_keywords"]})
+        self.assertNotEqual(returned.logical_object_id, hit["source_logical_object_id"])
         self.replay(game, load=True)
 
     def test_partial_and_all_illegal_mode_targets(self):
@@ -1186,6 +1309,7 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIsNone(game.packet("pilot:A", full=True)["decision"])
                     ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
                     self.assertEqual([legal.ref], ctx["candidates"])
+                    self._check_artifact_choice_record(game, legal)
                     for bad in (token, foreign.ref, phased.ref, body.ref, "absent"):
                         self.reject(game, "pilot:B", {"action_id": "choose", "artifact": bad})
                     command = {"action_id": "choose", "artifact": legal.ref}
@@ -1200,6 +1324,40 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(any(c.ref == token and c.zone == "battlefield" for c in game.state.cards.values()))
                 self.replay(game, load=True)
 
+        # Two destination replacements compete for the same sacrifice. The
+        # second target chooses the replacement before mode three can begin.
+        game = self.session(7012102)
+        source = self._attacker(game)
+        self.add(game.engine, "Rest in Peace", seat="D")
+        self.add(game.engine, "Leyline of the Void", seat="A")
+        legal = self.add(game.engine, "Ornithopter", seat="C")
+        original = legal.logical_object_id
+        self._declare(game, source)
+        self._choose(game, source, ["mode_2", "mode_3"], ["C", "D"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        before = game.state.players["D"].life
+        amount = len(game.state.players["D"].zones["hand"])
+        scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "artifact": legal.ref})
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
+        self.assertEqual(before, game.state.players["D"].life)
+        self.assertEqual("battlefield", game.state.cards[legal.object_id].zone)
+        self.assertFalse(any(e.kind == "permanent_sacrificed" for e in game.state.turn_history.events))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        command = {"action_id": "choose", "replacement": options[0]["id"]}
+        self.reject(game, "pilot:A", command)
+        scenario.accepted_action(self, game.act, "pilot:C", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[legal.object_id].zone)
+        paid, = [e for e in game.state.turn_history.events if e.kind == "permanent_sacrificed"]
+        self.assertEqual(("C", original), (paid.actor, paid.object_incarnation))
+        self.assertFalse(any(e.kind == "creature_died" and e.object_incarnation == original
+                             for e in game.state.turn_history.events))
+        self.assertEqual(before - amount, game.state.players["D"].life)
+        self.replay(game, load=True)
+
         # A reference reused by a new incarnation cannot pay an old choice.
         handler = BalorArtifactSacrificeChoiceHandler()
         row = SimpleNamespace(ref="ring", controller="B", types=("artifact",), logical_object_id="ring@1")
@@ -1208,6 +1366,30 @@ class BalorNativeTests(InheritedNativeFixture, unittest.TestCase):
         row.logical_object_id = "ring@2"
         with self.assertRaises(SemanticChoiceError):
             handler.complete(_cont(handler, stage.continuation_effect), {"artifact": row.ref}, query)
+
+    def _check_artifact_choice_record(self, game, legal):
+        """Record verification must detect removal of the pending identity map."""
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from quorune.record import verify_record_integrity
+
+        with TemporaryDirectory() as directory:
+            record = Path(directory) / "pending-artifact"
+            game.save(record)
+            intact = verify_record_integrity(record, self.db, replay=False)
+            self.assertTrue(intact["ok"], intact["errors"])
+            checkpoint_path = record / "checkpoint.json"
+            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            effect = checkpoint["state"]["pending_decision"]["continuation"]["effect"]
+            self.assertEqual({legal.ref: legal.logical_object_id}, effect.pop("_incarnations"))
+            checkpoint_path.write_text(json.dumps(checkpoint), encoding="utf-8")
+            if "opportunity_journal_rows" in checkpoint:
+                with self.assertRaisesRegex(ValueError, "Checkpoint state hash"):
+                    verify_record_integrity(record, self.db, replay=False)
+            else:
+                denied = verify_record_integrity(record, self.db, replay=False)
+                self.assertFalse(denied["ok"])
+                self.assertIn("checkpoint state_hash does not match checkpoint state", denied["errors"])
 
 
 if __name__ == "__main__":
