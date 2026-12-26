@@ -364,7 +364,7 @@ class FixedSourceSacrificeNativeTests(_SourceSacrificeFixture, InheritedNativeFi
                 sweep = self.add(game.engine, "Day of Judgment", zone="hand")
                 stifle = self.add(game.engine, "Stifle", zone="hand")
                 scenario.prepare_checkpoint(self, game, *promises, sweep, staff, mana={"C": 2, "W": 2, "U": 1})
-                self.cast_for(game, "A", sweep)
+                self.cast_for(game, "A", sweep, reserve={"U": 1} if sources == 2 else None)
                 self.resolve_top(game)
                 self._order_deaths(game)
                 self.assertEqual(["A"] * (2 * sources) + ["B", "B"], [i.controller for i in game.state.stack])
@@ -372,7 +372,11 @@ class FixedSourceSacrificeNativeTests(_SourceSacrificeFixture, InheritedNativeFi
                     self.assertEqual(2, len(self.source_items(game, card)))
                 game = self.replay(game, load=True)
                 if sources == 2:
-                    self.cast_for(game, "A", stifle, [self.source_items(game, first)[0].ref])
+                    self.assertEqual(1, game.state.players["A"].mana_pool["U"])
+                    target = self.source_items(game, first)[0].ref
+                    self.cast_for(game, "A", stifle, [target])
+                    self.assertEqual([target], game.state.stack[-1].targets)
+                    self.assertEqual(0, game.state.players["A"].mana_pool["U"])
                     self.resolve_top(game)
                     self.assertEqual(1, len(self.source_items(game, first)))
                 for _ in range(2):
