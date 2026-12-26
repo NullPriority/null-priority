@@ -10,7 +10,7 @@ import { RoomSocialScope } from "./RoomSocial";
 import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
 import { applyDiscordReturn } from "./tabletop/discordReturn";
 import { linkedMethods, callbackMessage } from "./account/auth";
-import { restoreOnBoot, setProfile, useAccountView } from "./account/session";
+import { interruptProfile, restoreOnBoot, setProfile, useAccountView } from "./account/session";
 
 import { GameSessionHost } from "./GameSessionHost";
 import { dressRoom } from "./tabletop/deckAppearance";
@@ -116,7 +116,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
           if (!(caught instanceof ApiError) || ![401, 403].includes(caught.status)) throw caught;
           if (stopped) return;
           if (!publicGallery) applyDiscordReturn(false, tabletopEnabled);
-          setProfile();
+          interruptProfile();
+          setGuest(null);
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setScreen("welcome");
         }

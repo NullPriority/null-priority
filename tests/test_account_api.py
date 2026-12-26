@@ -506,8 +506,34 @@ class AccountAPIIntegrationTests(unittest.TestCase):
         self.assertIn("custom/avatar", refreshed["avatar_url"])
         self.assertNotEqual(updated["banner_url"], refreshed["banner_url"])
         self.assertEqual(404, client.get(updated["banner_url"], headers=_headers(client)).status_code)
-        reset = save(refreshed, sources=first["sources"])
+        # Complete an image download only after the player has selected Custom.
+        from server.account_appearance import sync_identity
+
+        def finish_after_edit(provider, url, kind):
+            save(refreshed, sources=first["sources"])
+            return normalize_image(png("purple"), kind)
+
+        late = DiscordIdentity("9007199254740992", "Delayed", "avatar", None)
+        store = self.app.state.runtime.store
+        with patch("server.account_appearance.provider_image", side_effect=finish_after_edit) as download:
+            sync_identity(store, _token(client), "discord", late)
+        download.assert_called_once()
+        reset = profile()
         self.assertEqual("Custom hero", reset["display_name"])
+        self.assertEqual(first["sources"], reset["sources"])
+        self.assertIn("custom/avatar", reset["avatar_url"])
+        self.assertIn("custom/banner", reset["banner_url"])
+
+        def finish_after_logout(provider, url, kind):
+            self._logout(client)
+            return normalize_image(png("purple"), kind)
+
+        with patch("server.account_appearance.provider_image", side_effect=finish_after_logout) as download:
+            sync_identity(store, _token(client), "discord", late)
+        download.assert_called_once()
+        with store._connection() as db:
+            row = db.execute("SELECT revision FROM guest_appearance WHERE guest_id=?", (owner,)).fetchone()
+            self.assertEqual(reset["revision"], row["revision"])
 
     def test_profile_image_providers_are_closed_and_mail_errors_are_generic(self):
         from server.profile_media import discord_image, provider_image, decode_upload

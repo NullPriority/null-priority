@@ -37,7 +37,7 @@ class MissingArtworkTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(DB_PATH))
         storage = ServerStore(self.root / "server.sqlite3")
         owner, token = storage.create_guest("Artwork owner")
-        _, foreign = storage.create_guest("Other player")
+        peer, foreign = storage.create_guest("Other player")
         names = ("Forest", "Sol Ring", "Counterspell")
         definition = DeckDefinition("Artwork tests", [DeckEntry(name) for name in names], [])
         saved = storage.save_library_deck(owner["guest_id"], definition,
@@ -61,7 +61,11 @@ class MissingArtworkTests(unittest.TestCase):
         client = self.enterContext(TestClient(app))
         auth = {"Authorization": f"Bearer {token}"}
         stranger = {"Authorization": f"Bearer {foreign}"}
-        faces = [{"oracle": catalog.lookup(name, fuzzy=False).oracle_id, "face": 0} for name in names]
+        faces = [
+            {"oracle": catalog.lookup("Forest", fuzzy=False).oracle_id, "face": 0},
+            {"oracle": catalog.lookup("Sol Ring", fuzzy=False).oracle_id, "face": 0},
+            {"oracle": catalog.lookup("Counterspell", fuzzy=False).oracle_id, "face": 0},
+        ]
         plan = {"deck_revision": key.digest, "scope": "all", "selected_recipe": "New blue engraving",
                 "faces": faces, "missing_only": True}
 
@@ -119,6 +123,21 @@ class MissingArtworkTests(unittest.TestCase):
                 "candidates": confirmed_images}
         apply = base + "/selection/ready-drafts"
         self.assertEqual(404, client.put(apply, headers=stranger, json=body).status_code)
+        # Even identical deck lists and face slots must resolve through their own owner.
+        other = storage.save_library_deck(peer["guest_id"], definition,
+                                          fingerprint=deck_list_fingerprint(definition), previous_id=None)
+        other_key = ArtworkDeck.from_deck(peer["guest_id"], other["id"], definition)
+        other_base = f"/api/v1/me/decks/{other['id']}/artwork"
+        other_preview = client.post(other_base + "/recipes/queue", headers=stranger,
+                                    json={**plan, "deck_revision": other_key.digest, "preview_only": True})
+        self.assertEqual(200, other_preview.status_code, other_preview.text)
+        self.assertEqual(["waiting"] * 3, [row["state"] for row in other_preview.json()["faces"]])
+        other_apply = client.put(other_base + "/selection/ready-drafts", headers=stranger,
+                                 json={**body, "source": None, "deck_revision": other_key.digest})
+        self.assertEqual(409, other_apply.status_code)
+        self.assertIsNone(art.read(other_key)["selected_revision"])
+        self.assertEqual([], art.read(other_key)["candidates"])
+        self.assertFalse(any(row["approved"] for row in art.read(key)["candidates"]))
         stale = [confirmed_images[0], {**confirmed_images[1], "attempt": 2}]
         self.assertEqual(409, client.put(apply, headers=auth, json={**body, "candidates": stale}).status_code)
         self.assertEqual(prior, art.read(key)["selected_revision"])

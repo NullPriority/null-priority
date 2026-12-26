@@ -3,6 +3,7 @@ import { beginGuestSession, browserTabId, resetEditorSession } from "../api/clie
 import { clearDiscordReturn } from "../tabletop/discordReturn";
 
 const ownerKey = "np:active-profile";
+const interruptedOwnerKey = "np:interrupted-profile";
 const presence = "np:account-view:";
 const sessionPrefixes = [
   "commander-invite:", "quorune:trigger-response:", "quorune:scheduled-concession:",
@@ -14,21 +15,22 @@ function clearTab() {
   clearDiscordReturn();
   resetEditorSession();
   for (const key of Object.keys(sessionStorage)) {
-    if (key === ownerKey || key === "commander-room" || sessionPrefixes.some(prefix => key.startsWith(prefix))) {
+    if (key === ownerKey || key === interruptedOwnerKey || key === "commander-room" || sessionPrefixes.some(prefix => key.startsWith(prefix))) {
       sessionStorage.removeItem(key);
     }
   }
 }
 
-function clearLocal(owner: string) {
+function clearLocal(owner: string, preserveDrafts = false) {
   const exact = [
     "quorune:codex-deck-advice:", "quorune:open-to-invites:", "quorune-table-colors:",
     "null-priority:hand-width-manual:", "np:analytics:v1:", "np:tabletop:v1:",
     "np:meridian:sleeve:1:", "np:grove-watcher:",
   ].map(prefix => prefix + owner);
   const prefixes = [
-    "quorune:deck-draft:v1:", "quorune:muted-table-emotes:", "np:board:v1:", "np:tutorials:1:",
+    "quorune:muted-table-emotes:", "np:board:v1:", "np:tutorials:1:",
   ].map(prefix => prefix + owner + ":");
+  if (!preserveDrafts) prefixes.push("quorune:deck-draft:v1:" + owner + ":");
   prefixes.push("np:meridian:looks:1:[" + JSON.stringify(owner) + ",");
   try {
     for (const key of Object.keys(localStorage)) {
@@ -37,9 +39,22 @@ function clearLocal(owner: string) {
   } catch { /* Storage may be disabled. Never block server logout on a cache. */ }
 }
 
+// A rejected boot request doesn't establish a logout or an account change.
+// Keep owner-scoped edits off screen until an authenticated response identifies
+// the player. Another player in this tab must never inherit them.
+export function interruptProfile() {
+  const previous = sessionStorage.getItem(ownerKey) ?? sessionStorage.getItem(interruptedOwnerKey);
+  clearTab();
+  if (previous) {
+    clearLocal(previous, true);
+    sessionStorage.setItem(interruptedOwnerKey, previous);
+  }
+}
+
 // A public profile ID scopes cleanup only. Only the HttpOnly cookie authenticates.
 export function setProfile(owner?: string) {
-  const previous = sessionStorage.getItem(ownerKey);
+  const previous = sessionStorage.getItem(ownerKey) ?? sessionStorage.getItem(interruptedOwnerKey);
+  sessionStorage.removeItem(interruptedOwnerKey);
   if (previous && previous !== owner) clearLocal(previous);
   if (!owner || (previous && previous !== owner)) clearTab();
   if (owner) sessionStorage.setItem(ownerKey, owner);
