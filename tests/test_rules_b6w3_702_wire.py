@@ -22,6 +22,7 @@ from unittest.mock import patch
 import test_created_entry_aura_attachment as aura_fixture
 from common import keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.dependency_gate import keyword_dependency_gate
 from quorune.oracle_ir import compile_oracle_card
@@ -68,8 +69,8 @@ from quorune.rules.transfigure import (
     transfigure_candidate_ids,
 )
 from quorune.util import normalize_mana_bundle
-from native_database_fixture import finish_native_database, native_database_teardown
-from session_fixture_support import make_kept_session_engine
+from native_database_fixture import native_database_teardown
+from session_fixture_support import make_filler_deck, make_kept_session_engine
 
 
 class B6w3DependencyGateTests(unittest.TestCase):
@@ -324,7 +325,9 @@ class HauntTriggerTests(InheritedNativeFixture, unittest.TestCase):
         from common import DB_PATH
 
         # Each lane supplies its own catalog through MTG_CARD_DB.
-        finish_native_database(cls, DB_PATH, deck_name="Linked Haunt")
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = make_filler_deck("Linked Haunt", "Isamaru, Hound of Konda", "Plains", 30)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
