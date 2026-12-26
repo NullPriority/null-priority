@@ -439,6 +439,8 @@ class HarshMercyDestroyIntent:
     def __post_init__(self) -> None:
         if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.reason)):
             raise SemanticNodeError("Harsh Mercy destroy intent requires nonempty identities")
+        if type(self.chosen_types) is not tuple or not self.chosen_types:
+            raise SemanticNodeError("Harsh Mercy needs a completed round")
         for row in self.chosen_types:
             if (
                 not isinstance(row, tuple)
@@ -446,60 +448,44 @@ class HarshMercyDestroyIntent:
                 or type(row[0]) is not str
                 or not row[0]
                 or type(row[1]) is not str
-                or row[1].casefold() not in CREATURE_SUBTYPES
+                or row[1] not in CREATURE_SUBTYPES
             ):
                 raise SemanticNodeError(f"Harsh Mercy chosen creature type entry is invalid: {row!r}")
+        if len({seat for seat, _ in self.chosen_types}) != len(self.chosen_types):
+            raise SemanticNodeError("Harsh Mercy accepts one creature type per player")
 
 
-def execute_harsh_mercy_destroy_intent(
-    sink: Any,
-    intent: HarshMercyDestroyIntent,
-) -> dict[str, Any]:
-    """Destroy all creatures that aren't of a chosen creature type. They can't be regenerated."""
-    from .. import destruction
+def execute_harsh_mercy_destroy_intent(sink: Any, intent: HarshMercyDestroyIntent):
+    """Commit the public choices, then use the replacement-aware destruction instruction."""
+    from ..affected_permanents import AffectedPermanentSetSpec
+    from ..destruction_sets import snapshot_destruction_set
+    from ..object_predicate import ObjectQuerySpec
+    from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
-    _require_resolving_item(sink, intent.stack_ref, intent.actor, HARSH_MERCY_NAME)
-
-    chosen_set = {ctype.casefold() for _seat, ctype in intent.chosen_types}
-    to_destroy: list[str] = []
-    for card in sink.state.cards.values():
-        if card.zone != "battlefield" or getattr(card, "phased_out", False):
-            continue
-        types_lower, subtypes_lower = _effective_type_info(sink, card)
-        if "creature" not in types_lower:
-            continue
-        if subtypes_lower & chosen_set:
-            continue
-        to_destroy.append(card.ref)
-
-    to_destroy.sort()
-    destroyed: Any = ()
-    if to_destroy:
-        destroyed = destruction.destroy_permanent_refs(
-            sink,
-            tuple(to_destroy),
-            actor=intent.actor,
-            reason=intent.reason,
-            regeneration_prohibited=True,
-        )
-
+    item = _require_resolving_item(sink, intent.stack_ref, intent.actor, HARSH_MERCY_NAME)
+    active = _active_apnap_seats(sink)
+    if (item.kind not in {"spell", "spell_copy"} or item.targets
+            or tuple(seat for seat, _ in intent.chosen_types if seat in active) != active):
+        raise SemanticNodeError("Harsh Mercy requires each active player's choice for this spell")
+    chosen = tuple(sorted({subtype for _, subtype in intent.chosen_types}))
+    spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), excluded_subtypes=chosen,
+    ))
+    # Preserve the public list of attempted destructions. The ordinary set owner
+    # reports actual results after indestructible and replacement effects.
+    affected = snapshot_destruction_set(sink, actor=intent.actor, spec=spec)
+    refs = sorted(card.ref for card in affected.permanents)
     sink._log(
-        intent.actor,
-        HARSH_MERCY_EVENT,
-        f"{HARSH_MERCY_NAME} chose {sorted(chosen_set)} and destroyed {len(to_destroy)} creature(s).",
-        {
-            "player": intent.actor,
-            "chosen_types": {seat: ctype for seat, ctype in intent.chosen_types},
-            "destroyed_refs": list(to_destroy),
-            "regeneration_prohibited": True,
-        },
+        intent.actor, HARSH_MERCY_EVENT,
+        f"{HARSH_MERCY_NAME}: {len(refs)} creature(s) subject to destruction.",
+        {"player": intent.actor, "chosen_types": dict(intent.chosen_types),
+         "destroyed_refs": refs, "regeneration_prohibited": True},
         importance=2,
     )
-    return {
-        "chosen_types": tuple(sorted(chosen_set)),
-        "destroyed_refs": tuple(to_destroy),
-        "result": destroyed,
-    }
+    return CommittedQuantityFollowup((FrozenMap({
+        "op": "destroy_all", "source": "$source", "set": spec.to_dict(),
+        "regeneration_prohibited": True, "reason": intent.reason,
+    }),))
 
 
 # ---------------------------------------------------------------------------

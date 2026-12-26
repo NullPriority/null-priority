@@ -396,36 +396,39 @@ class GuffRewritesHistoryChoiceHandler:
 # 2. Harsh Mercy
 # ---------------------------------------------------------------------------
 
-def _harsh_mercy_state(
-    effect: Mapping[str, Any],
-    query: Any,
-) -> tuple[str, str, tuple[str, ...], tuple[tuple[str, str], ...], str | None]:
-    if effect.get("p2_b3_09_version") != 1:
-        raise SemanticChoiceError("Harsh Mercy effect version is invalid")
-    caster = effect.get("_caster")
-    stack_ref = effect.get("_stack_ref")
-    raw_order = effect.get("_order", ())
-    if type(caster) is not str or type(stack_ref) is not str:
-        raise SemanticChoiceError("Harsh Mercy effect is malformed")
-    order = tuple(str(s) for s in raw_order if type(s) is str)
-    raw_chosen = effect.get("_chosen_types", ())
-    chosen: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for row in raw_chosen:
-        if (
-            not isinstance(row, (list, tuple))
-            or len(row) != 2
-            or type(row[0]) is not str
-            or type(row[1]) is not str
-            or row[1].casefold() not in CREATURE_SUBTYPES
-        ):
-            raise SemanticChoiceError("Harsh Mercy chosen creature types are malformed")
-        seen.add(row[0])
-        chosen.append((row[0], row[1].casefold()))
+def _harsh_mercy_state(effect, query, *, stack, controller, program, pending=False):
+    from .defaults import round_source
 
+    if (set(effect) != {"op", "p2_b3_09_version", "player", "_caster", "_stack_ref", "_order", "_chosen_types"}
+            or effect["op"] != HARSH_MERCY_OP or type(effect["p2_b3_09_version"]) is not int
+            or effect["p2_b3_09_version"] != 1 or effect["_caster"] != controller or effect["_stack_ref"] != stack
+            or not isinstance(effect["_order"], (list, tuple)) or not isinstance(effect["_chosen_types"], (list, tuple))):
+        raise SemanticChoiceError("Harsh Mercy lost its original resolving spell or round")
+    round_source(query, stack, controller, program)
+    order = tuple(effect["_order"])
     active = set(query.active_seats)
-    next_player = next((seat for seat in order if seat in active and seat not in seen), None)
-    return caster, stack_ref, order, tuple(chosen), next_player
+    if (controller not in active or any(type(seat) is not str or seat not in query.seats for seat in order)
+            or len(set(order)) != len(order) or not active.issubset(order)
+            or tuple(seat for seat in order if seat in active) != tuple(query.apnap_order)):
+        raise SemanticChoiceError("Creature types must be chosen in active-player, nonactive-player order")
+
+    chosen = []
+    cursor = 0
+    for row in effect["_chosen_types"]:
+        if (not isinstance(row, (list, tuple)) or len(row) != 2 or type(row[0]) is not str
+                or type(row[1]) is not str or row[1] not in CREATURE_SUBTYPES):
+            raise SemanticChoiceError("Invalid creature type or round participant")
+        # A player who left before answering is skipped. Earlier public choices stand.
+        while cursor < len(order) and order[cursor] not in active and order[cursor] != row[0]:
+            cursor += 1
+        if cursor >= len(order) or order[cursor] != row[0]:
+            raise SemanticChoiceError("A creature type choice was repeated, skipped or reordered")
+        chosen.append(tuple(row))
+        cursor += 1
+    next_player = next((seat for seat in order[cursor:] if seat in active), None)
+    if effect["player"] != (next_player if pending else controller):
+        raise SemanticChoiceError("Unexpected creature type chooser")
+    return order, tuple(chosen), next_player
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,8 +437,8 @@ class HarshMercyChoiceHandler:
     handler_id: str = HARSH_MERCY_HANDLER_ID
     schema_version: int = 1
     requires_round_responder: bool = True
-    rule_references: tuple[str, ...] = ("101.4", "205.3m", "608.2c", "701.7", "701.15")
-    capability_dependencies: tuple[str, ...] = ()
+    rule_references: tuple[str, ...] = ("101.4", "205.3m", "608.2c", "701.8", "701.19")
+    capability_dependencies: tuple[str, ...] = ("permanent.destroy.fixed_set", "permanent.destroy.regeneration_prohibition")
     continuation_fields: tuple[str, ...] = (
         "p2_b3_09_version",
         "player",
@@ -454,8 +457,16 @@ class HarshMercyChoiceHandler:
     replay_fixture: str = "harsh-mercy"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_69",)
 
+    @staticmethod
+    def _type_choice():
+        return ScalarChoice(field_name="choice", legal_values=CANONICAL_CREATURE_TYPES,
+                            value_type="string", nonempty=True)
+
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        caster, stack_ref, order, chosen, next_player = _harsh_mercy_state(effect, context.query)
+        caster, stack_ref = context.stack_controller, context.stack_ref
+        order, chosen, next_player = _harsh_mercy_state(
+            effect, context.query, stack=stack_ref, controller=caster, program=context.semantic_program_id,
+        )
         if next_player is None:
             return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
@@ -465,6 +476,7 @@ class HarshMercyChoiceHandler:
                     chosen_types=chosen,
                     reason=f"{HARSH_MERCY_NAME}:{stack_ref}",
                 ),
+                committed_effects_from_result=0,
                 reason="All players chose a creature type for Harsh Mercy.",
             )
 
@@ -481,12 +493,7 @@ class HarshMercyChoiceHandler:
         )
         return requested_preparation(
             prompt=f"{HARSH_MERCY_NAME} — {next_player}: Choose a creature type.",
-            choice=ScalarChoice(
-                field_name="choice",
-                legal_values=CANONICAL_CREATURE_TYPES,
-                value_type="string",
-                nonempty=True,
-            ),
+            choice=self._type_choice(),
             public_context=FrozenMap(
                 {
                     "card_name": HARSH_MERCY_NAME,
@@ -503,12 +510,17 @@ class HarshMercyChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        caster, stack_ref, order, chosen, next_player = _harsh_mercy_state(
-            continuation.effect, query
+        from .context import round_answer
+
+        frame = continuation.semantic_frame
+        caster, stack_ref = frame.controller, continuation.stack_ref
+        order, chosen, next_player = _harsh_mercy_state(
+            continuation.effect, query, stack=stack_ref, controller=caster,
+            program=frame.semantic_program_id, pending=True,
         )
         if next_player is None:
             raise SemanticChoiceError("All Harsh Mercy choices have already been made")
-        pick = response.get("choice")
+        pick = round_answer(response, self._type_choice())
         if type(pick) is not str:
             raise SemanticChoiceError("Harsh Mercy creature type choice must be a string")
         normalized = pick.strip().casefold()
