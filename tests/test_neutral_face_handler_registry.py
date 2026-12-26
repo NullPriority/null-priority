@@ -35,6 +35,76 @@ EXPECTED_BUILTIN_FACE_NAMES = frozenset({
 })
 
 
+# The Python owners are stable. JSON handlers follow the reviewed wire declarations.
+_BUILTIN_FACES = (
+    ("ashling_the_limitless", "Ashling, the Limitless"),
+    ("balor", "Balor"),
+    ("bilbo_thief_in_the_night", "Bilbo, Thief in the Night"),
+    ("descendants_fury", "Descendants' Fury"),
+    ("fblthp_lost_on_the_range", "Fblthp, Lost on the Range"),
+    ("floating_shield", "Floating Shield"),
+    ("invasion_of_gobakhan", "Invasion of Gobakhan"),
+    ("invasion_of_gobakhan", "Lightshield Array"),
+    ("kellan_the_kid", "Kellan, the Kid"),
+    ("kinetic_ooze", "Kinetic Ooze"),
+    ("lazav_dimir_mastermind", "Lazav, Dimir Mastermind"),
+    ("master_warcraft", "Master Warcraft"),
+    ("memory_vampire", "Memory Vampire"),
+    ("mishra_claimed_by_gix", "Mishra, Claimed by Gix"),
+    ("possibility_storm", "Possibility Storm"),
+    ("quakebringer", "Quakebringer"),
+    ("redoubled_stormsinger", "Redoubled Stormsinger"),
+    ("share_the_spoils", "Share the Spoils"),
+    ("thousand_moons_smithy", "Thousand Moons Smithy"),
+    ("thousand_moons_smithy", "Barracks of the Thousand"),
+    ("unbound_flourishing", "Unbound Flourishing"),
+    ("wand_of_wonder", "Wand of Wonder"),
+)
+_DECORATOR_FACES = (
+    ("b25_burn_dmg", ("Theater of Horrors",)),
+    ("b27_morph_disguise", ("Component Pouch",)),
+    ("b44", ("Summon: Magus Sisters",)),
+    ("kw_beam_partner", (
+        "Adversary by Algorithm", "Boarding Action", "Energize", "Federation Resupply",
+        "Final Frontier", "Open Communications", "Pattern Buffer Preservation", "Pure Energy",
+        "There's Coffee in that Nebula", "Transporter Malfunction",
+    )),
+    ("kw_beam_partner", ("Akroma, Vision of Ixidor",)),
+    ("kw_beam_partner", ("Marooned",)),
+    ("kw_beam_partner", ("Scotty, Miracle Worker",)),
+    ("sa_24", ("Kimoyo Beads",)),
+    ("sa_29", ("Typhoid Mary, Fractured",)),
+    ("sa_29", ("Vision, Synthezoid Avenger",)),
+    ("sa_39", ("Leonardo, the Balance",)),
+    ("sa_39", ("Mole Module",)),
+    ("sa_77", ("C.A.M.P.",)),
+)
+_EXPLICIT_FACES = (("p2_wire_trample_menace", ("Umaro, Raging Yeti",)),)
+
+
+def _declared_wire_capabilities():
+    """Read the independent inputs, including explicit source overrides, before discovery."""
+    specs = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs"
+    declared = {}
+    for path in sorted(specs.glob("*.json")):
+        for row in json.loads(path.read_bytes())["handlers"]:
+            source = row.get("source", f"p2_wire_specs.{path.stem}:{row['handler_id']}")
+            key = (source, (row["face_name"],))
+            if key in declared:
+                raise AssertionError(f"Duplicate declared face handler {key!r}")
+            declared[key] = tuple(sorted({cap for node in row["nodes"] for cap in node["capability_deps"]}))
+    return declared
+
+
+def _handler_snapshot(handlers):
+    """Snapshot values before reset, including the implementation behind each registration."""
+    return tuple(
+        (h.source, tuple(sorted(h.face_names)), tuple(h.required_capabilities),
+         h.compile_fn.__module__, h.compile_fn.__qualname__)
+        for h in handlers
+    )
+
+
 def _make_face(face_name: str, oracle_text: str = "Test.", *, face_id: str = "front") -> OracleFaceIR:
     return OracleFaceIR(
         face_id=face_id,
@@ -406,8 +476,27 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
             "p2_wire_sa_77",
         })
 
+        self.assertEqual((22, 13, 1), (len(_BUILTIN_FACES), len(_DECORATOR_FACES), len(_EXPLICIT_FACES)))
+        declared = _declared_wire_capabilities()
+        self.assertTrue(declared)
+        expected = [
+            *(("builtin:" + source, (name,)) for source, name in _BUILTIN_FACES),
+            *(("p2_wire_" + source, tuple(sorted(names))) for source, names in _DECORATOR_FACES),
+            *_EXPLICIT_FACES,
+            *declared,
+        ]
+
+        def check_inventory(handlers):
+            actual = _handler_snapshot(handlers)
+            self.assertCountEqual(expected, [record[:2] for record in actual])
+            for record in actual:
+                key = record[:2]
+                if key in declared:
+                    self.assertEqual(declared[key], record[2], key)
+            return actual
+
         initial = reg.discover_face_handlers(refresh=True)
-        self.assertEqual(1639, len(initial))
+        before_reset = check_inventory(initial)
         self.assertFalse(reg._MANUAL_HANDLERS)
         initial_sources = {h.source for h in initial}
         self.assertTrue(
@@ -426,7 +515,7 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
         self.assertFalse(reg._MANUAL_HANDLERS)
 
         after = reg.discover_face_handlers(refresh=True)
-        self.assertEqual(1639, len(after))
+        self.assertEqual(before_reset, check_inventory(after))
         self.assertFalse(reg._MANUAL_HANDLERS)
         after_sources = {h.source for h in after}
         self.assertTrue(
