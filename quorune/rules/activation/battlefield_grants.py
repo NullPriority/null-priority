@@ -1,4 +1,4 @@
-"""Live Layer 6 grants from battlefield creatures and graveyard creature cards."""
+"""Live Layer 6 activated ability grants from battlefield and graveyard objects."""
 
 from dataclasses import dataclass
 from json import dumps
@@ -15,6 +15,9 @@ BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY = 'continuous.ability.battlefie
 BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER = 'ability.static.battlefield-creature-activation-grant.v1'
 GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY = "continuous.ability.graveyard_creature_activation_grant"
 GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER = "ability.static.graveyard-creature-activation-grant.v1"
+CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY = "continuous.ability.controller_graveyard_artifact_activation_grant"
+CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER = "ability.static.controller-graveyard-artifact-activation-grant.v1"
+CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_TEMPLATE = "controller-graveyard-artifact-activation-grant-v1"
 OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY = "continuous.ability.opponent_creature_activation_grant"
 OPPONENT_CREATURE_ACTIVATION_GRANT_HANDLER = "ability.static.opponent-creature-activation-grant.v1"
 OPPONENT_CREATURE_ACTIVATION_PREFIX = "opponent-creature"
@@ -22,6 +25,7 @@ OPPONENT_CREATURE_ACTIVATION_PREFIX = "opponent-creature"
 _CREATURE_GRANT_HANDLERS = {
     BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER: BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY,
     GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER: GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY,
+    CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER: CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY,
     OPPONENT_CREATURE_ACTIVATION_GRANT_HANDLER: OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY,
 }
 
@@ -41,6 +45,10 @@ def battlefield_activation_grant_descriptor():
 
 def graveyard_activation_grant_descriptor():
     return creature_activation_grant_descriptor(GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER)
+
+
+def controller_graveyard_artifact_grant_descriptor():
+    return creature_activation_grant_descriptor(CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER)
 
 
 def opponent_activation_grant_descriptor():
@@ -88,6 +96,14 @@ class GraveyardCreatureActivationGrantHandler(BattlefieldCreatureActivationGrant
 
 
 @dataclass(frozen=True, slots=True)
+class ControllerGraveyardArtifactActivationGrantHandler(BattlefieldCreatureActivationGrantHandler):
+    handler_id: str = CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER
+    family: str = CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY
+    rule_references: tuple[str, ...] = ("113.3b", "113.6", "113.7a", "201.5b", "404.2", "602.5c", "611.3b", "613.1f")
+    capability_dependencies: tuple[str, ...] = (CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY,)
+
+
+@dataclass(frozen=True, slots=True)
 class OpponentCreatureActivationGrantHandler(BattlefieldCreatureActivationGrantHandler):
     handler_id: str = OPPONENT_CREATURE_ACTIVATION_GRANT_HANDLER
     family: str = OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY
@@ -98,7 +114,8 @@ class OpponentCreatureActivationGrantHandler(BattlefieldCreatureActivationGrantH
 def battlefield_grant_runtime_dependencies(program):
     declared = set(_CREATURE_GRANT_HANDLERS.values()).intersection(program.capability_dependencies)
     marked = tuple(row.get("handler_id") for row in program.handlers if row.get("handler_id") in _CREATURE_GRANT_HANDLERS)
-    if not declared and not marked:
+    artifact_template = program.provenance.get("template_id") == CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_TEMPLATE
+    if not declared and not marked and not artifact_template:
         return ()
     if (len(marked) != 1 or program.event != "characteristics.evaluate" or program.active_zone != "battlefield"
             or program.effects or program.target_schema is not None or program.event_condition is not None
@@ -106,7 +123,7 @@ def battlefield_grant_runtime_dependencies(program):
             or not _exact_grant(program.handlers[0], marked[0]) or not program.ability_id.startswith("static:")):
         raise ValueError("A creature activation grant requires its exact battlefield static program")
     capability = _CREATURE_GRANT_HANDLERS[marked[0]]
-    if declared - {capability}:
+    if declared - {capability} or artifact_template != (capability == CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY):
         raise ValueError("A creature activation grant changed its donor domain")
     if capability == OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY:
         return (capability, "mana.spending.as_though")
@@ -148,26 +165,35 @@ def _current_battlefield_grant_scopes(host, data):
 
 
 def graveyard_creature_activated_abilities(host, recipient, fragments):
+    """Materialize the live graveyard grants to this recipient, preserving prior instance keys."""
     from ..linked_exile_activations import GrantOrigin
-    from .query import bind_creature_donor_activations
+    from .query import bind_card_donor_activations
 
     if recipient.zone != "battlefield" or recipient.phased_out:
         return ()
-    grants = tuple(_grant_instances(host, fragments, GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER))
-    if not grants:
-        return ()
     abilities = []
-    origin = GrantOrigin.from_card(recipient)
-    for seat in host.active_seats:
-        for object_id in host.state.players[seat].zones["graveyard"]:
-            donor = host.state.cards[object_id]
-            if donor.zone != "graveyard" or donor.object_kind != "card" or donor.face_down:
+    for handler, card_type in (
+        (GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER, "creature"),
+        (CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER, "artifact"),
+    ):
+        grants = tuple(_grant_instances(host, fragments, handler))
+        if not grants:
+            continue
+        origin = GrantOrigin.from_card(recipient)
+        for seat in host.active_seats:
+            if card_type == "artifact" and seat != recipient.controller:
                 continue
-            for _, instance in grants:
-                abilities.extend(bind_creature_donor_activations(
-                    host, donor, binding_identity=_grant_binding(origin, GrantOrigin.from_card(donor), instance),
-                    ability_prefix="graveyard-creature", first_line_index=37_500 + len(abilities),
-                ))
+            for object_id in host.state.players[seat].zones["graveyard"]:
+                donor = host.state.cards[object_id]
+                if (donor.zone != "graveyard" or donor.object_kind != "card" or donor.face_down
+                        or donor.is_token or donor.owner != seat):
+                    continue
+                for _, instance in grants:
+                    abilities.extend(bind_card_donor_activations(
+                        host, donor, card_type=card_type,
+                        binding_identity=_grant_binding(origin, GrantOrigin.from_card(donor), instance),
+                        ability_prefix=f"graveyard-{card_type}", first_line_index=37_500 + len(abilities),
+                    ))
     return tuple(abilities)
 
 

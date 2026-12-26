@@ -112,19 +112,90 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
 def bind_creature_donor_activations(
     host, donor, *, binding_identity: str, ability_prefix: str, first_line_index: int,
 ) -> tuple[ActivatedAbility, ...]:
-    """Rebind represented donor abilities without recursively asking for activation offers."""
-    values = read_characteristic_fields(
-        host, donor, ("type_line", "activated_abilities"), maximum_layer=Layer.ABILITY,
+    """The linked exile grant and historical callers have a creature-only domain."""
+    return bind_card_donor_activations(
+        host, donor, card_type="creature", binding_identity=binding_identity,
+        ability_prefix=ability_prefix, first_line_index=first_line_index,
     )
+
+
+def bind_card_donor_activations(
+    host, donor, *, card_type: str, binding_identity: str, ability_prefix: str, first_line_index: int,
+) -> tuple[ActivatedAbility, ...]:
+    """Rebind represented donor abilities without recursively asking for activation offers."""
+    if card_type not in {"artifact", "creature"}:
+        raise ValueError("Unsupported activation donor type")
+    fields = ("type_line", "activated_abilities")
+    if card_type == "artifact":
+        fields += ("ability_fragments",)
+    values = read_characteristic_fields(host, donor, fields, maximum_layer=Layer.ABILITY)
     types, subtypes, _supertypes = host._type_parts(str(values.get('type_line') or ''))
-    if 'creature' not in types:
+    if card_type not in types:
         return ()
 
-    activations = (ActivatedAbility.from_dict(raw) for raw in values.get('activated_abilities', ()))
+    activations = [ActivatedAbility.from_dict(raw) for raw in values.get('activated_abilities', ())]
+    if card_type == "artifact":
+        fragments = canonical_ability_fragments(values.get("ability_fragments", ()))
+        activations.extend(_typed_granted_abilities(host, fragments))
     return bind_donor_activation_catalog(
         donor, represented_donor_activation_catalog(host, donor, activations, types=types, subtypes=subtypes),
         binding_identity=binding_identity, ability_prefix=ability_prefix, first_line_index=first_line_index,
     )
+
+
+def _current_builtin_donor(host, donor, ability):
+    """Match the active face's actual compiled ability to a trusted executable owner."""
+    if not ability.builtin_semantic_key or not ability.builtin_semantic_key.startswith("builtin:"):
+        return False
+    from ...card_program_faces import normalized_program_face_id, selected_face_id
+    from ...card_programs.validation import program_source_is_current
+    from ...semantic_runtime.activated_abilities import (
+        activated_abilities_from_descriptors, is_structural_activated_ability_catalog_program,
+    )
+    from ..attachment_actions import (
+        EQUIP_SEMANTIC_KEY, FIXED_RESTRICTED_EQUIP_CAPABILITY, PLANESWALKER_EQUIP_CAPABILITY,
+        PLANESWALKER_EQUIP_SEMANTIC_KEY, ordinary_equip_target_schema,
+    )
+    from ...replacement.immutable import thaw_value
+
+    record = host.card_record(donor)
+    if record is None:
+        return False
+    face = selected_face_id(record, donor)
+    programs = tuple(
+        program for program in host.semantics.programs_for_oracle(record.oracle_id)
+        if program.active_zone == "battlefield" and normalized_program_face_id(record, program) == face
+    )
+    catalog_entry = False
+    for program in programs:
+        if program.event != "activate" or ability not in activated_abilities_from_descriptors(program.handlers):
+            continue
+        if is_structural_activated_ability_catalog_program(program):
+            catalog_entry |= (program.provenance.get("template_id") == "activated-ability-catalog-v1"
+                              and program_source_is_current(host.card_db, program))
+        elif host.semantic_program_is_current_trusted(program):
+            return True
+
+    # Ordinary Equip has a separate static keyword owner. A provisional
+    # discovery descriptor alone cannot authorize a cost or an effect.
+    if not catalog_entry or not ability.sorcery_speed or ability.target_schema is None:
+        return False
+    if ability.builtin_semantic_key == PLANESWALKER_EQUIP_SEMANTIC_KEY:
+        capability = PLANESWALKER_EQUIP_CAPABILITY
+    elif ability.builtin_semantic_key == EQUIP_SEMANTIC_KEY:
+        restricted = ability.activation_limit is not None or thaw_value(ability.target_schema) != ordinary_equip_target_schema()
+        capability = FIXED_RESTRICTED_EQUIP_CAPABILITY if restricted else "attachment.equip.fixed_mana"
+    else:
+        return False
+    for program in programs:
+        if (program.event != "continuous" or "equip" not in program.coverage
+                or capability not in program.capability_dependencies):
+            continue
+        span = program.provenance.get("source_span") or {}
+        if (type(span.get("line")) is int and span["line"] == ability.line_index + 1
+                and host.semantic_program_is_current_trusted(program)):
+            return True
+    return False
 
 
 def represented_donor_activation_catalog(host, donor, abilities, *, types, subtypes):
@@ -136,10 +207,15 @@ def represented_donor_activation_catalog(host, donor, abilities, *, types, subty
         key = host._semantic_key_for_ability(donor, ability)
         program = host.semantics.get(key)
         if program is None:
-            if not any(item.ability_id == ability.ability_id and item.fixed_mana_outputs == ability.fixed_mana_outputs
-                       for item in intrinsic):
+            native = _current_builtin_donor(host, donor, ability)
+            if not native and not any(item.ability_id == ability.ability_id and item.fixed_mana_outputs == ability.fixed_mana_outputs
+                                      for item in intrinsic):
                 continue
         elif program.event != 'activate' or not host.semantic_program_is_current_trusted(program):
+            continue
+        elif (getattr(donor, "zone", None) == "graveyard" and "artifact" in types
+              and ability.ability_id == f"ab{ability.line_index + 1}"
+              and (program.oracle_id != donor.oracle_id or program.active_zone != "battlefield")):
             continue
         yield ability, key
 

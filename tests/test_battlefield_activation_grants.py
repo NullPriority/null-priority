@@ -13,11 +13,17 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.activation.battlefield_grants import BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY
+from quorune.rules.activation.battlefield_grants import (
+    BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY,
+    CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY,
+    CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER,
+    CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_TEMPLATE,
+)
 from quorune.semantics import SemanticRegistry
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = 'Marvin, Murderous Mimic'
@@ -247,6 +253,8 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
 class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.TestCase):
     source = "Necrotic Ooze"
     grant_prefix = "graveyard-creature:"
+    artifact_source = "Trazyn the Infinite"
+    artifact_prefix = "graveyard-artifact:"
 
     @classmethod
     def setUpClass(cls):
@@ -257,16 +265,381 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
             "static-incarnation-prevention-cards.json", "rakdos-charm-cards.json",
             "different-name-creature-search-cards.json", "self-zone-move-cards.json",
             "targeted-same-turn-graveyard-return-cards.json",
+            "ability-source-counter-cards.json", "target-source-next-damage-cards.json",
+            "activation-result-views-cards.json", "announced-target-cardinality-cards.json",
+            "activated-self-transform-cards.json", "bound-static-declaration-cards.json",
+            "public-value-cost-cards.json", "crew-power-bonus-cards.json", "hybrid-cycling-cards.json",
+            "fixed-attachment-actions-cards.json",
         )], path)
         attach_fixture_db_deck(cls, path, 'Graveyard creature ability grants')
 
     accept = BattlefieldActivationGrantTests.accept
 
-    def options(self, game, seat, recipient):
+    def options(self, game, seat, recipient, *, prefix=None):
         self.priority(game, seat)
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
-        prefix = f"activate:{recipient.ref}:{self.grant_prefix}"
+        prefix = f"activate:{recipient.ref}:{prefix or self.grant_prefix}"
         return [row for row in actions if row["id"].startswith(prefix)]
+
+    def artifact_grants(self, game, source):
+        current = game.state.cards[source.object_id]
+        return [ability for ability in game.engine._activated_abilities(current)
+                if ability.ability_id.startswith(self.artifact_prefix)]
+
+    def artifact_actions(self, game, source, seat="A"):
+        current = game.state.cards[source.object_id]
+        offered = self.options(game, seat, current, prefix=self.artifact_prefix)
+        return {row["id"].removeprefix(f"activate:{current.ref}:"): row for row in offered}
+
+    def test_controller_graveyard_artifact_grant_exact_trust_and_negative_domains(self):
+        from quorune.rules.activation.battlefield_grants import graveyard_activation_grant_descriptor
+        from quorune.deck import DeckDefinition, DeckEntry
+        from server.deck_readiness import assess_deck, programs_ready
+
+        card = self.db.lookup(self.artifact_source, fuzzy=False)
+        self.assertEqual("1ef3b48a-55ef-422e-ac7f-e1c1057eec2c", card.oracle_id)
+        self.assertEqual(3, len(self.db.rulings(card)))
+        options = dict(capability_registry=self.registry, capability_profile=PROFILE)
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        keyword, grant = ir.faces[0].nodes
+        self.assertEqual("Deathtouch", keyword.text)
+        self.assertIn("damage.result.deathtouch", keyword.capability_dependencies)
+        self.assertIn("combat.damage.assignment.deathtouch", keyword.capability_dependencies)
+        self.assertEqual(card.oracle_text.splitlines()[1], card.oracle_text[grant.span.start:grant.span.end])
+        self.assertEqual(("battlefield", "characteristics.evaluate", CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_TEMPLATE),
+                         (grant.active_zone, grant.event, grant.template_id))
+        self.assertEqual(CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_HANDLER, grant.handlers[0]["handler_id"])
+        self.assert_shared_capability_required(card.oracle_id, CONTROLLER_GRAVEYARD_ARTIFACT_GRANT_CAPABILITY)
+        whole = compile_best_available_card_program(self.db, card, semantic_registry=SemanticRegistry(), **options)
+        self.assertFalse(whole.residuals)
+        binding = bind_card_program_runtime(whole, capability_registry=self.registry, profile=PROFILE)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual(2, len(binding["ability_bindings"]))
+        result = assess_deck(self.db, DeckDefinition("Artifact donor", [DeckEntry(card.name)], []))
+        self.assertTrue(programs_ready(result))
+        self.assertEqual("fully_playable", result["cards"][0]["status"])
+        static, = (p for p in whole.abilities if p.event == "characteristics.evaluate")
+        for change in (
+            dict(handlers=[]), dict(handlers=[graveyard_activation_grant_descriptor()]),
+            dict(capability_dependencies=[], capability_closure=None),
+        ):
+            with self.subTest(change=change):
+                denied = bind_semantic_program_runtime(replace(static, **change), capability_registry=self.registry,
+                                                       profile=PROFILE)
+                self.assertFalse(denied["strict"])
+                self.assertTrue(denied["blockers"])
+        with self.assertRaises(SemanticNodeError):
+            replace(static, handlers=[{**static.handlers[0], "zones": ["exile"]}])
+        for old, new in (
+            ("your graveyard", "all graveyards"), ("your graveyard", "your hand"),
+            ("artifact cards", "creature cards"), ("activated abilities", "abilities"),
+            ("Prismatic Gallery", "Max speed"), ("Trazyn is", "another artifact is"),
+        ):
+            with self.subTest(text=new):
+                other = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(other, **options).status)
+        with patch("quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node",
+                   return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+
+    def test_trazyn_cast_deathtouch_and_inherited_damage_use_current_source(self):
+        for index, response in enumerate((None, "Unsummon", "Shielded Passage")):
+            with self.subTest(response=response):
+                game = self.session(613161010 + index)
+                source = self.add(game.engine, self.artifact_source, zone="hand")
+                donor = self.add(game.engine, "Rod of Ruin", zone="graveyard")
+                body = self.add(game.engine, "Grizzly Bears", seat="B")
+                haste = self.add(game.engine, "Expedite", zone="hand")
+                answer = self.add(game.engine, response, seat="B", zone="hand") if response else None
+                self.assert_closed(game, source)
+                self.assert_closed(game, donor)
+                self.prepare(game, mana={"C": 7, "B": 2, "R": 1})
+                game.state.players["B"].mana_pool.update({"U": 1, "W": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "A", source, reserve={"C": 3, "R": 1})
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertIn("deathtouch", game.engine._combat_keywords(current))
+                self.assertEqual([4, 6], [game.engine._numeric_stat(current.object_id, k)
+                                         for k in ("power", "toughness")])
+                self.assertFalse(self.artifact_actions(game, current))
+                self.cast(game, "A", haste, [current.ref])
+                self.assertIsNone(self.resolve(game))
+                offer, = self.artifact_actions(game, current).values()
+                self.accept(game, "A", offer["id"], targets=[body.ref])
+                pending, = game.state.stack
+                self.assertEqual(source.object_id, pending.source_object_id)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.cards[donor.object_id].tapped)
+                if answer is not None:
+                    self.cast(game, "B", answer, [current.ref if response == "Unsummon" else body.ref])
+                    self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand" if response == "Unsummon" else "battlefield",
+                                 game.state.cards[source.object_id].zone)
+                target = game.state.cards[body.object_id]
+                self.assertEqual("battlefield" if response == "Shielded Passage" else "graveyard", target.zone)
+                if response == "Shielded Passage":
+                    self.assertEqual(0, target.marked_damage)
+                self.assertEqual("graveyard", game.state.cards[donor.object_id].zone)
+                self.replay(game)
+
+    def test_trazyn_uses_only_controller_graveyard_artifacts_and_current_grant(self):
+        game = self.session(613161013)
+        source = self.add(game.engine, self.artifact_source)
+        source.acquired_control_turn_count = -1
+        self.add(game.engine, "Sol Ring", zone="graveyard")
+        self.add(game.engine, "Rod of Ruin", seat="B", zone="graveyard")
+        self.add(game.engine, "Llanowar Elves", zone="graveyard")
+        self.add(game.engine, "Darksteel Citadel", zone="exile")
+        self.add(game.engine, "Phyrexian Devourer", zone="hand")
+        self.add(game.engine, "Ornithopter", zone="graveyard")
+        other = self.add(game.engine, self.artifact_source, zone="graveyard", ref="inactive-recipient")
+        steal = self.add(game.engine, "Act of Treason", seat="B", zone="hand")
+        suppress = self.add(game.engine, "Kasmina's Transmutation", seat="B", zone="hand")
+        self.prepare(game, actor="B", active="B", mana={"C": 6, "U": 1, "R": 1})
+        self.checkpoint(game)
+        self.assertEqual([], self.artifact_grants(game, other))
+        original, = self.artifact_grants(game, source)
+        self.assertTrue(original.mana_ability)
+        self.assertNotIn("flying", game.engine._combat_keywords(source))
+        self.assertFalse(self.artifact_actions(game, source, "B"))
+        self.cast(game, "B", steal, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("A", "B"), (game.state.cards[source.object_id].owner,
+                                      game.state.cards[source.object_id].controller))
+        changed, = self.artifact_grants(game, source)
+        self.assertFalse(changed.mana_ability)
+        self.assertIn(changed.ability_id, self.artifact_actions(game, source, "B"))
+        self.cast(game, "B", suppress, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.artifact_grants(game, source))
+        self.assertNotIn("deathtouch", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.replay(game, load=True)
+
+        # A fresh recipient must not revive an old offer for the same donor.
+        game = self.session(613161020)
+        source = self.add(game.engine, self.artifact_source)
+        self.add(game.engine, "Phyrexian Devourer", zone="graveyard")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        source.phased_out = True
+        self.assertFalse(self.artifact_grants(game, source))
+        source.phased_out = False
+        self.prepare(game, mana={"U": 1, "C": 4, "B": 2})
+        self.checkpoint(game)
+        old, = self.artifact_actions(game, source).values()
+        self.cast(game, "A", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.artifact_grants(game, source))
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        fresh, = self.artifact_actions(game, source).values()
+        self.assertNotEqual(old["id"], fresh["id"])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": old["id"], "pay": "auto"},
+        )
+        self.replay(game)
+
+    def test_trazyn_granted_mana_tap_timer_and_duplicate_donors(self):
+        game = self.session(613161014)
+        source = self.add(game.engine, self.artifact_source)
+        source.acquired_control_turn_count = game.state.players["A"].turns_begun
+        donors = [self.add(game.engine, "Sol Ring", zone="graveyard", ref=f"ring-{i}") for i in range(2)]
+        land = self.add(game.engine, "Darksteel Citadel", zone="graveyard")
+        self.assert_closed(game, land)
+        self.prepare(game, mana={})
+        self.assertFalse(self.artifact_actions(game, source))
+        grants = self.artifact_grants(game, source)
+        self.assertEqual(3, len(grants))
+        self.assertEqual(3, len({a.ability_id for a in grants}))
+        self.assertTrue(all(a.mana_ability and a.tap_source for a in grants))
+        self.assertNotIn("indestructible", game.engine._combat_keywords(source))
+        source.acquired_control_turn_count = -1
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        offers = self.artifact_actions(game, source)
+        self.assertEqual({a.ability_id for a in grants}, set(offers))
+        ring_key = game.engine._semantic_key_for_ability(donors[0], game.engine._activated_abilities(donors[0])[0])
+        first, second = [offers[a.ability_id] for a in grants if a.builtin_semantic_key == ring_key]
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:C", {"action_id": first["id"], "pay": "auto"},
+        )
+        self.accept(game, "A", first["id"])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(any(game.state.cards[card.object_id].tapped for card in (*donors, land)))
+        self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.artifact_actions(game, source))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": second["id"], "pay": "auto"},
+        )
+        self.replay(game)
+
+        # CR 602.5c attaches the once-per-turn restriction to each donor instance.
+        game = self.session(613161019)
+        source = self.add(game.engine, self.artifact_source)
+        body = self.add(game.engine, "Grizzly Bears")
+        for index in range(2):
+            self.add(game.engine, "Limited Harness Fixture", zone="graveyard", ref=f"harness-{index}")
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        left, right = self.artifact_actions(game, source).values()
+        self.assertNotEqual(left["id"], right["id"])
+        self.accept(game, "A", left["id"], targets=[body.ref])
+        self.assertIsNone(self.resolve(game))
+        remaining, = self.artifact_actions(game, source).values()
+        self.assertEqual(right["id"], remaining["id"])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": left["id"], "targets": [body.ref], "pay": "auto"},
+        )
+        self.accept(game, "A", remaining["id"], targets=[body.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.artifact_actions(game, source))
+        self.replay(game)
+
+    def test_trazyn_activated_keywords_and_nonbattlefield_costs(self):
+        game = self.session(613161015)
+        source = self.add(game.engine, self.artifact_source)
+        equipment = self.add(game.engine, "Lightning Greaves", zone="graveyard")
+        self.add(game.engine, "Colossal Plow", zone="graveyard")
+        self.add(game.engine, "Glassdust Hulk", zone="graveyard")
+        crew = [self.add(game.engine, "Generic Bound Body", ref=f"crew-{i}") for i in range(3)]
+        opposing = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.assert_closed(game, equipment)
+        self.prepare(game, mana={"U": 1, "W": 1})
+        self.checkpoint(game)
+        abilities = self.artifact_grants(game, source)
+        self.assertEqual(2, len(abilities), "Cycling cannot be used from the battlefield")
+        equip, = (a for a in abilities if a.builtin_semantic_key == "builtin:equip")
+        vehicle, = (a for a in abilities if a.crew_threshold == 6)
+        options = self.artifact_actions(game, source)
+        self.assertEqual({equip.ability_id, vehicle.ability_id}, set(options))
+        equip_action = options[equip.ability_id]
+        self.assertNotIn(opposing.ref, equip_action["target_schema"]["legal_refs"])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": equip_action["id"], "targets": [opposing.ref], "pay": "auto"},
+        )
+        self.accept(game, "A", equip_action["id"], targets=[crew[0].ref])
+        self.assertNotIn(equip.ability_id, self.artifact_actions(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(game.state.cards[source.object_id].attached_to)
+        self.assertEqual("graveyard", game.state.cards[equipment.object_id].zone)
+        offered = self.artifact_actions(game, source)[vehicle.ability_id]
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": offered["id"], "cost_cards": [source.ref, crew[0].ref]},
+        )
+        self.accept(game, "A", offered["id"], cost_cards=[card.ref for card in crew])
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in crew))
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        pending, = game.state.stack
+        self.assertEqual(source.object_id, pending.source_object_id)
+        self.assertEqual(6, pending.context["crew"]["threshold"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_trazyn_rebinds_sacrifice_and_target_after_donor_departure(self):
+        game = self.session(613161016)
+        source = self.add(game.engine, self.artifact_source)
+        source.acquired_control_turn_count = -1
+        crypt = self.add(game.engine, "Tormod's Crypt", zone="graveyard")
+        victim = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
+        retained = self.add(game.engine, "Grizzly Bears", seat="D", zone="graveyard", ref="retained")
+        response = self.add(game.engine, "Cremate", seat="C", zone="hand")
+        self.prepare(game, mana={})
+        game.state.players["C"].mana_pool["B"] = 1
+        self.checkpoint(game)
+        action, = self.artifact_actions(game, source).values()
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": action["id"], "targets": [crypt.ref], "pay": "auto"},
+        )
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.accept(game, "A", action["id"], targets=["B"])
+        pending, = game.state.stack
+        self.assertEqual(("A", source.object_id, ["B"]), (pending.controller, pending.source_object_id, pending.targets))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[crypt.object_id].zone)
+        self.assertFalse(self.artifact_grants(game, source))
+        self.cast(game, "C", response, [crypt.ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[crypt.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[retained.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game)
+
+    def test_trazyn_graveyard_changes_stale_offers_and_private_replay(self):
+        game = self.session(613161017)
+        source = self.add(game.engine, self.artifact_source)
+        source.acquired_control_turn_count = -1
+        donor = self.add(game.engine, "Phyrexian Devourer", zone="graveyard")
+        lantern = self.add(game.engine, "Soul-Guide Lantern", zone="graveyard")
+        answer = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        private = self.add(game.engine, "Generic Bound Growth", zone="library", ref="private-next")
+        top = self.add(game.engine, "Phyrexian Devourer", zone="library", ref="prior-six")
+        self.prepare(game, mana={"C": 1})
+        game.state.players["B"].mana_pool["B"] = 1
+        self.checkpoint(game)
+        ability, = (a for a in self.artifact_grants(game, source) if not a.tap_source)
+        first = self.artifact_actions(game, source)[ability.ability_id]
+        self.accept(game, "A", first["id"])
+        self.assertEqual("exile", game.state.cards[top.object_id].zone)
+        self.cast(game, "B", answer, [donor.ref])
+        self.resolve_top(game)
+        self.assertNotIn(ability.ability_id, self.artifact_actions(game, source))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": first["id"], "pay": "auto"},
+        )
+        self.assertEqual("library", game.state.cards[private.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(6, current.counters["+1/+1"])
+        self.assertEqual("battlefield", current.zone, "The donor's state trigger must not be inherited")
+        self.assertFalse(game.state.stack)
+        draw, = (a for a in self.artifact_grants(game, source) if a.mana.get("GENERIC") == 1)
+        price = self.artifact_actions(game, source)[draw.ability_id]
+        self.accept(game, "A", price["id"])
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[lantern.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[private.object_id].zone)
+        self.assertIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
+        self.replay(game)
+
+    def test_trazyn_rejects_untrusted_and_mismatched_donor_programs(self):
+        from quorune.rules.activation.query import represented_donor_activation_catalog
+
+        game = self.session(613161018)
+        source = self.add(game.engine, self.artifact_source)
+        donor = self.add(game.engine, "Lightning Greaves", zone="graveyard")
+        unrelated = self.add(game.engine, "Rod of Ruin", seat="B", zone="graveyard")
+        self.add(game.engine, "Grizzly Bears")
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        action, = self.artifact_actions(game, source).values()
+        equip, = game.engine._activated_abilities(donor)
+        foreign, = game.engine._activated_abilities(unrelated)
+        for changed in (replace(equip, line_index=70), replace(equip, builtin_semantic_key="builtin:draw:1"),
+                        replace(equip, builtin_semantic_key=game.engine._semantic_key_for_ability(unrelated, foreign))):
+            with self.subTest(key=changed.builtin_semantic_key):
+                self.assertFalse(tuple(represented_donor_activation_catalog(
+                    game.engine, donor, (changed,), types={"artifact"}, subtypes={"equipment"},
+                )))
+        trusted = game.engine.semantic_program_is_current_trusted
+        with patch.object(game.engine, "semantic_program_is_current_trusted",
+                          side_effect=lambda p: trusted(p) and p.oracle_id != donor.oracle_id):
+            self.assertFalse(self.artifact_grants(game, source))
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:A", {"action_id": action["id"], "targets": [source.ref], "pay": "auto"},
+            )
+        self.assertEqual("graveyard", game.state.cards[donor.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
 
     def test_original_graveyard_static_binds_and_malformed_domain_fails_closed(self):
         from quorune.rules.activation.battlefield_grants import GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY
