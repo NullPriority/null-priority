@@ -118,8 +118,9 @@ class PublicSetQuantityCompilerTests(unittest.TestCase):
 
 import json,tempfile
 from pathlib import Path
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -234,6 +235,204 @@ class PublicSetQuantityNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(s)
 
 
+
+
+class ResolutionLockedSetTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 608.2h, 611.2c and 613.4c. The counted and affected sets differ."""
+
+    oracle_id = "bb203cf5-1545-43c7-8278-3720616c22f4"
+    stats = PublicSetQuantityNativeTests.stats
+    keywords = PublicSetQuantityNativeTests.keywords
+    trim = PublicSetQuantityNativeTests.trim
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Resolution quantities", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _prepare_sweep(self, game, **extra):
+        spell = self.add(game.engine, "Battle of Wolf 359", zone="hand")
+        self.assertEqual(self.oracle_id, spell.oracle_id)
+        self.assert_closed(game, spell)
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertIsNone(program.target_schema)
+        self.prepare(game, mana={"B": 2, "C": 3, **extra})
+        self.checkpoint(game)
+        return spell
+
+    def test_wolf_original(self):
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.query_effect_amount_model import PublicQueryAmountSpec
+
+        card = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual("{3}{B}{B}", card.mana_cost)
+        self.assertEqual(
+            "All nonartifact creatures get -X/-X until end of turn, "
+            "where X is the number of artifact creatures you control.", card.oracle_text,
+        )
+        for capability in (
+            "quantity_expression.declared_effect_amount",
+            "quantity_expression.public_query_effect_amount",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        ):
+            with self.subTest(withdrawn=capability):
+                ir = self.assert_shared_capability_required(self.oracle_id, capability)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        effect, = node.effects
+        self.assertEqual("modify_all_matching_permanents_until_end_of_turn", effect["op"])
+        self.assertEqual(
+            ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_types=("artifact",)),
+            ObjectQuerySpec.from_dict(effect["predicate"]),
+        )
+        amount = PublicQueryAmountSpec.from_dict(effect["power"])
+        self.assertEqual(amount, PublicQueryAmountSpec.from_dict(effect["toughness"]))
+        self.assertTrue(amount.binding_id)
+        self.assertEqual(-1, amount.coefficient)
+        self.assertEqual(("artifact", "creature"), amount.quantity.query.types_all)
+        self.assertEqual("source_controller", amount.quantity.controller_relation)
+        for changed in (
+            card.oracle_text.replace(" until end of turn", ""),
+            card.oracle_text.replace("until end of turn", "until your next upkeep"),
+            card.oracle_text.replace("artifact creatures you control", "cards in target player's hand that are red"),
+        ):
+            with self.subTest(unsupported=changed):
+                self.assertIsNone(_reviewed_effect_template(changed, card_name="Quantity Boundary")[0])
+
+        game = self.session(359001)
+        bear = self.add(game.engine, "Grizzly Bears")
+        spell = self._prepare_sweep(game)
+        offer = self.action(game, "A", spell)
+        self.assertFalse(offer.get("target_schema"))
+        before = authoritative_state_hash(game.state)
+        for seat, targets in (("B", []), ("A", [bear.ref])):
+            scenario.rejected_action(self, game.act, f"pilot:{seat}", {
+                "action_id": offer["id"], "targets": targets, "pay": "auto",
+            })
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", spell)
+        self.assertFalse(game.state.stack[-1].targets)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.replay(game)
+
+    def test_wolf_response(self):
+        for respond in (False, True):
+            with self.subTest(shatter_before_resolution=respond):
+                game = self.session(359002)
+                memnite = self.add(game.engine, "Memnite")
+                thopter = self.add(game.engine, "Ornithopter")
+                ring = self.add(game.engine, "Sol Ring")
+                wurm = self.add(game.engine, "Craw Wurm")
+                myr = self.add(game.engine, "Darksteel Myr", seat="B")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                response = self.add(game.engine, "Shatter", seat="B", zone="hand")
+                game.state.players["B"].mana_pool.update({"R": 1, "C": 1})
+                spell = self._prepare_sweep(game)
+                self.assertNotIn(response.ref, str(game.packet("pilot:A", full=True)))
+                self.cast(game, "A", spell)
+                if respond:
+                    self.cast(game, "B", response, [memnite.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[memnite.object_id].zone)
+                self.assertEqual((6, 4), self.stats(game, wurm))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((5, 3) if respond else (4, 2), self.stats(game, wurm))
+                self.assertEqual("battlefield" if respond else "graveyard", game.state.cards[bear.object_id].zone)
+                if respond:
+                    self.assertEqual((1, 1), self.stats(game, bear))
+                else:
+                    self.assertEqual((1, 1), self.stats(game, memnite))
+                self.assertEqual((0, 2), self.stats(game, thopter))
+                self.assertEqual((0, 1), self.stats(game, myr))
+                self.assertEqual("battlefield", game.state.cards[ring.object_id].zone)
+                self.replay(game)
+
+    def test_wolf_duration(self):
+        game = self.session(359003)
+        self.trim(game)
+        contributor = self.add(game.engine, "Memnite")
+        wurm = self.add(game.engine, "Craw Wurm")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        later = self.add(game.engine, "Llanowar Elves", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        remove = self.add(game.engine, "Shatter", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"R": 1, "C": 1})
+        spell = self._prepare_sweep(game, G=1, W=1)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 3), self.stats(game, wurm))
+        self.cast(game, "B", remove, [contributor.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[contributor.object_id].zone)
+        self.assertEqual((5, 3), self.stats(game, wurm))
+        self.cast(game, "A", later)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[later.object_id].zone)
+        self.assertEqual((1, 1), self.stats(game, later))
+        prior = game.state.cards[wurm.object_id].logical_object_id
+        self.cast(game, "A", blink, [wurm.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertNotEqual(prior, game.state.cards[wurm.object_id].logical_object_id)
+        self.assertEqual((6, 4), self.stats(game, wurm))
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual((1, 1), self.stats(game, bear))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.replay(game)
+
+    def test_wolf_zero(self):
+        game = self.session(359004)
+        self.add(game.engine, "Sol Ring")
+        self.add(game.engine, "Ornithopter", seat="C")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        later = self.add(game.engine, "Memnite", zone="hand")
+        spell = self._prepare_sweep(game)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.cast(game, "A", later)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[later.object_id].zone)
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.replay(game)
+
+    def test_wolf_sba(self):
+        game = self.session(359005)
+        self.add(game.engine, "Memnite")
+        self.add(game.engine, "Ornithopter")
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="first-bear")
+        second = self.add(game.engine, "Grizzly Bears", seat="C", ref="second-bear")
+        traveler = self.add(game.engine, "Doomed Traveler", seat="D")
+        survivor = self.add(game.engine, "Craw Wurm")
+        aura = self.add(game.engine, "Indestructibility", zone="hand")
+        spell = self._prepare_sweep(game, C=6, W=1)
+        self.cast(game, "A", aura, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("indestructible", self.keywords(game, first))
+        self.cast(game, "A", spell)
+        self.resolve_top(game)
+        # CR 704.5f puts even the indestructible creature in its graveyard.
+        # The death trigger gets priority only after the whole spell and SBAs.
+        for card in (first, second, traveler, spell, aura):
+            self.assertIn(card.object_id, game.state.players[card.owner].zones["graveyard"])
+        self.assertEqual((4, 2), self.stats(game, survivor))
+        trigger, = game.state.stack
+        self.assertEqual(("D", traveler.object_id), (trigger.controller, trigger.source_object_id))
+        self.assertIsNone(self.resolve(game))
+        spirit, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+        self.assertEqual("D", spirit.controller)
+        self.assertEqual((1, 1), self.stats(game, spirit))
+        self.replay(game)
 
 
 class TappedArtifactCreatureUnionQuantityTests(InheritedNativeFixture, unittest.TestCase):
