@@ -31,7 +31,9 @@ class HubTests(unittest.TestCase):
         scripts = Path(hub.__file__).resolve().parent
         source = scripts.parents[3]
         for path in [scripts / name for name in ("campaign_guard.py", "report_adapter.py", "hub_evidence.py")] + [
-                source / "scripts" / name for name in ("test_shards.py", "shard_result_validation.py")]:
+                source / "scripts" / name for name in (
+                    "test_shards.py", "shard_result_validation.py", "tooling_io.py"
+                )]:
             dest = self.repo / path.relative_to(source)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
