@@ -1301,14 +1301,20 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "fixed-top-exile.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+        from fixture_db_support import write_fixture_card_subset
+
+        officer = write_fixture_card_subset(ROOT / "tests/fixtures", path.parent,
+            "pinned-ci-backfill-part-01-cards.json", {"Lieutenant Nyota Uhura"})
+        files = [ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "discover-cards.json", "global-alternative-cost-cards.json",
             "morph-rules-cards.json", "prototype-cards.json", "chosen-impulse-access-cards.json",
             "declared-impulse-access-cards.json", "end-step-impulse-access-cards.json",
             "resolving-top-play-cards.json", "distinct-sacrifice-cards.json", "captured-draw-cast-cards.json",
             "draw-rules-cards.json", "fixed-top-order-cards.json", "paid-sacrifice-creature-stat-cards.json",
             "bargain-cards.json", "external-entry-tapped-cards.json", "revealed-entry-followup-cards.json",
-            "counter-doubling-cards.json", "counter-placement-event-cards.json", "fixed-extra-turn-cards.json")], path)
+            "counter-doubling-cards.json", "counter-placement-event-cards.json", "fixed-extra-turn-cards.json",
+            "lazotep-plating-cards.json")]
+        build_fixture_database([*files, officer], path)
         cls.db = CardDatabase(path)
         attach_fixture_db_deck(cls, path, 'Fixed top exile witness', db=cls.db)
 
@@ -1323,6 +1329,554 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             cast["targets"] = list(targets)
         result = session.act("pilot:A", {"action_id": "choose", "choice": "cast", "cast": cast})
         self.assertTrue(result.ok, result.summary)
+
+    def _prefix_game(self, seed, top, *, lands=("Forest",), supplier="B"):
+        game = self.session(seed)
+        source = self.add(game.engine, "Lieutenant Nyota Uhura")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        for index, name in enumerate(lands):
+            self.add(game.engine, name, ref=f"counted-land-{index}")
+        batch = [self.add(game.engine, name, seat=supplier, zone="library", ref=f"prefix-card-{index}")
+                 for index, name in reversed(list(enumerate(top)))]
+        return game, source, tuple(reversed(batch))
+
+    def _prefix_action(self, game, source):
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in rows if row["id"].startswith(f"activate:{source.ref}:")]
+        return {"action_id": action["id"], "targets": ["B"], "pay": "manual", "payment": {"C": 4}}
+
+    def _activate_prefix(self, game, source, supplier="B", *, mana=None, active="A"):
+        scenario.prepare_checkpoint(self, game, mana=mana or {"C": 4}, active=active)
+        command = {**self._prefix_action(game, source), "targets": [supplier]}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        parent, = game.state.stack
+        self.assertEqual(("activated_ability", "A", [supplier], None),
+                         (parent.kind, parent.controller, parent.targets, parent.x_value))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        return parent
+
+    def _reject_prefix(self, game, seat, command):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:" + seat, command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_distinct_lands_opponent_exile_requires_the_original_tap_activation(self):
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        game = self.session(1190401)
+        source = self.add(game.engine, "Lieutenant Nyota Uhura", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1, "C": 6})
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual((2, 3), tuple(game.engine._numeric_stat(source.object_id, key)
+                                       for key in ("power", "toughness")))
+        self.priority(game, "A")
+        self.assertFalse(any(row["id"].startswith(f"activate:{source.ref}:")
+                             for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]))
+        self.replay(game, load=True)
+
+        game, source, (secret,) = self._prefix_game(1190402, ["Lightning Bolt"])
+        stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
+        command = self._prefix_action(game, source)
+        before = list(game.state.players["A"].zones["hand"])
+        self._reject_prefix(game, "C", command)
+        for change in ({"targets": []}, {"targets": ["A"]}, {"targets": ["B", "C"]},
+                       {"targets": ["E"]}, {"payment": {"C": 3}}, {"payment": {"C": 5}}, {"x": 2},
+                       {"count": 2}, {"discard_cards": [game.state.cards[before[0]].ref]}):
+            self._reject_prefix(game, "A", {**command, **change})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        parent, = game.state.stack
+        self.assertEqual(["B"], parent.targets)
+        self.assertIsNone(parent.x_value)
+        self.assertEqual(before, game.state.players["A"].zones["hand"])
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertNotIn(secret.ref, str(game.packet("spectator", full=True)))
+        self.assertEqual("library", game.state.cards[secret.object_id].zone)
+        self.cast_for(game, "B", stifle, [parent.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("library", game.state.cards[secret.object_id].zone)
+        self.assertEqual(0, game.state.cards[secret.object_id].zone_change_counter)
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(any(event.code == "library.bottom.random" for event in game.state.events))
+        self.replay(game, load=True)
+
+        game, source, _ = self._prefix_game(1190403, [])
+        order = tuple(game.state.turn_order)
+        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
+                                   teams=tuple("blue" if seat in "AC" else "red" for seat in order))
+        game.state.config.multiplayer = spec
+        game.state.influence_snapshot = spec.turn_start(order).influence
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        command = self._prefix_action(game, source)
+        self._reject_prefix(game, "A", {**command, "targets": ["C"]})
+        scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": ["D"]})
+        self.assertEqual(["D"], game.state.stack[-1].targets)
+
+        for tapped, available in ((True, 4), (False, 3)):
+            game, source, _ = self._prefix_game(1190404 + available, [], lands=())
+            source.tapped = tapped
+            scenario.prepare_checkpoint(self, game, mana={"C": available})
+            self._reject_prefix(game, "A", command)
+            self.assertEqual(tapped, game.state.cards[source.object_id].tapped)
+            self.assertFalse(game.state.stack)
+
+    def test_opponent_prefix_counts_distinct_lands_only_on_resolution(self):
+        game, source, (bolt, other) = self._prefix_game(
+            1190410, ["Lightning Bolt", "Divination"], lands=("Island", "Island", "Mountain"))
+        self.add(game.engine, "Plains", seat="B", ref="supplier-plains")
+        self.add(game.engine, "Forest", seat="B", ref="supplier-forest")
+        self.add(game.engine, "Plains", ref="absent-plains").phased_out = True
+        removal = self.add(game.engine, "Foundry Helix", zone="hand")
+        mountain = game.state.cards["fixture:counted-land-2"]
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        self._activate_prefix(game, source, mana={"C": 5, "R": 1, "W": 1})
+        self.priority(game, "A")
+        action = self.action(game, "A", removal)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto",
+            "sacrifice_cards": [mountain.ref], "targets": ["D"]})
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[mountain.object_id].zone)
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([bolt.ref], [row["card"] for row in self.options(game)])
+        self.assertEqual(("exile", "library"), tuple(game.state.cards[c.object_id].zone for c in (bolt, other)))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.replay(game, load=True)
+
+        game, source, (secret,) = self._prefix_game(1190411, ["Lightning Bolt"])
+        shield = self.add(game.engine, "Lazotep Plating", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        parent = self._activate_prefix(game, source)
+        self.cast_for(game, "B", shield)
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(e.code == "stack.counter" and e.details.get("stack") == parent.ref
+                            for e in game.state.events))
+        self.assertEqual(0, game.state.cards[secret.object_id].zone_change_counter)
+        self.assertNotIn(secret.ref, str(game.packet("pilot:A", full=True)))
+        self.replay(game, load=True)
+
+        game, source, _ = self._prefix_game(1190413, ["Divination"])
+        preserved = self.add(game.engine, "Lightning Bolt", seat="C", zone="library", ref="untouched-supplier")
+        self._activate_prefix(game, source)
+        self.priority(game, "B")
+        scenario.accepted_action(self, game.act, "pilot:B",
+                                 {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(preserved.object_id, game.state.players["C"].zones["library"][-1])
+        self.assertFalse(any(e.code == "library.bottom.random" for e in game.state.events))
+        self.replay(game, load=True)
+
+        game, source, _ = self._prefix_game(1190414, ["Divination"])
+        shield = self.add(game.engine, "Lazotep Plating", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        self.cast_for(game, "B", shield)
+        self.assertIsNone(self.resolve(game))
+        self._reject_prefix(game, "A", self._prefix_action(game, source))
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+
+        game, source, (first, second, untouched) = self._prefix_game(
+            1190412, ["Divination", "Mountain", "Lightning Bolt"], lands=("Forest", "Island"))
+        # A controlled land counts even when another player owns it. The copy
+        # shares its current name with Forest. A nameless land contributes zero.
+        island = game.state.cards["fixture:counted-land-1"]
+        island.owner = "D"
+        forest = game.state.cards["fixture:counted-land-0"]
+        copied = self.add(game.engine, "Vesuva", ref="renamed-land")
+        copied.annotations["copy_overrides"] = game.engine._copyable_characteristics(forest)
+        unnamed = self.add(game.engine, "Plains", ref="nameless-land")
+        unnamed.annotations["copy_overrides"] = {**game.engine._copyable_characteristics(forest), "name": ""}
+        self.assertEqual("Forest", game.engine._effective_card_data(copied)["name"])
+        self.assertEqual("", game.engine._effective_card_data(unnamed)["name"])
+        self._activate_prefix(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(("exile", "exile", "library"), tuple(
+            game.state.cards[card.object_id].zone for card in (first, second, untouched)))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.replay(game, load=True)
+
+    def test_opponent_top_batch_retains_actual_exile_arrivals_and_hidden_suffix(self):
+        from unittest.mock import patch
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source, (first, land, redirected, last, secret) = self._prefix_game(
+            1190420, ["Lightning Bolt", "Mountain", "Blaze", "Divination", "Forest"],
+            lands=("Forest", "Island", "Mountain", "Plains"), supplier="C")
+        other = self.add(game.engine, "Lightning Bolt", seat="B", zone="library", ref="private-other-top")
+        suffix = list(game.state.players["C"].zones["library"][:-4])
+        hands = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+        self._activate_prefix(game, source, "C")
+        original = zone_replacements.collect_zone_change_replacement_effects
+        redirect = ReplacementEffect(
+            effect_id="fixture:prefix-redirect", source_id="fixture:prefix-redirect",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "library"}, "destination": {"eq": "exile"},
+                        "logical_object_id": {"eq": redirected.logical_object_id}},
+            operations=(SetField("destination", "hand"),),
+        )
+
+        def redirect_one(host, **kwargs):
+            return (*original(host, **kwargs), redirect)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", redirect_one):
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertEqual(["A"], game.state.pending_decision.actors)
+            self.assertEqual({first.ref, last.ref}, {row["card"] for row in self.options(game)})
+            self.assertEqual(suffix, game.state.players["C"].zones["library"])
+            self.assertEqual("hand", game.state.cards[redirected.object_id].zone)
+            self.assertEqual("library", game.state.cards[other.object_id].zone)
+            for seat in "ABCD":
+                self.assertEqual(hands[seat] + (seat == "C"), len(game.state.players[seat].zones["hand"]))
+            for card in (first, land, last):
+                current = game.state.cards[card.object_id]
+                self.assertEqual(("C", "exile", False, 1),
+                                 (current.owner, current.zone, current.face_down, current.zone_change_counter))
+            for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                public = str(game.packet(principal, full=True))
+                for card in (first, land, last):
+                    self.assertIn(card.ref, public)
+                for card in (secret, redirected):
+                    self.assertNotIn(card.ref, public)
+            self.assertNotIn(other.ref, str(game.packet("pilot:A", full=True)))
+            game = self.replay(game, load=True)
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+            self.assertEqual("hand", game.state.cards[redirected.object_id].zone)
+            self.assertEqual(suffix, game.state.players["C"].zones["library"][3:])
+            self.assertCountEqual([first.object_id, land.object_id, last.object_id],
+                                  game.state.players["C"].zones["library"][:3])
+            self.replay(game, load=True)
+
+    def test_opponent_exile_offers_a_single_legal_spell_face_during_resolution(self):
+        game, source, (split, modal, permanent, land, spell) = self._prefix_game(
+            1190430, ["Dead // Gone", "Bala Ged Recovery // Bala Ged Sanctuary", "Grizzly Bears",
+                      "Forest", "Divination"], lands=("Island", "Plains", "Mountain", "Forest", "Darksteel Citadel"))
+        target = self.add(game.engine, "Grizzly Bears", seat="D", ref="foreign-face-target")
+        outside = self.add(game.engine, "Lightning Bolt", seat="B", zone="exile", ref="foreign-exile")
+        own = self.add(game.engine, "Mountain", zone="graveyard", ref="recovery-target")
+        self._activate_prefix(game, source, active="D")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        options = self.options(game)
+        self.assertEqual({split.ref, modal.ref, spell.ref}, {option["card"] for option in options})
+        self.assertEqual({"Dead", "Gone"}, {row["face"] for row in options if row["card"] == split.ref})
+        recovery, = [row for row in options if row["card"] == modal.ref]
+        self.assertEqual("Bala Ged Recovery", recovery["face"])
+        command = {"action_id": "choose", "choice": "cast",
+                   "cast": {"cost_option": recovery["id"], "targets": [own.ref]}}
+        self._reject_prefix(game, "B", command)
+        self._reject_prefix(game, "A", {**command, "choice": "play"})
+        self._reject_prefix(game, "A", {**command, "cost_option": recovery["id"]})
+        for edit in ({"card": outside.ref}, {"card": permanent.ref}, {"card": land.ref}, {"targets": []},
+                     {"targets": [target.ref]}, {"face": "Bala Ged Sanctuary"}, {"cost_option": "unissued"}):
+            self._reject_prefix(game, "A", {**command, "cast": {**command["cast"], **edit}})
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        cast, = game.state.stack
+        self.assertEqual(("spell", modal.object_id, "A", [own.ref]),
+                         (cast.kind, cast.card_object_id, cast.controller, cast.targets))
+        self.assertEqual("B", game.state.cards[modal.object_id].owner)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertEqual("exile", game.state.cards[outside.object_id].zone)
+        for card in (permanent, land, spell, split):
+            self.assertEqual("library", game.state.cards[card.object_id].zone)
+            self.assertNotIn("temporary_play_permission", game.state.cards[card.object_id].annotations)
+        self._reject_prefix(game, "A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[own.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[modal.object_id].zone)
+        self.replay(game, load=True)
+
+        game, source, (blocked,) = self._prefix_game(1190431, ["Divination"])
+        self.add(game.engine, "Archon of Emeria")
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 4})
+        self.cast_for(game, "A", bolt, ["B"])
+        self.assertIsNone(self.resolve(game))
+        scenario.accepted_action(self, game.act, "pilot:A", self._prefix_action(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(blocked.object_id, game.state.players["B"].zones["library"][0])
+        self.assertEqual(2, game.state.cards[blocked.object_id].zone_change_counter)
+        self.replay(game, load=True)
+
+    def test_opponent_exile_free_spell_preserves_additional_costs_and_zero_x(self):
+        game, source, (blaze, unused) = self._prefix_game(1190440, ["Blaze", "Forest"], lands=("Island", "Mountain"))
+        self.add(game.engine, "Fist of Suns")
+        self._activate_prefix(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        option, = self.options(game)
+        self.assertEqual(blaze.ref, option["card"])
+        cast = {"cost_option": option["id"], "targets": ["C"], "x": 0}
+        for edit in ({"x": 2}, {"x": True}, {"cast_method": "prototype"}, {"cost_option": "normal"},
+                     {"cost_option": "global-alternative"}, {"face": "Forest"}, {"pay": "manual"},
+                     {"payment": {"R": 1}}, {"from": "hand"}, {"supplier": "C"}):
+            self._reject_prefix(game, "A", {"action_id": "choose", "choice": "cast", "cast": {**cast, **edit}})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast", "cast": cast})
+        self.assertEqual(0, game.state.stack[-1].x_value)
+        self.assertEqual(unused.object_id, game.state.players["B"].zones["library"][0])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["C"].life)
+        self.replay(game, load=True)
+
+        for kick in (False, True):
+            game, source, (burst,) = self._prefix_game(1190441 + kick, ["Burst Lightning"])
+            self._activate_prefix(game, source, mana={"C": 8})
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            prices = self.options(game)
+            self.assertEqual({burst.ref}, {row["card"] for row in prices})
+            self.assertEqual({0, 4}, {sum(row["requirements"].values()) for row in prices})
+            price, = [row for row in prices if sum(row["requirements"].values()) == 4 * kick]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
+                "cast": {"cost_option": price["id"], "targets": ["D"]}})
+            self.assertEqual(0 if kick else 4, game.state.players["A"].mana_pool["C"])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(36 if kick else 38, game.state.players["D"].life)
+            self.replay(game, load=True)
+
+        game, source, (costly,) = self._prefix_game(1190443, ["Splitting the Powerstone"])
+        self._activate_prefix(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(costly.object_id, game.state.players["B"].zones["library"][0])
+        self.assertEqual(2, game.state.cards[costly.object_id].zone_change_counter)
+        self.replay(game, load=True)
+
+    def test_opponent_exile_returns_only_the_uncast_remainder_in_random_order(self):
+        from unittest.mock import patch
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for index, (names, lands, outcome) in enumerate((
+            (["Grizzly Bears", "Forest", "Mountain"], ("Forest", "Plains", "Mountain"), "no spell"),
+            (["Lightning Bolt", "Island", "Divination"], ("Forest", "Plains", "Mountain"), "decline"),
+            (["Lightning Bolt", "Island", "Divination"], ("Forest", "Plains", "Mountain"), "cast"),
+            (["Lightning Bolt"], (), "zero"),
+            ([], ("Forest",), "empty"),
+            (["Grizzly Bears"], ("Island", "Forest"), "short"),
+        )):
+            with self.subTest(outcome=outcome):
+                game = self.session(1190450 + index)
+                source = self.add(game.engine, "Lieutenant Nyota Uhura")
+                source.acquired_control_turn_count = -1
+                for name in lands:
+                    self.add(game.engine, name)
+                if outcome in ("empty", "short"):
+                    for oid in tuple(game.state.players["B"].zones["library"]):
+                        game.engine.move_card(oid, "exile", reason="Fixture clears library", semantic_events=False)
+                before = list(game.state.players["B"].zones["library"])
+                top = [self.add(game.engine, name, seat="B", zone="library", ref=f"bottom-{number}")
+                       for number, name in enumerate(reversed(names))]
+                if outcome == "zero":
+                    before += [card.object_id for card in top]
+                expected = list(reversed(top))[:len(lands)]
+                shuffles = game.state.players["B"].stats.get("shuffle_count", 0)
+                self._activate_prefix(game, source)
+                original = ZoneTransitionOwner._shuffle_private_pile
+                streams = []
+
+                def observe(owner, ordered, stream):
+                    streams.append((tuple(ordered), stream))
+                    return original(owner, ordered, stream)
+
+                with patch.object(ZoneTransitionOwner, "_shuffle_private_pile", observe):
+                    pending = self.resolve(game)
+                    if outcome in ("decline", "cast"):
+                        self.assertEqual("semantic.choice", pending.kind)
+                        if outcome == "cast":
+                            self.cast_result(game, expected.pop(0), ["D"])
+                            self.assertEqual("stack", game.state.cards[top[-1].object_id].zone)
+                        else:
+                            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+                    else:
+                        self.assertIsNone(pending)
+                current = game.state.players["B"]
+                self.assertCountEqual([card.object_id for card in expected], current.zones["library"][:len(expected)])
+                self.assertEqual(before, current.zones["library"][len(expected):])
+                self.assertEqual(shuffles, current.stats.get("shuffle_count", 0))
+                self.assertEqual(int(bool(expected)), len(streams))
+                if expected:
+                    self.assertEqual(tuple(card.object_id for card in expected), streams[0][0])
+                    self.assertTrue(streams[0][1].startswith("B|library-bottom-random|"))
+                self.assertEqual([len(expected)] if expected else [], [event.details["count"]
+                    for event in game.state.events if event.code == "library.bottom.random"])
+                for card in expected:
+                    current_card = game.state.cards[card.object_id]
+                    self.assertEqual(("library", 2), (current_card.zone, current_card.zone_change_counter))
+                    self.assertNotIn("temporary_play_permission", current_card.annotations)
+                self.replay(game, load=True)
+
+        # Simulate an unchosen card leaving and re-entering in the choice window.
+        game, source, (spell, old) = self._prefix_game(1190458, ["Lightning Bolt", "Mountain"],
+                                                       lands=("Forest", "Plains"))
+        self._activate_prefix(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        prior = game.state.cards[old.object_id].logical_object_id
+        game.engine.move_card(old.object_id, "graveyard", reason="Incarnation control", semantic_events=False)
+        game.engine.move_card(old.object_id, "exile", reason="Incarnation control", semantic_events=False)
+        self.assertNotEqual(prior, game.state.cards[old.object_id].logical_object_id)
+        self.cast_result(game, spell, ["B"])
+        self.assertEqual("exile", game.state.cards[old.object_id].zone)
+        self.assertFalse(any(event.code == "library.bottom.random" for event in game.state.events))
+
+        game, source, (spell, other) = self._prefix_game(
+            1190459, ["Divination", "Island"], lands=("Forest", "Mountain", "Plains"))
+        commander = next(card for card in game.state.cards.values() if card.owner == "B" and card.is_commander)
+        game.state.players["B"].zones[commander.zone].remove(commander.object_id)
+        commander.zone = "library"
+        commander.zone_change_counter += 1
+        commander.known_to = ["B"]
+        commander.revealed_to = ["B"]
+        game.state.players["B"].zones["library"].append(commander.object_id)
+        self._activate_prefix(game, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.cast_result(game, spell)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual(("stack", "exile", "exile"), tuple(
+            game.state.cards[c.object_id].zone for c in (spell, commander, other)))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        replacement = next(row["id"] for row in options if not row["id"].startswith("decline:"))
+        command = {"action_id": "choose", "replacement": replacement}
+        self._reject_prefix(game, "A", command)
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+        self.assertEqual(("stack", "command", "library"), tuple(
+            game.state.cards[c.object_id].zone for c in (spell, commander, other)))
+        self.assertEqual([spell.object_id], [row.card_object_id for row in game.state.stack])
+        self.assertEqual(other.object_id, game.state.players["B"].zones["library"][0])
+        self.replay(game, load=True)
+
+    def test_opponent_fixed_exile_is_capability_bound_and_replays_pending_choices(self):
+        from copy import deepcopy
+        from dataclasses import replace
+        from unittest.mock import patch
+        from capability_evidence_support import build_verified_capability_registry
+        from common import ROOT
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.discover_model import ExileCastProgress
+        from quorune.fixed_top_exile import (
+            DISTINCT_LANDS_DEPENDENCIES, DISTINCT_LANDS_PREFIX, distinct_lands_prefix, validate_fixed_top_exile,
+        )
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.preflight import semantic_preflight
+        from quorune.replacement.immutable import FrozenMap
+        from quorune.rules.capabilities import read_capability_registry_document
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+        from test_controller_creature_keyword_absence import register_card
+
+        original = self.db.lookup("Lieutenant Nyota Uhura", fuzzy=False)
+        self.assertEqual("d55f0074-2772-48b1-8d60-ca2da52d4c9d", original.oracle_id)
+        self.assertEqual(3, len(self.db.rulings(original)))
+        report = semantic_preflight(self.db, DeckDefinition(original.name, [DeckEntry(original.name, 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertEqual("opponent-distinct-land-prefix-one-spell-v1", node.template_id)
+        result, semantics = register_card(self.db, self.registry, original.name)
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        program, = [row for row in semantics.programs_for_oracle(original.oracle_id) if row.effects]
+        self.assertEqual(("activate", "battlefield"), (program.event, program.active_zone))
+        effect, = program.effects
+        self.assertEqual(DISTINCT_LANDS_PREFIX, validate_fixed_top_exile(effect))
+        self.assertEqual(distinct_lands_prefix(), dict(effect))
+        self.assertTrue(set(DISTINCT_LANDS_DEPENDENCIES) <= set(program.capability_dependencies))
+        self.assertEqual("opponent", program.target_schema["player_relation"])
+        self.assertTrue(program.cost_schema["tap_source"])
+        self.assertEqual(4, program.cost_schema["mana"]["GENERIC"])
+        self.assertFalse(program.cost_schema["choices"])
+        binding = {"capability_registry": self.registry, "profile": "commander_review"}
+        self.assertTrue(bind_semantic_program_runtime(program, **binding)["strict"])
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        for omitted in (DISTINCT_LANDS_DEPENDENCIES[0], "quantity_expression.distinct_public_names"):
+            document = deepcopy(raw)
+            next(row for row in document["capabilities"] if row["id"] == omitted).update(
+                status="blocked", blockers=["Withdraw an opponent-prefix owner"])
+            registry = build_verified_capability_registry(
+                document, declaration_source=declarations, discovered_test_ids=known)
+            denied = compile_oracle_card(original, capability_registry=registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", denied.status)
+            control = compile_oracle_card(self.db.lookup("Lightning Bolt"), capability_registry=registry,
+                                          capability_profile="commander_review")
+            self.assertEqual("exact", control.status)
+        for dependency in DISTINCT_LANDS_DEPENDENCIES:
+            with self.subTest(dependency=dependency):
+                deps = tuple(key for key in program.capability_dependencies if key != dependency)
+                altered = replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(altered, **binding)["strict"])
+        for changes in ({"count": "$x"}, {"count": 2}, {"supplier": "$controller"},
+                        {"schema_version": True}, {"scope": "each_library"}, {"decline": {"op": "draw"}}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_fixed_top_exile({**effect, **changes})
+        for override in ({"target_schema": FrozenMap({**program.target_schema, "count": 2})},
+                         {"cost_schema": FrozenMap({**program.cost_schema, "tap_source": False})},
+                         {"effects": (effect, effect)}, {"active_zone": "graveyard"}):
+            altered = replace(program, **override)
+            self.assertFalse(bind_semantic_program_runtime(altered, **binding)["strict"])
+        for left, right in (("{4}", "{3}"), ("Target opponent", "Target player"),
+                            ("the top X", "the top two"), ("an instant or sorcery", "a nonland")):
+            changed = replace(original, oracle_text=original.oracle_text.replace(left, right))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **args).status)
+        with patch("quorune.compiler.discover_templates.distinct_land_prefix_activation", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(original, **args).status)
+        progress = ExileCastProgress(None, (), None, "B", fixed_prefix_cleanup=True)
+        self.assertEqual(progress, ExileCastProgress.from_dict(progress.to_dict()))
+        with self.assertRaises(ValueError):
+            ExileCastProgress.from_dict({**progress.to_dict(), "payment": "paid"})
+
+        game, source, (spell, remaining) = self._prefix_game(
+            1190460, ["Village Rites", "Island"], lands=("Forest", "Mountain"))
+        price = self.add(game.engine, "Grizzly Bears", ref="prefix-price")
+        for index in range(2):
+            self.add(game.engine, "Dauthi Voidwalker", seat="C", ref=f"prefix-replacement-{index}")
+        parent = self._activate_prefix(game, source)
+        game = self.replay(game, load=True)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        option, = self.options(game)
+        self.assertEqual(spell.ref, option["card"])
+        command = {"action_id": "choose", "choice": "cast",
+                   "cast": {"cost_option": option["id"], "sacrifice_cards": [price.ref]}}
+        for forged in ({"sacrifice_cards": []}, {"sacrifice_cards": [remaining.ref]}, {"_mana_payment_id": "stale"}):
+            self._reject_prefix(game, "A", {**command, "cast": {**command["cast"], **forged}})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual(parent.ref, game.state.stack[-1].ref)
+        self.assertEqual(("exile", "exile", "battlefield"), tuple(game.state.cards[c.object_id].zone
+                                                                  for c in (spell, remaining, price)))
+        game = self.replay(game, load=True)
+        choice = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
+        response = {"action_id": "choose", "replacement": choice}
+        self._reject_prefix(game, "C", response)
+        scenario.accepted_action(self, game.act, "pilot:A", response)
+        self.assertEqual(("stack", "library", "exile"), tuple(game.state.cards[c.object_id].zone
+                                                                for c in (spell, remaining, price)))
+        self.assertEqual([spell.object_id], [row.card_object_id for row in game.state.stack])
+        self.assertEqual(1, sum(e.code == "cost.sacrifice" and e.details.get("object") == price.ref
+                                for e in game.state.events))
+        self.assertEqual(1, sum(e.code == "library.bottom.random" for e in game.state.events))
+        self.replay(game, load=True)
 
     def chosen_impulse_options(self, session):
         self.assertEqual("semantic.choice", session.state.pending_decision.kind)
