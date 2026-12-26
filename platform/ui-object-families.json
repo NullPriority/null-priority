@@ -2571,6 +2571,30 @@
       "operations": [
         "memory_vampire_reflexive_cast"
       ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F23",
+        "F40"
+      ],
+      "evidence": "Each opponent with an eligible card selects one public graveyard reference in turn order, starting with the active player. The controller may then choose one of their own cards. The linked exile choice validates the original source and prior responders. See test_botany_opponents_apnap_and_own_option.",
+      "operations": [
+        "choose_linked_graveyard_exile"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18",
+        "F21",
+        "F40"
+      ],
+      "evidence": "CountedCreatureEntry.prepare moves the complete set of revealed creatures without a new selection. If entry requires a choice, prepare_revealed_entry_choice issues the actual ordering, attachment or protector prompt. The response is checked against the revealed objects before the shuffle. See test_simultaneous_entry_and_trigger_queue.",
+      "operations": [
+        "enter_counted_creature_prefix"
+      ]
     }
   ]
 }
