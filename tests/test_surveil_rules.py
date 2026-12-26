@@ -420,7 +420,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                         pool = session.state.players["A"].mana_pool
                         self.assertEqual({colors[subtype]: 1}, {k: v for k, v in pool.items() if v})
                         actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
-                        self.assertFalse([a for a in actions if a.get("source") == land.ref])
+                        self.assertEqual(
+                            [(f"undo-mana:{land.ref}", "undo_mana", land.ref)],
+                            [(a["id"], a["action"], a["source"]) for a in actions if a.get("source") == land.ref],
+                        )
                         assert_rejected_action_preserves_state_hash(
                             self, session, "pilot:A", {"action_id": other["id"]},
                         )
