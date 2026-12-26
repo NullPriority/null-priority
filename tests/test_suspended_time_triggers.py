@@ -766,8 +766,21 @@ class SuspendedTimeTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(3, {r.span.line for r in result.material_residuals})
                 if missing == time.CAPABILITY:
                     self.assertEqual([1, 2], [n.span.line for n in result.faces[0].nodes if n.exact])
-                if missing in {"trigger.event.normalized_spell_cast", "trigger.event.normalized_anywhere_graveyard",
-                               "effect.choice.optional_fixed"}:
+                if missing == "trigger.event.normalized_spell_cast":
+                    # Nihilith observes graveyards, but suspend still has to cast the card.
+                    other = self.db.lookup(NIHILITH, fuzzy=False)
+                    full = compile_with(self.registry, other)
+                    self.assertEqual("exact", full.status)
+                    peer = full.faces[0].nodes[2]
+                    self.assertEqual("card.enter_graveyard", peer.event)
+                    self.assertNotIn(missing, peer.capability_dependencies)
+                    self.assertIn(missing, peer.capability_closure)
+                    held = compile_with(blocked, other)
+                    self.assertEqual("partial", held.status)
+                    self.assertEqual([1], [n.span.line for n in held.faces[0].nodes if n.exact])
+                    self.assertEqual({2, 3}, {r.span.line for r in held.material_residuals
+                                              if "capability:status:" + missing + ":blocked" in r.blockers})
+                elif missing in {"trigger.event.normalized_anywhere_graveyard", "effect.choice.optional_fixed"}:
                     other = self.db.lookup(NAMES[1 - index], fuzzy=False)
                     self.assertEqual("exact", compile_with(blocked, other).status)
         self.assertNotEqual("exact", compile_with(None).status)
