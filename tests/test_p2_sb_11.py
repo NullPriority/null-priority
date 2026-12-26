@@ -20,28 +20,23 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 import _quorune_rules_native
-from quorune.attack_transition_engine_adapter import attack_transition_stack_items
 from quorune.attachments import PLAYER_ATTACHMENT_PREFIX
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.cascade import cascade_trigger_items
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.maximum_hand_size import effective_maximum_hand_size
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.activation.query import current_activation_catalog
 from quorune.rules.capabilities import (
@@ -56,8 +51,6 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     BIGGER_ON_THE_INSIDE_ABILITY_PREFIX,
     BIGGER_ON_THE_INSIDE_ACTIVATED_KEY,
     BIGGER_ON_THE_INSIDE_CAPABILITY,
-    BIGGER_ON_THE_INSIDE_HANDLER_ID,
-    BIGGER_ON_THE_INSIDE_NAME,
     BIGGER_ON_THE_INSIDE_OP,
     BIGGER_ON_THE_INSIDE_ORACLE_ID,
     BIGGER_ON_THE_INSIDE_RUNTIME_DEPS,
@@ -67,7 +60,6 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     NERD_RAGE_ATTACK_OP,
     NERD_RAGE_ATTACK_SEMANTIC_KEY,
     NERD_RAGE_CAPABILITY,
-    NERD_RAGE_NAME,
     NERD_RAGE_ORACLE_ID,
     NERD_RAGE_RUNTIME_DEPS,
     NERD_RAGE_STATIC_SEMANTIC_KEY,
@@ -81,7 +73,6 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     OVERENCUMBERED_ETB_OP,
     OVERENCUMBERED_ETB_RUNTIME_DEPS,
     OVERENCUMBERED_ETB_TEMPLATE_ID,
-    OVERENCUMBERED_NAME,
     OVERENCUMBERED_NO_ATTACKS_OP,
     OVERENCUMBERED_ORACLE_ID,
     OverencumberedCombatTaxIntent,
@@ -103,9 +94,12 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     overencumbered_blocks_combat_attacks,
     pending_bigger_on_the_inside_cascade_count,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.util import normalize_mana_bundle
+from session_fixture_support import (
+    build_predicate_promoted_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -141,47 +135,24 @@ def _is_sb11_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB11 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb11_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB11 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        pre_promote=lambda sem: ensure_p2_b1_16_programs(sem, capability_registry=trusted_reg),
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb11_program(prog),
+        extra_trust_keys=(
+            NERD_RAGE_ATTACK_SEMANTIC_KEY,
+            NERD_RAGE_STATIC_SEMANTIC_KEY,
+            BIGGER_ON_THE_INSIDE_ACTIVATED_KEY,
+            BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY,
+        ),
     )
-    ensure_p2_b1_16_programs(sem, capability_registry=trusted_reg)
-
-    target_keys: set[str] = {
-        NERD_RAGE_ATTACK_SEMANTIC_KEY,
-        NERD_RAGE_STATIC_SEMANTIC_KEY,
-        BIGGER_ON_THE_INSIDE_ACTIVATED_KEY,
-        BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY,
-    }
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb11_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -194,32 +165,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb11_seq"):
-        engine._p2_sb11_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb11_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb11obj{engine._p2_sb11_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb11_seq",
+        id_format="sb11obj{seq:08d}",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
-        zone_timestamp=engine._next_zone_timestamp(),
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -274,21 +231,11 @@ def _make_trigger_item(
     context: dict,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        source_object_id=source.object_id,
-        semantic_key=semantic_key,
-        visibility=list(engine.seats),
-        context=context,
-        targets=list(targets),
+    return _build_engine_stack_item(
+        engine, kind=kind, controller=controller, label=label,
+        source=source, semantic_key=semantic_key, context=context,
+        targets=list(targets), append_to_stack=True,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _set_hand_size(engine: CommanderEngine, seat: str, target_count: int) -> None:

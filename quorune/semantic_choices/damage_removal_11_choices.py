@@ -28,10 +28,18 @@ from ..semantic_runtime.damage_removal_celebrate_celestial_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_require_version_actor_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.damage_removal_hulk_jessica_runtime import (
     HULK_SMASH_CAPABILITY,
@@ -54,10 +62,6 @@ from ..semantic_runtime.damage_removal_hulk_jessica_runtime import (
     legal_hulk_smash_opponent_creatures,
     legal_hulk_smash_source_creatures,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     DOVINS_DISMISSAL_CAPABILITY,
     DOVINS_DISMISSAL_HANDLER_ID,
@@ -77,6 +81,7 @@ from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     _resolve_target_ref,
     _resolve_x_value,
 )
+from .response_extraction import shared_extract_normalized_mode_for_keys
 
 
 # === p2_b4_07_choices ===
@@ -118,11 +123,7 @@ class CelebrateTheHarvestChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_07_version") != 1:
-            raise SemanticChoiceError("Celebrate the Harvest effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Celebrate the Harvest requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_07_version", "Celebrate the Harvest effect version is invalid", "Celebrate the Harvest requires a valid actor")
         source_ref = str(effect.get("_source_ref") or getattr(context, "source_ref", "") or "")
         stack_ref = str(effect.get("_stack_ref") or getattr(context, "stack_ref", "") or source_ref)
 
@@ -278,11 +279,7 @@ class CelestialJudgmentChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_07_version") != 1:
-            raise SemanticChoiceError("Celestial Judgment effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Celestial Judgment requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_07_version", "Celestial Judgment effect version is invalid", "Celestial Judgment requires a valid actor")
         source_ref = str(effect.get("_source_ref") or getattr(context, "source_ref", "") or "")
         stack_ref = str(effect.get("_stack_ref") or getattr(context, "stack_ref", "") or source_ref)
 
@@ -441,7 +438,7 @@ P2_B4_07_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_21_choices ===
-from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
+from .response_extraction import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -502,10 +499,7 @@ class HulkSmashChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for HULK SMASH!')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for HULK SMASH!')
         teamwork_used = bool(effect.get("teamwork_used", False))
         turn_seq = _current_turn_sequence(context)
 
@@ -516,38 +510,8 @@ class HulkSmashChoiceHandler:
         mode = HULK_SMASH_MODE_BOTH if teamwork_used else _normalize_hulk_smash_mode(effect.get("mode"))
 
         if not mode:
-            choice = ScalarChoice(
-                field_name="mode",
-                legal_values=HULK_SMASH_SINGLE_MODES,
-                nonempty=True,
-            )
-            request = SemanticChoiceRequest(
-                prompt=f"Choose a mode for {HULK_SMASH_NAME}.",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "legal_modes": HULK_SMASH_SINGLE_MODES,
-                        "legal_artifacts": legal_artifacts,
-                        "legal_source_creatures": legal_src,
-                        "legal_opponent_creatures": legal_opp,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                    }
-                ),
+            return self._prepare_choose_mode(
+                actor, source_ref, teamwork_used, legal_artifacts, legal_src, legal_opp
             )
 
         need_artifact = mode in (HULK_SMASH_MODE_DESTROY_ARTIFACT, HULK_SMASH_MODE_BOTH)
@@ -570,110 +534,22 @@ class HulkSmashChoiceHandler:
                 f"Illegal opponent creature target for {HULK_SMASH_NAME}: {opp_ref}"
             )
 
-        if need_artifact and not artifact_ref and legal_artifacts:
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target noncreature artifact to destroy for {HULK_SMASH_NAME}.",
-                choice=ObjectChoice(
-                    field_name="artifact_target_ref",
-                    legal_refs=legal_artifacts,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "legal_artifacts": legal_artifacts,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "source_creature_ref": src_ref,
-                        "target_creature_ref": opp_ref,
-                    }
-                ),
-            )
-
-        if need_bite and not src_ref and legal_src:
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target creature you control for {HULK_SMASH_NAME}.",
-                choice=ObjectChoice(
-                    field_name="source_creature_ref",
-                    legal_refs=legal_src,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "legal_source_creatures": legal_src,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "artifact_target_ref": artifact_ref,
-                        "target_creature_ref": opp_ref,
-                    }
-                ),
-            )
-
-        if need_bite and not opp_ref and legal_opp:
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target creature an opponent controls for {HULK_SMASH_NAME}.",
-                choice=ObjectChoice(
-                    field_name="target_creature_ref",
-                    legal_refs=legal_opp,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HULK_SMASH_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "legal_opponent_creatures": legal_opp,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": HULK_SMASH_OP,
-                        "p2_b5_21_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                        "teamwork_used": teamwork_used,
-                        "mode": mode,
-                        "artifact_target_ref": artifact_ref,
-                        "source_creature_ref": src_ref,
-                    }
-                ),
-            )
+        target_prompt = self._prepare_next_target(
+            actor=actor,
+            source_ref=source_ref,
+            teamwork_used=teamwork_used,
+            mode=mode,
+            need_artifact=need_artifact,
+            need_bite=need_bite,
+            artifact_ref=artifact_ref,
+            src_ref=src_ref,
+            opp_ref=opp_ref,
+            legal_artifacts=legal_artifacts,
+            legal_src=legal_src,
+            legal_opp=legal_opp,
+        )
+        if target_prompt is not None:
+            return target_prompt
 
         intent = HulkSmashIntent(
             actor=actor,
@@ -703,16 +579,156 @@ class HulkSmashChoiceHandler:
             reason="targets_bound",
         )
 
+    def _prepare_choose_mode(
+        self,
+        actor: str,
+        source_ref: str,
+        teamwork_used: bool,
+        legal_artifacts: tuple[str, ...],
+        legal_src: tuple[str, ...],
+        legal_opp: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
+        choice = ScalarChoice(
+            field_name="mode",
+            legal_values=HULK_SMASH_SINGLE_MODES,
+            nonempty=True,
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"Choose a mode for {HULK_SMASH_NAME}.",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": HULK_SMASH_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "teamwork_used": teamwork_used,
+                    "legal_modes": HULK_SMASH_SINGLE_MODES,
+                    "legal_artifacts": legal_artifacts,
+                    "legal_source_creatures": legal_src,
+                    "legal_opponent_creatures": legal_opp,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": HULK_SMASH_OP,
+                    "p2_b5_21_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "teamwork_used": teamwork_used,
+                }
+            ),
+        )
+
+    def _prepare_next_target(
+        self,
+        *,
+        actor: str,
+        source_ref: str,
+        teamwork_used: bool,
+        mode: str,
+        need_artifact: bool,
+        need_bite: bool,
+        artifact_ref: str,
+        src_ref: str,
+        opp_ref: str,
+        legal_artifacts: tuple[str, ...],
+        legal_src: tuple[str, ...],
+        legal_opp: tuple[str, ...],
+    ) -> SemanticChoicePreparation | None:
+        if need_artifact and not artifact_ref and legal_artifacts:
+            return self._object_target_prompt(
+                actor=actor,
+                source_ref=source_ref,
+                teamwork_used=teamwork_used,
+                mode=mode,
+                prompt=f"Choose target noncreature artifact to destroy for {HULK_SMASH_NAME}.",
+                field_name="artifact_target_ref",
+                legal_refs=legal_artifacts,
+                context_key="legal_artifacts",
+                extra_continuation={"source_creature_ref": src_ref, "target_creature_ref": opp_ref},
+            )
+        if need_bite and not src_ref and legal_src:
+            return self._object_target_prompt(
+                actor=actor,
+                source_ref=source_ref,
+                teamwork_used=teamwork_used,
+                mode=mode,
+                prompt=f"Choose target creature you control for {HULK_SMASH_NAME}.",
+                field_name="source_creature_ref",
+                legal_refs=legal_src,
+                context_key="legal_source_creatures",
+                extra_continuation={"artifact_target_ref": artifact_ref, "target_creature_ref": opp_ref},
+            )
+        if need_bite and not opp_ref and legal_opp:
+            return self._object_target_prompt(
+                actor=actor,
+                source_ref=source_ref,
+                teamwork_used=teamwork_used,
+                mode=mode,
+                prompt=f"Choose target creature an opponent controls for {HULK_SMASH_NAME}.",
+                field_name="target_creature_ref",
+                legal_refs=legal_opp,
+                context_key="legal_opponent_creatures",
+                extra_continuation={"artifact_target_ref": artifact_ref, "source_creature_ref": src_ref},
+            )
+        return None
+
+    def _object_target_prompt(
+        self,
+        *,
+        actor: str,
+        source_ref: str,
+        teamwork_used: bool,
+        mode: str,
+        prompt: str,
+        field_name: str,
+        legal_refs: tuple[str, ...],
+        context_key: str,
+        extra_continuation: dict[str, str],
+    ) -> SemanticChoicePreparation:
+        request = SemanticChoiceRequest(
+            prompt=prompt,
+            choice=ObjectChoice(
+                field_name=field_name,
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": HULK_SMASH_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "teamwork_used": teamwork_used,
+                    "mode": mode,
+                    context_key: legal_refs,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": HULK_SMASH_OP,
+                    "p2_b5_21_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "teamwork_used": teamwork_used,
+                    "mode": mode,
+                    **extra_continuation,
+                }
+            ),
+        )
+
     def complete(
         self,
         effect: Mapping[str, Any],
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for HULK SMASH!')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for HULK SMASH!')
         teamwork_used = bool(effect.get("teamwork_used", False))
         turn_seq = _current_turn_sequence(context)
 
@@ -826,10 +842,7 @@ class JessicaJonesImpulseChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
         source_oid = str(effect.get("_source_object_id") or "")
         lki_power = effect.get("lki_power")
         cost_already_paid = bool(effect.get("cost_already_paid", False))
@@ -868,10 +881,7 @@ class JessicaJonesImpulseChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
         source_oid = str(effect.get("_source_object_id") or "")
         lki_power = effect.get("lki_power")
         cost_already_paid = bool(effect.get("cost_already_paid", False))
@@ -900,26 +910,20 @@ P2_B5_21_CHOICE_HANDLERS = (
 _SEARCH_MODES = ("decline", "graveyard", "library", "both")
 
 
-from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
-from .model import choice_source_binding
-from .model import require_choice_version
+from .response_ref_lists import shared_extract_string_ref_tuple as _extract_ref_tuple
 
 
 def _extract_search_mode(response: Any) -> str:
-    if response is None:
-        return "decline"
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in _SEARCH_MODES:
-            return norm
-        if norm in ("no", "none", "false", "0"):
-            return "decline"
-    if isinstance(response, Mapping):
-        for key in ("search_mode", "mode", "value", "choice", "selected"):
-            if key in response:
-                return _extract_search_mode(response.get(key))
-    raise SemanticChoiceError(
-        f"Expected search_mode in {_SEARCH_MODES}, got {response!r}"
+    def _norm(v: str) -> str | None:
+        n = v.strip().lower()
+        return n if n in _SEARCH_MODES else ("decline" if n in ("no", "none", "false", "0") else None)
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("search_mode", "mode", "value", "choice", "selected"),
+        _norm,
+        recursive=True,
+        allow_none_result="decline",
+        error_template=f"Expected search_mode in {_SEARCH_MODES}, got {{response!r}}",
     )
 
 
@@ -953,18 +957,12 @@ class RakdossReturnChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         x_value = _resolve_x_value(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["x_value"] = x_value
 
@@ -1035,11 +1033,7 @@ class RakdossReturnChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         x_value = _resolve_x_value(effect, item)
 
         target_kind, discarding_seat, _card = _resolve_rakdos_target(
@@ -1111,18 +1105,12 @@ class DovinsDismissalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         stage = str(effect.get("stage") or "choose_search_zones")
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["stage"] = stage
 
@@ -1217,11 +1205,7 @@ class DovinsDismissalChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         stage = str(effect.get("stage") or "choose_search_zones")
 
         if target_ref and _is_legal_tapped_creature_target(host_or_query, target_ref) is None:
@@ -1325,11 +1309,9 @@ class DovinsDismissalChoiceHandler:
             )
             return intent_completion(intent=intent)
 
-        next_effect = dict(effect)
-        next_effect["controller"] = controller
-        next_effect["source_ref"] = source_ref
-        if source_object_id:
-            next_effect["source_object_id"] = source_object_id
+        next_effect = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         next_effect["target_ref"] = target_ref
         next_effect["stage"] = "choose_card"
         next_effect["search_library"] = search_library

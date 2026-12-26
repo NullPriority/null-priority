@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 702.142a: Boast retains its source-attack and once-per-turn limits."""
 
@@ -19,13 +20,9 @@ from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
+@bind_witness_methods(base.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class BoastRestrictionTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=base.BoundEffectProgramRuntimeTests.session
-    add=base.BoundEffectProgramRuntimeTests.add
-    checkpoint=base.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=base.BoundEffectProgramRuntimeTests.resolve
-    replay=base.BoundEffectProgramRuntimeTests.replay
     prepare=controls.SelfPublicZoneRuntimeTests.prepare
     cast=controls.SelfPublicZoneRuntimeTests.cast
     assert_closed=controls.SelfPublicZoneRuntimeTests.assert_closed
@@ -351,15 +348,13 @@ class BoastRestrictionTests(unittest.TestCase):
         import json
         from dataclasses import replace
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         p=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(p)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known);return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Duskwielder'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         caps=('activation.boast.fixed_restrictions','activation.usage.once_per_turn')
         for cap in caps:

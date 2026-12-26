@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
-import json
 import unittest
 from unittest.mock import patch
 
@@ -41,7 +40,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -50,6 +48,8 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import clear_engine_priority
 
 
 def _keyword_card(
@@ -455,10 +455,7 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase_index = 5
         engine.state.phase = "combat"
         engine.state.step = "declare_attackers"
@@ -508,17 +505,8 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         from common import register_current_fixture_programs
         register_current_fixture_programs(self.db, engine.semantics, (record,),
                                           profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)

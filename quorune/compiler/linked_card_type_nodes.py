@@ -15,6 +15,7 @@ from ..semantic_runtime.chosen_characteristics import linked_card_type_protectio
 from ..semantic_runtime.chosen_type_cast_costs import linked_card_type_cost_descriptor
 from .ir_model import OracleNode, append_residual
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 _COST = "spells you cast of the chosen type cost {1} less to cast."
@@ -62,9 +63,10 @@ def linked_card_type_node(*, role, node_id, line, span, residuals, capability_re
             event="unresolved", exact=False, lowerable=False, residual_ids=(residual,),
         )
     if role in {"entry", "listed_entry"}:
-        descriptor = {
-            "handler_id": ENTRY_HANDLER, "schema_version": 1, "event": "zone.change",
-        }
+        descriptor = descriptor_envelope(
+            ENTRY_HANDLER,
+            "zone.change",
+        )
         if role == "listed_entry":
             descriptor["card_types"] = list(LISTED_SPELL_TYPES)
         compiled = (ENTRY_TEMPLATE, descriptor, (ENTRY_DESIGNATION_CAPABILITY, CAPABILITY))
@@ -73,9 +75,10 @@ def linked_card_type_node(*, role, node_id, line, span, residuals, capability_re
         compiled = (COST_TEMPLATE, linked_card_type_cost_descriptor(), (CAPABILITY,))
         kind, event, zone = "static_ability", "cast.cost.modify", "battlefield"
     elif role == "protection_entry":
-        compiled = (PROTECTION_ENTRY_TEMPLATE, {
-            "handler_id": PROTECTION_ENTRY_HANDLER, "schema_version": 1, "event": "zone.change",
-        }, (ENTRY_DESIGNATION_CAPABILITY, PROTECTION_CAPABILITY))
+        compiled = (PROTECTION_ENTRY_TEMPLATE, descriptor_envelope(
+            PROTECTION_ENTRY_HANDLER,
+            "zone.change",
+        ), (ENTRY_DESIGNATION_CAPABILITY, PROTECTION_CAPABILITY))
         kind, event, zone = "replacement_effect", "zone.change", "all"
     else:
         compiled = (PROTECTION_TEMPLATE, linked_card_type_protection_descriptor(), (PROTECTION_CAPABILITY,))

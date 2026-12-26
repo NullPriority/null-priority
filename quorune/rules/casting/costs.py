@@ -14,8 +14,6 @@ from ...public_alternative_costs import ANNOUNCED_X_PITCH_POLICY
 from ...casting_payment_keywords import (
     AffinitySpec,
     CastingPaymentKeywordError,
-    DelveCandidate,
-    DelvePaymentPlan,
 )
 from ...compiled_cast_costs import (
     compiled_affinity_specs,
@@ -32,11 +30,11 @@ from ...compiled_flashback import (
 )
 from ...compiled_kicker import compiled_kicker_spec
 from .paid_entry_copy_costs import with_paid_entry_copy_cost_schema
-from .multikicker_costs import multikicker_payment_choice_schema, with_multikicker_cost_schema
+from .multikicker_costs import with_multikicker_cost_schema
 from .replicate_costs import with_replicate_cost_schema
 from .base_cost_options import _flashback_base_options, _zone_cast_base_options, initial_cast_base_authority, declared_alternative_base_options
-from .emerge_costs import emerge_base_options, reduce_emerge_total, finalize_emerge_selection
-from .offering_costs import offering_cost_variants, reduce_offering_cast_total, finalize_offering_selection
+from .emerge_costs import emerge_base_options, reduce_emerge_total
+from .offering_costs import offering_cost_variants, reduce_offering_cast_total
 from .disturb_costs import disturb_base_options
 from ...impending_model import IMPENDING_CAST_OPTION, IMPENDING_MECHANIC, IMPENDING_PRICE_FIELD
 from ...compiled_bestow import compiled_fixed_mana_bestow_spec
@@ -53,14 +51,12 @@ from ...convoke import (
 from ...evoke import EVOKE_PAYMENT_FIELD, evoke_payment_marker, validate_evoke_payment_marker
 from ...hand_exile_evoke_model import HandExileEvokeSpec
 from ...util import stable_json
-from ...object_query import count_characteristic_matches, object_query_result, standard_object_matchers_active
+from ...object_query import count_matching_objects, object_query_result, standard_object_matchers_active
 from ...printed_mana_cost_model import cast_snow_payment_kwargs
 from ..action_proposals import CastCostOption
 from ..next_spell_payment import with_next_spell_payments
 from ..casting_additional_costs import (
     AdditionalCostError,
-    fixed_counter_additional_cost,
-    fixed_counter_cost_candidates,
     legacy_additional_cost_candidates,
 )
 from ..casting_additional_cost_groups import (
@@ -74,9 +70,16 @@ from .lifecycle_costs import (
     zone_lifecycle_base_options,
 )
 from .static_modifiers import apply_cast_static_reductions, apply_static_reductions
-from .targeted_costs import target_cost_for_x_preview
-from .affordable_x import _maximum_affordable_x_with_mechanics
-from .colored_hand_credit import (HAND_CREDIT_AMOUNT, bind_hand_credit, bind_hand_credit_choice, hand_credit_reserved_ids)
+from .colored_hand_credit import bind_hand_credit
+from .delve_costs import _apply_delve, _delve_candidates, revalidate_delve_payment
+from .payment_finalization import (
+    _announcement_for_payment,
+    _bind_payment_allocation,
+    _finalize_option_payment,
+    _hand_exile_selection,
+    _select_counter_additional_cost,
+    _validate_random_leaf,
+)
 
 
 class CastCostHost(Protocol):
@@ -407,7 +410,8 @@ def _cast_schema_and_mechanics(
         with_fixed_public_alternative_costs,
     ):
         schema = (
-            augment(host, card, schema, suppress_source_costs=suppress_source_costs, seat=seat)
+            augment(host, card, schema, suppress_source_costs=suppress_source_costs, seat=seat,
+                    cast_type_line=cast_type_line)
             if augment is with_replicate_cost_schema
             else augment(host, card, schema, suppress_source_costs=suppress_source_costs)
         )
@@ -685,7 +689,7 @@ def _apply_affinity(
     if spec.quality == "tokens" and standard_object_matchers_active():
         count = sum(bool(card.is_token) for card in controlled_permanents())
     else:
-        count = count_characteristic_matches(rows(), spec.queries_any)
+        count = count_matching_objects(tuple(rows()), spec.queries_any)
     option["requirements"]["GENERIC"] = max(
         0, int(option["requirements"]["GENERIC"]) - count
     )
@@ -930,177 +934,6 @@ def _improvise_candidates(host: CastCostHost, seat: str) -> tuple[Any, ...]:
     return tuple(candidates)
 
 
-def _delve_candidates(
-    host: CastCostHost,
-    seat: str,
-) -> tuple[DelveCandidate, ...]:
-    result: list[DelveCandidate] = []
-    for object_id in host.state.players[seat].zones["graveyard"]:
-        card = host.state.cards[object_id]
-        if card.zone != "graveyard" or card.owner != seat:
-            continue
-        result.append(
-            DelveCandidate(
-                ref=card.ref,
-                object_id=card.object_id,
-                logical_object_id=card.logical_object_id,
-            )
-        )
-    return tuple(result)
-
-
-def revalidate_delve_payment(
-    host: CastCostHost,
-    seat: str,
-    option: Mapping[str, Any],
-) -> DelvePaymentPlan | None:
-    raw = option.get("delve_payment")
-    if raw is None:
-        return None
-    if not isinstance(raw, Mapping):
-        raise CastingPaymentKeywordError("Delve payment snapshot must be an object")
-    plan = DelvePaymentPlan.from_dict(raw)
-    post_delve = plan.remaining_dict
-    final_requirements = canonical_mana_requirements(
-        option.get("requirements") or {}
-    )
-    raw_convoke = option.get("convoke_payment")
-    if raw_convoke is not None:
-        try:
-            convoke_plan = ConvokePaymentPlan.from_dict(raw_convoke)
-        except ConvokeError as exc:
-            raise CastingPaymentKeywordError(
-                "The payment following Delve has a malformed Convoke plan"
-            ) from exc
-        # The mixed owner spends generic mana on Improvise before Convoke.
-        # Require those taps to be distinct from fixed costs and contributions.
-        from .mixed_tap_payment import MIXED_TAP_PAYMENT_FIELD
-
-        if MIXED_TAP_PAYMENT_FIELD in option:
-            mixed = option[MIXED_TAP_PAYMENT_FIELD]
-            refs = mixed.get("improvise_cards") if isinstance(mixed, Mapping) else None
-            fixed = {row["object_ref"] for row in option.get("fixed_additional_tap_payment", {}).get("objects", ())}
-            taps = option.get("selected_tap_cost_cards", [])
-            if (not isinstance(refs, list) or any(type(ref) is not str for ref in refs)
-                    or len(set(refs)) != len(refs) or not isinstance(taps, list)
-                    or not set(refs).issubset(taps)
-                    or set(refs).intersection(fixed) or set(refs).intersection(convoke_plan.selected_refs)):
-                raise CastingPaymentKeywordError("Invalid mixed taps following Delve")
-            post_delve["GENERIC"] -= len(refs)
-        remainder_matches = (
-            convoke_plan.requirement_dict == post_delve
-            and convoke_plan.remaining_dict == final_requirements
-        )
-    else:
-        fixed_refs={row['object_ref'] for row in option.get('fixed_additional_tap_payment',{}).get('objects',())}
-        tap_refs = tuple(ref for ref in option.get("selected_tap_cost_cards", ()) if ref not in fixed_refs)
-        expected_final = dict(post_delve)
-        expected_final["GENERIC"] -= len(tap_refs)
-        remainder_matches = (
-            expected_final["GENERIC"] >= 0
-            and expected_final == final_requirements
-        )
-    if not remainder_matches:
-        raise CastingPaymentKeywordError(
-            "Delve payment remainder does not match the cast cost"
-        )
-    current_by_id = {
-        candidate.object_id: candidate
-        for candidate in _delve_candidates(host, seat)
-    }
-    for selected in plan.selected:
-        if current_by_id.get(selected.object_id) != selected:
-            raise CastingPaymentKeywordError(
-                "A selected Delve card changed zone or identity"
-            )
-    recorded = tuple(
-        str(ref)
-        for selection in option.get("selected_additional_costs", ())
-        if str(selection.get("kind") or "") == "delve"
-        for ref in selection.get("cards", ())
-    )
-    if recorded != plan.selected_refs:
-        raise CastingPaymentKeywordError(
-            "Delve payment refs do not match the cast-cost plan"
-        )
-    return plan
-
-
-def _apply_delve(
-    host: CastCostHost,
-    seat: str,
-    option: dict[str, Any],
-    response: Mapping[str, Any],
-    *,
-    hint: bool,
-    spend_context: Any,
-    followed_by_tap_payment: bool,
-    choice_schema: dict[str, Any],
-) -> bool:
-    candidates = _delve_candidates(host, seat)
-    original = canonical_mana_requirements(option["requirements"])
-    maximum = min(len(candidates), original["GENERIC"])
-    choice_schema["delve_cards"] = {
-        "type": "object_ref_array",
-        "minimum": 0,
-        "maximum": maximum,
-        "legal_refs": [candidate.ref for candidate in candidates],
-        "zone": "graveyard",
-        "destination": "exile",
-        "payment": "delve",
-    }
-    selected: tuple[DelveCandidate, ...]
-    if hint:
-        count = maximum if followed_by_tap_payment else -1
-        if not followed_by_tap_payment:
-            for candidate_count in range(maximum + 1):
-                remaining = dict(original)
-                remaining["GENERIC"] -= candidate_count
-                if host._cost_is_affordable(
-                    seat,
-                    remaining,
-                    spend_context=spend_context,
-                    **cast_snow_payment_kwargs(option),
-                ):
-                    count = candidate_count
-                    break
-        if count < 0:
-            return False
-        selected = candidates[:count]
-        option.setdefault("recommended_payment_refs", {})["delve_cards"] = [
-            candidate.ref for candidate in selected
-        ]
-    else:
-        raw_values = response.get("delve_cards", [])
-        if not isinstance(raw_values, (list, tuple)) or any(
-            type(value) is not str for value in raw_values
-        ):
-            return False
-        values = tuple(raw_values)
-        by_ref = {candidate.ref: candidate for candidate in candidates}
-        if (
-            len(values) != len(set(values))
-            or len(values) > maximum
-            or any(value not in by_ref for value in values)
-        ):
-            return False
-        selected = tuple(by_ref[value] for value in values)
-    remaining = dict(original)
-    remaining["GENERIC"] -= len(selected)
-    plan = DelvePaymentPlan(
-        original_requirements=tuple(original.items()),
-        remaining_requirements=tuple(remaining.items()),
-        selected=selected,
-    )
-    option["requirements"] = remaining
-    option["delve_payment"] = plan.to_dict()
-    if selected:
-        option.setdefault("selected_additional_costs", []).append(
-            {"kind": "delve", "cards": list(plan.selected_refs)}
-        )
-    return True
-
-
 def _finish_mana_total(host, seat, option, mechanics, minimum):
     """Affinity reduces the total before the floor. Only payments remain."""
     from ...semantic_runtime.cast_costs import apply_final_spell_mana_floor
@@ -1166,85 +999,6 @@ def _apply_payment_mechanics(
     return choice_schema, selected_cards
 
 
-
-
-def _validate_random_leaf(option):
-    """Only the single validated terminal leaf may request a random draw."""
-    from .model import CastProposalError
-    from ..random_discard_additional_cost import RANDOM_SPELL_COST_KIND, random_spell_cost_dependencies
-
-    costs = option.get("additional_costs", ())
-    selections = option.get("selected_additional_costs", ())
-    if any(not isinstance(group, (tuple, list)) or any(not isinstance(row, Mapping) for row in group)
-           for group in (costs, selections)):
-        raise CastProposalError("Malformed additional cost rows", reason="additional_cost_malformed")
-    declared = any(row.get("kind") == RANDOM_SPELL_COST_KIND for row in costs)
-    if not declared and not any(row.get("kind") == RANDOM_SPELL_COST_KIND for row in selections):
-        return
-    try:
-        deps = random_spell_cost_dependencies({"additional_costs": costs})
-    except AdditionalCostError as exc:
-        raise CastProposalError(str(exc), reason="additional_cost_malformed") from exc
-    if (not deps or len(selections) != 1 or type(selections[0].get("cost_position")) is not int
-            or selections[0] != {"kind": RANDOM_SPELL_COST_KIND, "cost_position": len(costs) - 1}):
-        raise CastProposalError("Random payment selection changed", reason="additional_cost_malformed")
-
-
-def _select_counter_additional_cost(
-    host: CastCostHost,
-    seat: str,
-    option: dict[str, Any],
-    mandatory_costs: Sequence[Mapping[str, Any]],
-    additional: Mapping[str, Any],
-    response: Mapping[str, Any],
-    *,
-    index: int,
-    hint: bool,
-    choice_schema: dict[str, Any],
-    spend_context: Any,
-    exclude_sources: set[str],
-) -> tuple[bool, dict[str, Any] | None] | None:
-    try:
-        counter_cost = fixed_counter_additional_cost(additional)
-    except AdditionalCostError:
-        return False, None
-    if counter_cost is None:
-        return None
-    from ..graveyard_three_cast import is_kotis_use
-    if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs) == 2):
-        return False, None
-    if counter_cost.schema_version == 2:
-        from .blight_costs import payable_blight_cast_candidates
-
-        if option.get("kind") != "additional_alternative":
-            return False, None
-        candidates = list(payable_blight_cast_candidates(
-            host, seat, counter_cost, option["requirements"],
-            spend_context=spend_context, exclude_sources=exclude_sources,
-            **cast_snow_payment_kwargs(option),
-        ))
-    else:
-        candidates = list(fixed_counter_cost_candidates(host, actor=seat, cost=counter_cost))
-    if not candidates:
-        return False, None
-    choice_schema[counter_cost.choice_field] = {
-        "type": "object_ref",
-        "legal_refs": candidates,
-        "zone": "battlefield",
-        "payment": "counter_placement",
-        "counter": counter_cost.counter_name,
-        "amount": counter_cost.amount,
-    }
-    if hint:
-        return True, None
-    selected = response.get(counter_cost.choice_field)
-    if type(selected) is not str or selected not in candidates:
-        return False, None
-    return True, {
-        "kind": counter_cost.kind,
-        "card": selected,
-        "cost_position": index,
-    }
 
 
 def _apply_additional_costs(
@@ -1462,205 +1216,11 @@ def _finalize_option(
         hint=hint,spend_context=spend_context,has_x=has_x,cast_type_line=cast_type_line)
 
 
-def _hand_exile_selection(response, option):
-    """The legacy single-card price can also use a singleton array."""
-    selected = response.get("exile_card")
-    if "exile_card" not in response:
-        refs = response.get("exile_cards")
-        if not isinstance(refs, (list, tuple)) or len(refs) != 1:
-            return None
-        selected = refs[0]
-    if type(selected) is not str or selected not in option["exile_candidates"]:
-        return None
-    for cost in option.get("selected_additional_costs", ()):
-        if cost.get("kind") == "discard" and selected in cost.get("cards", ()):
-            return None
-        if cost.get("operation") and selected == cost.get("card"):
-            return None
-    return selected
-
-
-def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mechanics,response,*,
-        hint,spend_context,has_x,cast_type_line,reserved_cards=(),tap_choice_schema=None):
-    """Complete the ordinary payment after fixed tap resources are reserved."""
-    exile_spec=option.get('exile_from_hand')
-    payment = _apply_payment_mechanics(
-        host,
-        seat,
-        option,
-        mechanics,
-        response,
-        hint=hint,
-        spend_context=spend_context,
-        reserved_cards=reserved_cards,
-    )
-    if payment is None:
-        return None
-    choice_schema, selected_cards = payment
-    choice_schema = multikicker_payment_choice_schema(option, choice_schema)
-    bind_hand_credit_choice(choice_schema, option)
-    if tap_choice_schema is not None:choice_schema.update(tap_choice_schema)
-    from .conspire_costs import conspire_payment_cards
-    selected_cards = conspire_payment_cards(host, seat, card, option, selected_cards)
-    if selected_cards is None:
-        return None
-    from .assist_costs import ASSIST_OPTION_FIELD, select_assist_cost
-    excluded = {payment_card.object_id for payment_card in selected_cards} | hand_credit_reserved_ids(option)
-    if option.get(ASSIST_OPTION_FIELD) == 1:
-        if not select_assist_cost(host, seat, option, response, card=card, hint=hint, choice_schema=choice_schema,
-                                  spend_context=spend_context, exclude_sources=excluded):
-            return None
-    elif not host._cost_is_affordable(
-        seat, option["requirements"], exclude_sources=excluded, spend_context=spend_context,
-        **cast_snow_payment_kwargs(option),
-    ):
-        return None
-    if hint and (option.get(ASSIST_OPTION_FIELD) != 1 or "assist_helper" not in choice_schema):
-        from ..hand_artifact_mana import artifact_hand_mana_payment_fields
-        from .source_placement import cast_payment_read_host
-
-        choice_schema.update(artifact_hand_mana_payment_fields(
-            cast_payment_read_host(host, seat), seat, spend_context=spend_context, exclude_sources=excluded,
-        ))
-    if selected_cards:
-        option["selected_tap_cost_cards"] = [card.ref for card in selected_cards]
-    from ...kicker import POSITIVE_GENERIC_KICKER_X
-
-    kicker_x = option.get(POSITIVE_GENERIC_KICKER_X)
-    x_value_policy = option.get("x_value_policy")
-    if x_value_policy == "zero":
-        if response.get("x") is not None and (type(response["x"]) is not int or response["x"] != 0):
-            return None
-    elif x_value_policy not in (None, ANNOUNCED_X_PITCH_POLICY):
-        return None
-    elif (has_x or kicker_x is not None) and x_value_policy is None:
-        from ...semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
-        granted_blitz = option.get(GRANTED_BLITZ_FIELD)
-        minimum_x = max(
-            option.get('library_top_minimum_x', 0), int(kicker_x is not None),
-            granted_blitz['minimum_x'] if granted_blitz is not None else 0,
-        )
-        from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT, harmonize_generic_reduction
-        from .affordable_x import quoted_printed_x_price
-        quoted_price = (quoted_printed_x_price(host, card, option, response)
-                        if hint or option.get("id") == "miracle" or kicker_x is not None
-                        or (option.get("id") == "bestow" and option.get("x_symbols"))
-                        or HARMONIZE_FINGERPRINT in option or granted_blitz is not None else None)
-        maximum = _maximum_affordable_x_with_mechanics(
-            host,
-            seat,
-            card,
-            program,
-            mechanics,
-            spend_context=spend_context,
-            minimum=minimum_x,
-            reserved_cards=reserved_cards,
-            targeted_cost=target_cost_for_x_preview(option),
-            generic_credit=option.get(HAND_CREDIT_AMOUNT, 0) + harmonize_generic_reduction(option),
-            reserved_credit_sources=hand_credit_reserved_ids(option),
-            quoted_price=quoted_price,
-        )
-        from .target_cardinality import target_count_preview_maximum
-        maximum = target_count_preview_maximum(option, maximum)
-        if maximum < minimum_x:
-            return None
-        choice_schema["x"] = {"type": "integer", "minimum": minimum_x, "maximum": maximum,
-            **({'default': minimum_x} if minimum_x else {})}
-    if not _apply_additional_costs(
-        host,
-        seat,
-        card,
-        option,
-        mandatory_costs,
-        response,
-        hint=hint,
-        choice_schema=choice_schema,
-        spend_context=spend_context,
-        exclude_sources={payment_card.object_id for payment_card in selected_cards},
-    ):
-        return None
-    if not finalize_emerge_selection(host, seat, card, option, response, choice_schema, hint=hint):
-        return None
-    if not finalize_offering_selection(host, seat, card, option, response, choice_schema, hint=hint):
-        return None
-    from .optional_life_costs import optional_life_payment_affordable
-    if not optional_life_payment_affordable(host,seat,option,response):
-        return None
-    if isinstance(exile_spec, Mapping):
-        choice_schema["exile_card"] = {
-            "type": "object_ref",
-            "legal_refs": list(option["exile_candidates"]),
-            "zone": "hand",
-            "destination": "exile",
-        }
-        if not hint:
-            selected = _hand_exile_selection(response, option)
-            if selected is None:
-                return None
-            option["selected_exile_card"] = selected
-    if choice_schema:
-        option["choice_schema"] = choice_schema
-    from .turn_cast_grants import finalize_turn_cast_grant_option
-    finalize_turn_cast_grant_option(option)
-    from .casualty_costs import finalize_casualty_option
-    if not finalize_casualty_option(host,seat,card,option,hint=hint):return None
-    from .bargain_costs import finalize_bargain_option
-    if not finalize_bargain_option(host,seat,card,option,hint=hint):return None
-    return CastCostOption.from_dict(option)
-
-
-def _announcement_for_payment(
-    option: Mapping[str, Any], submission: Mapping[str, Any], *, hint: bool,
-    host=None, seat=None,
-) -> Mapping[str, Any] | None:
-    """Bind each target and mode search to its own server-derived payment X."""
-    from .additional_zone_costs import ANNOUNCED_PITCH_X
-    from ..casting_additional_costs import CostXBinding, valid_announced_x
-    from .proposal import _strict_cast_declaration
-
-    declared = submission.get("x")
-    strict_x = host is None or _strict_cast_declaration(host.state)
-    if declared is not None and strict_x and not valid_announced_x(declared):
-        return None
-    policy = option.get("x_value_policy")
-    if policy == "zero":
-        return submission if declared is None or CostXBinding(0).matches(declared) else None
-    if policy == ANNOUNCED_X_PITCH_POLICY:
-        value = option.get(ANNOUNCED_PITCH_X)
-        if not valid_announced_x(value):
-            return None
-        if host is not None and "exile_cards" in submission:
-            from .additional_zone_costs import announced_pitch_candidates
-            chosen = submission["exile_cards"]
-            if (not isinstance(chosen, (list, tuple)) or len(chosen) != 1
-                    or type(chosen[0]) is not str
-                    or not announced_pitch_candidates(host, seat, option, chosen)):
-                return None
-        # A quote may infer X from the later payment. A commitment must
-        # still announce it explicitly and pass the zone cost recheck.
-        if not hint and submission.get("x") is None:
-            return None
-    else:
-        return submission if policy is None else None
-    if declared is not None and not CostXBinding(value).matches(declared):
-        return None
-    return {**submission, "x": value}
-
-
-def _bind_payment_allocation(host, seat, card, schema, option, announcement, *, hint, has_x):
-    from ...announced_damage import bind_cast_allocation_option
-
-    # Only open-ended X offers need the full capacity preview. A pitch
-    # branch is already an exact quote even before its card is selected.
-    open_quote = hint and option.get("x_value_policy") != ANNOUNCED_X_PITCH_POLICY
-    return bind_cast_allocation_option(
-        host, seat, card, schema, option, announcement, hint=open_quote, has_x=has_x,
-    )
-
-
-def _cast_cost_options_for_submission(host, seat, card, program, submission, *, hint, force_without_mana_cost,
-        alternative_base, cast_type_line, suppress_source_costs, resolving_paid_zone,
-        minimum_library_x, source_grant_only=None, ignore_timing=False):
+def _expand_cast_cost_candidates(
+    host, seat, card, program, submission, *, hint, force_without_mana_cost,
+    alternative_base, cast_type_line, suppress_source_costs, resolving_paid_zone,
+    ignore_timing,
+):
     from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
 
     cast_type_line = prospective_cross_zone_spell_type_line(
@@ -1680,7 +1240,7 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
         resolving_paid_zone=resolving_paid_zone,
     )
     if initial is None:
-        return ()
+        return None
     expanded, mandatory, mechanics, has_x = initial
     expanded = expand_announced_x_pitch_options(host, seat, card, expanded, submission,
                                                 hint=hint, has_x=has_x)
@@ -1703,7 +1263,6 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
     target_schema = None if mask_method else getattr(program, "target_schema", None)
     from ...announced_damage import variable_damage_allocation
     from ..announced_mana_value_target import has_announced_mana_value_limit
-    from .announced_mana_value_targets import bind_announced_target_cost_option, quote_announced_mana_value_target
     allocation = variable_damage_allocation(target_schema)
     announced_mana_value = has_announced_mana_value_limit(target_schema)
     from ..announced_x_modal import uses_announced_x_modal
@@ -1718,6 +1277,32 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
         if target_mana_x:
             expanded = [{**option, "x_value_policy": "zero"} for option in expanded]
     declared_cost_x=not mask_method and bool(announced_additional_cost_dependencies(getattr(program,'cost_schema',None))) if not target_mana_x else False
+    return (
+        expanded, mandatory, mechanics, has_x, cast_type_line,
+        target_mana_x, declared_cost_x, mask_method, target_schema,
+        announced_mana_value, ordered_x_modal,
+    )
+
+
+def _cast_cost_options_for_submission(host, seat, card, program, submission, *, hint, force_without_mana_cost,
+        alternative_base, cast_type_line, suppress_source_costs, resolving_paid_zone,
+        minimum_library_x, source_grant_only=None, ignore_timing=False):
+    from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
+    from .announced_mana_value_targets import bind_announced_target_cost_option, quote_announced_mana_value_target
+
+    prepared = _expand_cast_cost_candidates(
+        host, seat, card, program, submission, hint=hint,
+        force_without_mana_cost=force_without_mana_cost, alternative_base=alternative_base,
+        cast_type_line=cast_type_line, suppress_source_costs=suppress_source_costs,
+        resolving_paid_zone=resolving_paid_zone, ignore_timing=ignore_timing,
+    )
+    if prepared is None:
+        return ()
+    (
+        expanded, mandatory, mechanics, has_x, cast_type_line,
+        target_mana_x, declared_cost_x, mask_method, target_schema,
+        announced_mana_value, ordered_x_modal,
+    ) = prepared
     result = []
     from .face_queries import bind_library_top_cost_option
     request = submission
@@ -1815,6 +1400,11 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
     from .targeted_costs import consolidate_target_cost_options
     return consolidate_target_cost_options(result,hint=hint)
 
+
+
+# Top-level assignments preserve static AST exports for capability resolution.
+from .delve_costs import _apply_delve as _cap_export_apply_delve
+_apply_delve = _cap_export_apply_delve
 
 __all__ = [
     "CastCostHost",

@@ -17,6 +17,8 @@ SECOND_ABILITY_DRAW_VERSION = 20
 SECOND_ABILITY_DRAW_CONDITION = {"kind": "ability_resolution_ordinal", "schema_version": 1, "ordinal": 2}
 THIRD_ABILITY_RESULT_VERSION = 21
 THIRD_ABILITY_RESULT_CONDITION = {"kind": "ability_resolution_ordinal", "schema_version": 1, "ordinal": 3}
+FIRST_ABILITY_REVEAL_VERSION = 82
+FIRST_LAND_ENTRY_REVEAL_CAPABILITY = "trigger.landfall.draw_first_time_reveal_creature_to_battlefield"
 SECOND_ABILITY_REVEAL_VERSION = 31
 SECOND_ABILITY_SCRY_REPLACEMENT_VERSION = 42
 SECOND_ABILITY_COUNTER_REPLACEMENT_VERSION = 81
@@ -38,6 +40,13 @@ def is_second_ability_draw(effect) -> bool:
     return (
         isinstance(effect, Mapping) and effect.get("op") == "apply_if_public_condition"
         and effect.get("schema_version") == SECOND_ABILITY_DRAW_VERSION
+    )
+
+
+def is_first_ability_reveal(effect):
+    return (
+        isinstance(effect, Mapping) and effect.get("op") == "apply_if_public_condition"
+        and effect.get("schema_version") == FIRST_ABILITY_REVEAL_VERSION
     )
 
 
@@ -193,6 +202,32 @@ def validate_second_ability_scry_replacement(effect, *, bound=False):
     return tuple(effect["effects"])
 
 
+def validate_first_ability_reveal(effect, *, bound=False):
+    """The draw is unconditional. Only the creature partition is guarded."""
+    from .replacement.immutable import immutable_fingerprint
+
+    actor = _validate_triggered_ordinal_frame(
+        effect, expected=is_first_ability_reveal(effect), condition_spec=FIRST_ABILITY_COUNTER_CONDITION,
+        ordinal_name="first", result="creature reveal", bound=bound,
+    )
+    results = effect["effects"]
+    if (not isinstance(results, (tuple, list)) or len(results) != 1 or not isinstance(results[0], Mapping)
+            or not isinstance(effect["prefix_mechanic_ids"], (tuple, list))
+            or tuple(effect["prefix_mechanic_ids"]) != ("cr-121-drawing-a-card",)
+            or not isinstance(effect["mechanic_ids"], (tuple, list))
+            or tuple(effect["mechanic_ids"]) != ("reveal-until-library-selection",)):
+        raise ValueError("First landfall resolution requires one draw and one reveal-until result")
+    creature = ObjectQuerySpec(zones=("library",), types_any=("creature",))
+    expected = {
+        "op": "reveal_until_library_selection", "schema_version": 1, "player": actor, "stop_count": 1,
+        "predicate_groups": [[creature.to_dict()]], "selection": "matching", "selected_destination": "battlefield",
+        "entry_tapped": False, "remainder_destination": "library_bottom", "remainder_order": "random",
+    }
+    if immutable_fingerprint(results[0]) != immutable_fingerprint(expected):
+        raise ValueError("The first resolution must put the first creature onto the battlefield and random-bottom the rest")
+    return tuple(results)
+
+
 def validate_second_ability_reveal(effect, *, bound=False):
     actor = _validate_triggered_ordinal_frame(
         effect, expected=is_second_ability_reveal(effect), condition_spec=SECOND_ABILITY_DRAW_CONDITION,
@@ -229,7 +264,8 @@ def is_third_ability_result(effect) -> bool:
 
 def is_triggered_ability_resolution_ordinal(effect) -> bool:
     return (
-        is_first_ability_counter(effect) or is_second_ability_draw(effect) or is_second_ability_reveal(effect)
+        is_first_ability_counter(effect) or is_first_ability_reveal(effect)
+        or is_second_ability_draw(effect) or is_second_ability_reveal(effect)
         or is_second_ability_scry_replacement(effect) or is_second_ability_counter_replacement(effect)
     )
 
@@ -312,6 +348,8 @@ def validate_ability_resolution_ordinal(effect, *, bound=False):
         return validate_first_ability_counter(effect, bound=bound)
     if is_second_ability_draw(effect):
         return validate_second_ability_draw(effect, bound=bound)
+    if is_first_ability_reveal(effect):
+        return validate_first_ability_reveal(effect, bound=bound)
     if is_second_ability_reveal(effect):
         return validate_second_ability_reveal(effect, bound=bound)
     if is_second_ability_scry_replacement(effect):

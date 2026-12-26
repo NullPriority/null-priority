@@ -13,29 +13,38 @@ from ..rules.p2_haste_combat import (
     resolve_skullbriar_zone_change_counters,
     skullbriar_effective_pt,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
-from ..characteristic_evaluation import type_parts
+def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
+    """Locate the resolving stack item by ref, scanning top-down."""
+    for candidate in reversed(sink.state.stack):
+        if candidate.ref == stack_ref:
+            return candidate
+    return None
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
-from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
+from .state_access import in_graveyard as _in_graveyard
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import is_land_card_or_flag as _is_land_card
+from .event_logging import log_event_raw_active as _log_event
+from .card_movement import move_card_with_fallback as _move_card
+from .card_movement import draw_one_card_ref as _draw_one_card
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b2_27_runtime ===
@@ -502,19 +511,19 @@ def execute_p2_b2_27_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_27 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_27_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ME_IMMORTAL_COMBAT_OP:
-        return bind_me_immortal_combat_counter(host, item, raw_effect)
-    if op == RUN_FOR_YOUR_LIFE_OP:
-        return bind_run_for_your_life(host, item, raw_effect)
-    if op == START_TARDIS_PLANESWALK_OP:
-        return bind_optional_planeswalk(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b2_27_effect = make_op_dispatch_binder({
+    ME_IMMORTAL_COMBAT_OP: bind_me_immortal_combat_counter,
+    RUN_FOR_YOUR_LIFE_OP: bind_run_for_your_life,
+    START_TARDIS_PLANESWALK_OP: bind_optional_planeswalk,
+})
 
 
 # === p2_b5_17_runtime ===
@@ -619,55 +628,35 @@ P2_B5_17_OPS: frozenset[str] = frozenset(
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types = type_parts(tl)[0]
-        if any(t in _PERMANENT_TYPES for t in types):
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if any(
-            annotations.get(flag) is True
-            for flag in (
-                "is_artifact",
-                "is_battle",
-                "is_creature",
-                "is_enchantment",
-                "is_land",
-                "is_planeswalker",
-                "is_permanent",
-            )
-        ):
-            return True
-    return False
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line, check_annotations=True)
 
 
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    kw_lower = keyword.lower()
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get(kw_lower) is True or annotations.get(f"has_{kw_lower}") is True:
+    if card is None:
+        return False
+    target = str(keyword).strip().lower()
+    if not target:
+        return False
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get(target) is True or ann.get(f"has_{target}") is True:
             return True
-        ann_kws = annotations.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in ann_kws):
+        for key in ("keywords", "granted_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
                 return True
-        granted = annotations.get("granted_keywords")
-        if isinstance(granted, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in granted):
-                return True
-    card_kws = getattr(card, "keywords", None)
-    if isinstance(card_kws, (list, tuple, set, frozenset)):
-        if any(str(k).lower() == kw_lower for k in card_kws):
-            return True
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in raw):
+        return True
     rec = _lookup_card_record(host_or_query, card)
     if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if isinstance(rec_kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in rec_kws):
-                return True
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
     return False
 
 
@@ -761,8 +750,7 @@ def last_milled_refs_for_scout(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def legal_flying_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield with flying."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -781,33 +769,29 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
+    seen: set[str] = set()
     for card in cards.values():
-        if not _on_battlefield(card):
+        if getattr(card, "zone", None) != "battlefield":
             continue
-        if _card_controller(card) == controller:
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if not ref or not ctrl or ctrl == controller or ref in seen:
             continue
         if _is_creature_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
+            seen.add(ref)
+            refs.append(ref)
     return tuple(refs)
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        if _is_creature_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(refs)
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        controller,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_creature_card,
+    )
 
 
 def legal_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
@@ -816,7 +800,7 @@ def legal_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
     cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
     for card in cards.values():
-        if not _in_hand(card):
+        if getattr(card, "zone", None) != "hand":
             continue
         if _card_owner(card) != seat:
             continue
@@ -918,57 +902,27 @@ P2_B5_17_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_17_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_17_OPS:
-        return None
-    if raw_effect.get("p2_b5_17_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_17_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == SCOUT_THE_CITY_CHOOSE_ONE_OP:
-            for key in ("mode", "card_ref", "target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == SCOUT_THE_CITY_LOOK_AROUND_OP:
-            if "card_ref" not in bound and "card_ref" in item_ctx:
-                bound["card_ref"] = item_ctx["card_ref"]
-        elif op == SCOUT_THE_CITY_LOOK_AROUND_PICK_OP:
-            if "card_ref" not in bound and "card_ref" in item_ctx:
-                bound["card_ref"] = item_ctx["card_ref"]
-        elif op == SCOUT_THE_CITY_BRING_DOWN_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == TRICKSTERS_STRATAGEM_OP:
-            for key in (
-                "target_creature_ref",
-                "position",
-                "connive_target_ref",
-                "discard_card_ref",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == TRICKSTERS_STRATAGEM_TUCK_OP:
-            for key in ("target_creature_ref", "position", "controller", "connive_target_ref", "discard_card_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == TRICKSTERS_STRATAGEM_CONNIVE_OP:
-            for key in ("connive_target_ref", "discard_card_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == TRICKSTERS_STRATAGEM_CONNIVE_DISCARD_OP:
-            for key in ("connive_target_ref", "discard_card_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+bind_p2_b5_17_effect = make_declarative_op_effect_binder(
+    P2_B5_17_OPS,
+    from_versioned_actor_source("p2_b5_17_version", shared_bind_actor_source_fields),
+    rules={
+        SCOUT_THE_CITY_CHOOSE_ONE_OP: OpBindRule(copy_context_keys=("mode", "card_ref", "target_ref")),
+        SCOUT_THE_CITY_LOOK_AROUND_OP: OpBindRule(copy_context_keys=("card_ref",)),
+        SCOUT_THE_CITY_LOOK_AROUND_PICK_OP: OpBindRule(copy_context_keys=("card_ref",)),
+        SCOUT_THE_CITY_BRING_DOWN_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+        ),
+        TRICKSTERS_STRATAGEM_OP: OpBindRule(
+            copy_context_keys=("target_creature_ref", "position", "connive_target_ref", "discard_card_ref"),
+        ),
+        TRICKSTERS_STRATAGEM_TUCK_OP: OpBindRule(
+            copy_context_keys=("target_creature_ref", "position", "controller", "connive_target_ref", "discard_card_ref"),
+        ),
+        TRICKSTERS_STRATAGEM_CONNIVE_OP: OpBindRule(copy_context_keys=("connive_target_ref", "discard_card_ref")),
+        TRICKSTERS_STRATAGEM_CONNIVE_DISCARD_OP: OpBindRule(copy_context_keys=("connive_target_ref", "discard_card_ref")),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

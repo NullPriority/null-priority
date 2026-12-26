@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """CR118.3/122.1/602.2b: fixed one/two counters, chosen kinds, one source."""
 
 from dataclasses import replace
@@ -48,18 +49,9 @@ class AnySourceCounterValueTests(unittest.TestCase):
         self.assertFalse(previous.intersection(choice.choice_id for choice in source_counter_payment_choices(source, SourceCounterRemovalCost(None, 1, 2))))
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "private_replay")
 class AnySourceCounterRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = journeys.TemporaryKeywordRemovalRuntimeTests.advance
 
     setUpClass = native_fixture.bound_native_database_setup(

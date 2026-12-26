@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
+from tests.engine_card_fixture_support import bind_witness_methods
 """Declared-X compiler contracts, independently based on CR 107.3 and 608.2h.
 
 An announced spell-cost X is retained on the stack; a closed public definition
@@ -336,13 +337,8 @@ class DeclaredEffectAmountValueTests(unittest.TestCase):
                     replay_record(path,database,verify=True)
 
 
+@bind_witness_methods(helpers.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class DeclaredEffectAmountActionTests(unittest.TestCase):
-    session = helpers.BoundEffectProgramRuntimeTests.session
-    add = helpers.BoundEffectProgramRuntimeTests.add
-    ready = helpers.BoundEffectProgramRuntimeTests.ready
-    checkpoint = helpers.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = helpers.BoundEffectProgramRuntimeTests.resolve
-    replay = helpers.BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='declared-amounts.sqlite3',

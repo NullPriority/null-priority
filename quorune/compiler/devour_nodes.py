@@ -9,7 +9,9 @@ from ..zone_devour import devour_entry_result_node_capabilities
 from ..rules.source_references import SourceReferenceSpec
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
-from .ir_model import OracleNode,SourceSpan,append_residual
+from .descriptor_template_common import descriptor_envelope
+from .gated_node import build_gated_static_node, build_gated_triggered_node
+from .ir_model import SourceSpan
 
 
 def _parts(material):
@@ -37,12 +39,15 @@ def devour_keyword_nodes(*,node_id,line,material_line,span,capability_registry,c
             if match is None:return None
             start=cursor+match.start();end=cursor+match.end();cursor=end
             source=line[start:end];part_span=SourceSpan(span.start+start,span.start+end,span.line)
-        rid=() if not gate.blockers else (append_residual(residuals,kind='dependency_contract',text=source,span=part_span,
-            reason='Devour requires its canonical combined-entry and counter capabilities',blockers=gate.blockers),)
-        nodes.append(OracleNode(node_id=node_id+('' if len(parts)==1 else f':devour:{index}'),kind='static_ability',text=source,span=part_span,
-            active_zone='all',event='zone.change',lowerable=True,exact=not gate.blockers,template_id='devour-entry-v1',
-            handlers=({'handler_id':DEVOUR_HANDLER,'schema_version':1,'event':'zone.change','devour':spec.to_dict()},),
-            runtime_coverage=('typed_devour_entry',CURRENT_ABILITY_FRAGMENT_COVERAGE),residual_ids=rid,**gate.node_capabilities(),))
+        nodes.append(build_gated_static_node(
+            node_id=node_id+('' if len(parts)==1 else f':devour:{index}'),
+            line=source,span=part_span,gate=gate,residuals=residuals,
+            reason='Devour requires its canonical combined-entry and counter capabilities',
+            active_zone='all',event='zone.change',template_id='devour-entry-v1',
+            handlers=(descriptor_envelope(DEVOUR_HANDLER, 'zone.change', devour=spec.to_dict()),),
+            runtime_coverage=('typed_devour_entry',CURRENT_ABILITY_FRAGMENT_COVERAGE),
+            exact_uses_blockers=True,
+        ))
     return tuple(nodes)
 
 
@@ -89,10 +94,10 @@ def _devour_result_node(*, node_id, line, span, card_name, trusted_mechanics,
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=schema,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=required)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Devour entry results require the committed original sacrifice count and fixed instruction",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=not ids,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, gate=gate, residuals=residuals,
+        event="permanent.enter.self",
+        reason="Devour entry results require the committed original sacrifice count and fixed instruction",
         template_id="committed-devour-entry-result-v1", effects=effects, target_schema=schema,
-        mechanics=mechanics, residual_ids=ids, **gate.node_capabilities(),)
+        mechanics=mechanics, runtime_coverage=(),
+    )

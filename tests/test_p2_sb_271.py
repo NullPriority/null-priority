@@ -16,10 +16,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -44,30 +41,19 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 ENTS_FURY_OID = "6bc3c7fd-e371-467f-973c-4c9f0d1ba0bc"
 GOLLUM_OID = "3fb5c9a6-3fab-4109-875b-83c92518c5eb"
 
 
-class _StubSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=actor,
-            phase="main1",
-            step="main",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+class _StubSink(ConfigurableEventSink):
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
     def move_card(
         self,
@@ -92,23 +78,14 @@ class _StubSink:
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        p.zones.setdefault("stack", [])
-    state = GameState(
-        game_id="test-p2-sb-271",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
+    return make_basic_state(
+        "test-p2-sb-271",
+        active_player=None,
+        turn_sequence=turn_sequence,
+        zones=("stack",),
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": None, "p2": None},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _add_card(
@@ -124,22 +101,19 @@ def _add_card(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=dict(annotations or {}),
     )
-    if counters:
+    if counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(
@@ -152,14 +126,9 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [{"op": op, "controller": controller}]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, op=op, effect_fields={"controller": controller},
     )
 
 

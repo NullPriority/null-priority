@@ -2,10 +2,16 @@
 from collections.abc import Mapping
 from dataclasses import replace
 
-from _quorune_rules_native import (native_saga_optional_death_source, native_saga_optional_return_mode,
-    c10_saga_return_schema, c10_saga_return_effect, c10_saga_return_template,
-    c10_saga_return_node_dependencies, c10_saga_return_schema_matches, c10_saga_return_runtime,
-    c10_saga_return_bind_scope)
+from ..native_rules import native
+native_saga_optional_death_source = native.native_saga_optional_death_source
+native_saga_optional_return_mode = native.native_saga_optional_return_mode
+c10_saga_return_schema = native.c10_saga_return_schema
+c10_saga_return_effect = native.c10_saga_return_effect
+c10_saga_return_template = native.c10_saga_return_template
+c10_saga_return_node_dependencies = native.c10_saga_return_node_dependencies
+c10_saga_return_schema_matches = native.c10_saga_return_schema_matches
+c10_saga_return_runtime = native.c10_saga_return_runtime
+c10_saga_return_bind_scope = native.c10_saga_return_bind_scope
 from ..replacement.immutable import FrozenMap
 from ..target_forms import TargetCharacteristicForm
 

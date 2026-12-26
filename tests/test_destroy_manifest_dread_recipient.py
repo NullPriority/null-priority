@@ -2,12 +2,11 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DestroyManifestDreadRecipientTests(InheritedNativeFixture, unittest.TestCase):
@@ -73,9 +72,7 @@ class DestroyManifestDreadRecipientTests(InheritedNativeFixture, unittest.TestCa
                     self.assertNotIn(first.ref, packet)
                     self.assertNotIn(second.ref, packet)
                 command = {"action_id": "choose", "card": first.ref}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
                 game = self.replay(game, load=True)
                 accepted = game.act("pilot:B", command)
                 self.assertTrue(accepted.ok, accepted.summary)

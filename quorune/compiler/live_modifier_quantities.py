@@ -9,6 +9,7 @@ from ..characteristic_fragments import (CharacteristicQuantitySpec,Characteristi
 from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .collection_quantity_templates import recipient_attachment_quantity
+from .descriptor_template_common import descriptor_envelope
 
 
 def source_modifier_quantity(text):
@@ -98,9 +99,12 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     coefficient=lambda value:0 if value.endswith('0') else -1 if value.startswith('-') else 1
     power=coefficient(match['power']) if variable is not None else int(match['power'])
     toughness=coefficient(match['toughness']) if variable is not None else int(match['toughness'])
-    descriptor={'handler_id':QUANTIFIED_ANTHEM_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'condition':{'target_controller':relation,'predicate':predicate.to_dict(),'exclude_source':exclude_source},
-        'modifier':{'power':power,'toughness':toughness,'quantity':quantity.to_dict(),'exclude_recipient':exclude_recipient}}
+    descriptor=descriptor_envelope(
+        QUANTIFIED_ANTHEM_HANDLER,
+        'characteristics.evaluate',
+        condition={'target_controller':relation,'predicate':predicate.to_dict(),'exclude_source':exclude_source},
+        modifier={'power':power,'toughness':toughness,'quantity':quantity.to_dict(),'exclude_recipient':exclude_recipient},
+    )
     try:QuantifiedAnthemHandler().validate(descriptor)
     except (TypeError,ValueError):return None
     descriptors=[descriptor]

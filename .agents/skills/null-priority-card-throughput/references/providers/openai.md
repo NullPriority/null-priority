@@ -1,29 +1,31 @@
 # OpenAI routing
 
-Load this provider reference only when OpenAI is selected. It is the default for the current request. It supplies role routing for the single throughput skill; it is not a separate campaign or authorization layer.
+Load only for an OpenAI-led campaign. Keep the common skill, queue and acceptance contract. The main chat coordinates; do not spawn a second coordinator.
 
-## Resolve actual settings
+## Resolve the live model inventory
 
-The current user's requested aliases are:
+Follow the user's explicit model, effort and speed first. Record the actual model, reasoning effort and service tier separately. For an Astra team request, retain the requested Persistent coordinator, High workers and Extra High difficult mechanics or repairs when available. Standard speed is independent of effort. Native agents sharing the root's tier inherit changes on subsequent turns. The exact independent review contract below still applies. When the user has not selected a worker family, use these defaults and compare versions numerically within each family.
 
-| Role | Model alias | Effort | Contract |
-| --- | --- | --- | --- |
-| Root/coordinator | `gpt-6.3-astra` | `low` (Light) | Queue, dependencies, resource decisions, bounded escalation and delivery |
-| Mapper | `gpt-6.2-sol` | `low` | Deterministic index inputs, existing-owner mapping and bounded ready bundles |
-| Integration/test hub | `gpt-6.3-astra` | `low` (Light) | Serialized integration and scripted asynchronous checks |
-| Independent reviewer | `gpt-6.3-astra` | **`medium` exactly** | Complete exact-candidate review and acceptance evidence |
-| Routine implementer | `gpt-6.2-sol` | `low` | Bounded established-mechanism consumers and repairs |
-| Foundation/complex repair owner | `gpt-6.3-astra` | `low` (Light) | One bounded shared contract or difficult repair |
-| Qualified narrow implementer | `gpt-6-luna` | `low` | A measured, previously qualified narrow task family |
+| Role | Model selection | Normal effort |
+| --- | --- | --- |
+| Main coordinator | Retain the user-selected main model; preferred Astra 6.3 | Retain effective setting; Low/Light is a preference for a new session, not an override |
+| Mapper | Highest available 6.x Sol | Medium |
+| Integration/test hub | Highest available 6.x Sol | Medium |
+| Routine implementer | Highest available 6.x Sol | Medium |
+| Qualified simple consumer or mechanical mapping | Highest available 6.x Luna | Extra High |
+| Foundation or difficult repair | Highest available 6.x Sol, with bounded scope and explicit dependencies | High when Medium is insufficient |
+| Independent reviewer | Astra 6.3 | **Medium exactly** |
 
-Verify model availability and supported effort settings in the deployment runtime before using these aliases. Record the resolved model and actual effort for each role. Instructions that say “use low” do not change an already running root's model or effort. Use supported configuration or a correctly configured agent/session for the next role; describe any remaining mismatch honestly. Do not claim a setting changed without runtime evidence.
+Use supported runtime configuration and record the actual model and effort for each launched agent. Map Extra High to the runtime's documented value, such as `xhigh`; do not guess enum spellings. A prompt does not change a running session. Read effective settings and overrides rather than trusting a tracked config file or an agent's statement.
 
-Independent review stays at exact Medium. Do not convert “at least Medium” into automatic High, or escalate review to High because a diff is large. Split a large candidate, provide missing evidence or repair the underlying issue while preserving full review. Any effort/model change beyond the current route needs an applicable current instruction, not a hidden fallback. If a required model/effort is unavailable, use an already authorized compatible route when one exists; otherwise report the concrete unavailable capability. Do not ask again merely because the current user already authorized the available route.
+For default allocation, use the highest available version in the selected family. If Luna is unavailable, use Sol Medium for that work. Do not silently substitute an unqualified route. Resolve and record the real reviewer requirements from the live guard before dispatch. OpenAI implementation review currently requires independent `gpt-6.3-astra` at exactly Medium. Keep one certifier responsible for every included clause and the complete integrated diff. Extra High risk review is supplemental. Split oversized candidates along existing batch boundaries before sealing.
 
-## Qualification and context
+The family/version preference is an allocation rule, not proof of lower usage. Compare total attributable implementation, failed-attempt, repair, hub and review usage per accepted ID. Keep cached input as a subset. Do not infer subscription percentage from token count.
 
-Sol at low handles bounded implementation with established owners and complete task briefs. A new shared mechanism gets a qualified owner and a passing canary before its consumers expand. The coordinator can narrow or redistribute difficult work without weakening acceptance.
+## Scope effort and qualify inexpensive lanes
 
-Use Luna at low only for a family whose representative work has passed the same exact checks and independent review, with acceptable repair cost. Requalify after a material change in mechanism, tooling or source contract. Cheap initial generation that causes repeated repairs is not qualification. Do not route independent review or a novel shared rules design to Luna merely to reduce tokens.
+When using the default allocation, assign Sol Medium to bounded mapping, implementation and integration. Use High for novel rules, uncertain dependency closures or repeated semantic repairs. Keep the scope specific. Honor explicit effort settings throughout the run.
 
-Launch fresh workers with isolated briefs, not inherited conversation history. Where `spawn_agent` exposes these controls, pass the resolved `model`, `reasoning_effort` and `fork_turns="none"`; verify the actual result. Keep an adjacent worker warm while its context is useful. Deterministic scripts perform indexing, resource sampling and process watching; the model handles decisions, integration and failure diagnosis. Actual capacity, ready work and budget determine concurrency. This provider table imposes neither a compulsory 13-agent launch nor an artificial fixed ceiling.
+Luna trends higher in reasoning effort than Sol: use Extra High for narrow work with complete evidence and an established owner. Low complexity means no new shared semantic contract, registry redesign or ambiguous rules interaction. Qualify the task family with representative work that passes the full independent review and acceptance gates. Do not give Luna independent review, unfamiliar foundations or authority to prune the queue.
+
+Use the common [family and verification plan](../throughput-tuning.md). Reuse warm workers for adjacent owners and repairs with small, source-pinned briefs. Where supported, set the resolved model, reasoning effort and `fork_turns="none"` for new agents through actual runtime controls. Count support roles against the user-approved team and reserve host resources for verification. Record an unavailable route explicitly.

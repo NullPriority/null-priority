@@ -17,14 +17,16 @@ from ..mana_provenance import (
 )
 from ..entity_models import Event, StackItem
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from ..entity_models import StackItem
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
+from .card_type_queries import card_type_line_ann_db_oid as _card_type_line
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .card_type_queries import card_type_parts_merged as shared_card_type_parts_merged
+from .event_logging import emit_event_with_fallback
 
 
 # === p2_b3_34_runtime ===
@@ -67,7 +69,6 @@ P2_B3_34_OPS: frozenset[str] = frozenset(
 )
 
 _MANA_COLORS: tuple[str, ...] = ("C", "W", "U", "B", "R", "G")
-_MANA_PROVENANCE_KEY = "mana_provenance_v1"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -76,23 +77,9 @@ _MANA_PROVENANCE_KEY = "mana_provenance_v1"
 
 def _emit_event(host: Any, code: str, summary: str, details: dict[str, Any]) -> None:
     """Emit an engine Event using ``host._log`` when available."""
-    state = getattr(host, "state", host)
-    turn_seq = int(getattr(state, "turn_sequence", 0) or 0)
-    log_fn = getattr(host, "_log", None)
-    if callable(log_fn):
-        actor = details.get("controller")
-        log_fn(actor, code, summary, dict(details))
-        return
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=details,
-                turn_sequence=turn_seq,
-            )
-        )
+    emit_event_with_fallback(
+        host, details.get("controller"), code, summary, details, full_event=False
+    )
 
 
 def _player_is_active(state: Any, seat: str) -> bool:
@@ -112,75 +99,7 @@ def _player_is_active(state: Any, seat: str) -> bool:
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
     """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
-    t_set: set[str] = set()
-    s_set: set[str] = set()
-    sup_set: set[str] = set()
-
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
-        try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping):
-                raw_tl = str(eff.get("type_line") or "")
-                if raw_tl:
-                    types, subtypes, supertypes = type_parts(raw_tl)
-                    t_set |= {str(t).casefold() for t in types if t}
-                    s_set |= {str(s).casefold() for s in subtypes if s}
-                    sup_set |= {str(p).casefold() for p in supertypes if p}
-                for key, target in (
-                    ("types", t_set),
-                    ("subtypes", s_set),
-                    ("supertypes", sup_set),
-                ):
-                    vals = eff.get(key)
-                    if vals:
-                        target |= {str(v).casefold() for v in vals if v}
-                if t_set or s_set or sup_set:
-                    return t_set, s_set, sup_set
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        for key, target in (
-            ("types", t_set),
-            ("subtypes", s_set),
-            ("supertypes", sup_set),
-        ):
-            vals = chars.get(key)
-            if vals:
-                target |= {str(v).casefold() for v in vals if v}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set or sup_set:
-            return t_set, s_set, sup_set
-
-    tl = str(getattr(card, "type_line", "") or "")
-    if not tl:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            tl = str(ann.get("type_line") or "")
-    if not tl:
-        db = getattr(host, "db", None)
-        if db is not None:
-            lookup = getattr(db, "lookup", None)
-            name = str(getattr(card, "printed_name", "") or "")
-            if callable(lookup) and name:
-                try:
-                    rec = lookup(name)
-                    tl = str(getattr(rec, "type_line", "") or "")
-                except Exception:
-                    tl = ""
-    if tl:
-        types, subtypes, supertypes = type_parts(tl)
-        t_set |= {str(t).casefold() for t in types if t}
-        s_set |= {str(s).casefold() for s in subtypes if s}
-        sup_set |= {str(p).casefold() for p in supertypes if p}
-    return t_set, s_set, sup_set
+    return shared_card_type_parts_merged(host, card, sources=("eff", "chars"), type_parts_fn=type_parts, require_supertypes_for_return=True, fallback_mode="card_tl_ann_db")
 
 
 def _card_matches_identity(card: Any, *, name: str, oracle_id: str) -> bool:
@@ -832,8 +751,7 @@ P2_B7_29_OPS: frozenset[str] = frozenset(
 
 
 def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return cards.get(oid)
 
 
@@ -851,29 +769,47 @@ def _stack_item_by_ref(host_or_query: Any, ref: str) -> Any | None:
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
     if card is None:
         return None
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_mv = annotations.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return float(ann_mv)
-    oracle_id = getattr(card, "oracle_id", None)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("mana_value")
+        if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+            return float(raw)
     card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                mv = getattr(entry, "mana_value", None)
-                if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                    return float(mv)
-            except Exception:
-                pass
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        oid = getattr(card, "oracle_id", None)
+        rec = None
+        if oid:
+            for lname in ("by_oracle_id", "lookup_by_oracle_id"):
+                fn = getattr(card_db, lname, None)
+                if callable(fn):
+                    try:
+                        rec = fn(oid)
+                        if rec is not None:
+                            break
+                    except Exception:
+                        pass
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return float(raw)
+            rcost = getattr(rec, "mana_cost", None)
+            if isinstance(rcost, str) and rcost.strip():
+                from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, mana_value_from_cost
+
+                return int(
+                    mana_value_from_cost(
+                        rcost,
+                        variable_symbols=VARIABLE_MANA_SYMBOLS,
+                        hybrid_mode="first_numeric",
+                    )
+                )
     return None
 
 
 def count_controlled_lands(host_or_query: Any, controller: str) -> int:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -929,9 +865,7 @@ def _resolve_spells_cast_this_turn(
         raw = context.get("spells_cast_this_turn")
         if isinstance(raw, int) and not isinstance(raw, bool):
             return max(0, raw)
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     stats = getattr(pstate, "stats", None) if pstate is not None else None
     if isinstance(stats, Mapping):
         for key in (FIRES_SPELLS_CAST_STATS_KEY, "spells_cast_this_turn"):
@@ -1185,9 +1119,7 @@ def _execute_fires_restriction(
     sink: Any,
     intent: FiresOfInventionRestrictionIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {FIRES_OF_INVENTION_NAME}: {intent.controller!r}"
@@ -1219,9 +1151,7 @@ def _execute_fires_free_cast(
     sink: Any,
     intent: FiresOfInventionFreeCastIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {FIRES_OF_INVENTION_NAME}: {intent.controller!r}"
@@ -1277,9 +1207,7 @@ def _execute_lucky_clover(
     sink: Any,
     intent: LuckyCloverCopyIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {LUCKY_CLOVER_NAME}: {intent.controller!r}"

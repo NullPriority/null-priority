@@ -15,6 +15,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class PlayerProtectionCompilerTests(unittest.TestCase):
@@ -49,6 +50,7 @@ class PlayerProtectionCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):self.assertEqual(TargetProtectionVerdict.HEXPROOF,target_protection.target_protection_verdict(value))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class PlayerProtectionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -56,12 +58,6 @@ class PlayerProtectionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/player-target-protection-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Player protection')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_original_shroud_and_draw_skip_bind_with_zone_replacement(self):
         from dataclasses import replace

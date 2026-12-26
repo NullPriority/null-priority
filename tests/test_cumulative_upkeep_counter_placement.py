@@ -27,7 +27,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -41,6 +40,10 @@ from quorune.semantics import SemanticProgram
 from quorune.trigger_processing import collect_trigger_items
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -703,10 +706,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         self.assertEqual(4, engine.state.players["A"].mana_pool["C"])
         self.assertEqual("battlefield", source.zone)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         self.begin_upkeep(session, source)
         self.assertEqual(4, source.counters["age"])
         payload = engine.state.pending_decision.payload_by_actor["A"]
@@ -754,9 +754,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
             ref="additional",
         )
         self.begin_upkeep(session, source)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
@@ -838,9 +836,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
             life_per_counter=1,
         )
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
@@ -979,10 +975,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         self.assertIsNone(engine.state.pending_decision)
         self.assertNotIn("age", source.counters)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         controlled = self.add_permanent(
             engine,
             name="Mystic Remora",

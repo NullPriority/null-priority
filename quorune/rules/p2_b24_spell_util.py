@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import random
 from typing import Any
-from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash
+from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash, token_spec
 from .p2_impulse_exile import check_cast_window_access, exile_top_cards
 
 
@@ -50,16 +50,9 @@ VALID_MANA_COLORS = ("W", "U", "B", "R", "G")
 # Fresh Meat ({3}{G} Instant)
 # ---------------------------------------------------------------------------
 
-FRESH_MEAT_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Beast",
-    "characteristics": {
-        "type_line": "Token Creature — Beast",
-        "power": "3",
-        "toughness": "3",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+FRESH_MEAT_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Beast", "Token Creature — Beast", "3", "3", ["G"], []
+)
 
 
 def fresh_meat_beast_count(
@@ -620,6 +613,19 @@ def shares_color(colors_a: Iterable[str], colors_b: Iterable[str]) -> bool:
     return bool(norm_a & norm_b)
 
 
+def radiance_affected_ids(
+    target_id: str,
+    creatures: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, ...]:
+    """Return IDs of ``target_id`` and every creature sharing a color with it."""
+    target_colors = creatures[target_id].get("colors", ())
+    return tuple(
+        cid
+        for cid, data in creatures.items()
+        if cid == target_id or shares_color(target_colors, data.get("colors", ()))
+    )
+
+
 def resolve_bathe_in_light(
     source_ref: str,
     target_id: str,
@@ -638,33 +644,24 @@ def resolve_bathe_in_light(
     if legal_target_ids is not None and target_id not in set(legal_target_ids):
         return updated, "fizzled_target_illegal", ()
 
-    target_colors = updated[target_id].get("colors", ())
-    affected: list[str] = []
+    affected = radiance_affected_ids(target_id, updated)
     grant = f"protection_from_{color}"
-    for cid, data in updated.items():
-        if cid == target_id or shares_color(target_colors, data.get("colors", ())):
-            existing = list(data.get("granted_abilities_eot", ()))
-            if grant not in existing:
-                existing.append(grant)
-            data["granted_abilities_eot"] = existing
-            affected.append(cid)
-    return updated, "resolved", tuple(affected)
+    for cid in affected:
+        data = updated[cid]
+        existing = list(data.get("granted_abilities_eot", ()))
+        if grant not in existing:
+            existing.append(grant)
+        data["granted_abilities_eot"] = existing
+    return updated, "resolved", affected
 
 
 # ---------------------------------------------------------------------------
 # Benevolent Offering ({3}{W} Instant)
 # ---------------------------------------------------------------------------
 
-BENEVOLENT_OFFERING_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Spirit",
-    "characteristics": {
-        "type_line": "Token Creature — Spirit",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": ["Flying"],
-    },
-}
+BENEVOLENT_OFFERING_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Spirit", "Token Creature — Spirit", "1", "1", ["W"], ["Flying"]
+)
 
 
 def resolve_benevolent_offering(

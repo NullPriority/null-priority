@@ -1,7 +1,7 @@
 """Hashaton copies only the committed discarded creature after its payment."""
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -29,10 +29,12 @@ class HashatonDiscardCopyTests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Hashaton',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_discard_zombie_original_and_native_grammar_mutation(self):
-        record=self.db.lookup("Hashaton, Scarab's Fist",fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.discarded_creature_zombie_copy.native_discard_creature_paid_zombie',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Hashaton, Scarab's Fist", fuzzy=False),
+            "quorune.compiler.discarded_creature_zombie_copy.native_discard_creature_paid_zombie",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_creature_discard_copy_or_decline_and_replay(self):
         for pay in (False,True):

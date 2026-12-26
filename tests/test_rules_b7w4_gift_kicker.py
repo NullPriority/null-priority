@@ -418,6 +418,106 @@ class PromisedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
+    def _octopus_cast(self, option="normal+gift:B"):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(12760101)
+        spell = self.add(game.engine, "Octomancer", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+        game.state.players["C"].mana_pool["U"] = 2
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "U": 1, "G": 1})
+        command = {"action_id": self.action(game, "A", spell)["id"], "pay": "auto", "cost_option": option}
+        for forged in ("normal+gift:A", "normal+gift:B+gift:D"):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cost_option": forged})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        return game, spell, counter
+
+    def _octopuses(self, game):
+        return [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                and "Octopus" in game.engine._effective_card_data(c)["type_line"]]
+
+    def test_octopus_gift_cast_recipient_and_entry_replay(self):
+        game, spell, _ = self._octopus_cast()
+        self.assertEqual([], self._octopuses(game))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+        self.assertEqual([], self._octopuses(game))
+        item, = game.state.stack
+        self.assertEqual(("A", "B"), (item.controller, item.context["gift_recipient"]))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        token, = self._octopuses(game)
+        self.assertEqual(("B", "B", False), (token.owner, token.controller, token.tapped))
+        self.assertEqual({"U"}, set(game.engine._effective_card_data(token)["colors"]))
+        self.assertEqual([8, 8], [game.engine._numeric_stat(token.object_id, v) for v in ("power", "toughness")])
+        self.replay(game, load=True)
+
+    def test_octopus_gift_decline_counter_copy_and_recipient_departure(self):
+        for mode in ("decline", "counter", "departure"):
+            with self.subTest(mode=mode):
+                game, _, counter = self._octopus_cast("normal" if mode == "decline" else "normal+gift:B")
+                if mode == "counter":
+                    self.cast(game, "C", counter, [game.state.stack[-1].ref])
+                elif mode == "departure":
+                    # Exercise the engine copy on an isolated branch so departure still replays the original cast.
+                    branch = self.replay(game, load=True)
+                    item = branch.state.stack[-1]
+                    copied = branch.engine._copy_stack_item(
+                        controller="D", target=item, targets=[], target_groups={}, reason="Octomancer Gift",
+                    )
+                    self.assertEqual(("spell_copy", "D"), (copied.kind, copied.controller))
+                    self.assertNotEqual(item.card_object_id, copied.card_object_id)
+                    self.assertIsNone(copied.mana_spent_counts)
+                    self.assertEqual((), copied.mana_colors_spent)
+                    self.assertIsNotNone(item.mana_spent_counts)
+                    self.assertEqual(game.state.stack[-1].mana_spent_counts, item.mana_spent_counts)
+                    self.assertEqual(game.state.stack[-1].mana_colors_spent, item.mana_colors_spent)
+                    self.assertEqual("B", permanent_gift_promise_for_stack_item(branch.engine, copied).recipient)
+                    self.resolve_top(game)
+                    self.priority(game, "B")
+                    scenario.accepted_action(self, game.act, "pilot:B",
+                                             {"action_id": "concede", "choices": {"confirm_concede": True}})
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(self._octopuses(game))
+                self.replay(game, load=True)
+
+    def test_end_step_copy_requires_current_creature_token_that_entered_this_turn(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, spell, _ = self._octopus_cast()
+        self.assertIsNone(self.resolve(game))
+        token, = self._octopuses(game)
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.target")
+        self.assertEqual("end_step", game.state.step)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "choose", "targets": [spell.ref]},
+        )
+        self.target(game, "A", [token.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["A", "B"], sorted(c.controller for c in self._octopuses(game)))
+        self.replay(game, load=True)
+
+    def test_gift_token_owner_withdrawal_and_delivery_omission(self):
+        from unittest.mock import patch
+        from quorune.rules import gift_card_spells as delivery
+
+        card = self.db.lookup("Octomancer")
+        for cap in (GIFT_CARD_CAPABILITY, "token.creation.fixed_definition", "token.creation.fixed_copy"):
+            self.assert_shared_capability_required(card.oracle_id, cap)
+
+        def observe():
+            game, _, _ = self._octopus_cast()
+            self.assertIsNone(self.resolve(game))
+            return [c.controller for c in self._octopuses(game)]
+
+        original = delivery.deliver_gift
+        self.assertEqual(["B"], observe())
+        with patch.object(delivery, "deliver_gift", return_value=[]) as omitted:
+            self.assertEqual([], observe())
+            self.assertEqual(1, omitted.call_count)
+        self.assertIs(delivery.deliver_gift, original)
+        self.assertEqual(["B"], observe())
+
     def test_promised_entry_rejects_unpaid_or_broader_target_programs(self):
         from quorune.compiler.gift_card_spells import GIFT_ENTRY_DESTROY_CAPABILITY
         from quorune.rules.gift_card_spells import gift_card_runtime_dependencies

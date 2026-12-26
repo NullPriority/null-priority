@@ -10,8 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import project_semantic_search_result_publication
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
@@ -20,10 +18,10 @@ from quorune.qualified_library_search_model import (
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Unmarked Grave"
@@ -55,12 +53,12 @@ class NonlegendaryLibraryGraveyardTests(InheritedNativeFixture, unittest.TestCas
             parts.append(piece)
         path = folder / "nonlegendary-graveyard-search.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Find a nonlegendary card", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Find a nonlegendary card',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_pinned_spell_uses_exact_typed_query_and_required_authority(self):
         card = self.db.lookup(CARD, fuzzy=False)

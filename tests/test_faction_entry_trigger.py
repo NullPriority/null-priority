@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.entry_designations import ENTRY_FACTION_CAPABILITY
@@ -20,7 +20,7 @@ from quorune.rules.faction_trigger_model import FACTION_DRAW_CAPABILITY, FACTION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rad_counter_model import RAD_CAPABILITY, RAD_EFFECT_FIELD, RADIATION_CAUSE
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.update_capability_evidence import build_index, discover_tests

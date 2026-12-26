@@ -18,7 +18,7 @@ from quorune.compiler.optional_effect_templates import (
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,
@@ -34,6 +34,10 @@ from quorune.semantic_choices.optional_effect import OptionalEffectHandler
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 def optional_record(
@@ -565,9 +569,7 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         program = SemanticProgram(
             key="test:fixed-optional-effect-replay",
             label="Fixed optional effect replay witness",
@@ -614,9 +616,7 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
         for seat in ("A", "C", "D"):
             with self.subTest(seat=seat):
                 self.assertIsNone(projector._decision(f"pilot:{seat}"))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

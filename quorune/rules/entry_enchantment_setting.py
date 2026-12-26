@@ -51,7 +51,8 @@ def resolution_entry_type_characteristics(characteristics, setting):
 
     from .artifact_entry import ArtifactSetting
     if isinstance(setting, ArtifactSetting):
-        from _quorune_rules_native import native_artifact_entry_line
+        from ..native_rules import native
+        native_artifact_entry_line = native.native_artifact_entry_line
         return {**characteristics, "type_line": native_artifact_entry_line(characteristics["type_line"])}
     if isinstance(setting, BorgEntrySetting):
         return borg_characteristics(characteristics)

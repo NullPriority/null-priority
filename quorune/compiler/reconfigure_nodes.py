@@ -12,7 +12,7 @@ from ..semantic_runtime.activated_abilities import activated_ability_catalog_des
 from ..util import mana_cost_to_vector
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capability_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def reconfigure_nodes(*, record, node_id, line, material_line, span,

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 import unittest
 
 from quorune.abilities import ActivatedAbility

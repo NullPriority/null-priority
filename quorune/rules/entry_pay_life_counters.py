@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap, thaw_value
-from .effect_shape_walkers import nested_effects
+from .dependency_validators import validate_effect_field_trigger_program
 
 
 OPERATION = "lose_life"
@@ -72,29 +71,26 @@ def matches_clause(text: str) -> bool:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
+    deps = validate_effect_field_trigger_program(
+        program,
+        field=FIELD,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error_message="Entry pay-life-equal-power counters requires its exact creature-entry trigger",
+    )
+    if not deps:
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Entry pay-life-equal-power counters requires its exact creature-entry trigger")
     try:
         validate_child(program.effects[0]["effects"][0])
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise ValueError("Entry pay-life-equal-power counters child is malformed") from exc
-    return DEPENDENCIES
+    return deps
 
 
 def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operation: str, reason: str):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..counter_placement import CounterPlacementRequest, place_counters
     from ..life_state import LifeStateError, commit_life_payments, prepare_life_payment
 
@@ -102,8 +98,7 @@ def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operatio
     clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
     try:
         validate_child(clean)
-        source_meta = ResolutionEffectSource.from_effect(effect)
-        item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+        source_meta, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (
             item is None

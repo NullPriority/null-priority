@@ -8,6 +8,20 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
+from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_extract_single_candidate_card_ref,
+    shared_require_version_actor_source,
+)
 from ..semantic_runtime.bounce_exile_03_runtime import (
     STEAMBOAT_ATTACK_HANDLER_ID,
     STEAMBOAT_ATTACK_OP,
@@ -17,13 +31,6 @@ from ..semantic_runtime.bounce_exile_03_runtime import (
     STEAMBOAT_ETB_RUNTIME_DEPS,
     SteamboatAttackExileIntent,
     SteamboatEtbExileIntent,
-)
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.bounce_exile_02_runtime import (
     IDRIS_IMPRINT_HANDLER_ID,
@@ -53,10 +60,8 @@ from ..semantic_runtime.bounce_exile_journey_psionic_runtime import (
     PsionicRitualResolveIntent,
     is_instant_or_sorcery_row,
 )
-from .model import (
-    ScalarChoice,
-)
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
+from .response_extraction import shared_extract_mapping_scalar
+from .response_ref_lists import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
 from ..semantic_runtime.bounce_exile_02_runtime import (
     BOUNTY_OF_THE_LUXA_CAPABILITY,
     BOUNTY_OF_THE_LUXA_HANDLER_ID,
@@ -74,15 +79,6 @@ from ..semantic_runtime.bounce_exile_02_runtime import (
     FromUnderTheFloorboardsResolveIntent,
     _current_turn_sequence,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import require_choice_version
 
 
 # === p2_b1_14_choices ===
@@ -587,13 +583,11 @@ class IdrisImprintChoiceHandler:
         ):
             raise SemanticChoiceError("Idris Imprint continuation is invalid")
 
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one other artifact you control to exile")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Idris Imprint choice")
-        expected_logical = candidates[ref]
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one other artifact you control to exile",
+            illegal_message_fmt="Card {ref!r} is not a legal Idris Imprint choice",
+        )
         row = query.object(ref, zones=("battlefield",))
         if (
             row is None
@@ -623,11 +617,7 @@ P2_B2_33_CHOICE_HANDLERS = (IdrisImprintChoiceHandler(),)
 
 # === p2_b3_41_choices ===
 def _extract_scalar(response: Mapping[str, Any], key: str) -> str:
-    if key in response:
-        return str(response[key])
-    if "value" in response:
-        return str(response["value"])
-    raise SemanticChoiceError(f"Missing scalar choice response for {key!r}")
+    return shared_extract_mapping_scalar(response, key, fallback_keys=("value",), coerce_str=True, raise_on_missing=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1072,10 +1062,7 @@ class BountyOfTheLuxaTriggerChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_32_version',
-                               'Unsupported p2_b4_32_version for Bounty of the Luxa')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_32_version', 'Unsupported p2_b4_32_version for Bounty of the Luxa')
         return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
@@ -1098,10 +1085,7 @@ class BountyOfTheLuxaTriggerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_32_version',
-                               'Unsupported p2_b4_32_version for Bounty of the Luxa')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_32_version', 'Unsupported p2_b4_32_version for Bounty of the Luxa')
         return intent_completion(
             intent=BountyOfTheLuxaTriggerIntent(
                 actor=actor,
@@ -1153,9 +1137,7 @@ class FromUnderTheFloorboardsMadnessChoiceHandler:
             raise SemanticChoiceError(
                 "Unsupported p2_b4_32_version for From Under the Floorboards (madness)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         preset_decision = effect.get("decision")
         if preset_decision in {"cast_madness", "decline"}:

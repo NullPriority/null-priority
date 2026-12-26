@@ -33,6 +33,7 @@ from .captured_counter_keyword_grant import (
 from .conditional_artifact_results import UNTAP_MECHANICS, ordered_untap_artifact_capabilities
 from .effect_shape_walkers import nested_effects
 from .upkeep_game_win import PLAYER_WIN_CAPABILITY
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = "activation.loyalty.fixed_spell_results"
 MECHANIC = "fixed-loyalty-spell-results"
@@ -448,8 +449,4 @@ def bind_loyalty_removal_impulse(host, item, effect):
 
 
 def is_closed_loyalty_spell_result_program(program):
-    try:
-        required = loyalty_spell_result_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(loyalty_spell_result_runtime_dependencies, program)

@@ -1,13 +1,12 @@
 """Temur Charm keeps all three independent modal roles."""
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
@@ -33,10 +32,12 @@ class TemurCharmC8Tests(InheritedNativeFixture,unittest.TestCase):
         result=game.act('pilot:A',payload);self.assertTrue(result.ok,result.summary)
 
     def test_exact_modes_and_power_grammar_mutation(self):
-        record=self.db.lookup('Temur Charm',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.power_limited_blockers.native_small_creatures_cannot_block',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Temur Charm", fuzzy=False),
+            "quorune.compiler.power_limited_blockers.native_small_creatures_cannot_block",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_fight_first_increases_the_fighter_before_damage_and_replays(self):
         game=self.session(928256);spell=self.add(game.engine,'Temur Charm',zone='hand')

@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -135,15 +134,10 @@ class StaticRecipientQualifierCompilerTests(unittest.TestCase):
 
     def test_verified_permanent_mana_value_authority_withdrawal_rejects_hero(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==PERMANENT_MANA_VALUE_QUERY_CAPABILITY).update(status='blocked',blockers=['public permanent mana-value authority withdrawn'])
-        registry=CapabilityRegistry(changed)
-        index=build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         hero=self.db.lookup('Hero of the Dunes',fuzzy=False)
         self.assertNotEqual('exact',compile_oracle_card(hero,capability_registry=registry,capability_profile='commander_review').status)
 

@@ -16,6 +16,8 @@ Covers:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 import copy
 import hashlib
 import json
@@ -25,43 +27,34 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
-)
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.mana_casting_03_runtime import (
-    ASHCLOUD_PHOENIX_CAPABILITY,
     ASHCLOUD_PHOENIX_HANDLER_ID,
     ASHCLOUD_PHOENIX_NAME,
     ASHCLOUD_PHOENIX_OP,
     ASHCLOUD_PHOENIX_ORACLE_ID,
-    ASHCLOUD_PHOENIX_RUNTIME_DEPS,
     ASHCLOUD_PHOENIX_TEMPLATE_ID,
     AshcloudPhoenixReturnFaceDownIntent,
-    EVERYTHING_COMES_TO_DUST_CAPABILITY,
     EVERYTHING_COMES_TO_DUST_HANDLER_ID,
     EVERYTHING_COMES_TO_DUST_NAME,
     EVERYTHING_COMES_TO_DUST_OP,
     EVERYTHING_COMES_TO_DUST_ORACLE_ID,
-    EVERYTHING_COMES_TO_DUST_RUNTIME_DEPS,
     EVERYTHING_COMES_TO_DUST_TEMPLATE_ID,
     EverythingComesToDustIntent,
     P2_B2_47_CAPABILITIES,
-    P2_B2_47_OPS,
     bind_p2_b2_47_effect,
     execute_p2_b2_47_intent,
 )
 from quorune.zone_object_state import turn_card_face_up
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -73,26 +66,18 @@ _ASHCLOUD_ORACLE_HASH = "e86de88f21435ecb437e45ee31d57dea93d5c81ba2de80ce979cd91
 _DUST_ORACLE_HASH = "a66d9b4c428e2ed7035f73d0126fdf2a89757c435094a70740594790f8b61b3e"
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _make_engine(db: CardDatabase, *, seed: int = 5701) -> CommanderEngine:
-    deck_a = DeckDefinition(
-        "Deck A",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Mountain", 40)],
-        ["Isamaru, Hound of Konda"],
+    return create_deck_spec_engine(
+        db,
+        [
+            ("A", "Deck A", "Isamaru, Hound of Konda", (("Mountain", 40),)),
+            ("B", "Deck B", "Isamaru, Hound of Konda", (("Plains", 40),)),
+            ("C", "Deck B", "Isamaru, Hound of Konda", (("Plains", 40),)),
+            ("D", "Deck B", "Isamaru, Hound of Konda", (("Plains", 40),)),
+        ],
+        seed=seed,
+        first_player="A",
     )
-    deck_b = DeckDefinition(
-        "Deck B",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck_a, "B": deck_b, "C": deck_b, "D": deck_b}
-    config = GameConfig(seed=seed)
-    return CommanderEngine.create(db, decks, first_player="A", config=config)
 
 
 def _spawn_card(
@@ -107,25 +92,20 @@ def _spawn_card(
     tapped: bool = False,
 ) -> CardInstance:
     rec = db.lookup(name)
-    ctrl = controller or owner
     oid = object_id or f"{owner}-{name.lower().replace(' ', '-')}-{len(engine.state.cards) + 1}"
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=oid,
         ref=oid,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
         tapped=tapped,
         zone_timestamp=engine._next_zone_timestamp(),
     )
-    engine.state.cards[card.object_id] = card
-    if zone in engine.state.players[owner].zones and zone != "battlefield":
-        engine.state.players[owner].zones[zone].append(card.object_id)
-    elif zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(card.object_id)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 def _push_resolving_stack_item(
@@ -139,13 +119,8 @@ def _push_resolving_stack_item(
     ref: str,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {
-        "currently_resolving": True,
-        "source_object_id": source_object_id,
-        "source_logical_object_id": source_logical_object_id,
-        **(context or {}),
-    }
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=ref,
         ref=ref,
         kind=kind,
@@ -153,10 +128,12 @@ def _push_resolving_stack_item(
         label=ref,
         card_object_id=card_object_id,
         source_object_id=source_object_id,
-        context=ctx,
+        context={
+            "source_object_id": source_object_id,
+            "source_logical_object_id": source_logical_object_id,
+        },
+        extra_context=context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 class P2Sb57SpecAndFragmentTests(unittest.TestCase):

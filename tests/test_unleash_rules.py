@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,7 +18,6 @@ from quorune.replacement_effects import ReplacementClass
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -43,25 +41,18 @@ from quorune.unleash import (
     unleash_block_handler_descriptor,
     unleash_entry_handler_descriptor,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "unleash.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "unleash-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "unleash.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'unleash-cards.json'))
 
 
 class UnleashCompilerAndModelTests(unittest.TestCase):
@@ -303,10 +294,7 @@ class UnleashRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def register_unleash(self, engine, card: CardInstance, *, repeated: bool = False):
         record = self.db.by_oracle_id(card.oracle_id)
@@ -558,9 +546,7 @@ class UnleashRuntimeTests(unittest.TestCase):
         projected, options = self.replacement_options(session, "C")
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.choose(
             session,
             "C",

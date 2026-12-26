@@ -39,6 +39,67 @@ class QuickGatePlanTests(unittest.TestCase):
         self.assertIn('--base "${{ steps.source.outputs.base_sha }}"', plan)
         self.assertNotIn('continue-on-error: true', plan)
 
+    def test_pre_corpus_publishes_the_exact_owner_plan_once(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import os
+        from unittest.mock import patch
+        from scripts import cloud_generated_artifacts as cloud, quick_gate
+
+        workflow = (quick_gate.ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  database:", 1)[0]
+        self.assertNotIn("cloud_generated_artifacts.py plan", job)
+        self.assertEqual(1, job.count("python scripts/quick_gate.py"))
+        self.assertIn("- id: owners\n        name: Run pre-corpus sentinels", job)
+        for name in ("database_required", "affected_owners"):
+            self.assertIn("steps.owners.outputs." + name, job)
+
+        base = "a" * 40
+        plan = build_plan([".github/workflows/generated-artifacts.yml"], phase="pre-corpus", base_ref=base)
+        owner, = [s for s in plan["steps"] if s.name == "generated-owner-plan"]
+        self.assertEqual(("scripts/cloud_generated_artifacts.py", "plan", "--base-ref", base),
+                         owner.command[1:])
+        with tempfile.TemporaryDirectory() as raw:
+            output = Path(raw) / "outputs"
+            plan["database"] = str(Path(raw) / "test.db")
+
+            def run(command, *, env, **kwargs):
+                if command == owner.command:
+                    self.assertEqual(str(output), env["GITHUB_OUTPUT"])
+                    with patch.dict(os.environ, env, clear=True):
+                        cloud.plan(command[-1])
+                else:
+                    self.assertNotIn("GITHUB_OUTPUT", env)
+                return subprocess.CompletedProcess(command, 0)
+
+            decision = {"owners": ["rules-derived"], "earliest_owner": "rules-derived",
+                        "database_required": False}
+            with (patch.dict(os.environ, GITHUB_OUTPUT=str(output)),
+                  patch.object(cloud, "affected_owner_plan", return_value=decision) as resolve,
+                  patch.object(quick_gate.subprocess, "run", side_effect=run),
+                  redirect_stdout(StringIO())):
+                self.assertEqual(0, quick_gate._run(plan))
+            resolve.assert_called_once_with(base_ref=base, root=cloud.ROOT)
+            self.assertEqual(['affected_owners=["rules-derived"]', 'database_required=false',
+                              'earliest_owner=rules-derived'], output.read_text(encoding="utf-8").splitlines())
+
+    def test_pre_corpus_owner_failure_stops_later_steps(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from scripts import quick_gate
+
+        plan = build_plan([".github/workflows/ci.yml"], phase="pre-corpus")
+        owner, = [s for s in plan["steps"] if s.name == "generated-owner-plan"]
+        with tempfile.TemporaryDirectory() as raw, redirect_stdout(StringIO()):
+            plan["database"] = str(Path(raw) / "test.db")
+            failure = subprocess.CompletedProcess(owner.command, 7)
+            with patch.object(quick_gate.subprocess, "run", return_value=failure) as run:
+                plan["steps"] = (owner, quick_gate.QuickStep("later", ("unreachable",)))
+                self.assertEqual(7, quick_gate._run(plan))
+            run.assert_called_once()
+            self.assertEqual(owner.command, run.call_args.args[0])
+
     def test_grammar_and_trust_changes_run_self_hosted_interaction_promotion_contract(self):
         for source in ('quorune/compiler/fixed_damage_roles.py', 'quorune/rules/temporary_keyword_removal.py',
                        'tests/high_risk_interaction_support.py', 'platform/reusable-piece-interaction-evidence.json'):

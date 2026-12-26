@@ -30,6 +30,10 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
 from ..semantic_runtime.damage_removal_06_runtime import (
     BOB_CAPABILITY,
@@ -80,14 +84,10 @@ from ..semantic_runtime.damage_removal_invoke_savra_runtime import (
     _resolve_target_ref,
     _resolve_x_value,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
+from .response_extraction import (
+    shared_extract_nonempty_str_for_keys,
+    shared_extract_normalized_mode_for_keys,
 )
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_08_choices ===
@@ -422,7 +422,8 @@ P2_B4_08_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_26_choices ===
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .response_extraction import shared_extract_bool_for_keys
+from .response_ref_lists import shared_extract_str_tuple_recursive as _extract_str_tuple
 from .model import choice_source_binding
 
 
@@ -483,9 +484,7 @@ class BobReluctantHydraAgentChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_26_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_26_version for {BOB_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = BobReluctantHydraAgentIntent(
             actor=actor,
             source_ref=source_ref,
@@ -512,9 +511,7 @@ class BobReluctantHydraAgentChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_26_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_26_version for {BOB_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = BobReluctantHydraAgentIntent(
             actor=actor,
             source_ref=source_ref,
@@ -576,9 +573,7 @@ class CallDamageControlChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "modes" in effect:
             modes = _extract_str_tuple(effect.get("modes"), "modes")
@@ -668,9 +663,7 @@ class CallDamageControlChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         modes = _extract_str_tuple(response, "modes", "mode")
         self._validate_modes(modes)
@@ -750,9 +743,7 @@ class CallDamageControlReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME} (return)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         modes = _extract_str_tuple(effect.get("modes"), "modes")
         legal = legal_graveyard_cards_for_modes(context, actor, modes)
 
@@ -856,9 +847,7 @@ class CallDamageControlReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME} (return)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         modes = _extract_str_tuple(effect.get("modes"), "modes")
         card_refs = _extract_str_tuple(
             response, "card_refs", "target_refs", "selected_refs", "refs"
@@ -885,51 +874,39 @@ P2_B5_26_CHOICE_HANDLERS = (
 
 # === p2_b7_40_choices ===
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in (INVOKE_THE_FIREMIND_MODE_DRAW, "draw", "0", "mode_0"):
+    def _norm(v: str) -> str | None:
+        n = v.strip().lower()
+        if n in (INVOKE_THE_FIREMIND_MODE_DRAW, "draw", "0", "mode_0"):
             return INVOKE_THE_FIREMIND_MODE_DRAW
-        if norm in (INVOKE_THE_FIREMIND_MODE_DAMAGE, "damage", "deal_damage", "1", "mode_1"):
+        if n in (INVOKE_THE_FIREMIND_MODE_DAMAGE, "damage", "deal_damage", "1", "mode_1"):
             return INVOKE_THE_FIREMIND_MODE_DAMAGE
-    if isinstance(response, Mapping):
-        for key in ("mode", "value", "choice", "selected"):
-            if key in response:
-                return _extract_mode(response.get(key))
-    raise SemanticChoiceError(
-        f"Expected mode '{INVOKE_THE_FIREMIND_MODE_DRAW}' or "
-        f"'{INVOKE_THE_FIREMIND_MODE_DAMAGE}', got {response!r}"
+        return None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("mode", "value", "choice", "selected"),
+        _norm,
+        recursive=True,
+        error_template=f"Expected mode '{INVOKE_THE_FIREMIND_MODE_DRAW}' or '{INVOKE_THE_FIREMIND_MODE_DAMAGE}', got {{response!r}}",
     )
 
 
 def _extract_string(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response.strip():
-        return response.strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected", "ref"):
-            if key in response:
-                val = response.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    raise SemanticChoiceError(
-        f"Expected nonempty string for '{field_name}', got {response!r}"
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        (field_name, "value", "choice", "selected", "ref"),
+        strip=True,
+        field_name=field_name,
     )
 
 
 def _extract_yes_no(response: Any, field_name: str, *, true_token: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in (true_token, "yes", "true", "1", "pay", "gain"):
-            return True
-        if norm in ("decline", "no", "false", "0"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_yes_no(response.get(key), field_name, true_token=true_token)
-    raise SemanticChoiceError(
-        f"Expected '{true_token}'/'decline' choice for '{field_name}', got {response!r}"
+    return shared_extract_bool_for_keys(
+        response,
+        (field_name, "value", "choice", "selected"),
+        true_tokens=(true_token, "yes", "true", "1", "pay", "gain"),
+        false_tokens=("decline", "no", "false", "0"),
+        error_template=f"Expected '{true_token}'/'decline' choice for '{{field}}', got {{response!r}}",
+        field_name=field_name,
     )
 
 
@@ -961,11 +938,9 @@ class InvokeTheFiremindChoiceHandler:
         mode = _resolve_invoke_mode(effect, item)
         target_ref = _resolve_target_ref(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["x_value"] = x_value
         if target_ref:
             cont["target_ref"] = target_ref
@@ -1054,11 +1029,9 @@ class InvokeTheFiremindChoiceHandler:
         if mode is None:
             mode = _extract_mode(response)
             if mode == INVOKE_THE_FIREMIND_MODE_DAMAGE and not _resolve_target_ref(effect, item):
-                cont = dict(effect)
-                cont["controller"] = controller
-                cont["source_ref"] = source_ref
-                if source_object_id:
-                    cont["source_object_id"] = source_object_id
+                cont = shared_bind_continuation_source(
+                    effect, controller, source_ref, source_object_id=source_object_id,
+                )
                 cont["x_value"] = x_value
                 cont["mode"] = mode
                 return SemanticChoiceCompletion(prepend_effects=(FrozenMap(cont),))
@@ -1110,11 +1083,9 @@ class SavraBlackSacrificeChoiceHandler:
         )
         sac_card, sac_ref, fallback_colors = _extract_sacrificed_card_info(host_or_query, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if sac_ref:
             cont["sacrificed_ref"] = sac_ref
         if fallback_colors:
@@ -1230,11 +1201,9 @@ class SavraGreenSacrificeChoiceHandler:
         )
         sac_card, sac_ref, fallback_colors = _extract_sacrificed_card_info(host_or_query, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if sac_ref:
             cont["sacrificed_ref"] = sac_ref
         if fallback_colors:

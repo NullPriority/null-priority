@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 async function status(page: Page, path: string) {
   return page.evaluate(async (path) => {
@@ -29,12 +30,7 @@ test("@browser-lifecycle an invite-only Games row requires host approval and rev
     { commander: "Adeline, Resplendent Cathar", cards: "99 Plains" },
   ], 78019, { width: 1440, height: 820 }, undefined, undefined, async (owner) => {
     await owner.getByLabel("Table visibility").selectOption("invite");
-    await owner.evaluate(async () => {
-      const module = "/src/api.ts";
-      const { api } = await import(module);
-      const { guest_id: guest } = await api.tableSettings();
-      await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-    });
+    await disableAutoPass(owner);
   });
   const viewers = await Promise.all([browser.newContext(), browser.newContext()]);
   try {

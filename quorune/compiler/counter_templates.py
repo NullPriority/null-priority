@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from . import regex_working_set as re
+from .qualified_zone_event_bindings import _regex_fullmatch
 from dataclasses import dataclass, replace
 from enum import Enum
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 from typing import Any, Mapping
 
 from ..query_effect_amount_model import CastXAmountSpec
@@ -153,10 +154,6 @@ def _without_parenthetical_reminder(text):
     from .oracle_source_text import without_parenthetical_reminder
 
     return without_parenthetical_reminder(text)
-
-
-def _regex_fullmatch(pattern, text, flags):
-    return re.fullmatch(pattern, text, flags)
 
 
 def _regex_search(pattern, text, flags):

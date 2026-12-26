@@ -16,7 +16,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
+from .event_logging import emit_log_event
+from .card_type_queries import card_record_for as shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -62,34 +64,20 @@ P2_B6_24_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .draw_replacements import draw_one_card
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and callable(getattr(card_db, "by_oracle_id", None)):
-        rec = card_db.by_oracle_id(oracle_id)
-        if rec is not None:
-            return rec
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, by_oid_catch=False, lookup_mode="direct")
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -203,37 +191,11 @@ def _create_token_instance(
 
 
 def _safe_log(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(controller, 1)
-            if isinstance(drawn, (list, tuple)) and drawn:
-                return str(drawn[0])
-            return None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    player = state.players.get(controller)
-    if player is None:
-        return None
-    library = player.zones.setdefault("library", [])
-    if not library:
-        return None
-    top_oid = library.pop(0)
-    card = state.cards.get(top_oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = controller
-    hand = player.zones.setdefault("hand", [])
-    if top_oid not in hand:
-        hand.append(top_oid)
-    return getattr(card, "ref", top_oid) if card is not None else top_oid
+    return draw_one_card(sink, controller)
 
 
 # ---------------------------------------------------------------------------
@@ -290,8 +252,7 @@ def rooftop_bypass_trigger_batches(
 # ---------------------------------------------------------------------------
 
 def controlled_battlefield_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":

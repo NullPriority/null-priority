@@ -1,6 +1,7 @@
 """Closed source-discard trigger bodies and typed admission."""
 
 from collections.abc import Mapping
+from .damage_capability_shapes import damageable_target_schema
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
@@ -19,6 +20,7 @@ from ..replacement.immutable import thaw_value
 from .token_creation_capability_shapes import (
     fixed_token_creation_node_capabilities, token_creation_component_mechanics,
 )
+from .rdup_5_common import is_closed_native_program
 
 OPPONENT_DISCARD_CAPABILITY = "trigger.source.opponent_effect_discard"
 OPPONENT_DISCARD_DAMAGE_CAPABILITY = "trigger.source.opponent_effect_discard_damage"
@@ -28,8 +30,7 @@ OPPONENT_DISCARD_PLAINS_TOKEN_CAPABILITY = "trigger.source.opponent_effect_disca
 OPPONENT_DISCARD_SELF_EVENT = OPPONENT_SOURCE_DISCARD_EVENT + ".self"
 _CAUSER = "$context.causing_player"
 _TOKEN_MECHANICS = {FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "cr-111-tokens"}
-_ANY_DAMAGE_TARGET = {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-                      "predicate": "damageable", "count": 1}
+_ANY_DAMAGE_TARGET = damageable_target_schema()
 
 
 def return_discarded_source_effect():
@@ -171,8 +172,4 @@ def opponent_discard_runtime_dependencies(program):
 
 
 def is_closed_opponent_discard_program(program):
-    try:
-        required = opponent_discard_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(opponent_discard_runtime_dependencies, program)

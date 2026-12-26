@@ -25,6 +25,8 @@ from quorune.replacement.immutable import thaw_value
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -38,8 +40,8 @@ CAST_WINDOW = "casting.restriction.self_fixed_public_condition"
 ACTIVATE_WINDOW = "activation.condition.fixed_public_state"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):
@@ -136,9 +138,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _declare_then_pass_blockers(self, game, attackers):
         self.attack(game, [(attacker, "B") for attacker in attackers])
@@ -359,10 +359,9 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_forced_block_and_distinct_windows_require_their_actual_authority(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         before = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         rows = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -373,9 +372,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
                 document = deepcopy(before)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Forced block or action-window authority withdrawn"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=rows, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=rows, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

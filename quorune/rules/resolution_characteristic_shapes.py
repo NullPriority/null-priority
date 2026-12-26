@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Strict v2 selection/result capability binding beside the existing owner."""
 
+from importlib import import_module
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
@@ -30,6 +31,7 @@ from ..resolution_characteristic_model import (
     FixedResolutionModifierSpec, FixedResolutionSubtypeSettingSpec, decode_temporary_creature_type_choice,
     FixedResolutionCardTypeAdditionSpec, TARGET_CARD_TYPE_ADDITION_CAPABILITY, TARGET_CARD_TYPE_ADDITION_MECHANIC,
     IndefiniteTargetLandAnimationSpec, INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY, INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC,
+    ColoredLandAnimationSpec, ZeroBasePowerSpec,
     fixed_resolution_characteristic_instruction, TargetPlayerCreatureOverwriteSpec,
     target_player_creature_overwrite_schema, TargetCreatureAbilityLossSpec,
     ALL_CREATURE_ABILITY_LOSS_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
@@ -337,159 +339,163 @@ def _zero_base_power_capabilities(selection, target_schema, mechanics, dependenc
                          *direct_target_predicate_capabilities(target_schema)}))
 
 
+_CORE_CHARACTERISTIC_MECHANICS = frozenset({
+    PERMANENT_CHARACTERISTIC_MECHANIC, INDEFINITE_SOURCE_ANIMATION_MECHANIC,
+    INDEFINITE_ENCHANTMENT_FORM_MECHANIC, TARGET_CARD_TYPE_ADDITION_MECHANIC,
+    INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC,
+})
+_ALL_CREATURES_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+_INDEF_OWNED_LAND_SCHEMA = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "types_any": ["land"], "controller_relation": "you"}
+
+
+def _granted_land_animation_capabilities(effects, target_schema, mechanics):
+    mod = import_module(".granted_land_animation", __package__)
+    if (len(effects) != 1 or target_schema is None or FrozenMap(target_schema) != FrozenMap(mod.animation_target_schema())
+            or not {mod.MECHANIC, "cr-115-targets", "cr-611-continuous-effects"} <= mechanics):
+        return ()
+    try:
+        spec, _sel = fixed_resolution_characteristic_instruction(effects[0])
+    except (TypeError, ValueError, KeyError):
+        return ()
+    return spec.capability_dependencies
+
+
+_EARLY_CHARACTERISTIC_ROUTES = (
+    (lambda e, _m: any(import_module(".granted_land_animation", __package__).uses_granted_land_animation(x) for x in e), _granted_land_animation_capabilities),
+    (lambda e, _m: any(is_next_turn_target_land_animation(x) for x in e), lambda e, ts, m: targeted_untap_then_animate_land_capabilities(effects=e, target_schema=ts, mechanic_ids=m)),
+    (lambda e, _m: any(is_target_creature_ability_loss(x) for x in e), lambda e, ts, m: targeted_tap_then_ability_loss_capabilities(effects=e, target_schema=ts, mechanic_ids=m)),
+    (lambda e, _m: any(import_module(".source_block_defender", __package__).is_source_block_defender_instruction(x) for x in e),
+     lambda e, ts, m: import_module(".source_block_defender", __package__).source_block_defender_node_capabilities(effects=e, target_schema=ts, mechanics=m)),
+    (lambda e, _m: any(is_creature_subtype_set_result(x) for x in e), lambda e, ts, m: creature_subtype_set_node_capabilities(effects=e, target_schema=ts, mechanics=m)),
+    (lambda _e, m: FIXED_TARGET_LAND_TYPE_MECHANIC in m, _fixed_target_land_type_dependencies),
+)
+
+
+def _card_type_addition_caps(spec, selection, target_schema, mechanics):
+    from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities
+    if (not {TARGET_CARD_TYPE_ADDITION_MECHANIC, "cr-115-targets"} <= mechanics
+            or selection != "$target.0" or not direct_permanent_target_schema_is_closed(target_schema)):
+        return ()
+    if spec.added_color is not None:
+        from ..compiler.direct_target import direct_permanent_target_spec
+        if (target_schema != direct_permanent_target_spec("target creature you control").to_target_schema()
+                or type(target_schema.get("count")) is not int):
+            return ()
+    if ((spec.power or spec.toughness) and target_schema.get("types_any") != ["creature"]
+            and "creature" not in target_schema.get("types_all", ())):
+        return ()
+    return (*spec.capability_dependencies, *direct_target_predicate_capabilities(target_schema))
+
+
+_PRE_PERMANENT_SPEC_ROUTES = (
+    (ColoredLandAnimationSpec, lambda spec, sel, ts, m: spec.capability_dependencies if (
+        sel == "$target.0" and isinstance(ts, Mapping) and type(ts.get("count")) is int
+        and ts == spec.target_schema() and {INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC, "cr-115-targets"} <= m) else ()),
+    (IndefiniteTargetLandAnimationSpec, lambda spec, sel, ts, m: spec.capability_dependencies if (
+        sel == "$target.0" and ts == _INDEF_OWNED_LAND_SCHEMA and {INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC, "cr-115-targets"} <= m) else ()),
+    (FixedResolutionCardTypeAdditionSpec, _card_type_addition_caps),
+    (IndefiniteEnchantmentFormSpec, lambda spec, _s, ts, m: spec.capability_dependencies if ts is None and INDEFINITE_ENCHANTMENT_FORM_MECHANIC in m else ()),
+    (IndefiniteSourceAnimationSpec, lambda spec, _s, ts, m: spec.capability_dependencies if ts is None and INDEFINITE_SOURCE_ANIMATION_MECHANIC in m else ()),
+)
+
+
+def _counted_land_animation_caps(spec, selection, _effect, target_schema, mechanics, deps):
+    from ..compiler.direct_target import direct_permanent_target_spec
+    if (selection != "$target.0" or target_schema != direct_permanent_target_spec("target land you control").to_target_schema()
+            or not {"cr-115-targets", *(k.casefold() for k in spec.keywords)} <= mechanics):
+        return ()
+    return tuple(sorted({
+        *deps, GATE_COUNT_LAND_ANIMATION_CAPABILITY if spec.gates else COUNTED_TARGET_LAND_ANIMATION_CAPABILITY,
+        "target.revalidate_resolution", *spec.quantity.capability_dependencies,
+        *(cap for kw in spec.keywords for cap in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[kw]),
+    }))
+
+
+_PERMANENT_SPEC_ROUTES = (
+    (TargetPlayerCreatureOverwriteSpec, lambda _s, _sel, _e, ts, m, deps: tuple(sorted({*deps, "target.revalidate_resolution"}))
+        if ts == target_player_creature_overwrite_schema() and "cr-115-targets" in m else ()),
+    (CountedTargetLandAnimationSpec, _counted_land_animation_caps),
+    (DerivedResolutionCharacteristicsSpec, _derived_characteristic_capabilities),
+    (FixedResolutionModifierSpec, lambda _s, sel, _e, ts, _m, deps: tuple(sorted(deps)) if ts is None and sel == _ALL_CREATURES_QUERY else ()),
+    (ZeroBasePowerSpec, lambda _s, sel, _e, ts, m, deps: _zero_base_power_capabilities(sel, ts, m, deps)),
+)
+
+
+def _subtype_grant_capabilities(spec, selection, target_schema, mechanics, dependencies):
+    from ..resolution_characteristic_model import AVATAR_KEYWORD_GRANT_VERSION
+    if spec.schema_version == AVATAR_KEYWORD_GRANT_VERSION:
+        from ..compiler.direct_target import direct_permanent_target_spec
+        if (target_schema != direct_permanent_target_spec("target creature you control").to_target_schema()
+                or type(target_schema.get("count")) is not int):
+            return ()
+    if spec.base_power_toughness is not None:
+        return () if (target_schema is not None or not isinstance(selection, ObjectQuerySpec)) else tuple(
+            sorted({*dependencies, FIXED_SUBTYPE_BASE_CAPABILITY, *object_query_capabilities(selection)}))
+    from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities
+    if (selection != "$target.0" or not direct_permanent_target_schema_is_closed(target_schema)
+            or "cr-115-targets" not in mechanics
+            or (target_schema.get("types_any") != ["creature"] and "creature" not in target_schema.get("types_all", ()))):
+        return ()
+    return tuple(sorted({*dependencies, "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema)}))
+
+
+def _default_characteristic_capabilities(spec, selection, target_schema, mechanics, dependencies):
+    if isinstance(selection, ObjectQuerySpec):
+        if selection.keywords_none or not fixed_resolution_characteristic_query_is_closed(selection, target_schema=target_schema):
+            return ()
+        if spec.card_types is None and "creature" not in selection.types_all:
+            return ()
+    elif selection == "$source.zone_object":
+        if target_schema is not None:
+            return ()
+    elif selection == "$target.0":
+        from .node_capability_shapes import direct_target_predicate_capabilities
+        if (not isinstance(target_schema, Mapping) or target_schema.get("count") != 1
+                or target_schema.get("zones") != ["battlefield"] or target_schema.get("categories") != ["permanent"]
+                or (spec.card_types is None and target_schema.get("types_any") != ["creature"])):
+            return ()
+        dependencies.update(direct_target_predicate_capabilities(target_schema))
+    else:
+        return ()
+    if target_schema is not None:
+        if "cr-115-targets" not in mechanics:
+            return ()
+        dependencies.add("target.revalidate_resolution")
+    return tuple(sorted(dependencies))
+
+
 def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema: Any, mechanic_ids: Any) -> tuple[str, ...]:
     from ..resolution_characteristic_model import INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION
-
     if any(effect.get("schema_version") == INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION for effect in effects):
         return ()
-    mechanics=set(mechanic_ids)
-    from .granted_land_animation import MECHANIC as LAND_GRANT_MECHANIC, animation_target_schema, uses_granted_land_animation
-
-    if any(uses_granted_land_animation(effect) for effect in effects):
-        if (len(effects) != 1 or target_schema is None
-                or FrozenMap(target_schema) != FrozenMap(animation_target_schema())
-                or not {LAND_GRANT_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"} <= mechanics):
-            return ()
-        try:
-            spec, _selection = fixed_resolution_characteristic_instruction(effects[0])
-        except (TypeError, ValueError, KeyError):
-            return ()
-        return spec.capability_dependencies
-    if any(is_next_turn_target_land_animation(effect) for effect in effects):
-        return targeted_untap_then_animate_land_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        )
-    if any(is_target_creature_ability_loss(effect) for effect in effects):
-        return targeted_tap_then_ability_loss_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        )
-    from .source_block_defender import is_source_block_defender_instruction, source_block_defender_node_capabilities
-
-    if any(is_source_block_defender_instruction(effect) for effect in effects):
-        return source_block_defender_node_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
-    if any(is_creature_subtype_set_result(effect) for effect in effects):
-        return creature_subtype_set_node_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
-    if FIXED_TARGET_LAND_TYPE_MECHANIC in mechanics:
-        return _fixed_target_land_type_dependencies(effects, target_schema, mechanics)
-    if ('cr-611-continuous-effects' not in mechanics or len(effects) != 1
-            or not mechanics.intersection({PERMANENT_CHARACTERISTIC_MECHANIC,
-                INDEFINITE_SOURCE_ANIMATION_MECHANIC, INDEFINITE_ENCHANTMENT_FORM_MECHANIC,
-                TARGET_CARD_TYPE_ADDITION_MECHANIC,INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC})):
+    mechanics = set(mechanic_ids)
+    for matches, handler in _EARLY_CHARACTERISTIC_ROUTES:
+        if matches(effects, mechanics):
+            return handler(effects, target_schema, mechanics)
+    if "cr-611-continuous-effects" not in mechanics or len(effects) != 1 or not mechanics.intersection(_CORE_CHARACTERISTIC_MECHANICS):
         return ()
-    try:spec,selection=fixed_resolution_characteristic_instruction(effects[0])
-    except (TypeError,ValueError,KeyError):return ()
-    from ..resolution_characteristic_model import ColoredLandAnimationSpec
-    if isinstance(spec, ColoredLandAnimationSpec):
-        if (selection != "$target.0" or not isinstance(target_schema, Mapping)
-                or type(target_schema.get("count")) is not int or target_schema != spec.target_schema()
-                or not {INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC, "cr-115-targets"} <= mechanics):
-            return ()
-        return spec.capability_dependencies
-    if isinstance(spec,IndefiniteTargetLandAnimationSpec):
-        expected={'zones':['battlefield'],'categories':['permanent'],'count':1,
-                  'types_any':['land'],'controller_relation':'you'}
-        return spec.capability_dependencies if (selection=='$target.0' and target_schema==expected
-            and {INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC,'cr-115-targets'}<=mechanics) else ()
-    if isinstance(spec, FixedResolutionCardTypeAdditionSpec):
-        from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities
-
-        if (not {TARGET_CARD_TYPE_ADDITION_MECHANIC, "cr-115-targets"} <= mechanics
-                or selection != "$target.0" or not direct_permanent_target_schema_is_closed(target_schema)):
-            return ()
-        if spec.added_color is not None:
-            from ..compiler.direct_target import direct_permanent_target_spec
-
-            controlled_creature = direct_permanent_target_spec("target creature you control").to_target_schema()
-            if target_schema != controlled_creature or type(target_schema.get("count")) is not int:
-                return ()
-        if ((spec.power or spec.toughness) and target_schema.get("types_any") != ["creature"]
-                and "creature" not in target_schema.get("types_all", ())):
-            return ()
-        return (*spec.capability_dependencies, *direct_target_predicate_capabilities(target_schema))
-    if isinstance(spec, IndefiniteEnchantmentFormSpec):
-        return spec.capability_dependencies if (
-            target_schema is None and INDEFINITE_ENCHANTMENT_FORM_MECHANIC in mechanics
-        ) else ()
-    if isinstance(spec, IndefiniteSourceAnimationSpec):
-        return spec.capability_dependencies if (
-            target_schema is None and INDEFINITE_SOURCE_ANIMATION_MECHANIC in mechanics
-        ) else ()
+    try:
+        spec, selection = fixed_resolution_characteristic_instruction(effects[0])
+    except (TypeError, ValueError, KeyError):
+        return ()
+    for spec_type, handler in _PRE_PERMANENT_SPEC_ROUTES:
+        if isinstance(spec, spec_type):
+            return handler(spec, selection, target_schema, mechanics)
     if PERMANENT_CHARACTERISTIC_MECHANIC not in mechanics or isinstance(spec, FixedResolutionSubtypeSettingSpec):
         return ()
-    dependencies={PERMANENT_CHARACTERISTIC_CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn',
-                  *next_turn_effect_dependencies(effects[0]), *source_tap_effect_dependencies(effects[0])}
+    dependencies = {PERMANENT_CHARACTERISTIC_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    *next_turn_effect_dependencies(effects[0]), *source_tap_effect_dependencies(effects[0])}
     if effects[0].get("schema_version") == ALL_CREATURE_ABILITY_LOSS_VERSION:
-        if target_schema is not None or not isinstance(selection, ObjectQuerySpec):
-            return ()
-        return tuple(sorted({*dependencies, *object_query_capabilities(selection)}))
-    if isinstance(spec, TargetPlayerCreatureOverwriteSpec):
-        if target_schema != target_player_creature_overwrite_schema() or "cr-115-targets" not in mechanics:
-            return ()
-        return tuple(sorted({*dependencies, "target.revalidate_resolution"}))
-    if isinstance(spec, CountedTargetLandAnimationSpec):
-        from ..compiler.direct_target import direct_permanent_target_spec
-        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
-
-        target = direct_permanent_target_spec("target land you control")
-        if (selection != "$target.0" or target_schema != target.to_target_schema()
-                or not {"cr-115-targets", *(k.casefold() for k in spec.keywords)} <= mechanics):
-            return ()
-        return tuple(sorted({
-            *dependencies, GATE_COUNT_LAND_ANIMATION_CAPABILITY if spec.gates else COUNTED_TARGET_LAND_ANIMATION_CAPABILITY,
-            "target.revalidate_resolution",
-            *spec.quantity.capability_dependencies,
-            *(capability for keyword in spec.keywords
-              for capability in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword]),
-        }))
-    if isinstance(spec, DerivedResolutionCharacteristicsSpec):
-        return _derived_characteristic_capabilities(spec, selection, effects[0], target_schema, mechanics, dependencies)
-    if isinstance(spec, FixedResolutionModifierSpec):
-        all_creatures = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
-        return tuple(sorted(dependencies)) if target_schema is None and selection == all_creatures else ()
-    from ..resolution_characteristic_model import ZeroBasePowerSpec
-    if isinstance(spec, ZeroBasePowerSpec):
-        return _zero_base_power_capabilities(selection, target_schema, mechanics, dependencies)
-    if not {keyword.casefold() for keyword in spec.keywords}<=mechanics:return ()
+        return () if (target_schema is not None or not isinstance(selection, ObjectQuerySpec)) else tuple(
+            sorted({*dependencies, *object_query_capabilities(selection)}))
+    for spec_type, handler in _PERMANENT_SPEC_ROUTES:
+        if isinstance(spec, spec_type):
+            return handler(spec, selection, effects[0], target_schema, mechanics, dependencies)
+    if not {keyword.casefold() for keyword in spec.keywords} <= mechanics:
+        return ()
     if isinstance(spec, FixedResolutionSubtypeGrantSpec):
-        from ..resolution_characteristic_model import AVATAR_KEYWORD_GRANT_VERSION
-
-        if spec.schema_version == AVATAR_KEYWORD_GRANT_VERSION:
-            from ..compiler.direct_target import direct_permanent_target_spec
-
-            controlled_creature = direct_permanent_target_spec("target creature you control").to_target_schema()
-            if target_schema != controlled_creature or type(target_schema.get("count")) is not int:
-                return ()
-        if spec.base_power_toughness is not None:
-            if target_schema is not None or not isinstance(selection, ObjectQuerySpec):
-                return ()
-            return tuple(sorted({*dependencies, FIXED_SUBTYPE_BASE_CAPABILITY, *object_query_capabilities(selection)}))
-        from .permanent_predicate_capability_shapes import (
-            direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities,
-        )
-
-        if selection != "$target.0" or not direct_permanent_target_schema_is_closed(target_schema):
-            return ()
-        if (
-            "cr-115-targets" not in mechanics
-            or (target_schema.get("types_any") != ["creature"] and "creature" not in target_schema.get("types_all", ()))
-        ):
-            return ()
-        return tuple(sorted({*dependencies, "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema)}))
-    if isinstance(selection,ObjectQuerySpec):
-        if selection.keywords_none or not fixed_resolution_characteristic_query_is_closed(selection,target_schema=target_schema):return ()
-        if spec.card_types is None and 'creature' not in selection.types_all:return ()
-    elif selection=='$source.zone_object':
-        if target_schema is not None:return ()
-    elif selection=='$target.0':
-        from .node_capability_shapes import direct_target_predicate_capabilities
-        if not isinstance(target_schema,Mapping) or target_schema.get('count')!=1 or target_schema.get('zones')!=['battlefield'] or target_schema.get('categories')!=['permanent']:return ()
-        if spec.card_types is None and target_schema.get('types_any')!=['creature']:return ()
-        dependencies.update(direct_target_predicate_capabilities(target_schema))
-    else:return ()
-    if target_schema is not None:
-        if 'cr-115-targets' not in mechanics:return ()
-        dependencies.add('target.revalidate_resolution')
-    return tuple(sorted(dependencies))
+        return _subtype_grant_capabilities(spec, selection, target_schema, mechanics, dependencies)
+    return _default_characteristic_capabilities(spec, selection, target_schema, mechanics, dependencies)
 
 
 def counted_land_animation_runtime_dependencies(program) -> tuple[str, ...]:

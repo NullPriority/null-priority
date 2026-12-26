@@ -3,11 +3,10 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CaythFabricateGrantTests(InheritedNativeFixture, unittest.TestCase):
@@ -38,9 +37,7 @@ class CaythFabricateGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual(["pilot:A"], game.pending_principals())
         command = {"action_id": "choose", "choice": "counter"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_cayth_and_each_nontoken_receive_one_trigger_and_tokens_do_not(self):

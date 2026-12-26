@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from fake_query_host_support import EventLogHost
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -32,6 +33,7 @@ from quorune.semantic_runtime.combat_triggers_10_runtime import (
     legal_goma_fada_vanguard_targets,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 GOBLIN_PIKER_OID = "50608184-90d3-43d2-a221-deb186c78323"
 HILL_GIANT_OID = "342199e0-15b6-4824-83da-25caef2592b3"
@@ -43,11 +45,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_06.json"
 
 
-class _MinimalHost:
+class _MinimalHost(EventLogHost):
     def __init__(self, card_db: CardDatabase, seats: tuple[str, ...] = ("p1", "p2")) -> None:
-        self.card_db = card_db
         players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-        self.state = GameState(
+        state = GameState(
             game_id="test-p2-sb-246",
             config=GameConfig(seed=246),
             players=players,
@@ -58,9 +59,15 @@ class _MinimalHost:
             current_turn=None,
             last_normal_turn_player=None,
         )
-        self.state.turn_sequence = 3
-        self.state.active_player = seats[0]
-        self._next_event_id = 1
+        state.turn_sequence = 3
+        state.active_player = seats[0]
+        super().__init__(
+            state,
+            card_db,
+            revision_mode="count",
+            phase_override="main1",
+            step_override="main1",
+        )
         self._next_oid = 1
 
     def add_card(
@@ -127,22 +134,7 @@ class _MinimalHost:
         importance: int = 0,
     ) -> None:
         del importance
-        eid = self._next_event_id
-        self._next_event_id += 1
-        self.state.events.append(
-            Event(
-                event_id=eid,
-                revision=eid,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+        super()._log(actor, code, summary, details)
 
 
 def _make_stack_item(
@@ -154,15 +146,10 @@ def _make_stack_item(
     source_object_id: str | None,
     effect: dict[str, Any],
 ) -> StackItem:
-    return StackItem(
-        ref=f"stack_{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=f"stack_{stack_id}", stack_id=stack_id, label=label, kind=kind,
+        controller=controller, source_object_id=source_object_id,
+        non_card_kind="trigger", effect=effect,
     )
 
 
@@ -380,7 +367,7 @@ class TestP2Sb246(unittest.TestCase):
             owner="p1",
             ref="gy_swamp",
         )
-        # Bottom card stays in library (top of library in Quorune is index -1)
+        # Bottom card stays in library (top of library in Null Priority is index -1)
         host.add_card(
             oracle_id=SWAMP_OID,
             printed_name="Swamp",

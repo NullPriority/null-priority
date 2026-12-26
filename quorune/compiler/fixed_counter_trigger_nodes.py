@@ -31,7 +31,7 @@ from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 from . import trigger_result_templates
 from .trigger_result_templates import accepts_counter_binding_result
 from .fixed_public_event_trigger_bindings import source_damage_incarnation_condition, validate_public_trigger_metadata
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .trigger_runtime_coverage import fixed_typed_result_requires_current_ability
 from .spell_cast_predicates import (
     FixedSpellCastCharacteristicKind,
@@ -71,6 +71,7 @@ from .public_event_closure_variants import (
     MULTI_EVENT_BINDING_CLOSURE_VARIANTS, PUBLIC_ACTION_VARIANTS,
     PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
 )
+from ..rules.event_spell_copy import INSTANT_COPY_COUNTER_TEMPLATE
 
 FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "fixed-counter-event-trigger"
 FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC = "fixed-typed-event-effect-trigger"
@@ -140,6 +141,7 @@ FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset({
     "fixed-counter-entry-return-public-zone-trigger-v1",
     "fixed-counter-heroic-spell-cast-trigger-v1",
     "fixed-counter-magecraft-spell-action-trigger-v1",
+    INSTANT_COPY_COUNTER_TEMPLATE,
     "fixed-counter-constellation-entry-trigger-v1",
     "fixed-counter-battalion-attack-trigger-v1",
     "fixed-counter-public-state-source-zone-trigger-v1",
@@ -817,7 +819,8 @@ def fixed_counter_trigger_binding(
     )) is not None:
         return _ordinal_draw_binding({"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()], ordinal_draw["body"])
     if material_line.casefold().startswith("whenever you draw your fifth card "):
-        from _quorune_rules_native import controller_fifth_draw_body
+        from ..native_rules import native
+        controller_fifth_draw_body = native.controller_fifth_draw_body
         if fifth_draw := controller_fifth_draw_body(material_line):
             return _ordinal_draw_binding(5, fifth_draw)
     result = _zone_change_trigger_binding(material_line, card_name=card_name) or _public_binding(
@@ -964,7 +967,6 @@ def _lower_trigger_node(
     residual_ids = (
         gate.blocked_residuals(residuals, text=line, span=span, reason=reason,)
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",
@@ -1076,7 +1078,7 @@ def _controlled_goad_node(*, node_id, line, material_line, span, card_name,
         return None
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.temporary_declaration_restrictions import goad_trigger_parts
-    from .dependency_gate import explicit_capabilities_gate
+    from .gated_node import build_gated_triggered_node
 
     attack = material_line == (
         "Whenever one or more goaded creatures attack, put a +1/+1 counter on target creature you control."
@@ -1090,17 +1092,15 @@ def _controlled_goad_node(*, node_id, line, material_line, span, card_name,
     ):
         return None
     template, event, condition, schema, effect, caps = goad_trigger_parts(attack)
-    gate = explicit_capabilities_gate(caps, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Goad requires the declaration, duration, grouping and target owners.",)
-    closure = gate.closure
     coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,) + (("one_or_more_event_batch",) if attack else ())
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=event, event_condition=condition, target_schema=schema, lowerable=True, exact=not ids,
-        template_id=template, effects=(effect,), mechanics=("cr-603-handling-triggered-abilities",),
-        runtime_coverage=coverage, residual_ids=ids, **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=caps,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=event,
+        reason="Goad requires the declaration, duration, grouping and target owners.",
+        template_id=template, event_condition=condition, target_schema=schema,
+        effects=(effect,), mechanics=("cr-603-handling-triggered-abilities",),
+        runtime_coverage=coverage,
     )
 
 
@@ -1188,11 +1188,35 @@ def fixed_typed_event_effect_trigger_node(
                 grouped_departure=departure_result is not None))
     ):
         return None
+    from .fixed_resolution_characteristic_queries import SOURCE_ATTACK_SET
+
+    # Keep the result-family tag in runtime coverage so the exact query is rechecked.
+    attack_set_owners = ()
+    if template == SOURCE_ATTACK_SET:
+        from ..rules.fixed_resolution_characteristic_shapes import source_attack_set_dependencies
+
+        attack_set_owners = source_attack_set_dependencies(effects, target_schema, body_mechanics)
+        if not attack_set_owners:
+            return None
     mechanics = (
         "cr-603-handling-triggered-abilities", FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
         *binding.event_mechanics, *body_mechanics,
     )
+    goad_scope = ()
+    if binding.variant == "controller_attack_batch":
+        from .goad_templates import opposing_goad_block_clause
+
+        if opposing_goad_block_clause(binding):
+            from ..rules.goad_capability_shapes import OPPOSING_GOAD_BLOCK, goad_block_target
+            from ..targets import OPPOSING_CONTROLLER_RELATION
+
+            if not goad_block_target(effects, target_schema, "opponent"):
+                return None
+            target_schema = {**target_schema, "controller_relation": OPPOSING_CONTROLLER_RELATION}
+            goad_scope = (OPPOSING_GOAD_BLOCK,)
     runtime_coverage = (
+        *goad_scope,
+        *((SOURCE_ATTACK_SET,) if attack_set_owners else ()),
         *_event_runtime_coverage(
             binding, effect_mechanics=body_mechanics, result_template_id=template,
             current_ability=(
@@ -1209,6 +1233,7 @@ def fixed_typed_event_effect_trigger_node(
         effects=effects, target_schema=target_schema, mechanics=mechanics,
         explicit_capabilities=(
             *binding.explicit_capabilities,
+            *attack_set_owners,
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
         ),

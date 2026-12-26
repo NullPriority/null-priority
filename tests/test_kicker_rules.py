@@ -4,13 +4,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import ROOT, load_fixture_decks, prepare_fixture_main_phase
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import compiled_fixed_mana_kicker_spec
 from quorune.compiler import kicker_nodes as kicker_nodes_module
@@ -31,7 +29,7 @@ from quorune.kicker import (
 )
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.casting.commit import commit_cast
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
@@ -43,9 +41,11 @@ from quorune.semantic_runtime.kicker import (
 )
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -54,16 +54,7 @@ PARTIAL_FIXTURE_PATH = ROOT / "tests" / "fixtures" / "kicker-partial-card.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "kicker-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-            PARTIAL_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "kicker-rules.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH, PARTIAL_FIXTURE_PATH))
 
 
 class FixedKickerModelTests(unittest.TestCase):
@@ -256,16 +247,9 @@ class FixedKickerRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_card(
         self,
@@ -346,9 +330,7 @@ class FixedKickerRuntimeTests(unittest.TestCase):
                 for row in engine._priority_action_hints("A")["actions"]
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act(
             "pilot:B",
             {"action_id": action["id"], "cost_option": KICKER_CAST_OPTION_ID},

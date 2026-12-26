@@ -8,13 +8,41 @@ import copy
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_emit_event_cc2a4e4c as _emit_event
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_01_runtime ===
@@ -108,20 +136,16 @@ def _card_data(host: Any, card: Any) -> dict[str, Any]:
 
 
 def _is_battlefield_creature(host: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    data = _card_data(host, card)
-    tl = str(data.get("type_line") or "")
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_battlefield_creature(host, card, card_data_fn=_card_data)
 
 
 def _card_by_ref(state: Any, ref: str) -> Any | None:
     if not ref:
         return None
-    for card in state.cards.values():
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
         if getattr(card, "ref", None) == ref:
             return card
     return None
@@ -641,8 +665,7 @@ def bind_p2_b4_01_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_01_OPS:
         return None
-    if raw_effect.get("p2_b4_01_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_01_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_01_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     actor = getattr(item, "controller", None) or bound.get("_actor")
@@ -744,33 +767,16 @@ P2_B6_06_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    card_db = getattr(host_or_query, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
+    if card is not None and not getattr(card, "type_line", None):
         face = getattr(card, "current_face", None)
-        if face is None:
-            info = card_db.by_oracle_id(oracle_id)
-            if info is not None:
-                return str(getattr(info, "type_line", "") or "")
-        else:
-            info = card_db.by_oracle_id(oracle_id)
-            if info is not None:
-                faces = getattr(info, "faces", None) or ()
-                for f in faces:
-                    if getattr(f, "name", None) == face:
-                        return str(getattr(f, "type_line", "") or "")
-                return str(getattr(info, "type_line", "") or "")
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    return ""
+        oid = getattr(card, "oracle_id", None)
+        card_db = getattr(host_or_query, "card_db", None)
+        if face is not None and oid and card_db is not None and callable(getattr(card_db, "by_oracle_id", None)):
+            info = card_db.by_oracle_id(oid)
+            for f in getattr(info, "faces", None) or ():
+                if getattr(f, "name", None) == face:
+                    return str(getattr(f, "type_line", "") or "")
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
@@ -794,45 +800,49 @@ def is_warrior_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    if hasattr(host_or_query, "_numeric_stat"):
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    if host_or_query is not None:
+        oid = getattr(card, "object_id", None)
+        if oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+            try:
+                if (v := _parse_int(fn(oid, "power"))) is not None:
+                    return v
+            except Exception:
+                pass
+        if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+            try:
+                eff = fn(card)
+                if isinstance(eff, Mapping) and (v := _parse_int(eff.get("power"))) is not None:
+                    return v
+            except Exception:
+                pass
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (db := getattr(host_or_query, "card_db", None)) is not None:
         try:
-            raw_num = host_or_query._numeric_stat(card.object_id, "power")
-            if isinstance(raw_num, int) and not isinstance(raw_num, bool):
-                return raw_num
+            key = getattr(card, "oracle_id", None)
+            row = db.by_oracle_id(key) if key else None
+            base = _parse_int(getattr(row, "power", None)) if row is not None else None
         except Exception:
             pass
-    if hasattr(host_or_query, "_effective_card_data"):
-        try:
-            effective = host_or_query._effective_card_data(card)
-            raw_p = effective.get("power") if isinstance(effective, Mapping) else None
-            if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-                return raw_p
-            if isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
-                return int(raw_p.strip())
-        except Exception:
-            pass
-    # Fallback when called with a minimal host or bare GameState
-    raw = getattr(card, "power", None)
-    if raw is None:
-        card_db = getattr(host_or_query, "card_db", None)
-        oracle_id = getattr(card, "oracle_id", None)
-        if card_db is not None and oracle_id:
-            info = card_db.by_oracle_id(oracle_id)
-            raw = getattr(info, "power", None) if info is not None else None
-    try:
-        base = int(raw) if raw not in (None, "", "*") else 0
-    except (TypeError, ValueError):
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    return total
 
 
 def count_warriors_controlled(host_or_query: Any, controller: str) -> int:
     """Return the number of Warrior permanents on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -850,8 +860,7 @@ def legal_goma_fada_vanguard_targets(
 ) -> tuple[tuple[str, ...], int]:
     """Return ``(legal_target_refs, warrior_count)`` for Goma Fada Vanguard."""
     warrior_count = count_warriors_controlled(host_or_query, controller)
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in sorted(cards.values(), key=lambda c: str(getattr(c, "object_id", ""))):
         if getattr(card, "zone", None) != "battlefield":
@@ -870,8 +879,7 @@ def legal_goma_fada_vanguard_targets(
 
 def legal_grave_strength_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return all creature refs on the battlefield (legal targets for Grave Strength)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in sorted(cards.values(), key=lambda c: str(getattr(c, "object_id", ""))):
         if getattr(card, "zone", None) != "battlefield":
@@ -886,8 +894,7 @@ def legal_grave_strength_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def count_creature_cards_in_graveyard(host_or_query: Any, seat: str) -> int:
     """Count creature cards currently in ``seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return 0
     gy_ids = list((getattr(player, "zones", None) or {}).get("graveyard") or ())
@@ -906,8 +913,7 @@ def cant_block_refs_this_turn(
     turn_sequence: int | None = None,
 ) -> frozenset[str]:
     """Return card refs controlled by ``seat`` barred from blocking this turn by Goma Fada Vanguard."""
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return frozenset()
     turn_key = str(_current_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence)
@@ -995,17 +1001,14 @@ def bind_p2_b6_06_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_06_OPS:
         return None
-    if raw_effect.get("p2_b6_06_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b6_06_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b6_06_version", op)
 
     actor = str(getattr(item, "controller", None) or raw_effect.get("player") or "")
     source_oid = getattr(item, "source_object_id", None)
     source_card = _card_by_object_id_or_ref(host, str(source_oid)) if source_oid else None
     source_ref = str(getattr(source_card, "ref", None) or source_oid or "")
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     bound["_stack_ref"] = str(getattr(item, "ref", "") or "")
     bound["_turn_sequence"] = _current_turn_sequence(host)
 
@@ -1111,7 +1114,7 @@ def _mill_top_cards_fallback(sink: Any, seat: str, count: int) -> list[str]:
     for _ in range(max(0, count)):
         if not lib:
             break
-        # Library top in Quorune is index -1 (matches quorune.milling._mandatory_top)
+        # Library top in Null Priority is index -1 (matches quorune.milling._mandatory_top)
         oid = lib[-1]
         card = state.cards.get(oid)
         if card is None:

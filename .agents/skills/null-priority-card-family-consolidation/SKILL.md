@@ -1,6 +1,6 @@
 ---
 name: null-priority-card-family-consolidation
-description: Consolidate related Null Priority card implementations into existing semantic families, lower the cost of additional cards, catalogue refactors, and assess shared Rust kernels. Use for card architecture refactors, P2 or batch implementation debt, shared compiler or choice contracts, and coordinated source-reduction patches.
+description: Make the next Null Priority card easier to implement by following existing owners and consolidating repeated behavior. Use for a card authoring lookup, a bounded consolidation goal, card architecture refactors, and shared compiler, choice, runtime or Rust contracts.
 ---
 
 # Null Priority card family consolidation
@@ -14,6 +14,8 @@ does not complete an implementation request.
 
 | Assignment | Read |
 | --- | --- |
+| Set or resume a recurring consolidation goal | [Goal loop](references/goal-loop.md) |
+| Find an owner, verify a caller or plan impact | [SpannerCG](references/spannercg.md) |
 | Identify a family and its existing owner | [Mapping](references/mapping.md) |
 | Implement or migrate consumers | [Implementation](references/implementation.md) |
 | Coordinate claims, packets and handoffs | [Coordination](references/coordination.md) |
@@ -25,6 +27,18 @@ Do not preload every spoke. Give a worker this hub, its one primary spoke, scope
 instructions, and an exact task packet. Read an additional spoke when its decision
 arises. Keep full Oracle clauses and relevant rulings in the evidence; compact
 coordination does not authorize truncated behavior contracts.
+
+## Start with the next card
+
+Use the [card implementation guide](../../../docs/extension/card-implementation.md).
+Every card—regardless of provider or queue—follows the single neutral route:
+`explain → compile → audit → card pieces → mechanic owner → verify`.
+Take one complete clause from the pinned card, find one working consumer and its
+compiler, choice or runtime owner, and follow that route to its focused witness.
+Extend or compose a supported contract. For a material difference, keep it explicit
+and follow the guide for the smallest authorized extension. For repeated cleanup,
+set one scoped goal and work the highest-ranked ready contracts, recording
+checkpoints as you continue under the existing authorization.
 
 ## Establish scope and source
 
@@ -40,9 +54,17 @@ coordination does not authorize truncated behavior contracts.
    restriction applies to every worker, including preflight, imports, builds,
    generators and skill validation. Record future obligations without executing
    them. The skill creates no permanent exception.
-4. In a card campaign retain its P1/P2/P3 ordering. For a separately authorized
-   architecture session follow that scope. Priority labels are not semantic
-   owners and are not blanket rename targets.
+4. Treat legacy `P1`/`P2`/`P3` labels strictly as work-queue metadata, not
+   implementation categories or module boundaries. Legacy numbered or wave
+   buckets (such as `semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, or
+   `wNN`) are migration sources to be retired into mechanic-named owners, not
+   enduring ownership tiers or blanket rename targets. Register face handlers
+   through the single neutral `FaceHandler` route in
+   `quorune/compiler/p2_face_registry.py` (`register_face_handler`,
+   `discover_face_handlers`, `dispatch_face_handlers`,
+   `load_face_spec_handlers`); the former `card_face_finalization.py` per-card
+   list is retired. Keep this skill strictly provider-neutral; do not maintain
+   duplicated provider-specific copies.
 
 ## Run one coherent family through the hub
 
@@ -85,6 +107,12 @@ blocks. Do not attribute shared infrastructure to each card or claim token,
 performance, coverage or correctness gains without corresponding evidence.
 
 Return the complete patch including new files, a compact ledger, and an exact
-resume point. Preserve the current user's commit/push/CI boundaries. If execution
-was prohibited, state: **Source patch authored. No tests or verification were run.
-The patch is untested and unverified.**
+resume point. Preserve the current user's commit, push and CI boundaries. For
+authorized publication, hand the pinned candidate SHA to the nonblocking
+asynchronous publication lane described in
+[Coordination](references/coordination.md#nonblocking-asynchronous-publication-lane)
+so development continues unblocked while pre-push hooks and CI run. Itemize
+the source inspection and any separately authorized mechanical checks actually
+performed. Report deferred tests, application behavior, gameplay acceptance and
+publication status separately. An authored patch remains unverified wherever
+the required verification cohort has yet to run.

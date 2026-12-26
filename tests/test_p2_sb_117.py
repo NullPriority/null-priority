@@ -15,7 +15,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,12 +24,10 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
@@ -61,6 +58,9 @@ from quorune.semantic_runtime.static_control_mogg_planar_runtime import (
     execute_p2_b3_57_intent,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -69,26 +69,13 @@ _TARGET_ORACLE_IDS = (MOGG_ASSASSIN_ORACLE_ID, PLANAR_CHAOS_ORACLE_ID)
 
 
 def _cloned_registry_with_sb117_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
+    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (MOGG_ASSASSIN_CAPABILITY, PLANAR_CHAOS_UPKEEP_CAPABILITY, PLANAR_CHAOS_CAST_CAPABILITY)],
+        deep_copy=True,
+        verify_evidence=False,
     )
-    for cap_id in (
-        MOGG_ASSASSIN_CAPABILITY,
-        PLANAR_CHAOS_UPKEEP_CAPABILITY,
-        PLANAR_CHAOS_CAST_CAPABILITY,
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _build_engine(
@@ -97,18 +84,7 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 11701,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB117 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
+    return create_uniform_commander_engine(db, deck_name="P2 SB117 Test", seats=seats, seed=seed)
 
 
 def _add_card(
@@ -123,23 +99,22 @@ def _add_card(
     type_line: str = "Creature — Goblin Assassin",
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
         annotations=ann,
     )
-    engine.state.cards[card.object_id] = card
-    if zone in ("battlefield", "graveyard", "hand", "library", "exile"):
-        engine.state.players[ctrl].zones.setdefault(zone, []).append(card.object_id)
-    return card
+    if card.zone in {"battlefield", "graveyard", "hand", "library", "exile"}:
+        return place_zone_card(target, card, seat=card.controller)
+    return place_card_only(target, card)
 
 
 class TestP2Sb117(unittest.TestCase):

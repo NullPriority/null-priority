@@ -2,7 +2,6 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -10,10 +9,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 LENS = "Infiltration Lens"
@@ -30,16 +30,10 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
             "source-attack-alone-cards.json": {COMMANDER, "Grizzly Bears"},
         }
         files = [ROOT / "tests/fixtures/infiltration-lens-cards.json"]
-        for basename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / basename).read_bytes())
-            cards = [row for row in data["cards"] if row["name"] in names]
-            assert names == {row["name"] for row in cards}
-            ids = {row["oracle_id"] for row in cards}
-            data["cards"] = cards
-            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
-            path = folder / basename
-            path.write_text(json.dumps(data), encoding="utf-8")
-            files.append(path)
+        files.extend(
+            write_fixture_card_subset(ROOT / "tests/fixtures", folder, basename, names)
+            for basename, names in support.items()
+        )
         db = folder / "infiltration-lens.sqlite3"
         build_fixture_database(files, db)
         native_fixture.finish_native_database(cls, db, deck_name='Infiltration Lens', land='Generic Bound Plains')
@@ -77,9 +71,7 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("semantic.choice", self.resolve(game).kind)
             game = self.replay(game, load=True)
             command = {"action_id": "choose", "choice": choice}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:B", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
             for seat in "BCD":
                 self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
             result = scenario.accepted_action(self, game.act, "pilot:A", command)

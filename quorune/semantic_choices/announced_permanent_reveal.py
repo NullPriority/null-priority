@@ -6,11 +6,14 @@ from collections.abc import Mapping
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
-from _quorune_rules_native import native_cast_x_nonland_eligible
+from ..native_rules import native
 from ..rules.cast_x_nonland import OPERATION as SINGLE
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..rules.announced_permanent_reveal import (
-    CAPABILITY, DEPENDENCIES, OPERATION, PERMANENT_TYPES, validate_announced_permanent_reveal,
+    DEPENDENCIES,
+    OPERATION,
+    PERMANENT_TYPES,
+    validate_announced_permanent_reveal,
 )
 from ..rules.library_partition import partition_refs
 from ..rules.library_selection import LibrarySelectionObjectIdentity
@@ -21,8 +24,12 @@ from .revealed_entry_choices import (
 )
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, ObjectChoice, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    OrderingChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -32,8 +39,7 @@ _BASE_FIELDS = {"op", "schema_version", "player", "amount"}
 _VISIBLE_ZONES = ("library", "battlefield", "graveyard", "exile", "command")
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import bottom_to_top_cards_ordering_choice, library_selection_identity as _identity
 
 
 def _snapshot(query, actor, count):
@@ -47,7 +53,7 @@ def _snapshot(query, actor, count):
 def _eligible(rows, count, operation=OPERATION):
     if operation == SINGLE:
         return tuple(row.ref for row in rows
-                     if native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
+                     if native.native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
     return tuple(row.ref for row in rows if PERMANENT_TYPES.intersection(row.types) and row.mana_value <= count)
 
 
@@ -155,9 +161,6 @@ def _choose_entry_request(rows, eligible, context, operation=OPERATION):
     )
 
 
-def _order_choice(group):
-    return OrderingChoice("cards", group.refs, visibility="actor_private",
-                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
 
 
 def prepare_revealed_remainder_order(host, continuation, intent, required, *, index, count):
@@ -177,7 +180,7 @@ def prepare_revealed_remainder_order(host, continuation, intent, required, *, in
     }
     return group.owner, requested_preparation(
         prompt="Order the cards entering your graveyard from bottom to top.",
-        choice=_order_choice(group),
+        choice=bottom_to_top_cards_ordering_choice(group, visibility="actor_private"),
         public_context=FrozenMap({"operation": OPERATION, "stack": continuation.stack_ref, "objects": objects}),
         continuation_effect=FrozenMap({**continuation.effect, _ORDER: retained}),
     )

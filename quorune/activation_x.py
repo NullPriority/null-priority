@@ -10,6 +10,9 @@ ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY = 'activation.mana_cost.announc
 ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY = 'activation.mana_cost.announced_x_source_exile'
 ANNOUNCED_ACTIVATION_X_FIELD = 'announced_x_symbols'
 CONTROLLED_LAND_RETURN_X_COST = "{X}{W}, Return a land you control to its owner's hand"
+ARTIFACT_TAP_X_COST = "{X}, {T}, Tap X untapped artifacts you control"
+ARTIFACT_TAP_X_RESULT = "Target opponent loses X life."
+ARTIFACT_TAP_X_CAPABILITY = "activated.necron_overlord.tap_x_artifacts_lose_life"
 _HYBRID_CREATURE_SACRIFICE = re.compile(
     r"\{X\}\{(?P<first>[WUBRG])/(?P<second>[WUBRG])\}, \{T\}, Sacrifice another creature"
 )
@@ -52,9 +55,85 @@ def has_controlled_land_return_x_price(ability):
             and ability.choices == (controlled_land_return_x_choice(),))
 
 
+def announced_artifact_tap_choice(ability):
+    if not ability.choices:
+        return None
+    from .activation_cost_choice import ANNOUNCED_ARTIFACT_TAP_KIND
+
+    return next((c for c in ability.choices if c.kind == ANNOUNCED_ARTIFACT_TAP_KIND), None)
+
+
+def announced_artifact_tap_dependencies(program):
+    """Bind the catalog, price, target and one stack-X loss as a single contract."""
+    from collections.abc import Mapping
+    from .activation_cost_choice import ANNOUNCED_ARTIFACT_TAP_KIND
+
+    price = getattr(program, "cost_schema", None) or {}
+    catalog = tuple(row.get("ability") for row in getattr(program, "handlers", ())
+                    if row.get("handler_id") == "activation.catalog.pinned.v1")
+
+    def carries_tap(value, text_key, kind_key):
+        return isinstance(value, Mapping) and (
+            value.get(text_key) == ARTIFACT_TAP_X_COST
+            or any(isinstance(row, Mapping) and row.get(kind_key) == ANNOUNCED_ARTIFACT_TAP_KIND
+                   for row in value.get("choices") or ())
+        )
+
+    if (ARTIFACT_TAP_X_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not carries_tap(price, "text", "k")
+            and not any(carries_tap(row, "cost_text", "kind") for row in catalog)):
+        return ()
+    from .abilities import ActivatedAbility
+    from .query_effect_amount_model import CastXAmountSpec
+    from .replacement.immutable import thaw_value
+    from .util import stable_json
+
+    if (program.event != "activate" or program.active_zone != "battlefield"
+            or len(catalog) != 1 or len(program.handlers) != 1 or not isinstance(catalog[0], Mapping)):
+        raise ValueError("A selected artifact tap needs its battlefield activation catalog")
+    # The printed price is {X} with no fixed component. Neither serialized
+    # view is an independent authority for the other, even when they agree.
+    fixed_mana = {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0}
+    descriptor = thaw_value(catalog[0])
+    if (not isinstance(price, Mapping) or price.get("announced_x_symbols") != 1
+            or descriptor.get("announced_x_symbols") != 1 or not price.get("choices")
+            or not descriptor.get("choices")):
+        raise ValueError("The selected artifact tap lost its announced price marker")
+    if (stable_json(descriptor.get("mana")) != stable_json(fixed_mana)
+            or stable_json(thaw_value(price.get("mana"))) != stable_json(fixed_mana)):
+        raise ValueError("Announced artifact taps have no fixed mana component")
+    ability = ActivatedAbility.from_dict(descriptor)
+    choice = announced_artifact_tap_choice(ability)
+    if choice is None:
+        raise ValueError("The catalog lost its selected artifact tap")
+    expected = {
+        "text": ARTIFACT_TAP_X_COST, "mana": fixed_mana, "complex_symbols": [],
+        "tap_source": True, "untap_source": False, "discard_source": False, "sacrifice_source": False,
+        "exile_source": False, "life_payment": 0, "energy_payment": 0, "loyalty_delta": None,
+        "source_counter_removal_cost": None, "choices": [choice.compact()], "uncompiled_costs": [],
+        "announced_x_symbols": 1,
+    }
+    target = {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    loss = {"op": "lose_life", "player": "$target.0", "amount": CastXAmountSpec().to_dict()}
+    if (stable_json(thaw_value(price)) != stable_json(expected)
+            or stable_json(thaw_value(program.target_schema)) != stable_json(target)
+            or stable_json(thaw_value(program.effects)) != stable_json([loss])):
+        raise ValueError("Selected artifact taps require the exact X price and targeted opponent life loss")
+    return ARTIFACT_TAP_X_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY
+
+
 def validate_activation_x_selected_cost(ability):
     from .native_rules import native
 
+    if ability.cost_text == ARTIFACT_TAP_X_COST:
+        if (len(ability.choices) != 1 or not announced_artifact_tap_choice(ability)
+                or ability.effect_text != ARTIFACT_TAP_X_RESULT or ability.zones != ("battlefield",)
+                or ability.tap_source is not True or ability.announced_x_symbols != 1
+                or ability.announced_x_minimum or ability.sorcery_speed or ability.activation_limit is not None
+                or ability.activation_conditions or ability.discard_source or ability.exile_source
+                or ability.mana_cost_options or ability.mana_ability):
+            raise ValueError("Announced artifact tap requires its exact activation price and result")
+        return
     if native.is_graveyard_artifact_copy_price(ability.cost_text):
         from .rules.announced_artifact_copy import paid_graveyard_copy_ability
 
@@ -75,6 +154,8 @@ def activation_x_symbols(cost_text: str, *, allow_source_sacrifice: bool = False
     from .native_rules import native
 
     if native.is_graveyard_artifact_copy_price(cost_text):
+        return 1
+    if cost_text == ARTIFACT_TAP_X_COST:
         return 1
     if allow_controlled_land_return and cost_text == CONTROLLED_LAND_RETURN_X_COST:
         return 1
@@ -188,6 +269,9 @@ def positive_animation_effect():
 
 
 def validate_activation_x_ability(ability) -> None:
+    if announced_artifact_tap_choice(ability) and (
+            ability.announced_x_symbols is None or ability.cost_text != ARTIFACT_TAP_X_COST):
+        raise ValueError("The selected artifact tap must be bound to the announced activation X")
     symbols = ability.announced_x_symbols
     minimum = ability.announced_x_minimum
     if ability.linked_exile_mana_value is not False:

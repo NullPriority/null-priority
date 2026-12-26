@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import copy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -32,7 +31,7 @@ from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import object_matches_query, object_query_result
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -41,9 +40,11 @@ from quorune.semantic_runtime.ability_fragments import (
     default_ability_fragment_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_default_test_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 CAPABILITY_ID = "continuous.characteristics.devoid"
@@ -56,15 +57,7 @@ DEVOID_FRAGMENT = ability_fragment_to_dict(
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "devoid-characteristics.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "devoid-characteristics-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "devoid-characteristics.sqlite3", ('scryfall-exact-lists.json', 'devoid-characteristics-cards.json'))
 
 
 def colored_devoid_base() -> dict[str, object]:
@@ -311,10 +304,9 @@ class DevoidRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=4,
             seed=seed,
             auto_pass_empty=False,
@@ -645,15 +637,11 @@ class DevoidRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act(
             "pilot:D",
             {

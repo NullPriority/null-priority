@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
 
 test("@browser-rules aim a cast at a graveyard, choose its card, and retain the link", async ({ browser }, info) => {
   test.setTimeout(300_000);

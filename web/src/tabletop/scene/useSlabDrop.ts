@@ -2,12 +2,12 @@ import { useFrame,useThree } from "@react-three/fiber";
 import { useLayoutEffect,useRef } from "react";
 import { Matrix4, Vector3, type Group, type Camera } from "three";
 import { captionMask } from "./captionMask";
+import { clamp } from "./atlas/motionMath.ts";
 import { registerInbound, type Inbound } from "../motion/inbound";
 import { type BoardLayout, type Size, type CardPlacement, pitch, perspectiveDistance, screenToWorld,
   unprojectPoint, placementFace, rectCenter, sceneArtworkKey } from "./boardLayout";
 
 const ease=(t:number)=>t*t*(3-2*t);
-const clamp=(t:number)=>Math.max(0,Math.min(t,1));
 type Track={mask?: ReturnType<typeof captionMask>;job:Inbound;node?:Group;time:number;last?:number;start:number;began:boolean;hit:boolean};
 function reset(track:Track) {
   track.mask?.clear();

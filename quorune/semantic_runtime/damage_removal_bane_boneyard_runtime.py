@@ -22,7 +22,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..morph import (
     MORPH_CAST_METHOD,
     MORPH_TURN_UP_X_ANNOTATION,
@@ -31,7 +30,8 @@ from ..morph import (
     morph_turn_up_x_annotation,
 )
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from ..characteristic_evaluation import type_parts
+from .context import SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,18 +81,23 @@ def _is_nonnegative_int(value: Any) -> bool:
     return type(value) is int and value >= 0
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    if not isinstance(ref, str) or not ref:
+        return None
+    return next(
+        (card for card in host.state.cards.values() if card.ref == ref),
+        None,
+    )
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import (
+    card_type_line_eff_ann_card_db as _card_type_line,
+    is_creature_card_checked,
+)
 
 
 def _is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def graveyard_creature_refs(host: Any) -> tuple[str, ...]:
@@ -224,8 +229,7 @@ def bind_p2_b4_31_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_31_OPS:
         return None
-    if raw_effect.get("p2_b4_31_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_31_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_31_version", op)
 
     controller = getattr(item, "controller", None)
     if type(controller) is not str or not controller:

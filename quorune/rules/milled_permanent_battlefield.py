@@ -7,6 +7,8 @@ from ..replacement.immutable import FrozenMap
 from .committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 MILL_PERMANENT_ENTRY_KIND = "choose_one_permanent_to_battlefield"
@@ -134,16 +136,11 @@ def milled_permanent_battlefield_program_dependencies(program):
     if not marked and MILL_PERMANENT_ENTRY_CAPABILITY not in program.capability_dependencies:
         return ()
     required = milled_permanent_battlefield_node_capabilities(program.effects, program.target_schema)
-    if (not required or marked != tuple(program.effects) or program.handlers or program.cost_schema is not None
-            or program.event_condition is not None or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (not required or marked != tuple(program.effects)
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Committed Mill battlefield choice requires its complete resolving spell")
     return required
 
 
 def is_closed_milled_permanent_battlefield_program(program):
-    try:
-        required = milled_permanent_battlefield_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, milled_permanent_battlefield_program_dependencies)

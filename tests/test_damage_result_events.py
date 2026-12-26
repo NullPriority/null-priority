@@ -44,7 +44,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement_effects import (
     ReplaceableEvent,
@@ -54,7 +53,6 @@ from quorune.replacement_effects import (
     resolve_replacements,
 )
 from quorune.semantic_runtime.damage_results import (
-    DamageResultReplacementSourceContext,
     collect_damage_result_replacement_effects,
 )
 from quorune.semantic_runtime.life_replacements import (
@@ -65,6 +63,12 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 def result_effect(
@@ -105,9 +109,7 @@ class DamageResultEventTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2, use_prepared_rules: bool = True):
         session_options = {}
@@ -128,17 +130,8 @@ class DamageResultEventTests(unittest.TestCase):
                 capability_profile="commander_review",
                 promote_exact_runtime_handlers=True,
             )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)
@@ -1507,9 +1500,7 @@ class DamageResultEventTests(unittest.TestCase):
         )
         engine._begin_combat_damage()
         self.assertEqual("combat.damage", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1576,14 +1567,7 @@ class DamageResultEventTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})

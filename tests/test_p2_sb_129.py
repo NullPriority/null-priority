@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,12 +25,10 @@ from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
@@ -59,6 +56,8 @@ from quorune.semantic_runtime.reanimate_graveyard_ghouls_hour_runtime import (
     execute_p2_b4_09_intent,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import build_registered_uniform_engine
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -66,50 +65,25 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_09.j
 
 
 def _cloned_registry_with_sb129_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
+    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (GHOULS_NIGHT_OUT_CAPABILITY, HOUR_OF_ETERNITY_CAPABILITY)],
+        deep_copy=True,
+        verify_evidence=False,
     )
-    for cap_id in (GHOULS_NIGHT_OUT_CAPABILITY, HOUR_OF_ETERNITY_CAPABILITY):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _make_engine(seed: int = 129) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    seats = ("P1", "P2", "P3", "P4")
-    deck = DeckDefinition(
-        "P2 SB129 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _cloned_registry_with_sb129_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in (GHOULS_NIGHT_OUT_ORACLE_ID, HOUR_OF_ETERNITY_ORACLE_ID)]
-    register_generated_programs(
+    engine = build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    engine = CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB129 Test",
+        seats=("P1", "P2", "P3", "P4"),
+        seed=seed,
+        capability_registry=_cloned_registry_with_sb129_trusted(),
     )
     return db, engine
 
@@ -147,7 +121,7 @@ class TestP2SB129(unittest.TestCase):
     def test_wire_spec_and_handlers_registered_p2_sb_129(self) -> None:
         raw = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))
         self.assertEqual(raw["schema_version"], 1)
-        self.assertEqual(len(raw["handlers"]), 2)
+        self.assertEqual([handler["card_name"] for handler in raw["handlers"]], [GHOULS_NIGHT_OUT_NAME])
         for handler in raw["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
@@ -155,7 +129,7 @@ class TestP2SB129(unittest.TestCase):
         loaded = load_p2_wire_spec_handlers()
         by_name = {name: h for h in loaded for name in h.face_names}
         self.assertIn(GHOULS_NIGHT_OUT_NAME, by_name)
-        self.assertIn(HOUR_OF_ETERNITY_NAME, by_name)
+        self.assertNotIn(HOUR_OF_ETERNITY_NAME, by_name)
 
         choice_reg = default_semantic_choice_registry()
         for op in P2_B4_09_OPS:
@@ -181,6 +155,10 @@ class TestP2SB129(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertGreaterEqual(len(generated), 2)
+        hour, = sem_reg.programs_for_oracle(HOUR_OF_ETERNITY_ORACLE_ID)
+        effect, = hour.effects
+        self.assertEqual("exile_public_graveyard_card_for_token", effect["op"])
+        self.assertEqual("committed_exiles", effect["result"]["copy_membership"])
 
     def test_ghouls_night_out_empty_graveyards_auto_continues_p2_sb_129(self) -> None:
         _, engine = _make_engine(seed=101)

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..loyalty_permission_history import planeswalker_loyalty_paid_this_turn
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 LOYALTY_HISTORY_CAPABILITY = "activation.loyalty.planeswalker_payment_history"
 ADDITIONAL_USE_CAPABILITY = "activation.permission.additional_planeswalker_loyalty_use"
@@ -122,8 +123,4 @@ def additional_loyalty_program_dependencies(program):
 
 
 def is_closed_additional_loyalty_program(program):
-    try:
-        required = additional_loyalty_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(additional_loyalty_program_dependencies, program)

@@ -146,6 +146,9 @@ EQUIPPED_CREATURE_PHASE_OUT_SUBJECT = "equipped_creature"
 EQUIPPED_CREATURE_PHASE_OUT_VERSION = 14
 ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT = "target_until_battlefield_departure_untapped"
 ACTIVATED_BATTLEFIELD_PHASE_OUT_VERSION = 15
+SOURCE_ENTRY_PHASE_OUT_VERSION = 16
+SOURCE_ENTRY_PHASE_OUT_CAPABILITY = "trigger.etb.phase_out_self_and_up_to_one_creature"
+SOURCE_ENTRY_PHASE_OUT_TEMPLATE = "entry-phase-out-source-and-optional-controlled-creature-v1"
 
 
 def target_player_creature_phase_out_schema():
@@ -260,16 +263,28 @@ def optional_entry_phase_out_effect():
             "maximum_targets": 1}
 
 
+def source_entry_phase_out_schema():
+    return {**optional_entry_phase_out_schema(), "controller_relation": "you"}
+
+
+def source_entry_phase_out_effect():
+    return {**optional_entry_phase_out_effect(), "schema_version": SOURCE_ENTRY_PHASE_OUT_VERSION,
+            "include_source": True}
+
+
 def _validate_phase_out_target_set(effect, *, runtime):
     version = effect["schema_version"]
-    if version == OPTIONAL_ENTRY_PHASE_OUT_VERSION:
-        expected = optional_entry_phase_out_effect()
+    if version in (OPTIONAL_ENTRY_PHASE_OUT_VERSION, SOURCE_ENTRY_PHASE_OUT_VERSION):
+        if type(effect.get("maximum_targets")) is not int or effect["maximum_targets"] != 1:
+            raise ValueError("Optional entry phase-out admits at most one creature")
+        if version == SOURCE_ENTRY_PHASE_OUT_VERSION:
+            if effect.get("include_source") is not True:
+                raise ValueError("Source entry phasing must include its original permanent")
+            expected = source_entry_phase_out_effect()
+        else:
+            expected = optional_entry_phase_out_effect()
     else:
         expected = announced_phase_out_effect() if version == 2 else any_number_phase_out_effect()
-    if version == OPTIONAL_ENTRY_PHASE_OUT_VERSION and (
-        type(effect.get("maximum_targets")) is not int or effect["maximum_targets"] != 1
-    ):
-        raise ValueError("Optional entry phase-out admits at most one creature")
     fields = set(expected)
     if runtime and "_runtime_source" in effect:
         fields.add("_runtime_source")
@@ -445,7 +460,8 @@ def validate_phase_out_effect(effect, *, runtime=False):
         if type(version) is not int or values != controlled_permanent_set_phase_out_effect():
             raise ValueError("Permanent phasing requires its versioned current-controller set")
         return subject
-    if type(version) is int and version in (2, 3, OPTIONAL_ENTRY_PHASE_OUT_VERSION) and subject == PHASE_OUT_TARGET_SET_SUBJECT:
+    if (type(version) is int and version in (2, 3, OPTIONAL_ENTRY_PHASE_OUT_VERSION, SOURCE_ENTRY_PHASE_OUT_VERSION)
+            and subject == PHASE_OUT_TARGET_SET_SUBJECT):
         _validate_phase_out_target_set(effect, runtime=runtime)
         return subject
     required = {"op", "schema_version", "subject"}

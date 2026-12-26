@@ -14,8 +14,11 @@ from ..rules.manifest_shapes import validate_manifest_instruction
 from ..semantic_runtime.domain_intent import DomainEffectIntent
 from ..semantic_runtime.intents import PlaceCountersIntent, RevealLibraryCardsIntent
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent, ZoneMoveIntent
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

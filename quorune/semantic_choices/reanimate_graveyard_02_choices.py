@@ -31,6 +31,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
+    shared_unpack_continuation_actor,
 )
 from ..semantic_runtime.reanimate_graveyard_02_runtime import (
     PYROMANCERS_GOGGLES_CAPABILITY,
@@ -49,15 +55,6 @@ from ..semantic_runtime.reanimate_graveyard_02_runtime import (
     ReconstructHistoryIntent,
     legal_reconstruct_history_candidates,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     BEHOLD_COST_CAPABILITY,
     GRIM_REAPER_CAPABILITY,
@@ -81,7 +78,8 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     legal_graveyard_creatures,
     legal_noncreature_art_or_ench,
 )
-from .model import require_choice_version
+from .response_extraction import shared_extract_optional_str_recursive_tm
+from .response_ref_lists import shared_extract_selected_refs_for_keys
 
 
 # === p2_b3_35_choices ===
@@ -444,9 +442,7 @@ class OutOfTheTombsDrawChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_candidates")
         if (
             effect.get("p2_b3_35_version") != 1
@@ -482,28 +478,7 @@ P2_B3_35_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_21_choices ===
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "selected_refs" in response:
-            raw = response["selected_refs"]
-        elif "refs" in response:
-            raw = response["refs"]
-        else:
-            raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,)
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+    return shared_extract_selected_refs_for_keys(response, field_name, ('selected_refs', 'refs'))
 
 
 # ---------------------------------------------------------------------------
@@ -539,10 +514,7 @@ class PyromancersGogglesManaChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               "Unsupported p2_b4_21_version for Pyromancer's Goggles")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', "Unsupported p2_b4_21_version for Pyromancer's Goggles")
         if not actor:
             raise SemanticChoiceError("Pyromancer's Goggles requires an actor")
         return automatic_preparation(
@@ -554,15 +526,8 @@ class PyromancersGogglesManaChoiceHandler:
             reason="pyromancers_goggles_mana_auto_add",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Pyromancer's Goggles mana ability has no interactive choice step"
-        )
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Pyromancer's Goggles mana ability has no interactive choice step")
 
 
 # ---------------------------------------------------------------------------
@@ -602,10 +567,7 @@ class PyromancersGogglesCopyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
         spell_ref = str(effect.get("spell_ref") or "")
         original_targets = tuple(str(t) for t in (effect.get("original_targets") or ()) if t)
         if not actor or not spell_ref:
@@ -647,10 +609,7 @@ class PyromancersGogglesCopyChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
         spell_ref = str(effect.get("spell_ref") or "")
         new_targets = _extract_selected_refs(response, "new_targets")
         return intent_completion(
@@ -747,10 +706,7 @@ class ReconstructHistoryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               'Unsupported p2_b4_21_version for Reconstruct History')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', 'Unsupported p2_b4_21_version for Reconstruct History')
         if not actor:
             raise SemanticChoiceError("Reconstruct History requires an actor")
 
@@ -808,10 +764,7 @@ class ReconstructHistoryChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               'Unsupported p2_b4_21_version for Reconstruct History')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', 'Unsupported p2_b4_21_version for Reconstruct History')
 
         raw_slots = effect.get("_slot_candidates")
         if isinstance(raw_slots, Mapping):
@@ -872,18 +825,13 @@ P2_B4_21_CHOICE_HANDLERS = (
 
 # === p2_b5_28_choices ===
 def _extract_first_ref(response: Any, *keys: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response and response[0] else None
-    if isinstance(response, Mapping):
-        for key in (*keys, "selected_ref", "object_ref", "target_ref", "selected_refs"):
-            if key in response:
-                return _extract_first_ref(response[key])
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(
+        response,
+        keys,
+        fallback_keys=("selected_ref", "object_ref", "target_ref", "selected_refs"),
+        first_elem_only=True,
+        drop_keys_on_recurse=True,
+    )
 
 
 def _extract_bool(response: Any, key: str, default: bool = False) -> bool:

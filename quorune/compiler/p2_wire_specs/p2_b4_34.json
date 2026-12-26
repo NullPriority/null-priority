@@ -97,45 +97,6 @@
           "reason": "Entwine cost line executed by p2-b4-34-road-of-return-v1."
         }
       ]
-    },
-    {
-      "handler_id": "p2-b4-34-runic-repetition",
-      "card_name": "Runic Repetition",
-      "face_name": "Runic Repetition",
-      "expected_node_count": 1,
-      "require_siblings_exact": false,
-      "require_all_specs_matched": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Return target exiled card with flashback you own to your hand."
-          },
-          "node_index": 0,
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "p2-b4-34-runic-repetition-v1",
-          "effects": [
-            {
-              "op": "p2_b4_34_runic_repetition",
-              "p2_b4_34_version": 1,
-              "player": "$controller"
-            }
-          ],
-          "mechanics": [
-            "p2-b4-34",
-            "cr-108-3",
-            "cr-406-3",
-            "cr-608-2",
-            "cr-702-34"
-          ],
-          "capability_deps": [
-            "spell.runic_repetition.return_exiled_flashback_owned"
-          ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via RunicRepetitionChoiceHandler and RunicRepetitionIntent: returns target face-up exiled card with flashback owned by controller to controller's hand."
-        }
-      ]
     }
   ]
 }

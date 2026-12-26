@@ -2,21 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.carddb import CardDatabase
+from fixture_db_support import assert_b10_compiles_exact_strict, setup_bound_effect_program_cls
 from quorune.compiler.direct_target import direct_permanent_target_spec
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destroy_nonbasic_land_damage import (
     DestroyNonbasicLandDamage,
     destroy_nonbasic_land_damage_dependencies,
@@ -24,8 +17,6 @@ from quorune.rules.destroy_nonbasic_land_damage import (
 )
 from quorune.semantic_runtime.executor import _destroy_permanent_with_result
 from quorune.semantic_runtime.intents import DestroyPermanentIntent
-from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -34,41 +25,12 @@ PINNED_DB = resolve_pinned_card_db()
 class Batch10Wave4Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b10-w4.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_bound_effect_program_cls(cls, "b10-w4.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_choking_sands_compiles_exact_and_binds_strictly(self):
-        record = self.pinned_db.lookup("Choking Sands", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        self.assertEqual((), ir.material_residuals)
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
+        assert_b10_compiles_exact_strict(self, self.pinned_db.lookup("Choking Sands", fuzzy=False))
 
     def test_non_basic_land_direct_target_and_guards_fail_closed(self):
         spec = direct_permanent_target_spec("target non-Swamp land")

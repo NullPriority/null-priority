@@ -3,13 +3,12 @@ handlers, and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.forced_block_lure_and_counter_scaled_burn import (
     AvalancheTuskerChoiceHandler,
@@ -31,7 +30,6 @@ from quorune.semantic_runtime.forced_block_lure_and_counter_scaled_burn import (
     BRING_LOW_EVENT,
     BRING_LOW_NAME,
     BRING_LOW_OP,
-    BRING_LOW_ORACLE_ID,
     AvalancheTuskerIntent,
     BringLowIntent,
     bind_forced_block_lure_and_counter_scaled_burn_effect,
@@ -41,28 +39,10 @@ from quorune.semantic_runtime.forced_block_lure_and_counter_scaled_burn import (
     forced_block_requirements_for_combat,
     plus_one_counter_count,
 )
-
-
-class _FakeHost:
-    def __init__(
-        self,
-        state: GameState,
-        active_seats: tuple[str, ...] | None = None,
-    ) -> None:
-        self.state = state
-        self.active_seats = (
-            active_seats if active_seats is not None else tuple(state.turn_order)
-        )
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
+from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 
 def _make_state(
@@ -71,26 +51,16 @@ def _make_state(
     life: int = 40,
     turn_number: int = 1,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-forced-block-lure-counter-burn",
+    return _make_basic_state(
+        "test-forced-block-lure-counter-burn",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=life,
+        phase="combat",
+        step="declare_attackers",
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    state.phase = "combat"
-    state.step = "declare_attackers"
-    return state
 
 
 def _add_card(
@@ -111,29 +81,24 @@ def _add_card(
     marked_damage: int = 0,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ann: dict[str, Any] = {
-        "type_line": type_line,
-        "keywords": list(keywords),
-        "colors": list(colors),
-    }
+    ann: dict[str, Any] = {"type_line": type_line, "keywords": list(keywords), "colors": list(colors)}
     if annotations:
         ann.update(annotations)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
-        oracle_id=oracle_id or f"oid-{ref}",
+        oracle_id=oracle_id or f'oid-{ref}',
         printed_name=name,
-        owner=owner,
-        controller=controller or owner,
         zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
         tapped=tapped,
         phased_out=phased_out,
         counters=dict(counters or {}),
         marked_damage=marked_damage,
-        annotations=ann,
     )
-    state.cards[ref] = card
-    return card
+    return place_card_only(state, card, key_by='ref')
 
 
 def _make_stack_item(
@@ -143,17 +108,10 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind="triggered_ability",
-        controller=controller,
-        label=ref,
-        card_object_id=ref,
-        source_object_id=ref,
-        targets=targets,
-        context=context or {},
-        mana_spent_counts=None,
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind="triggered_ability",
+        controller=controller, label=ref, card_object_id=ref, source_object_id=ref,
+        targets=targets, context=context or {}, mana_spent_counts=None,
     )
 
 

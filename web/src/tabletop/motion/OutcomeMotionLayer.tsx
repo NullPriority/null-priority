@@ -6,115 +6,12 @@ import { meridianCardBackImage } from "../cardBack";
 import { list, record } from "../../choices";
 import { visibleCardImageUrl } from "../../CardSurface";
 import styles from "./outcomeMotion.module.css";
-
-type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
-type PublicPrints = ReadonlyMap<string, {src: string}>;
-type Previous = { prints: PublicPrints; edition: string; motion: BoardMotion; layout?: object; renderer: "scene" | "flat"; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
-type Effect = { advance?: () => Animation | undefined; valid?: (motion: BoardMotion) => boolean; release?: () => void; node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
-
-const transferNames = { bf: "the battlefield", gy: "the graveyard", ex: "exile", cmd: "the command zone" };
-
-const cardAnchor = "[data-scene-key][data-card-ref]:not([data-zone-well]):not([data-attachment-host]):not([data-outcome-grouped])";
-
-function cardsInView(root: HTMLElement) {
-  const clip = root.getBoundingClientRect();
-  return new Map([...root.querySelectorAll<HTMLElement>(cardAnchor)].flatMap(node => {
-    const rect = node.getBoundingClientRect();
-    return node.dataset.cardRef && rect.width && rect.height && rect.bottom > clip.top && rect.top < clip.bottom
-      ? [[node.dataset.cardRef, rect]] as const : [];
-  }));
-}
-
-function wellsInView(root: HTMLElement) {
-  const wells = new Map<string, DOMRect>();
-  for (const node of root.querySelectorAll<HTMLElement>("[data-zone-well]")) {
-    const seat = node.closest<HTMLElement>("[data-seat]")?.dataset.seat;
-    const rect = node.getBoundingClientRect();
-    if (seat && rect.width && rect.height) wells.set(seat + ":" + node.dataset.zoneWell, rect);
-  }
-  return wells;
-}
-
-function overlaps(a: DOMRect, b: DOMRect) {
-  return a.right > b.left + 2 && b.right > a.left + 2 && a.bottom > b.top + 2 && b.bottom > a.top + 2;
-}
-
-function unoccupiedSource(from: DOMRect, table: DOMRect, occupied: readonly DOMRect[]) {
-  if (!occupied.some(rect => overlaps(rect, from))) return from;
-  // A packed lane can immediately move another permanent into the vacated slot.
-  // Keep the fracture outside the new card rather than outlining that card.
-  const width = Math.min(from.width, 26), height = Math.min(from.height, 34);
-  const middleX = from.left + (from.width - width) / 2;
-  const middleY = from.top + (from.height - height) / 2;
-  return [
-    new DOMRect(middleX, from.bottom + 6, width, height),
-    new DOMRect(from.right + 6, middleY, width, height),
-    new DOMRect(from.left - width - 6, middleY, width, height),
-    new DOMRect(middleX, from.top - height - 6, width, height),
-  ].find(rect => rect.left >= table.left && rect.right <= table.right && rect.top >= table.top && rect.bottom <= table.bottom
-    && !occupied.some(card => overlaps(rect, card)));
-}
-
-function seatAnchor(root: HTMLElement, seat: string, child: string) {
-  return root.querySelector<HTMLElement>("[data-seat='" + CSS.escape(seat) + "'] " + child);
-}
-
-function signed(value: number) {
-  return value < 0 ? "−" + Math.abs(value) : "+" + value;
-}
-
-function valueLabels(cue: Extract<OutcomeCue, { kind: "values" }>) {
-  const matching = new Set(cue.ref ? ["marked damage", "loyalty", "defense"] : ["life"]);
-  const changes = cue.changes.filter(({ name, delta }) => {
-    const pointChange = name === "marked damage" ? delta : -delta;
-    return !cue.damage || !matching.has(name) || pointChange !== cue.damage;
-  });
-  return [
-    ...(cue.damage ? [{ text: cue.damage + " damage", kind: "loss" }] : []),
-    ...changes.map(part => ({
-      text: signed(part.delta) + " " + part.name,
-      kind: part.name === "life" ? (part.delta > 0 ? "gain" : "loss") : undefined,
-    })),
-  ].slice(0, 4);
-}
-
-function shell(layer: DocumentFragment, css: string, cue: OutcomeCue) {
-  const node = layer.ownerDocument.createElement("div");
-  node.className = css;
-  node.dataset.outcome = cue.kind;
-  if ("seat" in cue) node.dataset.outcomeSeat = cue.seat;
-  if ("ref" in cue) node.dataset.outcomeRef = cue.ref;
-  layer.append(node);
-  return node;
-}
-
-function box(rect: DOMRect, root: DOMRect): Keyframe {
-  return {
-    left: rect.left - root.left + "px", top: rect.top - root.top + "px",
-    width: rect.width + "px", height: rect.height + "px",
-  };
-}
-
-function releaseArrival(effect: Effect) {
-  effect.release?.();
-  if (effect.anchor?.dataset.bottomArrival && effect.anchor.dataset.bottomArrival === effect.node.dataset.outcomeRef) {
-    delete effect.anchor.dataset.bottomArrival;
-  }
-}
-
-function discard(effect: Effect) {
-  releaseArrival(effect);
-  effect.animation.cancel();
-  effect.node.remove();
-}
-
-function anchored(effect: Effect) {
-  const { anchor, rect } = effect;
-  if (!anchor || !rect) return true;
-  if (!anchor.isConnected) return false;
-  const position = anchor.getBoundingClientRect();
-  return position.x === rect.x && position.y === rect.y && position.width === rect.width && position.height === rect.height;
-}
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
+import {
+  anchored, box, cardAnchor, cardsInView, discard, overlaps, releaseArrival,
+  resetGeometry, seatAnchor, shell, transferNames, unoccupiedSource, valueLabels,
+  wellsInView, type Effect, type Previous, type PublicPrints, type Transfer,
+} from "./outcomeMotion/outcomeDom.ts";
 
 // Keep both wells mounted and interactive. Only their painted faces and
 // counters trail the projection. One moving node bounds even a long exile.
@@ -390,18 +287,6 @@ function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cu
   return result;
 }
 
-// Geometry can be discarded when the WebGL scene takes over from the flat
-// table. It is still the same public event for the live region.
-function resetGeometry(previous: Previous | undefined, effects: Map<string, Effect>) {
-  for (const item of effects.values()) discard(item);
-  effects.clear();
-  if (previous) {
-    previous.layout = undefined;
-    previous.cards.clear();
-    previous.wells.clear();
-  }
-}
-
 export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, prints, edition, sleeves, onZoneFlights }: {
   onZoneFlights: (refs: ReadonlySet<string>) => void;
   sleeves: ReadonlyMap<string, { image: string }>; prints: PublicPrints; edition: string;
@@ -429,7 +314,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       width = root.clientWidth; height = root.clientHeight;
       resetGeometry(prior.current, effects.current);
     });
-    const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = reducedMotionQuery(owner);
     resize.observe(root);
     owner.document.addEventListener("visibilitychange", clear);
     // A new projection can arrive after matchMedia starts reporting reduced
@@ -497,7 +382,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     }
     if (!advanced || (motion.view.receivedAt !== undefined && owner.performance.now() - motion.view.receivedAt > 400)) return;
 
-    const reduced = !motionEnabled || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !motionEnabled || prefersReducedMotion(owner);
     const notices: string[] = [];
     let rendered = 0;
     const cues = planOutcomeCues(previous.motion, motion);

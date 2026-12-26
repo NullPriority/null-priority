@@ -12,6 +12,15 @@ try:
 except ModuleNotFoundError:
     from source_syntax import analysis_syntax
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 
 WRITE_CLASSIFICATIONS = (
     "canonical_mutation_owner_write",
@@ -232,14 +241,6 @@ def classify_state_writes(
     }
 
 
-def _parents(tree: ast.AST) -> dict[ast.AST, ast.AST]:
-    return {
-        child: parent
-        for parent in ast.walk(tree)
-        for child in ast.iter_child_nodes(parent)
-    }
-
-
 def _symbol(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> str:
     values: list[str] = []
     current = node
@@ -260,10 +261,16 @@ def _runtime_text_classification(relative: str, symbol: str) -> tuple[str, str]:
         "quorune/aura/grammar.py",
         "quorune/oracle_ir.py",
         "quorune/preflight.py",
+        "quorune/preflight_coverage.py",
+        "quorune/preflight_text.py",
     }
     display_files = {
         "quorune/carddb.py",
+        "quorune/carddb_builder.py",
+        "quorune/carddb_models.py",
+        "quorune/carddb_provenance.py",
         "quorune/projection.py",
+        "quorune/projection_objects.py",
     }
     provenance_files = {
         "quorune/carddb_characteristics.py",
@@ -415,10 +422,10 @@ def runtime_text_growth(
     ]
 
 
-def _load_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+def load_json_object(path: Path) -> dict[str, Any]:
+    value = read_json(path)
     if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain an object")
+        raise ValueError(f"{path} must contain a JSON object")
     return value
 
 
@@ -569,6 +576,208 @@ def _declared_runtime_text_subsystems(
     return assignments
 
 
+def _capsule_evidence(
+    *,
+    root: Path,
+    owner: Mapping[str, Any],
+    subsystem: str,
+    analyses: Mapping[str, Any],
+    classifications: Mapping[str, Mapping[str, Any]],
+    pieces: Sequence[Mapping[str, Any]],
+    writes: Mapping[str, Any],
+    runtime_text: Mapping[str, Any],
+    oversized_functions: Sequence[Mapping[str, Any]],
+    engine: Mapping[str, Any],
+    exceptions: Mapping[str, Any],
+    declared_text_subsystems: Mapping[tuple[str, str], str],
+    test_imports: Sequence[tuple[str, frozenset[str]]],
+) -> dict[str, Any]:
+    modules = sorted(
+        relative
+        for relative in analyses
+        if any(
+            _owner_matches(relative, str(candidate))
+            for candidate in owner["owners"]
+        )
+        or classifications.get(relative, {}).get("owning_subsystem") == subsystem
+    )
+    # ``CommanderEngine`` remains an orchestration/debt owner for several
+    # capsules.  Treating the whole module as implementation evidence for
+    # each capsule would make every engine import, runtime-text read, test,
+    # and reusable piece appear to belong to all of them.  Only the narrow
+    # engine method inventory below is attributed to an individual capsule.
+    implementation_modules = [
+        relative for relative in modules if relative != "quorune/engine.py"
+    ]
+    module_names = {_module_name(relative) for relative in implementation_modules}
+    piece_rows = [
+        piece
+        for piece in pieces
+        if any(
+            any(
+                str(component) == module
+                or str(component).startswith(module + ".")
+                for module in module_names
+            )
+            for component in piece.get("implementation_components", [])
+        )
+    ]
+    capability_ids = sorted(
+        {
+            str(value)
+            for piece in piece_rows
+            for value in piece.get("source_ids", {}).get("capability", [])
+        }
+    )
+    state_writes = [
+        row
+        for row in writes["locations"]
+        if subsystem in row["subsystems"]
+    ]
+    related_exceptions = [
+        str(row["exception_id"])
+        for row in exceptions.get("exceptions", [])
+        if any(module in json.dumps(row, sort_keys=True) for module in modules)
+    ]
+    engine_methods = _engine_methods_for_subsystem(subsystem, engine)
+    engine_method_set = set(engine_methods)
+    text_accesses = [
+        row
+        for row in runtime_text["accesses"]
+        if (
+            declared_text_subsystems.get(
+                (str(row["file"]), str(row["symbol"]))
+            )
+            == subsystem
+        )
+        or (
+            (str(row["file"]), str(row["symbol"]))
+            not in declared_text_subsystems
+            and (
+                row["file"] in implementation_modules
+                or (
+                    row["file"] == "quorune/engine.py"
+                    and str(row["symbol"]).rsplit(".", 1)[-1]
+                    in engine_method_set
+                )
+            )
+        )
+    ]
+    oversized_symbols = [
+        row
+        for row in oversized_functions
+        if row["file"] in implementation_modules
+        or (
+            row["file"] == "quorune/engine.py"
+            and str(row["symbol"]).rsplit(".", 1)[-1] in engine_method_set
+        )
+    ]
+    return {
+        "modules": modules,
+        "capability_ids": capability_ids,
+        "state_writes": state_writes,
+        "related_exceptions": related_exceptions,
+        "engine_methods": engine_methods,
+        "text_accesses": text_accesses,
+        "reusable_piece_ids": sorted(str(row["piece_id"]) for row in piece_rows),
+        "primary_tests": _tests_for_modules(root, module_names, inventory=test_imports),
+        "oversized_symbols": oversized_symbols,
+    }
+
+
+def _build_subsystem_capsule(
+    *,
+    owner: Mapping[str, Any],
+    classifications: Mapping[str, Mapping[str, Any]],
+    evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    subsystem = str(owner["id"])
+    context = owner.get("context", {})
+    modules = evidence["modules"]
+    state_writes = evidence["state_writes"]
+    capability_ids = evidence["capability_ids"]
+    reusable_piece_ids = evidence["reusable_piece_ids"]
+    primary_tests = evidence["primary_tests"]
+    oversized_symbols = evidence["oversized_symbols"]
+    text_accesses = evidence["text_accesses"]
+    return {
+        "id": subsystem,
+        "responsibility": context.get(
+            "responsibility",
+            subsystem.replace("_", " ").capitalize() + ".",
+        ),
+        "status": owner["status"],
+        "missing_dedicated_owner": bool(owner["missing_dedicated_owner"]),
+        "current_owners": list(owner["owners"]),
+        "modules": modules,
+        "allowed_dependency_layers": sorted(
+            {
+                str(layer)
+                for module in modules
+                for layer in classifications.get(module, {}).get(
+                    "allowed_dependency_layers", []
+                )
+            }
+        ),
+        "state_authority": {
+            "classified_module_access": dict(
+                sorted(
+                    Counter(
+                        str(classifications[module]["game_state_access"])
+                        for module in modules
+                        if module in classifications
+                    ).items()
+                )
+            ),
+            "direct_write_count": len(state_writes),
+            "engine_direct_write_count": sum(
+                row["file"] == "quorune/engine.py" for row in state_writes
+            ),
+        },
+        "public_ports_and_protocols": context.get("public_ports_and_protocols", []),
+        "upstream_dependencies": context.get("upstream_dependencies", []),
+        "downstream_dependencies": context.get("downstream_dependencies", []),
+        "events_consumed": context.get("events_consumed", []),
+        "events_produced": context.get("events_produced", []),
+        "continuations": context.get("continuations", []),
+        "compiler_cardprogram_representations": context.get(
+            "compiler_cardprogram_representations", []
+        ),
+        "capability_count": len(capability_ids),
+        "capabilities": capability_ids[:100],
+        "reusable_piece_count": len(reusable_piece_ids),
+        "reusable_pieces": reusable_piece_ids[:100],
+        "primary_test_count": len(primary_tests),
+        "primary_tests": primary_tests[:100],
+        "replay_behavior": context.get("replay_behavior", "not explicitly declared"),
+        "privacy_sensitivity": context.get(
+            "privacy_sensitivity", "not explicitly declared"
+        ),
+        "adrs": context.get("adrs", []),
+        "architecture_exceptions": sorted(evidence["related_exceptions"]),
+        "oversized_symbol_count": len(oversized_symbols),
+        "oversized_symbols": oversized_symbols[:100],
+        "engine_methods_still_assigned": evidence["engine_methods"],
+        "runtime_oracle_text_accesses": len(text_accesses),
+        "prohibited_runtime_oracle_text_accesses": sum(
+            row["classification"] == "prohibited_runtime_interpretation"
+            for row in text_accesses
+        ),
+        "current_debt": context.get(
+            "current_debt",
+            "Dedicated ownership is incomplete."
+            if owner["missing_dedicated_owner"]
+            else "No missing-owner flag is set.",
+        ),
+        "removal_condition": context.get(
+            "removal_condition",
+            "Remove remaining engine responsibility through a typed owner with focused replay and privacy evidence."
+            if owner["missing_dedicated_owner"]
+            else "No missing-owner removal condition applies.",
+        ),
+    }
+
+
 def build_subsystem_capsules(
     *,
     root: Path,
@@ -588,170 +797,28 @@ def build_subsystem_capsules(
         source, runtime_text
     )
     test_imports = _test_import_inventory(root)
-    capsules = []
-    for owner in source["subsystem_ownership"]:
-        subsystem = str(owner["id"])
-        modules = sorted(
-            relative
-            for relative in analyses
-            if any(
-                _owner_matches(relative, str(candidate))
-                for candidate in owner["owners"]
-            )
-            or classifications.get(relative, {}).get("owning_subsystem") == subsystem
+    capsules = [
+        _build_subsystem_capsule(
+            owner=owner,
+            classifications=classifications,
+            evidence=_capsule_evidence(
+                root=root,
+                owner=owner,
+                subsystem=str(owner["id"]),
+                analyses=analyses,
+                classifications=classifications,
+                pieces=pieces,
+                writes=writes,
+                runtime_text=runtime_text,
+                oversized_functions=oversized_functions,
+                engine=engine,
+                exceptions=exceptions,
+                declared_text_subsystems=declared_text_subsystems,
+                test_imports=test_imports,
+            ),
         )
-        # ``CommanderEngine`` remains an orchestration/debt owner for several
-        # capsules.  Treating the whole module as implementation evidence for
-        # each capsule would make every engine import, runtime-text read, test,
-        # and reusable piece appear to belong to all of them.  Only the narrow
-        # engine method inventory below is attributed to an individual capsule.
-        implementation_modules = [
-            relative for relative in modules if relative != "quorune/engine.py"
-        ]
-        module_names = {_module_name(relative) for relative in implementation_modules}
-        piece_rows = [
-            piece
-            for piece in pieces
-            if any(
-                any(
-                    str(component) == module
-                    or str(component).startswith(module + ".")
-                    for module in module_names
-                )
-                for component in piece.get("implementation_components", [])
-            )
-        ]
-        capability_ids = sorted(
-            {
-                str(value)
-                for piece in piece_rows
-                for value in piece.get("source_ids", {}).get("capability", [])
-            }
-        )
-        state_writes = [
-            row
-            for row in writes["locations"]
-            if subsystem in row["subsystems"]
-        ]
-        context = owner.get("context", {})
-        related_exceptions = [
-            str(row["exception_id"])
-            for row in exceptions.get("exceptions", [])
-            if any(module in json.dumps(row, sort_keys=True) for module in modules)
-        ]
-        engine_methods = _engine_methods_for_subsystem(subsystem, engine)
-        engine_method_set = set(engine_methods)
-        text_accesses = [
-            row
-            for row in runtime_text["accesses"]
-            if (
-                declared_text_subsystems.get(
-                    (str(row["file"]), str(row["symbol"]))
-                )
-                == subsystem
-            )
-            or (
-                (str(row["file"]), str(row["symbol"]))
-                not in declared_text_subsystems
-                and (
-                    row["file"] in implementation_modules
-                    or (
-                        row["file"] == "quorune/engine.py"
-                        and str(row["symbol"]).rsplit(".", 1)[-1]
-                        in engine_method_set
-                    )
-                )
-            )
-        ]
-        reusable_piece_ids = sorted(str(row["piece_id"]) for row in piece_rows)
-        primary_tests = _tests_for_modules(root, module_names, inventory=test_imports)
-        oversized_symbols = [
-            row
-            for row in oversized_functions
-            if row["file"] in implementation_modules
-            or (
-                row["file"] == "quorune/engine.py"
-                and str(row["symbol"]).rsplit(".", 1)[-1] in engine_method_set
-            )
-        ]
-        capsules.append(
-            {
-                "id": subsystem,
-                "responsibility": context.get(
-                    "responsibility",
-                    subsystem.replace("_", " ").capitalize() + ".",
-                ),
-                "status": owner["status"],
-                "missing_dedicated_owner": bool(owner["missing_dedicated_owner"]),
-                "current_owners": list(owner["owners"]),
-                "modules": modules,
-                "allowed_dependency_layers": sorted(
-                    {
-                        str(layer)
-                        for module in modules
-                        for layer in classifications.get(module, {}).get(
-                            "allowed_dependency_layers", []
-                        )
-                    }
-                ),
-                "state_authority": {
-                    "classified_module_access": dict(
-                        sorted(
-                            Counter(
-                                str(classifications[module]["game_state_access"])
-                                for module in modules
-                                if module in classifications
-                            ).items()
-                        )
-                    ),
-                    "direct_write_count": len(state_writes),
-                    "engine_direct_write_count": sum(
-                        row["file"] == "quorune/engine.py" for row in state_writes
-                    ),
-                },
-                "public_ports_and_protocols": context.get("public_ports_and_protocols", []),
-                "upstream_dependencies": context.get("upstream_dependencies", []),
-                "downstream_dependencies": context.get("downstream_dependencies", []),
-                "events_consumed": context.get("events_consumed", []),
-                "events_produced": context.get("events_produced", []),
-                "continuations": context.get("continuations", []),
-                "compiler_cardprogram_representations": context.get(
-                    "compiler_cardprogram_representations", []
-                ),
-                "capability_count": len(capability_ids),
-                "capabilities": capability_ids[:100],
-                "reusable_piece_count": len(reusable_piece_ids),
-                "reusable_pieces": reusable_piece_ids[:100],
-                "primary_test_count": len(primary_tests),
-                "primary_tests": primary_tests[:100],
-                "replay_behavior": context.get("replay_behavior", "not explicitly declared"),
-                "privacy_sensitivity": context.get(
-                    "privacy_sensitivity", "not explicitly declared"
-                ),
-                "adrs": context.get("adrs", []),
-                "architecture_exceptions": sorted(related_exceptions),
-                "oversized_symbol_count": len(oversized_symbols),
-                "oversized_symbols": oversized_symbols[:100],
-                "engine_methods_still_assigned": engine_methods,
-                "runtime_oracle_text_accesses": len(text_accesses),
-                "prohibited_runtime_oracle_text_accesses": sum(
-                    row["classification"] == "prohibited_runtime_interpretation"
-                    for row in text_accesses
-                ),
-                "current_debt": context.get(
-                    "current_debt",
-                    "Dedicated ownership is incomplete."
-                    if owner["missing_dedicated_owner"]
-                    else "No missing-owner flag is set.",
-                ),
-                "removal_condition": context.get(
-                    "removal_condition",
-                    "Remove remaining engine responsibility through a typed owner with focused replay and privacy evidence."
-                    if owner["missing_dedicated_owner"]
-                    else "No missing-owner removal condition applies.",
-                ),
-            }
-        )
+        for owner in source["subsystem_ownership"]
+    ]
     return sorted(capsules, key=lambda row: row["id"])
 
 
@@ -808,6 +875,7 @@ __all__ = [
     "build_subsystem_capsules",
     "classify_state_writes",
     "interaction_assurance_summary",
+    "load_json_object",
     "runtime_text_access_identity",
     "runtime_text_accesses",
     "runtime_text_growth",

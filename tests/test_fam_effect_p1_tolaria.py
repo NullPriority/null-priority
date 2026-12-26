@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,13 +12,13 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.temporary_keyword_removal_templates import temporary_keyword_removal_template
 from quorune.continuous_effects import keyword_is_removed
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED_DB = resolve_pinned_card_db()
@@ -81,16 +80,9 @@ class TolariaP1CompilerTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class TolariaP1RuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -169,29 +161,17 @@ class TolariaP1RuntimeTests(unittest.TestCase):
 
 
 def _advance(test_case, session, predicate):
-    for _ in range(120):
-        session.engine.pump()
-        if predicate(session) and session.packet("pilot:A", full=True)["decision"] is not None:
-            return
-        decision = session.state.pending_decision
-        test_case.assertIsNotNone(decision)
-        principal = session.pending_principals()[0]
-        if decision.kind == "priority":
-            command = {"action_id": "pass"}
-        elif decision.kind == "combat.attackers":
-            command = {"action_id": "attack", "attacks": {}}
-        elif decision.kind == "combat.blockers":
-            command = {"action_id": "block", "blocks": {}}
-        elif decision.kind == "trigger.order":
-            command = {"action_id": "order", "triggers": [item.ref for item in session.state.pending_trigger_batches[0].items]}
-        elif decision.kind == "cleanup.discard":
-            ctx = session.packet(principal, full=True)["decision"]["ctx"]
-            command = {"a": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]}
-        else:
-            test_case.fail("Unexpected Tolaria journey decision " + decision.kind)
-        result = session.act(principal, command)
-        test_case.assertTrue(result.ok, result.summary)
-    test_case.fail("Tolaria journey did not reach expected state")
+    from runtime_assertion_support import advance_journey_until
+
+    advance_journey_until(
+        test_case,
+        session,
+        predicate,
+        max_steps=120,
+        decision_principal="pilot:A",
+        unexpected_prefix="Unexpected Tolaria journey decision ",
+        timeout_message="Tolaria journey did not reach expected state",
+    )
 
 
 if __name__ == "__main__":

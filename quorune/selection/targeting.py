@@ -30,6 +30,7 @@ from ..target_protection import TargetProtectionVerdict
 from ..target_protection_engine_adapter import target_protection_verdict_for_row
 from ..targets import (
     DEFENDING_CONTROLLER_RELATION,
+    OPPOSING_CONTROLLER_RELATION,
     TargetGroup,
     TargetPlan,
     available_modes,
@@ -51,7 +52,7 @@ from .target_query import (
 from .target_validation import (
     CopyTargetValidation, graveyard_target_mana_value, target_choice_requirement, shared_permanent_type_pair_matches, shared_type_pair_candidates,
     optional_player_controlled_target_groups, shared_type_pair_resolution_rejections,
-    single_choice_required_target_candidates,
+    public_modal_target_schema, single_choice_required_target_candidates,
     target_assignment_meets_requirement, target_mana_value_matches_snapshot, validate_grouped_target_assignment,
 )
 
@@ -461,6 +462,13 @@ class TargetSelectionOwnerMixin:
             return value == controller
         return value is not None and value != controller
 
+    def _player_relation_matches(self, seat, controller, relation):
+        if relation == "opponent":
+            from ..team import TeamLedger
+
+            return TeamLedger.read(self.state).are_opponents(controller, seat)
+        return self._relation_matches(seat, controller, relation)
+
     @characteristic_read_method
     def _stack_ability_source_predicate_fields(self, item, predicate):
         from ..ability_source_information import (
@@ -646,6 +654,10 @@ class TargetSelectionOwnerMixin:
             if (self.state.phase != "combat" or target_controller == self.state.active_player
                     or target_controller not in self.active_seats):
                 return False
+        elif group.controller_relation == OPPOSING_CONTROLLER_RELATION:
+            if (target_controller not in self.active_seats
+                    or not self._player_relation_matches(target_controller, controller, "opponent")):
+                return False
         elif not self._relation_matches(target_controller, controller, group.controller_relation):
             return False
         if group.controller_seat is not None and str(row.get("controller")) != group.controller_seat:
@@ -665,7 +677,7 @@ class TargetSelectionOwnerMixin:
                 raise GameRuleError("The original caster seat for this target is unavailable")
             if str(row["ref"]) == group.excluded_player_seat:
                 return False
-        return self._relation_matches(str(row["ref"]), controller, group.player_relation)
+        return self._player_relation_matches(str(row["ref"]), controller, group.player_relation)
 
     def _target_row_matches(
         self,
@@ -1149,12 +1161,6 @@ class TargetSelectionOwnerMixin:
                     controller, "actions_removed_for_mode_target_failure"
                 )
                 return None
-            legal_refs = unique_preserving_order(
-                ref
-                for mode in legal_modes
-                for group in mode_schemas[mode]["groups"]
-                for ref in group["legal_refs"]
-            )
             combined_requirements = []
             if flagbearers and maximum_modes > 1:
                 from itertools import combinations
@@ -1171,17 +1177,9 @@ class TargetSelectionOwnerMixin:
                         requirement = target_choice_requirement(self, plan, candidates, flagbearers)
                         if requirement is not None:
                             combined_requirements.append({"modes": list(selected_modes), **requirement})
-            public_schema = {
-                "mode_count": int(schema.get("mode_count", 1)),
-                "min_modes": minimum_modes,
-                "max_modes": maximum_modes,
-                "legal_modes": legal_modes,
-                "mode_schemas": mode_schemas,
-                "legal_refs": legal_refs,
-            }
-            if combined_requirements:
-                public_schema["combined_target_choice_requirements"] = combined_requirements
-            return public_schema
+            return public_modal_target_schema(
+                schema, legal_modes, mode_schemas, minimum_modes, maximum_modes, combined_requirements,
+            )
         try:
             plan = target_plan(schema)
         except ValueError:
@@ -1399,10 +1397,18 @@ class TargetSelectionOwnerMixin:
             override = item.context["target_schema_override"]
             if not isinstance(override, Mapping):
                 raise GameRuleError("Stack target schema override must be a mapping")
-            schema = dict(override)
+            from ..rules.reflexive_triggers import recheck_reflexive_defender
+
+            schema = recheck_reflexive_defender(self, item, dict(override))
         else:
             from ..rules.event_player_targets import bound_event_player_controller_schema
             schema=bound_event_player_controller_schema(program.target_schema,item.context) if program is not None else None
+        from ..rules.paid_attack_counter_results import SOURCE_TAP, current_defender_schema
+        if program is not None and SOURCE_TAP in program.capability_dependencies:
+            try:
+                schema = current_defender_schema(self, item, schema)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
         from ..rules.entry_control_exchange import bind_entry_exchange_target_schema
         from ..rules.controlled_destruction_source_counters import bound_creature_role_schema
         from ..rules.announced_x_modal import bind_announced_x_modal_stack_schema
@@ -1623,7 +1629,7 @@ class TargetSelectionOwnerMixin:
                 eligible = [seat for seat in self.active_seats
                             if (reached is None or seat in reached)
                             and group.controller_seat in (None, seat)
-                            and self._relation_matches(seat, controller, group.player_relation)]
+                            and self._player_relation_matches(seat, controller, group.player_relation)]
                 if len(eligible) <= 1:
                     from ..target_restrictions import current_target_prohibitions
 

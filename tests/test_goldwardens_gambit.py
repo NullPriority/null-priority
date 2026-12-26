@@ -16,8 +16,6 @@ from quorune.entity_models import CardInstance, Event, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.goldwardens_gambit_runtime import (
@@ -39,6 +37,9 @@ from quorune.semantic_runtime.goldwardens_gambit_runtime import (
     resolve_goldwardens_gambit,
     validate_attachment_choices,
 )
+from tests.capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import build_card_instance
+from fixture_db_support import attach_fixture_db_deck
 
 GOLDWARDENS_GAMBIT_ORACLE_ID = "cf113674-f809-4b97-9e8d-e22385446ddb"
 
@@ -91,18 +92,7 @@ def _rebel_salvo_record() -> CardRecord:
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [
-        entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids
-    ]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json")
 
 
 def _make_card(
@@ -117,20 +107,11 @@ def _make_card(
     attached_to: str | None = None,
     attachments: list[str] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=f"oid-{ref}",
-        printed_name=ref,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        phased_out=phased_out,
-        attached_to=attached_to,
-        attachments=list(attachments or []),
-        annotations={"type_line": type_line},
+    return build_card_instance(
+        oid, ref, f"oid-{ref}", ref, owner,
+        controller=controller, zone=zone, phased_out=phased_out,
+        attached_to=attached_to, attachments=attachments or [], type_line=type_line,
     )
-    return card
 
 
 def _make_host(cards: dict[str, CardInstance]) -> SimpleNamespace:
@@ -200,8 +181,6 @@ class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -210,11 +189,7 @@ class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "controlled-attachment-batch-cards.json",
             "goldwardens-equipment.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipment choices", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Equipment choices')
 
     def test_production_preflight(self):
         from quorune.deck import DeckDefinition, DeckEntry

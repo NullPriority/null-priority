@@ -4,10 +4,7 @@ import scenario_protocol_fixture as scenario
 import unittest
 from tests.test_battlefield_departure_phase_hold import (
     CARD,
-    CardDatabase,
     ContinuousObjectIdentity,
-    DeckDefinition,
-    DeckEntry,
     InheritedNativeFixture,
     KING,
     Path,
@@ -16,9 +13,9 @@ from tests.test_battlefield_departure_phase_hold import (
     attach_objects,
     build_fixture_database,
     json,
-    load_default_capability_registry,
     patch,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 class BattlefieldDeparturePhaseHoldTests(InheritedNativeFixture, unittest.TestCase):
@@ -47,12 +44,12 @@ class BattlefieldDeparturePhaseHoldTests(InheritedNativeFixture, unittest.TestCa
             pieces.append(piece)
         path = folder / "battlefield-departure-phase-hold.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Battlefield departure phase hold", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Battlefield departure phase hold',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def world(self, seed, *, time_warp=False):
         game = self.session(seed)

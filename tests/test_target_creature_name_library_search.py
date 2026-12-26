@@ -6,13 +6,13 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 BIFURCATE = "Bifurcate"
@@ -122,9 +122,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
     def test_actual_pack_hunt_reveals_only_selected_cards_and_enforces_the_printed_three_card_limit(self):
         game, _, _, rats, wrong, _ = self.scene(PACK_HUNT, 61341902)
         self.pending_search(game, rats, wrong, 3)
-        digest = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_cards": [r.ref for r in rats]}).ok)
-        self.assertEqual(digest, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "search_cards": [r.ref for r in rats]})
         before = self.shuffle_count(game)
         chosen = rats[:2]
         result = game.act("pilot:A", {"action_id": "choose", "search_cards": [r.ref for r in chosen]})
@@ -185,9 +183,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         chosen = next(row["id"] for row in rows if "hardened" in (row["id"] + row.get("label", "")).casefold())
         command = {"action_id": "choose", "replacement": chosen}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))

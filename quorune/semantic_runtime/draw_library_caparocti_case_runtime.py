@@ -20,7 +20,11 @@ import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -74,72 +78,45 @@ P2_B6_15_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if isinstance(oracle_id, str) and oracle_id:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                rec = by_oid(oracle_id)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-        elif isinstance(by_oid, Mapping) and oracle_id in by_oid:
-            return by_oid[oracle_id]
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, require_str_oracle_id=True, by_oid_mode="callable_or_mapping", lookup_mode="direct")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     if card is None:
         return 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_mv = ann.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return int(ann_mv)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return int(rec_mv)
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        return 0
     return 0
 
 
@@ -207,7 +184,7 @@ def preview_discover_scan(
         return None, ()
     cards = getattr(state, "cards", None) or {}
     library = list(player.zones.get("library", ()))
-    # Library top is the last element in Quorune convention (check empty safely).
+    # Library top is the last element in Null Priority convention (check empty safely).
     missed: list[str] = []
     for oid in reversed(library):
         card = cards.get(oid)
@@ -222,18 +199,19 @@ def preview_discover_scan(
 
 def legal_hand_card_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(controller)
-    if player is None:
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
-    for oid in list(player.zones.get("hand", ())):
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
         card = cards.get(oid)
         if card is None:
             continue
-        ref = getattr(card, "ref", None)
-        if isinstance(ref, str) and ref:
-            refs.append(ref)
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        refs.append(ref)
     return tuple(refs)
 
 
@@ -306,7 +284,7 @@ def _draw_cards(sink: Any, controller: str, count: int) -> list[str]:
     return drawn
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 
 
 def _put_cards_on_bottom_random(sink: Any, controller: str, oids: list[str], salt: str) -> list[str]:
@@ -601,8 +579,6 @@ def bind_p2_b6_15_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         or getattr(item, "ref", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     bound["turn_sequence"] = _current_turn_sequence(host)
     return bound

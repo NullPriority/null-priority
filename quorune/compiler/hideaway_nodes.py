@@ -1,6 +1,5 @@
 """Lower the numbered Hideaway keyword into its ordinary entry trigger."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
 from ..hideaway_model import (
     HIDEAWAY_ATTACK_MECHANIC, HIDEAWAY_ATTACK_TEMPLATE, hideaway_attack_condition, hideaway_attack_effect,
@@ -8,9 +7,8 @@ from ..hideaway_model import (
     HideawaySelection, hideaway_play_effect,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
 from .fixed_numbers import fixed_number
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _PRINTED_HIDEAWAY = re.compile(
@@ -72,23 +70,19 @@ def hideaway_keyword_node(*, node_id, line, material_line, span, capability_regi
     except (ValueError, KeyError):
         return None
     selection = HideawaySelection(count, nonland)
-    gate = explicit_capabilities_gate(
-        selection.capabilities,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=selection.capabilities,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+        residuals=residuals,
+        event="permanent.enter.self",
         reason="Hideaway needs the private selection and exact linked exile authorities",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="permanent.enter.self", lowerable=True, exact=not blocked,
-        template_id=selection.template_id, effects=(selection.effect(),),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=(HIDEAWAY_MECHANIC, "fixed-library-selection"), residual_ids=blocked,
-        **gate.node_capabilities(),
+        template_id=selection.template_id,
+        effects=(selection.effect(),),
+        mechanics=(HIDEAWAY_MECHANIC, "fixed-library-selection"),
     )
 
 
@@ -111,23 +105,18 @@ def hideaway_upkeep_mill_play_node(*, node_id, line, material_line, span, capabi
 
     if _UPKEEP_MILL_PLAY.fullmatch(" ".join(material_line.split())) is None:
         return None
-    gate = explicit_capabilities_gate(
-        HIDEAWAY_GRAVEYARD_CAPABILITIES,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=HIDEAWAY_GRAVEYARD_CAPABILITIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+        residuals=residuals,
+        event="step.begin",
+        event_condition=_GRAVEYARD_UPKEEP_CONDITION,
         reason="Hideaway upkeep mill-and-play needs the numbered nonland exile and graveyard-count authorities",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="step.begin", event_condition=_GRAVEYARD_UPKEEP_CONDITION, lowerable=True, exact=not blocked,
         template_id=HIDEAWAY_GRAVEYARD_TEMPLATE,
         effects=(_GRAVEYARD_MILL_EFFECT, hideaway_graveyard_effect()),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(HIDEAWAY_GRAVEYARD_MECHANIC, "cr-603-handling-triggered-abilities", "fixed-optional-effect-choice", "mill"),
-        residual_ids=blocked,
-        **gate.node_capabilities(),
     )

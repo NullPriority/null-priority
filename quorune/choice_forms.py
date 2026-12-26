@@ -266,7 +266,7 @@ def _reference_descriptor(field, value, context, legal_refs):
         field["minimum"] = int(minimum)
     if maximum is not None:
         field["maximum"] = int(maximum)
-    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target'):
+    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target','mana_value_budget'):
         if constraint in value:
             field[constraint] = copy.deepcopy(value[constraint])
     if name == "replacement_objects" and context.get("object_choices"):
@@ -987,9 +987,13 @@ def build_action_form(
                 and isinstance(context.get("prior_public_choices"), (list, tuple))
                 and "minimum" not in schema and "maximum" not in schema):
             schema = {**schema, "minimum": 1, "maximum": 1}
+        if (context.get("operation") == "search_equipment_and_attach" and isinstance(schema, Mapping)
+                and schema.get("field") == "objects" and set(schema) == {"field", "legal_refs"}):
+            # The mandatory recipient is a singleton list. Leave the saved offer untouched.
+            schema = {**schema, "minimum": 1, "maximum": 1}
     if (decision_kind == "semantic.choice" and action.get("id") == "choose"
             and context.get("operation") in ("put_card_from_hand", "choose_own_graveyard_return",
-                                             "p2_b1_w02_zara_attack")
+                                             "p2_b1_w02_zara_attack", "search_equipment_and_attach")
             and isinstance(schema, Mapping)
             and schema.get("field") == "card" and schema.get("minimum") == 0
             and schema.get("maximum") == 1 and schema.get("optional") is True):

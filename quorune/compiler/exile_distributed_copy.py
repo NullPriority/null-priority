@@ -1,5 +1,6 @@
 """Source-spanned fixed exile and distributed-copy ingress."""
-from _quorune_rules_native import native_exile_distributed_copy_body
+from ..native_rules import native
+native_exile_distributed_copy_body = native.native_exile_distributed_copy_body
 from ..rules.exile_distributed_copy import MECHANIC, exile_effect, target_schema
 
 

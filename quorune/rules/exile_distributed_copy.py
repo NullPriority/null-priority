@@ -1,12 +1,16 @@
 """Pinned target exile followed by simultaneous copy creation for other players."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_exile_copy_recipients, native_exile_copy_shape
+from ..native_rules import native
+native_exile_copy_recipients = native.native_exile_copy_recipients
+native_exile_copy_shape = native.native_exile_copy_shape
 from ..util import stable_json
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.intents import ExilePermanentIntent
 from ..semantic_runtime.token_creation_intent import DistributedTokenCreationIntent
+from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 MARKER = 'exile_distributed_copy_version'
 COPY_OPERATION = 'create_distributed_exile_copies'
@@ -42,19 +46,13 @@ def runtime_dependencies(program):
     if not marked and MECHANIC not in program.coverage and CAPABILITY not in getattr(program, 'capability_dependencies', ()):
         return ()
     owned = node_capabilities(program.effects, program.target_schema, program.coverage)
-    if (not owned or (program.event, program.active_zone) != ('resolve', 'stack')
-            or not program.ability_id.startswith('spell:') or program.event_condition is not None
-            or program.cost_schema is not None or program.handlers):
+    if not owned or not is_unconditional_direct_spell_program(program):
         raise ValueError('Distributed exile copies require their original resolving targeted spell')
     return owned
 
 
 def is_closed_distributed_exile_copy_program(program):
-    try:
-        required = runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)

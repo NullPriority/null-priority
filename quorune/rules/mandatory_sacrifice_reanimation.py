@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 MANDATORY_CREATURE_SACRIFICE_VERSION = 17
@@ -131,10 +132,8 @@ def mandatory_sacrifice_reanimation_runtime_dependencies(program):
                 or ability.loyalty_delta != delta):
             raise ValueError("Artifact sacrifice target selection differs from its activation catalog")
         return mandatory_sacrifice_reanimation_node_dependencies(effects[0], program.target_schema)
-    if (len(effects) != 1 or effects != tuple(program.effects) or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None
-            or (program.active_zone, program.event) != ("stack", "resolve")
-            or not program.ability_id.startswith("spell:")):
+    if (len(effects) != 1 or effects != tuple(program.effects)
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Mandatory creature sacrifice and reanimation require the complete original spell")
     return mandatory_sacrifice_reanimation_node_dependencies(effects[0], program.target_schema)
 

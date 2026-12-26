@@ -546,7 +546,6 @@ def ordinary_saga_chapter_nodes(
             reason="Saga chapter depends on untrusted typed capabilities",
         )
     )
-    closure = gate.closure
     triggers = tuple(
         OracleNode(
             node_id=(

@@ -4,19 +4,16 @@
 - Duskmantle Guildmage (#33)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_trusted_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-import sqlite3
-import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.announced_unblockable_power import (
@@ -40,135 +37,84 @@ from quorune.semantic_runtime.turn_graveyard_loss import (
     TURN_GRAVEYARD_LOSS_TEMPLATE,
     turn_graveyard_loss_node_capabilities,
 )
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from session_fixture_support import load_card_fixture, setup_extra_cards_replay_cls
+from tests.engine_card_fixture_support import bind_witness_methods
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    new_entries = [
-        {
-            "id": ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
-                "activation.mana_cost.announced_x",
-                "combat.declaration.typed_components",
-                "continuous.resolution.declaration_rules_until_end_of_turn",
-                "quantity_expression.declared_effect_amount",
-                "target.revalidate_resolution",
-            ],
-            "official_rules": ["509.1b", "601.2b", "601.2c", "608.2b", "611.2c"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.announced_unblockable_power.AnnouncedUnblockablePower2Handler",
-                "quorune.semantic_runtime.announced_unblockable_power.execute_announced_unblockable_power2",
-                "quorune.semantic_runtime.announced_unblockable_power.announced_unblockable_power2_template",
-            ],
-        },
-        {
-            "id": DAMAGE_AND_DRAW_X_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
-                "activation.mana_cost.announced_x",
-                "damage.amount.positive",
-                "target.revalidate_resolution",
-                "zone.draw.library_to_hand",
-            ],
-            "official_rules": ["120.3", "121.1", "601.2b", "608.2b", "608.2h"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.damage_and_controller_draw_x.DamageTargetAndControllerDrawXHandler",
-                "quorune.semantic_runtime.damage_and_controller_draw_x.execute_damage_and_draw_x",
-                "quorune.semantic_runtime.damage_and_controller_draw_x.damage_and_draw_x_template",
-            ],
-        },
-        {
-            "id": TURN_GRAVEYARD_LOSS_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
-                "life.change.effect",
-                "trigger.event.normalized_zone_change",
-                "trigger.placement.apnap",
-            ],
-            "official_rules": ["119.3", "404.1", "603.7", "603.7a", "603.7c", "608.2b"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.turn_graveyard_loss.ScheduleTurnGraveyardLossHandler",
-                "quorune.semantic_runtime.turn_graveyard_loss.execute_schedule_turn_graveyard_loss",
-                "quorune.semantic_runtime.turn_graveyard_loss.collect_turn_opponent_graveyard_losses",
-                "quorune.semantic_runtime.turn_graveyard_loss.expire_turn_opponent_graveyard_losses",
-            ],
-        },
-    ]
-    for entry in new_entries:
-        for key, value in template.items():
-            entry.setdefault(key, value)
-    new_ids = {entry["id"] for entry in new_entries}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in new_ids]
-    raw["capabilities"].extend(new_entries)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+    return extend_registry_with_trusted_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY,
+                {
+                    "dependencies": [
+                        "activation.mana_cost.announced_x",
+                        "combat.declaration.typed_components",
+                        "continuous.resolution.declaration_rules_until_end_of_turn",
+                        "quantity_expression.declared_effect_amount",
+                        "target.revalidate_resolution",
+                    ],
+                    "official_rules": ["509.1b", "601.2b", "601.2c", "608.2b", "611.2c"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.announced_unblockable_power.AnnouncedUnblockablePower2Handler",
+                        "quorune.semantic_runtime.announced_unblockable_power.execute_announced_unblockable_power2",
+                        "quorune.semantic_runtime.announced_unblockable_power.announced_unblockable_power2_template",
+                    ],
+                },
+            ),
+            (
+                DAMAGE_AND_DRAW_X_CAPABILITY,
+                {
+                    "dependencies": [
+                        "activation.mana_cost.announced_x",
+                        "damage.amount.positive",
+                        "target.revalidate_resolution",
+                        "zone.draw.library_to_hand",
+                    ],
+                    "official_rules": ["120.3", "121.1", "601.2b", "608.2b", "608.2h"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.damage_and_controller_draw_x.DamageTargetAndControllerDrawXHandler",
+                        "quorune.semantic_runtime.damage_and_controller_draw_x.execute_damage_and_draw_x",
+                        "quorune.semantic_runtime.damage_and_controller_draw_x.damage_and_draw_x_template",
+                    ],
+                },
+            ),
+            (
+                TURN_GRAVEYARD_LOSS_CAPABILITY,
+                {
+                    "dependencies": [
+                        "life.change.effect",
+                        "trigger.event.normalized_zone_change",
+                        "trigger.placement.apnap",
+                    ],
+                    "official_rules": ["119.3", "404.1", "603.7", "603.7a", "603.7c", "608.2b"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.turn_graveyard_loss.ScheduleTurnGraveyardLossHandler",
+                        "quorune.semantic_runtime.turn_graveyard_loss.execute_schedule_turn_graveyard_loss",
+                        "quorune.semantic_runtime.turn_graveyard_loss.collect_turn_opponent_graveyard_losses",
+                        "quorune.semantic_runtime.turn_graveyard_loss.expire_turn_opponent_graveyard_losses",
+                    ],
+                },
+            ),
+        ],
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:
-    con = sqlite3.connect(PINNED_DB)
-    con.row_factory = sqlite3.Row
-    row = con.execute("SELECT * FROM cards WHERE name = ? LIMIT 1", (name,)).fetchone()
-    con.close()
-    cols = set(row.keys())
-    card = dict(json.loads(row["raw_json"]))
-    for key in ("oracle_id", "name", "mana_cost", "type_line", "oracle_text", "layout", "mana_value", "cmc", "power", "toughness", "loyalty"):
-        if key in cols and row[key] is not None:
-            card.setdefault(key, row[key])
-    card.setdefault("cmc", float(row["mana_value"]) if "mana_value" in cols and row["mana_value"] is not None else 0.0)
-    for key in ("colors", "color_identity", "keywords"):
-        if key in cols and row[key] is not None:
-            val = row[key]
-            card.setdefault(key, json.loads(val) if isinstance(val, str) else list(val))
-    card.setdefault("produced_mana", [])
-    card.setdefault("legalities", {"commander": "legal"})
-    return card
+    return load_card_fixture(PINNED_DB, name)
 
 
 def _advance(test_case, session, predicate):
-    for _ in range(120):
-        session.engine.pump()
-        if predicate(session) and session.state.pending_decision is not None:
-            return
-        decision = session.state.pending_decision
-        test_case.assertIsNotNone(decision)
-        principal = session.pending_principals()[0]
-        if decision.kind == "priority":
-            command = {"action_id": "pass"}
-        elif decision.kind == "combat.attackers":
-            command = {"action_id": "attack", "attacks": {}}
-        elif decision.kind == "combat.blockers":
-            command = {"action_id": "block", "blocks": {}}
-        elif decision.kind == "trigger.order":
-            command = {"action_id": "order", "triggers": [item.ref for item in session.state.pending_trigger_batches[0].items]}
-        elif decision.kind == "cleanup.discard":
-            ctx = session.packet(principal, full=True)["decision"]["ctx"]
-            command = {"a": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]}
-        else:
-            test_case.fail("Unexpected journey decision " + decision.kind)
-        result = session.act(principal, command)
-        test_case.assertTrue(result.ok, result.summary)
-    test_case.fail("Journey did not reach expected state")
+    from runtime_assertion_support import advance_journey_until
+
+    advance_journey_until(test_case, session, predicate, max_steps=120)
 
 
 class ThreeP1ArchNinGuildmageCompilerTests(unittest.TestCase):
@@ -253,34 +199,21 @@ class ThreeP1ArchNinGuildmageCompilerTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "p1-arch-nin-gm.sqlite3"
-        extra = Path(cls.temporary.name) / "p1-arch-nin-gm-cards.json"
-        cards = [
-            _load_card_fixture(n)
-            for n in ("Runed Arch", "Nin, the Pain Artist", "Duskmantle Guildmage", "Hill Giant")
-        ]
-        extra.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", extra], path)
-        cls.db = CardDatabase(path)
-        cls.registry = _build_extended_registry()
-        cls.deck = DeckDefinition(
-            "Three P1 Arch Nin GM",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
+        setup_extra_cards_replay_cls(
+            cls,
+            base_fixture=ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+            db_filename='p1-arch-nin-gm.sqlite3',
+            extra_filename='p1-arch-nin-gm-cards.json',
+            card_names=('Runed Arch', 'Nin, the Pain Artist', 'Duskmantle Guildmage', 'Hill Giant'),
+            load_card_fixture_fn=_load_card_fixture,
+            extended_registry_fn=_build_extended_registry,
+            deck_name='Three P1 Arch Nin GM',
         )
 
     tearDownClass = native_database_teardown()

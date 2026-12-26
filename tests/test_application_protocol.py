@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import base64
-import copy
 from collections import Counter
 from dataclasses import replace
 import json

@@ -28,61 +28,23 @@ from ..semantic_runtime.regrow_creature_edict_and_paired_pump_eot import (
     legal_player_creature_refs,
     paired_partner_ref,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
+from .response_extraction import (
+    shared_extract_single_ref_refs_choices as _extract_single_ref,
+    shared_optional_int as _optional_int,
+)
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    """Extract a single object ref from common response shapes."""
-    raw: Any = None
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "refs" in response:
-            raw = response["refs"]
-        elif "ref" in response:
-            raw = response["ref"]
-        elif "value" in response:
-            raw = response["value"]
-        elif "choices" in response:
-            raw = response["choices"]
-    elif hasattr(response, field_name):
-        raw = getattr(response, field_name)
-    elif hasattr(response, "values") and not isinstance(response, (str, bytes)):
-        raw = getattr(response, "values")
-    else:
-        raw = response
-
-    if raw is None or raw == "" or raw == ():
-        return ""
-    if isinstance(raw, str):
-        return raw
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        items = [str(r) for r in raw if r is not None and str(r)]
-        if len(items) != 1:
-            raise SemanticChoiceError(
-                f"Expected exactly 1 object ref for {field_name!r}, got {len(items)}"
-            )
-        return items[0]
-    raise SemanticChoiceError(
-        f"Invalid object choice response for {field_name!r}: {response!r}"
-    )
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 # ---------------------------------------------------------------------------

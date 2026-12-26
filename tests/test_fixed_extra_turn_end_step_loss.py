@@ -6,13 +6,12 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Final Fortune", "Last Chance", "Warrior's Oath")
@@ -130,9 +129,7 @@ class FixedExtraTurnEndStepLossTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "B")
         offered = self.action(game, "B", stifle)
         command = {"action_id": offered["id"], "targets": [loss.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         self.cast_for(game, "B", stifle, [loss.ref])
         self.resolve_top(game)
         self.assertIn("A", game.engine.active_seats)

@@ -17,9 +17,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_versioned_actor_source
+from ..target_predicates import (
+    controlled_creature_refs_unsorted,
+    legal_battlefield_creature_refs_unsorted,
+)
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -69,53 +75,87 @@ P2_B5_05_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
+from .event_logging import log_event_main1 as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_7018ca30 as _draw_one_card
+from .state_access import resolve_state as _draw_resolve_state
 
 
-from .semantic_runtime_helpers_03 import shared_effective_power_raw_723e71c6 as _effective_power_raw
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
+
+
+from .effective_stats import effective_power_raw as _effective_power_raw
+
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _rider_matches_card(entry: Mapping[str, Any], card: Any) -> bool:
@@ -261,36 +301,34 @@ def total_controlled_creature_power(
     turn_sequence: int | None = None,
 ) -> int:
     """Return the total effective power of creatures controlled by ``controller_seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    total = 0
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller_seat:
-            continue
-        if not _is_creature_card(host_or_query, card):
-            continue
-        total += p2_b5_05_effective_power(
-            host_or_query, card, turn_sequence=turn_sequence
+    if not controller_seat:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller_seat,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(p2_b5_05_effective_power(host_or_query, c, turn_sequence=turn_sequence)),
         )
-    return total
+        for oid, c in cards.items()
+        if _on_battlefield(c) and _card_controller(c) == controller_seat and _is_creature_card(host_or_query, c)
+    )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def legal_creatures_for_a_good_day_to_die(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_controlled_creatures_for_cantankerous_captain(
@@ -298,20 +336,13 @@ def legal_controlled_creatures_for_cantankerous_captain(
     controller_seat: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller_seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller_seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return controlled_creature_refs_unsorted(
+        host_or_query,
+        controller_seat,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def check_a_good_day_to_die_death_triggers(
@@ -487,39 +518,31 @@ P2_B5_05_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_05_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_05_OPS:
-        return None
-    if raw_effect.get("p2_b5_05_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_05_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+_TARGET_REF_RULE = OpBindRule(
+    context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+    target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op in (A_GOOD_DAY_TO_DIE_OP, CANTANKEROUS_CAPTAIN_OP):
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == A_GOOD_DAY_TO_DIE_DRAW_OP:
-            if "dead_object_id" not in bound and item_ctx.get("dead_object_id"):
-                bound["dead_object_id"] = str(item_ctx["dead_object_id"])
-
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if (
-            op in (A_GOOD_DAY_TO_DIE_OP, CANTANKEROUS_CAPTAIN_OP)
-            and "target_ref" not in bound
-            and isinstance(first_target, str)
-        ):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b5_05_effect = make_declarative_op_effect_binder(
+    P2_B5_05_OPS,
+    from_versioned_actor_source("p2_b5_05_version", shared_bind_actor_source_fields),
+    {
+        A_GOOD_DAY_TO_DIE_OP: _TARGET_REF_RULE,
+        CANTANKEROUS_CAPTAIN_OP: _TARGET_REF_RULE,
+        A_GOOD_DAY_TO_DIE_DRAW_OP: OpBindRule(
+            context_fields=(ContextField("dead_object_id", when="truthy", coerce=str),)
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

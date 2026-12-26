@@ -28,6 +28,7 @@ from quorune.rules.temporary_declaration_restrictions import (
 from quorune.rules.block_prohibitions import block_prohibition_verdict
 from unittest.mock import patch
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 def _tap_colorless_ability() -> dict:
@@ -51,18 +52,15 @@ class RulesRW509BlockerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.phase_index = 6

@@ -1,4 +1,5 @@
 """Unverified source witnesses for the self-entry paid opponent-target child."""
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 import unittest
 
@@ -7,6 +8,7 @@ from quorune.compiler.entry_opponents_destroy_reflexive import BODY
 from quorune.compiler.per_player_target_sets import per_player_target_set_template
 from quorune.reflexive_trigger_model import BOUND_REFLEXIVE_PROGRAM_VERSION, ReflexiveTriggerProgram
 from quorune.rules.entry_opponents_destroy_reflexive import entry_opponents_destroy_child_capabilities
+from fixture_db_support import attach_fixture_db_deck
 
 
 class EntryOpponentsDestroyShapeTests(unittest.TestCase):
@@ -60,9 +62,6 @@ class EntryOpponentsDestroyGameplayTests(__import__('inherited_composition_fixtu
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -81,9 +80,7 @@ class EntryOpponentsDestroyGameplayTests(__import__('inherited_composition_fixtu
         database = folder / 'entry-opponents-destroy.sqlite3'
         build_fixture_database([fixture], database)
         cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Entry opponent choices', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, database, 'Entry opponent choices', db=cls.db)
 
     def test_original_entry_payment_compiles_and_mutated_native_ingress_rejects(self):
         from unittest.mock import patch

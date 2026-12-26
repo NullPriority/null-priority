@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -8,6 +7,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 # Constants migrated from retired quorune.compiler.p2_wire_b46 to p2_wire_specs/sb_3.json.
 THIEVING_AMALGAM_CAPABILITY = 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain'
 THIEVING_AMALGAM_CAPS = ('keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain', 'trigger.placement.apnap')
@@ -52,7 +53,6 @@ from quorune.rules.p2_b46 import (
     ukkima_can_be_blocked,
 )
 from p2_wire_compiler_assertions import assert_wire_card_complete
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -101,52 +101,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "701.34"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b46",
-                    "quorune.rules.p2_b46",
-                ],
-                summary=f"Dedicated p2-b46 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b46 clause"],
-                positive_tests=["test_p2_wire_b46_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b46_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b46_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_b46_ruling_thieving_amalgam_and_timothar"],
-                privacy_tests=["test_p2_wire_b46_ruling_manifest_and_top_library_privacy"],
-                replay_tests=["test_p2_wire_b46_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b46.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '701.34'],
+        implementation_components=['quorune.compiler.p2_wire_b46', 'quorune.rules.p2_b46'],
+        summary_template='Dedicated p2-b46 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b46 clause'],
+        positive_tests=['test_p2_wire_b46_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b46_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b46_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_b46_ruling_thieving_amalgam_and_timothar'],
+        privacy_tests=['test_p2_wire_b46_ruling_manifest_and_top_library_privacy'],
+        replay_tests=['test_p2_wire_b46_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b46.',
+    )
 
 
 class P2WireB46CompilerTests(unittest.TestCase):
@@ -158,14 +127,9 @@ class P2WireB46CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b46_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b46"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b46", FAMILY_CARDS
+        )
 
     def test_p2_wire_b46_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -220,7 +184,7 @@ class P2WireB46CompilerTests(unittest.TestCase):
     def test_p2_wire_b46_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, mode="missing_cap"):
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     self.db.lookup(card_name),
                     capability_registry=reg_missing,

@@ -6,13 +6,36 @@ from collections.abc import Mapping
 from copy import deepcopy
 from ...card_programs.admission import program_has_complete_card_program_admission
 from ...replicate_model import (
+    ARTIFACT_REPLICATE_HANDLER,
     FixedManaReplicateSpec, REPLICATE_HANDLER, REPLICATE_FIELD, REPLICATE_COUNT_FIELD, validate_replicate_fact,
 )
 from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 from .repeated_mana_costs import expand_repeated_mana_costs
 
 
-def compiled_replicate_specs(host, card, *, seat=None):
+def _artifact_grants(host, card, seat, cast_type_line):
+    """Use current layer-six components, including copied grants, in stable source order."""
+    from ...semantic_runtime.battlefield_cascade_grants import current_battlefield_keyword_grants
+    from ...semantic_runtime.replicate import ArtifactReplicateGrantHandler
+    from .source_placement import prospective_cost_spell_row
+
+    lookup = getattr(host.semantics, 'programs_for_handler', None)
+    if lookup is None or not lookup(ARTIFACT_REPLICATE_HANDLER) or getattr(card, 'is_spell_copy', False):
+        return ()
+    caster = seat if seat is not None else (card.controller if card.zone == 'stack' else card.owner)
+    player = host.state.players.get(caster)
+    if player is None or not player.in_game:
+        return ()
+    active = current_battlefield_keyword_grants(host, caster, ArtifactReplicateGrantHandler(), include_copies=True)
+    grants = tuple(grant.instance(source, key) for source, key, grant in sorted(
+        active, key=lambda row: (row[0].object_id, row[1])))
+    if not grants:
+        return ()
+    spell = prospective_cost_spell_row(host, caster, card, cast_type_line=cast_type_line, face_down_method=None)
+    return grants if 'artifact' in spell.types else ()
+
+
+def compiled_replicate_specs(host, card, *, seat=None, cast_type_line=None):
     from ...compiler.replicate_nodes import printed_replicate_specs
     from .printed_copy_costs import printed_copy_costs
 
@@ -20,7 +43,7 @@ def compiled_replicate_specs(host, card, *, seat=None):
                                  default_cast_cost_component_registry(), program_has_complete_card_program_admission)
     from ...semantic_runtime.mana_casting_07_runtime import ian_chesterton_granted_replicate_specs
     granted = ian_chesterton_granted_replicate_specs(host, card, seat=seat)
-    return (*printed, *granted) if granted else printed
+    return _unique_instances((*printed, *granted, *_artifact_grants(host, card, seat, cast_type_line)))
 
 
 def _unique_instances(specs):
@@ -43,10 +66,11 @@ def _instances(value):
     return value["instances"]
 
 
-def with_replicate_cost_schema(host, card, schema, *, suppress_source_costs, seat=None):
+def with_replicate_cost_schema(host, card, schema, *, suppress_source_costs, seat=None, cast_type_line=None):
     result = deepcopy(dict(schema))
     try:
-        specs = () if suppress_source_costs else compiled_replicate_specs(host, card, seat=seat)
+        specs = () if suppress_source_costs else compiled_replicate_specs(
+            host, card, seat=seat, cast_type_line=cast_type_line)
     except ValueError:
         return None
     if REPLICATE_FIELD in result:
@@ -135,7 +159,7 @@ def replicate_cast_context(option):
     return {REPLICATE_FIELD: _bundle(facts)}
 
 
-def validate_replicate_commit(host, card, option):
+def validate_replicate_commit(host, card, option, *, seat=None, cast_type_line=None):
     value = replicate_cast_context(option).get(REPLICATE_FIELD)
     # Spell contexts lack a quote id. Options bind the first selected
     # instance, even if the submitted bundle also pays later siblings.
@@ -145,7 +169,7 @@ def validate_replicate_commit(host, card, option):
         if pieces:
             raise ValueError("Replicate declaration lost its payment")
         return ()
-    specs = compiled_replicate_specs(host, card)
+    specs = compiled_replicate_specs(host, card, seat=seat, cast_type_line=cast_type_line)
     rows = _instances(value)
     if (rows is None) != (len(specs) == 1):
         raise ValueError("Replicate source multiplicity changed")

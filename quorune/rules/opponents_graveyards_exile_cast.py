@@ -2,12 +2,13 @@
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..impulse_access_model import ImpulseAccessDuration
 from ..linked_exile_return_model import ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effect_operations
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 EXILE_OPERATION = "exile_opponents_graveyards_for_turn_cast"
@@ -77,9 +78,7 @@ def exile_pool_runtime_dependencies(program):
                 or program.event_condition is not None or program.cost_schema is not None):
             raise ValueError("The targeted exile cast grant requires its original entry trigger")
         return required
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.handlers or program.event_condition is not None or program.cost_schema is not None
-            or not program.ability_id.startswith("spell:") or program.destination != "exile"):
+    if (not required or not is_unconditional_direct_spell_program(program) or program.destination != "exile"):
         raise ValueError("Graveyard exile cast requires its whole self-exiling resolving spell")
     return required
 
@@ -175,8 +174,7 @@ def commit_targeted_exile_rider(selected, card, proposal):
 def _targeted_exile(host, effect, body, actor, reason):
     from ..zone_transitions import ZoneTransitionOwner
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or item.kind != "triggered_ability" or item.controller != actor
             or item.context.get("currently_resolving") is not True or len(item.targets) != 1
             or type(body["schema_version"]) is not int or body.get("exile_on_graveyard") is not True
@@ -212,8 +210,7 @@ def apply_exile_pool_cast(host, effect, *, actor, operation, reason):
         if body.get("schema_version") == 2:
             return _targeted_exile(host, effect, body, actor, reason)
         validate_exile_pool_instruction(body, actor=actor)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
                 or item.context.get("currently_resolving") is not True or item.targets):
             raise ValueError("Graveyard exile cast requires its original resolving spell")
@@ -257,8 +254,7 @@ def apply_return_exile_pool(host, effect, *, actor, operation, reason):
         raw = {key: value for key, value in thaw_value(effect).items()
                if key not in {"reason", "_runtime_source", "_replacement_selections"}}
         validate_graveyard_exile_pool_return(raw)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.kind != "triggered_ability" or item.controller != actor
                 or item.context.get("currently_resolving") is not True
                 or item.context.get("event") != "step.begin" or not item.context.get("delayed_trigger_ref")

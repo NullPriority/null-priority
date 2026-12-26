@@ -10,8 +10,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.basic_land_types import BASIC_LAND_MANA
 from quorune.compiler.token_templates import fixed_token_creation_effect_template
-from quorune.record import authoritative_state_hash
 from quorune.rules.fixed_basic_land_token import fixed_basic_land_token_payload_dependencies
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FIXTURE = ROOT / "tests/fixtures/fixed-basic-land-token-cards.json"
@@ -69,9 +69,7 @@ class FixedBasicLandTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         offer = self.action(game, "A", source)
         command = {"action_id": offer["id"], "cost_option": "impending", "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assert_land_tokens(game, 1)

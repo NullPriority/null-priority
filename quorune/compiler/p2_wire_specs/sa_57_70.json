@@ -1708,51 +1708,6 @@
       ]
     },
     {
-      "handler_id": "sa-62-aetherstorm-roc",
-      "card_name": "Aetherstorm Roc",
-      "face_name": "Aetherstorm Roc",
-      "source": "p2_wire_sa_62",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Whenever this creature attacks, you may pay {E}{E}."
-          },
-          "node_index": 2,
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-62-aetherstorm-roc-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_62_aetherstorm_roc_attack",
-              "p2_sa_62_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-62",
-            "energy-counters",
-            "cr-608-2b-illegal-targets"
-          ],
-          "capability_deps": [
-            "activation.energy.fixed_payment",
-            "activation.selected_tap.fixed",
-            "counter.producer.fixed_permanent_set_effect",
-            "trigger.attack.pay_two_energy_counter_and_tap",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
-          },
-          "reason": "Aetherstorm Roc requires optional {E}{E} attack trigger with optional target tap."
-        }
-      ]
-    },
-    {
       "handler_id": "sa-62-aggressive-biomancy",
       "card_name": "Aggressive Biomancy",
       "face_name": "Aggressive Biomancy",
@@ -2675,41 +2630,6 @@
       ]
     },
     {
-      "handler_id": "sa-66-jolted-awake",
-      "card_name": "Jolted Awake",
-      "face_name": "Jolted Awake",
-      "source": "p2_wire_sa_66",
-      "require_all_specs_matched": false,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Choose up to one target artifact or creature card in your graveyard. You get {E}{E} (two energy counters). Then you may pay an amount of {E} equal to that card's mana value. If you do, return it from your graveyard to the battlefield."
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "template_id": "p2-sa-66-jolted-awake-v1",
-          "effects": [
-            {
-              "op": "p2_sa_66_jolted_awake",
-              "p2_sa_66_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-66-energy-pay-mv-reanimate",
-            "cr-118-12",
-            "cr-122-1",
-            "cr-202-3e"
-          ],
-          "capability_deps": [
-            "cost.energy.fixed_resolution_payment",
-            "spell.energy.jolted_awake_get_two_pay_mv_reanimate",
-            "zone.reanimate.fixed_target"
-          ],
-          "reason": "Jolted Awake requires up to one target artifact/creature in graveyard, gain two energy counters, and optional payment equal to target mana value to return it to the battlefield."
-        }
-      ]
-    },
-    {
       "handler_id": "sa-66-kozilek-s-return",
       "card_name": "Kozilek's Return",
       "face_name": "Kozilek's Return",
@@ -3148,41 +3068,6 @@
             "attachment.reconfigure.fixed_mana"
           ],
           "reason": "Razorfield Ripper has Reconfigure with alternate {2} or {E}{E}{E} payment."
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-67-salvation-colossus",
-      "card_name": "Salvation Colossus",
-      "face_name": "Salvation Colossus",
-      "source": "p2_wire_sa_67",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Unearth—Pay eight {E}."
-          },
-          "node_index": 2,
-          "kind": "activated_ability",
-          "active_zone": "graveyard",
-          "template_id": "p2-sa-67-salvation-colossus-unearth-v1",
-          "effects": [
-            {
-              "op": "p2_sa_67_salvation_unearth",
-              "p2_sa_67_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-67",
-            "cr-702-84-unearth"
-          ],
-          "capability_deps": [
-            "activation.energy.fixed_payment",
-            "activation.unearth.energy_payment",
-            "activation.unearth.fixed_mana"
-          ],
-          "reason": "Salvation Colossus has Unearth—Pay eight {E}."
         }
       ]
     },
@@ -3628,43 +3513,6 @@
             "value": "$source.ref"
           },
           "reason": "Ulamog's Nullifier requires processing two opponents' exiled cards to counter a spell."
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-69-unstable-amulet",
-      "card_name": "Unstable Amulet",
-      "face_name": "Unstable Amulet",
-      "source": "p2_wire_sa_69",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "{T}, Pay {E}{E}: Exile the top card of your library."
-          },
-          "node_index": 2,
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": "activate",
-          "template_id": "p2-sa-69-unstable-amulet-exile-play-v1",
-          "effects": [
-            {
-              "op": "p2_sa_69_unstable_amulet_exile_play",
-              "p2_sa_69_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-69",
-            "cr-107-14-energy",
-            "linked-impulse-exile"
-          ],
-          "capability_deps": [
-            "activation.energy.exile_top_play_until_next_exile",
-            "activation.energy.fixed_payment",
-            "activation.resolution.controller_top_exile"
-          ],
-          "reason": "Unstable Amulet requires spending {E}{E} to exile top card playable until next exile."
         }
       ]
     },

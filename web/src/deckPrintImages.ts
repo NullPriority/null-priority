@@ -4,6 +4,7 @@ import { cardImageUrl } from "./CardSurface";
 import type { SharedArtworkFace } from "./DeckCardArtwork";
 import { artworkPath, selectedImage, type ArtworkWorkspace } from "./deckArtworkWorkspace";
 import type { PrintCard, PrintImage } from "./deckPrintPdf";
+import { fetchSameOriginBlob } from "./fetchSameOriginBlob";
 
 export type PrintArtworkScope = { deckId: string; kind: "owned" | "public"; exactEntries?: boolean };
 type Source = { url: string; owned: boolean };
@@ -45,9 +46,11 @@ async function exactOriginal(front: Front, signal: AbortSignal): Promise<PrintIm
 async function readPrintRaster(url: string, signal: AbortSignal): Promise<PrintImage> {
   const target = new URL(url, window.location.origin);
   if (target.origin !== window.location.origin) throw new Error("The card image must come from this app.");
-  const result = await fetch(target, { credentials: "same-origin", signal });
-  if (!result.ok) throw new Error("The full-size image could not be loaded.");
-  return imageBytes(await result.blob());
+  return imageBytes(await fetchSameOriginBlob(target, {
+    credentials: "same-origin",
+    signal,
+    errorMessage: "The full-size image could not be loaded.",
+  }));
 }
 
 async function readOwned(source: Source, signal: AbortSignal): Promise<PrintImage | undefined> {

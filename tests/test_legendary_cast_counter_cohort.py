@@ -11,17 +11,15 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_LEGENDARY_COUNTER_KEYWORD_CAPABILITY,
     CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION, captured_counter_keyword_instruction,
     decode_captured_counter_keyword_instruction,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = 'Ardbert, Warrior of Darkness'
@@ -169,12 +167,7 @@ class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(records), encoding="utf-8")
         path = folder / "original-cast-color.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original spell colors", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original spell colors')
 
     def _original_changes_color(self, *, countered):
         game = self.session(123800 + countered)

@@ -4,7 +4,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -33,33 +32,12 @@ from quorune.rules.p2_sa_76 import (
     resolve_butch_deloria_attack_trigger,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_normalizing_dependencies,
-)
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from wire_assertion_support import assert_generated_programs_is_list
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_76_capabilities.json")
 PROFILE = "commander_review"
-
-
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_normalizing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
 
 
 class P2WireSa76Tests(unittest.TestCase):
@@ -67,7 +45,7 @@ class P2WireSa76Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = _registry_with_fragment_caps(cls.base_reg)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _compile(self, name: str, registry: CapabilityRegistry):
         card = self.db.lookup(name)
@@ -85,17 +63,16 @@ class P2WireSa76Tests(unittest.TestCase):
             self.assertTrue(node.exact)
             self.assertFalse(node.lowerable)
             self.assertTrue(node.template_id.startswith("p2-sa-76-battle-of-hoover-dam-"))
-        self.assertIsInstance(
-            generated_programs(
-                self.db,
-                card,
-                capability_registry=self.promoted_reg,
-                capability_profile=PROFILE,
-            ),
-            list,
+        assert_generated_programs_is_list(
+            self,
+            self.db,
+            card,
+            self.promoted_reg,
+            generated_programs_fn=generated_programs,
+            profile=PROFILE,
         )
 
-        missing = _registry_without(self.promoted_reg, CAP_BATTLE_OF_HOOVER_DAM)
+        missing = registry_without_caps(self.promoted_reg, CAP_BATTLE_OF_HOOVER_DAM, normalize_dependencies=True)
         blocked_ir = self._compile("Battle of Hoover Dam", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -174,7 +151,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[2].lowerable)
         self.assertEqual(face.nodes[2].template_id, "p2-sa-76-behemoth-of-vault-0-dies-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BEHEMOTH_OF_VAULT_0)
+        missing = registry_without_caps(self.promoted_reg, CAP_BEHEMOTH_OF_VAULT_0, normalize_dependencies=True)
         blocked_ir = self._compile("Behemoth of Vault 0", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -237,7 +214,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[2].lowerable)
         self.assertEqual(face.nodes[2].template_id, "p2-sa-76-bloatfly-swarm-prevention-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BLOATFLY_SWARM)
+        missing = registry_without_caps(self.promoted_reg, CAP_BLOATFLY_SWARM, normalize_dependencies=True)
         blocked_ir = self._compile("Bloatfly Swarm", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -292,7 +269,7 @@ class P2WireSa76Tests(unittest.TestCase):
             self.assertFalse(node.lowerable)
             self.assertTrue(node.template_id.startswith("p2-sa-76-brotherhood-outcast-"))
 
-        missing = _registry_without(self.promoted_reg, CAP_BROTHERHOOD_OUTCAST)
+        missing = registry_without_caps(self.promoted_reg, CAP_BROTHERHOOD_OUTCAST, normalize_dependencies=True)
         blocked_ir = self._compile("Brotherhood Outcast", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -361,7 +338,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[1].lowerable)
         self.assertEqual(face.nodes[1].template_id, "p2-sa-76-brotherhood-scribe-trigger-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BROTHERHOOD_SCRIBE)
+        missing = registry_without_caps(self.promoted_reg, CAP_BROTHERHOOD_SCRIBE, normalize_dependencies=True)
         blocked_ir = self._compile("Brotherhood Scribe", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -401,7 +378,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[2].lowerable)
         self.assertEqual(face.nodes[2].template_id, "p2-sa-76-butch-deloria-activate-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BUTCH_DELORIA)
+        missing = registry_without_caps(self.promoted_reg, CAP_BUTCH_DELORIA, normalize_dependencies=True)
         blocked_ir = self._compile("Butch DeLoria, Tunnel Snake", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(

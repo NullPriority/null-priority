@@ -28,9 +28,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -71,6 +70,10 @@ from quorune.semantic_runtime.bounce_exile_journey_psionic_runtime import (
     pay_psionic_ritual_replicate_cost,
     psionic_ritual_replicate_trigger_items,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from session_fixture_support import create_uniform_commander_engine
+from types import SimpleNamespace
+from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -117,13 +120,7 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 10101,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB101 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
+    engine = create_uniform_commander_engine(db, deck_name="P2 SB101 Test", seats=seats, seed=seed)
     engine.capability_registry = _cloned_registry_with_sb101_trusted()
     return engine
 
@@ -141,26 +138,20 @@ def _add_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     ref = engine._next_ref("C")
-    oid = engine._stable_runtime_id("card", ref)
-    card = CardInstance(
-        object_id=oid,
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id('card', ref),
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=owner,
-        controller=controller or owner,
         zone=zone,
+        owner=owner,
+        controller=controller,
         tapped=tapped,
-        entered_battlefield_turn_sequence=(
-            engine.state.turn_sequence if summoning_sick else 0
-        ),
+        entered_battlefield_turn_sequence=engine.state.turn_sequence if summoning_sick else 0,
+        annotations={},
     )
-    card.annotations = {"type_line": rec.type_line}
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        zone_list = engine.state.players[card.owner if zone != "battlefield" else card.controller].zones[zone]
-        zone_list.append(oid)
-    return card
+    card.annotations = {'type_line': rec.type_line}
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True, skip_stack=True)
 
 
 def _push_stack_item(
@@ -191,33 +182,24 @@ def _push_stack_item(
     return item
 
 
-class _StubQuery:
+class _StubQuery(EngineQueryStub):
     def __init__(self, engine: CommanderEngine) -> None:
-        self._engine = engine
+        super().__init__(engine, row_factory=self._make_row)
+
+    def _make_row(self, card: CardInstance) -> Any:
+        rec = self._engine.card_db.lookup(card.printed_name)
+        return SimpleNamespace(
+            ref=card.ref,
+            object_id=card.object_id,
+            controller=card.controller,
+            zone=card.zone,
+            printed_name=card.printed_name,
+            name=card.printed_name,
+            type_line=rec.type_line if rec else "",
+        )
 
     def objects(self, zones: tuple[str, ...] = (), controller: str | None = None):
-        rows = []
-        for card in self._engine.state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if controller is not None and card.controller != controller:
-                continue
-            rec = self._engine.card_db.lookup(card.printed_name)
-            row = type(
-                "Row",
-                (),
-                {
-                    "ref": card.ref,
-                    "object_id": card.object_id,
-                    "controller": card.controller,
-                    "zone": card.zone,
-                    "printed_name": card.printed_name,
-                    "name": card.printed_name,
-                    "type_line": rec.type_line if rec else "",
-                },
-            )()
-            rows.append(row)
-        return rows
+        return super().objects(zones=zones, controller=controller)
 
 
 class _StubContext:

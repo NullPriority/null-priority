@@ -17,9 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .card_type_queries import card_record_for as shared_card_record_for, card_type_line_ordered
+from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -69,7 +70,7 @@ P2_B6_30_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _current_turn_sequence(host_or_query: Any) -> int:
@@ -84,47 +85,21 @@ def _current_turn_sequence(host_or_query: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid:
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="direct", lookup_mode="direct")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
+
+
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -136,77 +111,71 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
-    subtypes: set[str] = set()
     tl = _card_type_line(host_or_query, card)
+    seen: set[str] = set()
     if tl:
-        _, subs, _ = type_parts(tl)
-        subtypes.update(s.lower() for s in subs)
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val:
+                seen.add(val)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        ann_subs = ann.get("subtypes")
-        if isinstance(ann_subs, (list, tuple, set, frozenset)):
-            subtypes.update(str(s).lower() for s in ann_subs)
-        granted_subs = ann.get("granted_subtypes")
-        if isinstance(granted_subs, (list, tuple, set, frozenset)):
-            subtypes.update(str(s).lower() for s in granted_subs)
-    return frozenset(subtypes)
+        for key in ("subtypes", "granted_subtypes"):
+            raw = ann.get(key)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for st in raw:
+                    val = str(st).strip().lower()
+                    if val:
+                        seen.add(val)
+    return frozenset(seen)
 
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power including +1/+1, -1/-1 counters and EOT deltas."""
-    if card is None:
-        return 0
-    base: int | None = None
-    eff_fn = getattr(host_or_query, "effective_power", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get("power")
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "power", None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    delta = plus - minus
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    total = 0
+    if card is not None:
+        base: int | None = None
+        oid = getattr(card, "object_id", None)
+        if host_or_query is not None and oid and callable(fn := getattr(host_or_query, "effective_power", None)):
+            try:
+                base = _parse_int(fn(str(oid)))
+            except Exception:
+                pass
+        if base is None:
+            ann = getattr(card, "annotations", None)
+            if isinstance(ann, Mapping):
+                base = _parse_int(ann.get("power"))
+        if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+            base = _parse_int(getattr(rec, "power", None))
+        total = 0 if base is None else base
+        cmap = getattr(card, "counters", None)
+        if isinstance(cmap, Mapping):
+            total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
     state = _resolve_state(host_or_query)
     state_ann = getattr(state, "annotations", None)
     if isinstance(state_ann, list):
         cur_turn = _current_turn_sequence(host_or_query)
         target_ref = str(getattr(card, "ref", "") or "")
         for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
+            if not isinstance(entry, Mapping) or entry.get("target_ref") != target_ref:
                 continue
             if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
                 continue
             d = entry.get("power_delta")
             if isinstance(d, int) and not isinstance(d, bool):
-                delta += d
-    return base + delta
+                total += d
+    return total
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -222,13 +191,12 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
+from ..object_query import is_battlefield_creature
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 # ---------------------------------------------------------------------------
@@ -236,29 +204,11 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=True, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=False, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def legal_controlled_armies(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -621,13 +571,4 @@ def execute_p2_b6_30_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_30_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_30_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_30_effect = make_op_guarded_effect_binder(P2_B6_30_OPS, _bind_source_fields)

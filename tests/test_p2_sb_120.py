@@ -25,9 +25,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
@@ -36,13 +35,11 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
 from quorune.semantic_runtime.static_control_07_runtime import (
     KAIMA_CAPABILITY,
-    KAIMA_EVENT,
     KAIMA_NAME,
     KAIMA_OP,
     KAIMA_ORACLE_ID,
     KOSEI_CAPABILITY,
     KOSEI_COMBAT_DAMAGE_OP,
-    KOSEI_EVENT,
     KOSEI_NAME,
     KOSEI_ORACLE_ID,
     KOSEI_STATIC_OP,
@@ -56,6 +53,7 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     kosei_condition_status,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -85,38 +83,15 @@ def _cloned_registry_with_sb120_trusted() -> CapabilityRegistry:
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 20261220) -> CommanderEngine:
-    decks = {
-        "p1": DeckDefinition(
-            "P2 SB120 P1",
-            [
-                DeckEntry(KAIMA_NAME, 1, "commander"),
-                DeckEntry(KOSEI_NAME, 1, "mainboard"),
-                DeckEntry("Forest", 98, "mainboard"),
-            ],
-            (KAIMA_NAME,),
-        ),
-        "p2": DeckDefinition(
-            "P2 SB120 P2",
-            [
-                DeckEntry(KOSEI_NAME, 1, "commander"),
-                DeckEntry("Forest", 99, "mainboard"),
-            ],
-            (KOSEI_NAME,),
-        ),
-        "p3": DeckDefinition(
-            "P2 SB120 P3",
-            [
-                DeckEntry(KAIMA_NAME, 1, "commander"),
-                DeckEntry("Forest", 99, "mainboard"),
-            ],
-            (KAIMA_NAME,),
-        ),
-    }
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        decks,
+        [
+            ("p1", "P2 SB120 P1", KAIMA_NAME, ((KOSEI_NAME, 1), ("Forest", 98))),
+            ("p2", "P2 SB120 P2", KOSEI_NAME, (("Forest", 99),)),
+            ("p3", "P2 SB120 P3", KAIMA_NAME, (("Forest", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 

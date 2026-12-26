@@ -21,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from test_qualified_zone_event_queries import query_record
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class PowerUpCompilerTests(unittest.TestCase):
@@ -125,6 +126,7 @@ class PowerUpCompilerTests(unittest.TestCase):
                 self.assertEqual(3,options[0].requirements['GENERIC'])
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class PowerUpRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -132,12 +134,6 @@ class PowerUpRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/power-up-cards.json',ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Power-up witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_brawn_hybrid_entry_discount_once_and_replay(self):
         self._brawn_choice(290001, 3, 0)

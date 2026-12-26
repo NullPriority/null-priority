@@ -21,7 +21,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -71,13 +70,8 @@ from quorune.semantic_runtime.reanimate_graveyard_reincarnation_serene_runtime i
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb174(unittest.TestCase):
@@ -140,14 +134,7 @@ class TestP2Sb174(unittest.TestCase):
         )
         if counters:
             card.counters = dict(counters)
-        engine.state.cards[card.object_id] = card
-        zlist = engine.state.players[owner].zones.setdefault(zone, [])
-        if card.object_id not in zlist:
-            zlist.append(card.object_id)
-        if zone == "battlefield" and controller != owner:
-            # Ensure controller zone list also doesn't duplicate
-            pass
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def test_wire_spec_and_registration_p2_sb_174(self) -> None:
         spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_54.json")

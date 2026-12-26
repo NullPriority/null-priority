@@ -352,7 +352,9 @@ def zone_change_snapshot_event(
             **({"object_colors": list(subject.object_colors)}
                if has_object_colors and subject.object_colors is not None else {}),
             **({BATTLEFIELD_ENTRY_COUNTER_SCOPE: True}
-               if any(counter.additional for counter in subject.effect_entry_counters) else {}),
+               if any(counter.additional or (
+                   counter.rule_id == "assimilation" and counter.destination == "battlefield"
+               ) for counter in subject.effect_entry_counters) else {}),
             **({ENTRY_TIME_COUNTER_TYPES_FIELD: subject.entry_time_counter_types.to_dict()}
                if subject.entry_time_counter_types is not None else {}),
             "logical_object_id": subject.logical_object_id,

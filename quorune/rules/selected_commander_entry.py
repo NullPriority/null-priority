@@ -20,14 +20,13 @@ def selected_commander_entry_effect(ref, identity, actor):
 
 
 def apply_selected_commander_entry(host, effect, *, actor, reason):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..effect_runtime.linked_zone_movement import commit_resolved_zone_movement
     from ..zone_trigger_events import ZoneTransitionKind
 
     try:
         _validate_selected_commander_effect(effect, actor)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (item is None or item.kind != "triggered_ability" or item.controller != actor
                 or item.context.get("currently_resolving") is not True

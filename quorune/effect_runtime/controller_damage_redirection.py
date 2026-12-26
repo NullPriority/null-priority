@@ -1,6 +1,5 @@
 """Bind the controller and permanent incarnation to a resolving native effect."""
 
-from ..continuous_effect_state import ResolutionEffectSource
 from ..damage import recipient_snapshot
 from ..damage_modifier_state import DamageSubject
 from ..errors import GameRuleError
@@ -9,6 +8,12 @@ from ..rules.controller_damage_redirection import (
 )
 from ..semantic_runtime.context import semantic_source_context
 from ..semantic_runtime.values import resolve_semantic_value
+from .damage_modifiers import (
+    _damage_subject,
+    _redirection_instruction_fields,
+    _trusted_redirection_program,
+    _validated_redirection_stack_item,
+)
 
 
 def controller_damage_redirection_subjects(host, effect, *, actor):
@@ -19,25 +24,32 @@ def controller_damage_redirection_subjects(host, effect, *, actor):
         expected.add("destination_incarnation")
     if (
         not isinstance(destination_kind, str) or destination_kind not in DESTINATION_TYPES
-        or set(effect) - {"_runtime_source", "_replacement_selections", "reason"} != expected
+        or set(_redirection_instruction_fields(effect)) != expected
         or effect["consume_on_application"] is not False
     ):
         raise GameRuleError("Controller damage redirection requires its complete bound instruction")
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
     kinds = {"spell", "spell_copy"} if chosen or destination_kind == TARGETED else {"triggered_ability"}
+    source, item = _validated_redirection_stack_item(
+        host,
+        effect,
+        actor=actor,
+        allowed_kinds=kinds,
+        require_active_seat=True,
+        error_message="Controller damage redirection requires its own resolving controller",
+    )
     if (
-        item is None or item.kind not in kinds or item.controller != actor
-        or item.context.get("currently_resolving") is not True or actor not in host.active_seats
-        or resolve_semantic_value(host, "$source", item) != effect["source"]
+        resolve_semantic_value(host, "$source", item) != effect["source"]
         or semantic_source_context(item, host.state.cards).to_dict() != source.to_dict()
     ):
         raise GameRuleError("Controller damage redirection requires its own resolving controller")
-    program = host.semantics.get(item.semantic_key)
+    program = _trusted_redirection_program(
+        host,
+        item,
+        dependency_check=redirection_program_dependencies,
+        error_message="Controller damage redirection requires its own trusted effect",
+    )
     if (
-        program is None or not host.semantic_program_is_current_trusted(program)
-        or not redirection_program_dependencies(program)
-        or (CHOICE_FIELD in program.effects[0]) != chosen
+        (CHOICE_FIELD in program.effects[0]) != chosen
         or not chosen and program.effects[0].get(REDIRECTION_FIELD) != destination_kind
     ):
         raise GameRuleError("Controller damage redirection requires its own trusted effect")
@@ -64,7 +76,6 @@ def controller_damage_redirection_subjects(host, effect, *, actor):
         raise GameRuleError("Targeted damage redirection requires a current controlled creature")
     return (
         DamageSubject(actor, "any", actor),
-        DamageSubject(destination.ref, destination.kind, destination.controller, destination.object_id,
-                      destination.logical_object_id, destination.owner),
+        _damage_subject(destination),
         source,
     )

@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -30,7 +31,6 @@ from quorune.semantic_runtime.static_control_mystic_order_runtime import (
     ORDER_OF_SUCCESSION_CONTROL_ANNOTATION,
     ORDER_OF_SUCCESSION_DIRECTION_OP,
     ORDER_OF_SUCCESSION_NAME,
-    ORDER_OF_SUCCESSION_ORACLE_ID,
     ORDER_OF_SUCCESSION_STATS_KEY,
     MysticBarrierChooseIntent,
     OrderOfSuccessionResolveIntent,
@@ -54,30 +54,13 @@ def _make_card(
     zone: str = "battlefield",
     type_line: str = "",
 ) -> CardInstance:
-    anns = {"type_line": type_line} if type_line else {}
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, type_line=type_line or None,
     )
 
 
 def _make_state(seats: tuple[str, ...] = ("p0", "p1", "p2", "p3")) -> SimpleNamespace:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    return SimpleNamespace(
-        turn_order=list(seats),
-        players=players,
-        cards={},
-        events=[],
-        annotations=[],
-        turn_number=1,
-    )
+    return make_namespace_state(seats=seats, turn_number=1)
 
 
 def _make_sink(state: SimpleNamespace, actor: str = "p0") -> SimpleNamespace:

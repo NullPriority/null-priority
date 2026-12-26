@@ -14,6 +14,7 @@ from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedCharacteristicEnchantCompilerTests(unittest.TestCase):
@@ -108,9 +109,7 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
                 scenario.prepare_checkpoint(self, session, mana={'U':5,'G':4,'C':8})
                 self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
                 command = {'action_id':'cast:'+aura.ref, 'targets':[bear.ref], 'pay':'auto'}
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act('pilot:D', command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
                 self.cast(session, 'A', aura, [bear.ref])
                 if not pending:
                     self.assertIsNone(self.resolve(session))
@@ -187,10 +186,8 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, session, mana={'U':5,'G':4,'C':8})
         for card in (aura, entrant, insect):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A',{'action_id':'cast:'+hand_aura.ref,
-            'targets':[insect.ref],'pay':'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', {'action_id':'cast:'+hand_aura.ref,
+            'targets':[insect.ref],'pay':'auto'})
         self.cast(session, 'A', entrant, [aura.ref])
         self.assertEqual('aura.entry', self.resolve(session).kind)
         self.assertEqual('graveyard', session.state.cards[aura.object_id].zone)

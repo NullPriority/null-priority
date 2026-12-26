@@ -3,7 +3,6 @@ from __future__ import annotations
 """Closed spell nodes whose mandatory additional cost is separately typed."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from typing import Any
 
 from . import regex_working_set as re
@@ -291,7 +290,6 @@ def _additional_cost_result_node(
         if gate.blockers
         else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="spell_ability",
@@ -307,12 +305,7 @@ def _additional_cost_result_node(
         target_schema=target_schema,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(gate.closure.reachable if gate.closure else ()),
-        capability_profile=(gate.closure.profile if gate.closure else None),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure else None
-        ),
+        **gate.node_capabilities(),
     )
 
 

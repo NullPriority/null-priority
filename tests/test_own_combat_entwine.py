@@ -14,9 +14,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.extra_combat_model import EXTRA_COMBAT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_self_public_zone_casting as public_zone
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 CARD = "Savage Beating"
 CAP = "casting.restriction.self_fixed_public_condition"
@@ -102,9 +103,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
                      if row["id"] == "cast:" + source.ref), None)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def has_double_strike(self, game, card):
         data = game.engine._effective_card_data(game.state.cards[card.object_id])

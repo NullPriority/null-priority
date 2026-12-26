@@ -21,7 +21,9 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping, Sequence
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
+from .revealed_library_top import shared_top_library_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,10 +88,11 @@ P2_B4_29_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .event_logging import log_minimal_event
 
 
 def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
@@ -112,15 +115,9 @@ def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None
 
 
 def _ensure_stats_list(player: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(player, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player, key, check_is_dict=False)
 
 
 def _ensure_stats_dict(player: Any, key: str) -> dict[str, Any]:
@@ -142,23 +139,14 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=_current_turn_sequence(state),
-            )
-        )
+    log_minimal_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        turn_sequence_fn=_current_turn_sequence,
+    )
 
 
 def _lose_life(sink: Any, seat: str, amount: int, *, reason: str) -> int:
@@ -336,9 +324,7 @@ def resolve_soul_counter_count(
 
 def commanders_in_command_zone(host: Any, actor: str) -> tuple[Any, ...]:
     """Return ``actor``'s commander card instances currently in the command zone."""
-    state = _resolve_state(host)
-    players = getattr(state, "players", None) or {}
-    player = players.get(actor)
+    state, player = shared_resolve_state_player(host, actor, _resolve_state)
     if player is None:
         return ()
 
@@ -502,22 +488,7 @@ def card_selective_adaptation_keywords(host: Any, card: Any) -> tuple[str, ...]:
 
 def top_library_cards(host: Any, actor: str, count: int = SELECTIVE_ADAPTATION_REVEAL_COUNT) -> tuple[Any, ...]:
     """Return up to the top ``count`` cards of ``actor``'s library in top-first order."""
-    state = _resolve_state(host)
-    player = (getattr(state, "players", None) or {}).get(actor)
-    if player is None:
-        return ()
-    lib_ids = list((getattr(player, "zones", None) or {}).get("library", ()) or ())
-    if not lib_ids:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    top_ids = lib_ids[-count:]
-    top_ids.reverse()
-    out: list[Any] = []
-    for oid in top_ids:
-        card = cards.get(str(oid))
-        if card is not None:
-            out.append(card)
-    return tuple(out)
+    return shared_top_library_cards(_resolve_state(host), actor, count)
 
 
 def validate_selective_adaptation_assignments(
@@ -634,23 +605,9 @@ def bind_p2_b4_29_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_29_OPS:
         return None
-    if raw_effect.get("p2_b4_29_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_29_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_29_version", op)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 
     ctx = getattr(item, "context", None) or {}
     if op == NETHERBORN_ALTAR_OP:

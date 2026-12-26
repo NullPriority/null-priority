@@ -1,19 +1,15 @@
 """PRW7: The Speed Demon (controller_speed scalar) and Adagia, Windswept Bastion (legendary copy exception v11)."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_inline_cards_fixture_cls
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.player_speed_model import SPEED_CAPABILITY, SPEED_KEY
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 from quorune.token_copy_recipes import (
@@ -21,7 +17,6 @@ from quorune.token_copy_recipes import (
     TokenCopyExceptionSpec,
     TokenCopyRecipeError,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -88,27 +83,8 @@ CARDS = [
 class SpeedDemonAndAdagiaTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        tmp = Path(cls.temporary.name)
-        fixture_path = tmp / "prw7-cards.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "source": "PRW7 Speed Demon and Adagia", "cards": CARDS}),
-            encoding="utf-8",
-        )
-        db_path = tmp / "prw7.sqlite3"
-        build_fixture_database(
-            [fixture_path, ROOT / "tests/fixtures/bound-effect-program-cards.json"],
-            db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "PRW7 Speed Demon and Adagia",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
+        setup_inline_cards_fixture_cls(
+            cls, "prw7.sqlite3", "prw7-cards.json", "PRW7 Speed Demon and Adagia", CARDS,
         )
 
     def test_prw7_speed_demon_compile_validation_and_end_step_scaling(self):

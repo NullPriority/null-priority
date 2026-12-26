@@ -33,19 +33,24 @@ import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from ..characteristic_evaluation import type_parts
+
+
+def _player_by_seat(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 FIREFLUX_SQUAD_NAME = "Fireflux Squad"
 FIREFLUX_SQUAD_TEMPLATE_ID = "fireflux-squad-attack-exile-reveal-v1"
@@ -71,13 +76,6 @@ class FirefluxSquadAttackIntent:
 
 
 FIREFLUX_SQUAD_INTENT_TYPES: tuple[type[Any], ...] = (FirefluxSquadAttackIntent,)
-
-
-def _player_by_seat(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _zone_list(state: Any, seat: str, zone_name: str) -> list[str]:
@@ -125,15 +123,13 @@ def _card_owner(card: Any, fallback: str) -> str:
 def _is_creature_card(state: Any, card: Any) -> bool:
     if card is None:
         return False
-    type_line = _card_type_line(state, card)
-    if type_line:
-        parts = type_parts(type_line)
-        card_types = parts[0] if isinstance(parts, tuple) and len(parts) >= 1 else ()
-        return any(str(t).lower() == "creature" for t in card_types)
-    card_types = getattr(card, "card_types", None)
-    if isinstance(card_types, (set, frozenset, list, tuple)):
-        return any(str(t).lower() == "creature" for t in card_types)
-    return False
+    tl = _card_type_line(state, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    raw_ct = getattr(card, "card_types", None)
+    return isinstance(raw_ct, (list, tuple, set, frozenset)) and any(
+        str(t).strip().lower() == "creature" for t in raw_ct
+    )
 
 
 def _card_is_attacking(state: Any, card: Any) -> bool:
@@ -179,36 +175,9 @@ def _first_opponent_seat(state: Any, controller: str) -> str:
 
 def resolve_defending_player(state: Any, target_card: Any | None, controller: str, fallback: str = "") -> str:
     """Determine the defender the exiled creature was attacking (CR 508.4)."""
-    if target_card is not None:
-        ref = _card_ref(target_card)
-        oid = _card_key(target_card)
-        for attr in ("attacking_player", "defending_player", "defender"):
-            val = getattr(target_card, attr, None)
-            if isinstance(val, str) and val:
-                return val
-        ann = getattr(target_card, "annotations", None)
-        if isinstance(ann, Mapping):
-            for key in ("attacking_player", "defending_player", "defender"):
-                val = ann.get(key)
-                if isinstance(val, str) and val:
-                    return val
-        combat = getattr(state, "combat", None)
-        if combat is not None:
-            attackers = getattr(combat, "attackers", None)
-            if isinstance(attackers, Mapping):
-                for k in (ref, oid):
-                    val = attackers.get(k)
-                    if isinstance(val, str) and val:
-                        return val
-        combat_attackers = getattr(state, "combat_attackers", None)
-        if isinstance(combat_attackers, Mapping):
-            for k in (ref, oid):
-                val = combat_attackers.get(k)
-                if isinstance(val, str) and val:
-                    return val
-    if fallback:
-        return str(fallback)
-    return _first_opponent_seat(state, controller)
+    from ..combat import resolve_attacking_card_defender
+
+    return resolve_attacking_card_defender(state, target_card, controller, fallback=fallback)
 
 
 def _iter_battlefield_cards(state: Any, controller: str) -> list[Any]:

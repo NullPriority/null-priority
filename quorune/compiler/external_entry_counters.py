@@ -3,7 +3,8 @@ from __future__ import annotations
 """Whole ordinary external entry-counter clauses, without runtime source text."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import native_external_entry_amount_text
+from ..native_rules import native
+native_external_entry_amount_text = native.native_external_entry_amount_text
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from ..external_entry_counter_model import (
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_CAPABILITY, EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER,
@@ -16,6 +17,7 @@ from ..external_entry_counter_model import (
 )
 from ..rules.source_references import SourceReferenceSpec
 from ..creature_subtypes import canonical_creature_subtype
+from .descriptor_template_common import descriptor_envelope
 
 
 _BASE = (EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement")
@@ -43,20 +45,29 @@ def external_entry_counter_handler(text, *, source_name):
         spec = ExternalEntryCounterSpec(amount, required, excluded, mutant,
                                         schema_version=EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION)
         return ("external-subtype-only-entry-counter-v1",
-                {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
-                 "entry_counter": spec.to_dict()}, _BASE)
+                descriptor_envelope(
+                    EXTERNAL_ENTRY_COUNTER_HANDLER,
+                    "zone.change",
+                    entry_counter=spec.to_dict(),
+                ), _BASE)
     if version == 8:
         spec = ExternalEntryCounterSpec(amount, required, excluded, mutant,
                                         schema_version=EXTERNAL_COLORLESS_FIXED_TWO_VERSION)
         return ("external-colorless-two-entry-counter-v1",
-                {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
-                 "entry_counter": spec.to_dict()}, _BASE)
+                descriptor_envelope(
+                    EXTERNAL_ENTRY_COUNTER_HANDLER,
+                    "zone.change",
+                    entry_counter=spec.to_dict(),
+                ), _BASE)
     if version == 9:
         spec = ExternalEntryCounterSpec(amount, required, excluded, mutant,
                                         schema_version=EXTERNAL_PLANESWALKER_LOYALTY_VERSION)
         return ("external-planeswalker-loyalty-entry-counter-v1",
-                {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
-                 "entry_counter": spec.to_dict()}, _BASE)
+                descriptor_envelope(
+                    EXTERNAL_ENTRY_COUNTER_HANDLER,
+                    "zone.change",
+                    entry_counter=spec.to_dict(),
+                ), _BASE)
     template, handler, capabilities = _SHAPES[version]
     if version == 7:
         version = 1

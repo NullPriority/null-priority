@@ -198,25 +198,20 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_exact_copy_result_omission_preserves_the_original_trigger_residual(self):
-        with patch("quorune.compiler.trigger_result_templates._temporary_occurrence_copy_result", return_value=None):
+        with patch("quorune.compiler.trigger_binding_result_fallback._temporary_occurrence_copy_result", return_value=None):
             report, _ = register_card(self.db, self.registry, RENEGADE)
             self.assertFalse(report["strict_capability_ready"], report)
 
     def test_genuine_occurrence_copy_withdrawal_preserves_the_direct_copy_set(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped current or departure occurrence copy withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -369,11 +364,9 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_verified_copy_recipient_withdrawal_preserves_the_temporary_occurrence_copy(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.token_copy_recipient_model import OCCURRENCE_COPY_RECIPIENT_CAPABILITY
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         capability = OCCURRENCE_COPY_RECIPIENT_CAPABILITY
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -381,10 +374,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped occurrence token recipient withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((capability,), profile=PROFILE)
         self.assertIn(f"status:{capability}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

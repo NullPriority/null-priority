@@ -9,11 +9,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.main_phase_combat_model import (
     INSERTED_MAIN_COUNT_FIELD, LATER_MAIN_PHASE_FIELD, MAIN_COMBAT_FIELD, MainPhaseCombatInstruction,
     MainPhaseCombatSchedule, main_phase_combat_effect, main_phase_combat_instruction,
@@ -24,6 +21,7 @@ from quorune.rules.main_phase_combats import (
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from test_granted_skulk import record
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Relentless Assault"
@@ -60,12 +58,12 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "additional-combat-main.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Additional combat and main", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Additional combat and main',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_exact_spell_shape_keeps_legacy_recipe_and_rejects_forged_counts(self):
         card = self.db.lookup(CARD, fuzzy=False)

@@ -54,7 +54,8 @@ def _energy_attack_boost(binding, body):
 
 
 def _source_attack_treasure_damage(body, *, card_name):
-    from _quorune_rules_native import native_attack_treasure_damage_result
+    from ..native_rules import native
+    native_attack_treasure_damage_result = native.native_attack_treasure_damage_result
 
     normalized = native_attack_treasure_damage_result(body)
     if normalized is None:

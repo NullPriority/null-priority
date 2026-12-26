@@ -7,20 +7,19 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
-from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan, PayManaCostIntent, ZoneMoveIntent
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
+from .card_type_queries import card_types_name_lookup as _card_types
+from .stack_item_queries import require_matching_resolving_item as _require_current_resolving_stack_item
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_35_runtime ===
@@ -79,22 +78,6 @@ P2_B2_35_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _require_current_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
 
 
 def _actor_can_pay_generic(host: Any, actor: str, amount: int) -> bool:
@@ -747,21 +730,6 @@ def execute_p2_b2_35_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_35 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_35_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == THRILL_KILL_SQUAD_OP:
-        return bind_thrill_kill_squad_etb(host, item, raw_effect)
-    if op == THRILL_KILL_DISCARD_OP:
-        return bind_thrill_kill_squad_discard(host, item, raw_effect)
-    if op == KATE_STEWART_ATTACK_OP:
-        return bind_kate_stewart_attack_pump(host, item, raw_effect)
-    return None
-
-
 # === p2_b5_50_runtime ===
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -1333,27 +1301,10 @@ def execute_p2_b5_50_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_50_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_50_OPS:
-        return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    return bound
+bind_p2_b5_50_effect = make_op_guarded_effect_binder(
+    P2_B5_50_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)
 
 
 __all__ = [
@@ -1400,3 +1351,12 @@ __all__ = [
     "pay_thrill_kill_squad_cost",
     "queue_thrill_kill_squad_etb_trigger",
 ]
+
+
+bind_p2_b2_35_effect = make_op_dispatch_binder(
+    {
+        THRILL_KILL_SQUAD_OP: bind_thrill_kill_squad_etb,
+        THRILL_KILL_DISCARD_OP: bind_thrill_kill_squad_discard,
+        KATE_STEWART_ATTACK_OP: bind_kate_stewart_attack_pump,
+    }
+)

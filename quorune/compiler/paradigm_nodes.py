@@ -5,6 +5,7 @@ from ..rules.paradigm import PARADIGM_CAPABILITIES, PARADIGM_TEMPLATE
 from ..rules.spell_self_exile import SELF_EXILE
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import SourceSpan, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,11 +39,8 @@ def apply_paradigm_context(face, context, *, capability_registry, capability_pro
         combined = SourceSpan(node.span.start, span.end, node.span.line)
         nodes[slot] = replace(node, text=face.oracle_text[combined.start:combined.end], span=combined,
             template_id=PARADIGM_TEMPLATE + '+' + SELF_EXILE.template + '+' + str(node.template_id),
-            handlers=(*node.handlers, {'handler_id': PARADIGM_HANDLER, 'schema_version': 1, 'event': 'resolve'}),
+            handlers=(*node.handlers, descriptor_envelope(PARADIGM_HANDLER, 'resolve')),
             mechanics=tuple(dict.fromkeys((*node.mechanics, PARADIGM_MECHANIC, SELF_EXILE.mechanic))),
             runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, PARADIGM_MECHANIC, SELF_EXILE.mechanic))),
-            exact=complete and not gate.blockers, capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),
-            capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+            exact=complete and not gate.blockers, **gate.node_capabilities())
     return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))

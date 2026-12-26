@@ -9,6 +9,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attack_batch_model import OPTIONAL_ATTACK_BATCH_STRIKE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Duelist's Heritage"
@@ -29,9 +30,7 @@ class AnyAttackBatchDoubleStrikeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertTrue(reply.ok, reply.summary)
 
     def reject(self, game, seat, command):
-        checkpoint = authoritative_state_hash(game.state)
-        reply = scenario.rejected_action(self, game.act, "pilot:"+seat, command)
-        self.assertEqual(checkpoint, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:"+seat, command)
 
     def test_two_opposing_attackers_across_defenders_trigger_once_and_the_chosen_one_hits_twice(self):
         game = self.session(576791100)

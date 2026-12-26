@@ -10,23 +10,53 @@ import random
 from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order, mana_value_from_cost
-from .semantic_runtime_helpers_02 import shared_active_opponent_order_319cf913 as _active_opponent_order
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from ..rules.p2_common import mana_value_from_cost
+from ..rules.p2_common import apnap_order
+
+
+def _active_opponent_order(host: Any, caster: str) -> tuple[str, ...]:
+    seats = tuple(host.state.turn_order)
+    if caster not in seats:
+        raise ValueError(f"Caster {caster!r} is not in turn order")
+    ordered = apnap_order(seats, caster)
+    active = set(host.active_seats)
+    return tuple(seat for seat in ordered if seat != caster and seat in active)
+
+
+from .context import (
+    ReadOnlyHandlerContext, SemanticNodeError,
+    card_has_semantic_capability,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+)
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .event_logging import log_event_raw_active as _log_event
+
+
+def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    stats = getattr(pstate, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        pstate.stats = stats
+    return stats
+
+
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
+from .library_shuffle import shuffle_library
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b3_05_runtime ===
@@ -43,6 +73,8 @@ TRAVERSE_ETERNITY_HANDLER_ID = "choice.p2_b3_05.traverse_eternity_draw.v1"
 TRAVERSE_ETERNITY_DEPS: tuple[str, ...] = (
     "zone.draw.library_to_hand",
 )
+HISTORIC_DRAW_HANDLER_ID = "p2.b3_05.historic_maximum_draw.v1"
+HISTORIC_DRAW_DEPS = (TRAVERSE_ETERNITY_CAPABILITY, *TRAVERSE_ETERNITY_DEPS)
 
 TRUTH_OR_CONSEQUENCES_ORACLE_ID = "58d944fb-d1ba-4141-baaf-37dd10978656"
 TRUTH_OR_CONSEQUENCES_NAME = "Truth or Consequences"
@@ -83,17 +115,12 @@ P2_B3_05_INTENT_TYPES: tuple[type[Any], ...] = ()
 # ---------------------------------------------------------------------------
 
 def is_historic_type_line(type_line: str | None) -> bool:
-    """Return True iff ``type_line`` describes a historic permanent (CR 700.6).
-
-    Artifacts, legendaries, and Sagas are historic.
-    """
-    if not isinstance(type_line, str) or not type_line.strip():
-        return False
-    types, subtypes, supertypes = type_parts(type_line)
-    return (
-        "artifact" in types
-        or "legendary" in supertypes
-        or "saga" in subtypes
+    """Return True iff ``type_line`` describes a historic permanent (CR 700.6)."""
+    return shared_is_historic_type_line(
+        type_line,
+        type_parts_fn=type_parts,
+        casefold=False,
+        require_strip=True,
     )
 
 
@@ -110,12 +137,14 @@ def is_historic_permanent(host: Any, card: Any) -> bool:
     """Return True iff live battlefield permanent ``card`` is historic."""
     if card is None or getattr(card, "zone", None) != "battlefield":
         return False
-    if getattr(card, "face_down", False):
+    if getattr(card, "phased_out", False):
         return False
     eff = _card_effective_data(host, card)
     type_line = eff.get("type_line")
     if isinstance(type_line, str) and type_line.strip():
         return is_historic_type_line(type_line)
+    if getattr(card, "face_down", False):
+        return False
     rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
     if rec is not None:
         rec_tl = getattr(rec, "type_line", None)
@@ -126,6 +155,8 @@ def is_historic_permanent(host: Any, card: Any) -> bool:
 
 def permanent_mana_value(host: Any, card: Any) -> int:
     """Return the non-negative integer mana value of ``card`` (X counts as 0)."""
+    if getattr(card, "face_down", False):
+        return 0
     eff = _card_effective_data(host, card)
     raw = eff.get("mana_value")
     if raw is None:
@@ -174,6 +205,54 @@ def greatest_historic_mana_value(host: Any, controller: str) -> int:
 
 
 
+def _bind_historic_draw(host, item, effect):
+    """Capture one public maximum after responses and before any draw replacements."""
+    expected = {"op": TRAVERSE_ETERNITY_OP, "p2_b3_05_version": 1, "player": "$controller"}
+    if dict(effect) != expected or type(effect["p2_b3_05_version"]) is not int:
+        raise ValueError("A historic draw requires the original controller-only instruction")
+    if (item.kind not in {"spell", "spell_copy"} or item.targets or item.modes
+            or item.context.get("currently_resolving") is not True
+            or not host.state.stack or host.state.stack[-1] is not item
+            or item.controller not in host.active_seats):
+        raise ValueError("A historic draw needs its original resolving spell and active controller")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(HISTORIC_DRAW_DEPS) <= set(program.capability_dependencies)
+            or tuple(program.effects) != (expected,)):
+        raise ValueError("A historic draw requires its complete trusted spell program")
+    return {
+        **expected,
+        "player": item.controller,
+        "draw_count": greatest_historic_mana_value(host, item.controller),
+        "stack_ref": item.ref,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricMaximumDrawHandler:
+    """Lower the captured value into an ordinary draw instruction."""
+
+    operation: str = TRAVERSE_ETERNITY_OP
+    handler_id: str = HISTORIC_DRAW_HANDLER_ID
+    schema_version: int = 1
+    family: str = "zone.draw"
+    rule_references: tuple[str, ...] = ("121.1", "121.2", "121.2a", "121.2b", "202.3e", "608.2h", "700.6")
+    capability_dependencies: tuple[str, ...] = HISTORIC_DRAW_DEPS
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext):
+        from .intents import DrawCardsIntent, IntentPlan
+
+        if (set(effect) != {"op", "p2_b3_05_version", "player", "draw_count", "stack_ref"}
+                or effect["op"] != self.operation or type(effect["p2_b3_05_version"]) is not int
+                or effect["p2_b3_05_version"] != self.schema_version
+                or context.source is None or effect["stack_ref"] != context.source.stack_ref
+                or type(effect["player"]) is not str or effect["player"] != context.actor
+                or type(effect["draw_count"]) is not int or effect["draw_count"] < 0):
+            raise SemanticNodeError("A historic draw lost its captured source, player or count")
+        actor = context.query.require_active_seat(context.actor)
+        draw = DrawCardsIntent(player=actor, count=effect["draw_count"], reason=context.default_reason, private=True)
+        return IntentPlan(self.operation, self.handler_id, (draw,))
+
 
 # ---------------------------------------------------------------------------
 # Stack-item binding helpers (called from stack_effect_binding.py)
@@ -186,17 +265,7 @@ def bind_p2_b3_05_effect(
 ) -> dict[str, Any] | None:
     op = raw_effect.get("op")
     if op == TRAVERSE_ETERNITY_OP:
-        if raw_effect.get("p2_b3_05_version") != 1:
-            raise ValueError("Traverse Eternity effect requires p2_b3_05_version == 1")
-        if item.controller not in host.state.players or not host.state.players[item.controller].in_game:
-            raise ValueError("Traverse Eternity requires an active controller")
-        draw_count = greatest_historic_mana_value(host, item.controller)
-        return {
-            "op": TRAVERSE_ETERNITY_OP,
-            "p2_b3_05_version": 1,
-            "player": item.controller,
-            "draw_count": draw_count,
-        }
+        return _bind_historic_draw(host, item, raw_effect)
 
     if op == TRUTH_OR_CONSEQUENCES_OP:
         if raw_effect.get("p2_b3_05_version") != 1:
@@ -378,82 +447,26 @@ def _is_ally_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
     """Move ``card`` from library or graveyard to ``owner_seat``'s hand."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    card_ref = str(getattr(card, "ref", "") or "")
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = _card_owner(card)
-    if not object_id or not owner_seat:
+    if card is None:
         return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=owner_seat)
-        return True
-    except Exception:
-        pass
-
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_owner, _card_controller(card), owner_seat)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict) and old_zone:
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != card_ref
-                ]
-
-    dst_pstate = players.get(owner_seat)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.setdefault("hand", [])
-            if isinstance(hand_list, list) and object_id not in hand_list:
-                hand_list.append(object_id)
-
-    card.zone = "hand"
-    card.controller = owner_seat
-    card.tapped = False
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="hand",
+            controller=owner_seat or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
     """Deterministically shuffle ``seat``'s library (CR 701.20)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False
-    lib = zones.get("library")
-    if not isinstance(lib, list):
-        return False
-    if len(lib) <= 1:
-        return True
-
-    rng = getattr(sink, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        config = getattr(state, "config", None)
-        base_seed = getattr(config, "seed", 0) if config is not None else 0
-        events = getattr(state, "events", None) or ()
-        derived_seed = (
-            int(base_seed or 0)
-            + _current_turn_sequence(state) * 9973
-            + len(events) * 31
-            + hash(seat) % 997
-        )
-        local_rng = random.Random(derived_seed)
-        local_rng.shuffle(lib)
-    return True
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, _lib: int((getattr(getattr(st, 'config', None), 'seed', 0) if getattr(st, 'config', None) is not None else 0) or 0) + _current_turn_sequence(st) * 9973 + len(getattr(st, 'events', None) or ()) * 31 + hash(seat) % 997, rng_source="sink", check_zones_dict=True)
 
 
 def _card_in_player_zone(state: Any, card: Any, seat: str, zone: str) -> bool:
@@ -487,19 +500,14 @@ def tale_of_katara_and_toph_on_battlefield(
     seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of Tale of Katara and Toph controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if card_has_semantic_capability(card, KATARA_TOPH_CAPABILITY):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=lambda _host, card: card_has_semantic_capability(card, KATARA_TOPH_CAPABILITY),
+        sort=True,
+    )
 
 
 def creature_has_katara_toph_trigger(
@@ -528,10 +536,8 @@ def has_become_tapped_this_turn(
     turn_seq = _current_turn_sequence(state) if turn_sequence is None else turn_sequence
     players = getattr(state, "players", None) or {}
     pstate = players.get(actor)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     by_turn = stats.get(KATARA_TOPH_TAPPED_STATS_KEY)
     if not isinstance(by_turn, Mapping):
@@ -654,10 +660,8 @@ def creature_left_battlefield_this_turn(
     turn_seq = _current_turn_sequence(state) if turn_sequence is None else turn_sequence
     players = getattr(state, "players", None) or {}
     pstate = players.get(seat)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     by_turn = stats.get(TALE_OF_MOMO_LEFT_BF_STATS_KEY)
     if isinstance(by_turn, Mapping):
@@ -763,30 +767,33 @@ P2_B5_51_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_51_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_51_OPS:
-        return None
-    if raw_effect.get("p2_b5_51_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_51_version for {op}")
+def _make_bind_p2_b5_51_effect():
+    from .op_guarded_effect_binder import (
+        ContextField,
+        OpBindRule,
+        coerce_str_or_empty,
+        from_versioned_actor_source,
+        make_declarative_op_effect_binder,
+    )
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    return make_declarative_op_effect_binder(
+        P2_B5_51_OPS,
+        from_versioned_actor_source("p2_b5_51_version", shared_bind_actor_source_fields),
+        {
+            KATARA_TOPH_OP: OpBindRule(
+                context_fields=(
+                    ContextField("creature_ref", when="present", coerce=coerce_str_or_empty),
+                )
+            ),
+            TALE_OF_MOMO_OP: OpBindRule(
+                copy_context_keys=("target_ref", "search_mode", "searched_library")
+            ),
+        },
+        coerce_op_str=True,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == KATARA_TOPH_OP:
-            if "creature_ref" not in bound and "creature_ref" in item_ctx:
-                bound["creature_ref"] = str(item_ctx.get("creature_ref") or "")
-        elif op == TALE_OF_MOMO_OP:
-            for key in ("target_ref", "search_mode", "searched_library"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
 
-    return bound
+bind_p2_b5_51_effect = _make_bind_p2_b5_51_effect()
 
 
 # ---------------------------------------------------------------------------
@@ -928,6 +935,9 @@ __all__ = [
     "P2_B3_05_INTENT_TYPES",
     "P2_B3_05_OPS",
     "P2_B3_05_ORACLE_IDS",
+    "HISTORIC_DRAW_DEPS",
+    "HISTORIC_DRAW_HANDLER_ID",
+    "HistoricMaximumDrawHandler",
     "TRAVERSE_ETERNITY_CAPABILITY",
     "TRAVERSE_ETERNITY_DEPS",
     "TRAVERSE_ETERNITY_HANDLER_ID",

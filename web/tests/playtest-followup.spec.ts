@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, evidence, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, evidence, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest.ts";
 
 async function mountFollowupSurface(page: import("@playwright/test").Page, mode: string) {
   await page.goto("/");

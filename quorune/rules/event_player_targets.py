@@ -1,6 +1,7 @@
 """Bind an original occurrence seat through the native target authority."""
 
-from _quorune_rules_native import EventPlayerTargets
+from ..native_rules import native
+EventPlayerTargets = native.EventPlayerTargets
 
 
 DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY = "zone.exile.damaged_player_graveyard_targets"
@@ -38,6 +39,9 @@ def is_graveyard_type_opponent_upkeep_binding(event, condition):
 
 
 def event_player_target_runtime_dependencies(program):
+    from .paid_attack_counter_results import SOURCE_TAP, defender_target_dependencies
+    if SOURCE_TAP in program.capability_dependencies:
+        return defender_target_dependencies(program)
     return EventPlayerTargets.dependencies(program)
 
 

@@ -6,8 +6,8 @@ from ..artifact_hand_mana_model import (
 )
 from ..public_quantity_mana_abilities import compile_mana_activation_costs
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_mana_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, profile, residuals):
@@ -24,21 +24,17 @@ def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, pr
     except ValueError:
         return None
     compiled = spec.to_activated_ability()
-    gate = explicit_capabilities_gate(
-        (ARTIFACT_HAND_MANA_CAPABILITY, *activated_ability_cost_capabilities(compiled)),
-        capability_registry=registry, capability_profile=profile,
-    )
-    blockers = gate.blockers
-    dependencies = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    return compiled, build_gated_mana_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(ARTIFACT_HAND_MANA_CAPABILITY, *activated_ability_cost_capabilities(compiled)),
+        capability_registry=registry,
+        capability_profile=profile,
+        residuals=residuals,
         reason="Private artifact hand mana requires its closed selection and immediate payment authority",
-        blockers=blockers,
-    ),) if blockers else ()
-    return compiled, OracleNode(
-        node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
-        event="activate", lowerable=True, exact=not blockers,
-        template_id="activated-mana-artifact-hand-reveal-v1", cost=activated_ability_cost(compiled),
-        handlers=({"handler_id": ARTIFACT_HAND_MANA_HANDLER_ID, "schema_version": 1, "event": "activate",
-                   "ability": spec.costs.to_dict()},),
-        mechanics=(), residual_ids=dependencies, **gate.node_capabilities(),
+        template_id="activated-mana-artifact-hand-reveal-v1",
+        cost=activated_ability_cost(compiled),
+        handlers=(descriptor_envelope(ARTIFACT_HAND_MANA_HANDLER_ID, "activate", ability=spec.costs.to_dict()),),
+        exact_uses_blockers=True,
     )

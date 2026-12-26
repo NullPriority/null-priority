@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.characteristic_evaluation import type_parts as type_line_parts
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
@@ -20,7 +20,6 @@ from quorune.semantic_runtime.values import (
     GameInfoQuerySpec,
     InformationSourceKind,
     OneTimeGameInfoCache,
-    OneTimeGameInfoResult,
     UntargetedLogicalObjectHandle,
     UntargetedObjectOrigin,
     bind_untargeted_logical_object,
@@ -38,6 +37,7 @@ from quorune.target_numeric import (
     TargetNumericComparison,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class B1w10Cr608HjkTests(unittest.TestCase):
@@ -50,19 +50,10 @@ class B1w10Cr608HjkTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
+        session = make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, priority_player=None,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        return session, engine
+        return session, session.engine
 
     def put_any_creature_on_battlefield(
         self, engine, owner: str, *, controller: str | None = None, skip_ids: set[str] | None = None

@@ -36,6 +36,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     FIERY_GAMBIT_CAPABILITY,
@@ -54,13 +62,6 @@ from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     FreneticSliverGrantIntent,
     _resolve_seed,
     fiery_gambit_flip,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.static_control_progenitor_read_runtime import (
     PROGENITOR_MIMIC_CAPABILITY,
@@ -81,14 +82,6 @@ from ..semantic_runtime.static_control_progenitor_read_runtime import (
     legal_discard_cards,
     legal_sacrifice_permanents,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_15_choices ===
@@ -212,9 +205,7 @@ class GilraenBlinkChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         target_ref = effect.get("_target_ref")
         expected_logical_id = effect.get("_target_logical_id")
         if (
@@ -290,14 +281,8 @@ class GilraenDelayedReturnChoiceHandler:
             reason="Gilraen delayed trigger returns exiled card with vigilance and lifelink counters.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Gilraen delayed return auto-continues and takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Gilraen delayed return auto-continues and takes no selection")
 
 
 # ---------------------------------------------------------------------------
@@ -327,11 +312,7 @@ class HithlainRopeSearchLandChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_75",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_15_version") != 1:
-            raise SemanticChoiceError("Hithlain Rope search effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Hithlain Rope search requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_15_version", "Hithlain Rope search effect version is invalid", "Hithlain Rope search requires a valid actor")
         candidates = _basic_land_candidates(context.query, actor)
         if not candidates:
             return automatic_preparation(
@@ -381,9 +362,7 @@ class HithlainRopeSearchLandChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_candidates")
         if (
             effect.get("p2_b3_15_version") != 1
@@ -448,11 +427,7 @@ class HithlainRopeDrawChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_75",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_15_version") != 1:
-            raise SemanticChoiceError("Hithlain Rope draw effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Hithlain Rope draw requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_15_version", "Hithlain Rope draw effect version is invalid", "Hithlain Rope draw requires a valid actor")
         return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
             intent=HithlainRopeDrawIntent(
@@ -464,14 +439,8 @@ class HithlainRopeDrawChoiceHandler:
             reason="Draw a card and pass control of Hithlain Rope to the player to your right.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Hithlain Rope draw auto-continues and takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Hithlain Rope draw auto-continues and takes no selection")
 
 
 P2_B3_15_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -627,9 +596,7 @@ class FieryGambitChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         if (
             effect.get("p2_b3_53_version") != 1
@@ -712,14 +679,8 @@ class FreneticSliverGrantChoiceHandler:
             reason=f"{FRENETIC_SLIVER_NAME}: grant {{0}} coin-flip ability to all Slivers.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Frenetic Sliver grant does not accept a manual choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Frenetic Sliver grant does not accept a manual choice response")
 
 
 # ---------------------------------------------------------------------------
@@ -776,16 +737,8 @@ class FreneticSliverActivateChoiceHandler:
             reason=f"{FRENETIC_SLIVER_NAME}: resolve {{0}} coin-flip ability on {source_ref}.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError(
-            "Frenetic Sliver activation does not accept a manual choice response"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Frenetic Sliver activation does not accept a manual choice response")
 
 
 P2_B3_53_CHOICE_HANDLERS = (
@@ -796,35 +749,15 @@ P2_B3_53_CHOICE_HANDLERS = (
 
 
 # === p2_b4_42_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for item in response:
-            if item is not None and str(item):
-                s = str(item)
-                if s not in out:
-                    out.append(s)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return _extract_ref_tuple(response[field_name], field_name)
-        for key in ("selected_refs", "refs", "sacrifice_refs", "discard_refs"):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ()
-        return ()
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'sacrifice_refs', 'discard_refs'), dedup=True,
     )
 
 
@@ -880,13 +813,7 @@ class ProgenitorMimicCloneChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_42_version',
-                               'Unsupported p2_b4_42_version for Progenitor Mimic')
-        actor = str(
-            effect.get("_actor") or getattr(context, "actor", "") or ""
-        )
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_42_version', 'Unsupported p2_b4_42_version for Progenitor Mimic', _current_turn_sequence)
 
         if "chosen_ref" in effect:
             raw_chosen = effect.get("chosen_ref")
@@ -973,12 +900,7 @@ class ProgenitorMimicCloneChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_42_version',
-                               'Unsupported p2_b4_42_version for Progenitor Mimic')
-        actor = str(
-            effect.get("_actor") or getattr(context, "actor", "") or ""
-        )
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_42_version', 'Unsupported p2_b4_42_version for Progenitor Mimic')
         legal = legal_copy_targets_for_mimic(context, source_ref)
         chosen_ref = _extract_optional_ref(response, "chosen_ref")
         if chosen_ref is not None and chosen_ref not in legal:
@@ -1030,13 +952,7 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_42_version',
-                               'Unsupported p2_b4_42_version for Progenitor Mimic upkeep')
-        actor = str(
-            effect.get("_actor") or getattr(context, "actor", "") or ""
-        )
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_42_version', 'Unsupported p2_b4_42_version for Progenitor Mimic upkeep', _current_turn_sequence)
         intent = ProgenitorMimicUpkeepTokenIntent(
             actor=actor,
             source_ref=source_ref,
@@ -1062,13 +978,7 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        require_choice_version(effect, 'p2_b4_42_version',
-                               'Unsupported p2_b4_42_version for Progenitor Mimic upkeep')
-        actor = str(
-            effect.get("_actor") or getattr(context, "actor", "") or ""
-        )
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_42_version', 'Unsupported p2_b4_42_version for Progenitor Mimic upkeep', _current_turn_sequence)
         intent = ProgenitorMimicUpkeepTokenIntent(
             actor=actor,
             source_ref=source_ref,
@@ -1129,12 +1039,7 @@ class ReadTheRunesChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_42_version',
-                               'Unsupported p2_b4_42_version for Read the Runes')
-        actor = str(
-            effect.get("_actor") or getattr(context, "actor", "") or ""
-        )
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_42_version', 'Unsupported p2_b4_42_version for Read the Runes')
         x_value = _resolve_x_value(effect)
         turn_seq = _current_turn_sequence(context)
 
@@ -1276,12 +1181,7 @@ class ReadTheRunesChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_42_version',
-                               'Unsupported p2_b4_42_version for Read the Runes')
-        actor = str(
-            effect.get("_actor") or getattr(context, "actor", "") or ""
-        )
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_42_version', 'Unsupported p2_b4_42_version for Read the Runes')
         x_value = _resolve_x_value(effect)
         legal_sac = legal_sacrifice_permanents(context, actor)
         sac_refs = _extract_ref_tuple(response, "sacrifice_refs")

@@ -15,9 +15,8 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -28,7 +27,6 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     RISE_AND_SHINE_ANIMATION_ANNOTATION,
     RISE_AND_SHINE_COUNTER_AMOUNT,
     RISE_AND_SHINE_NAME,
-    RISE_AND_SHINE_ORACLE_ID,
     RISE_AND_SHINE_OVERLOAD_COST,
     RISE_AND_SHINE_OVERLOAD_OP,
     RISE_AND_SHINE_RESOLVE_OP,
@@ -40,13 +38,15 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     SaintTraftConvokeUntapIntent,
     SaintTraftTapTokenIntent,
     bind_p2_b3_23_effect,
-    eligible_rise_and_shine_artifacts,
     execute_p2_b3_23_intent,
     is_noncreature_artifact_p2_b3_23,
     saint_traft_tap_resolution_count,
     saint_traft_token_spec_for_resolution,
     spell_has_convoke_p2_b3_23,
 )
+from stack_item_support import make_stack_item
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_23.json"
@@ -60,19 +60,16 @@ def _db_path():
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B"), *, game_id: str = "p2-sb-83-game", seed: int = 8301) -> CommanderEngine:
     db = CardDatabase(_db_path())
-    deck = DeckDefinition(
-        "P2 SB83 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 40)],
-        ["Isamaru, Hound of Konda"],
+    return create_uniform_commander_engine(
+        db,
+        deck_name="P2 SB83 Test",
+        fillers=(("Swamp", 40),),
+        seats=seats,
+        seed=seed,
+        game_id=game_id,
+        starting_life=40,
+        clear_hands=True,
     )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
-    engine.state.game_id = game_id
-    for seat in seats:
-        player = engine.state.players[seat]
-        player.life = 40
-        player.zones["hand"].clear()
-    return engine
 
 
 def _place_permanent(
@@ -87,12 +84,12 @@ def _place_permanent(
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("O")
-    oid = engine._stable_runtime_id("card", f"{seat}-{name}-{ref}")
     ann = {"type_line": type_line or rec.type_line}
     if extra_annotations:
         ann.update(extra_annotations)
-    card = CardInstance(
-        object_id=oid,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id("card", f"{seat}-{name}-{ref}"),
         ref=ref,
         oracle_id=oracle_id or rec.oracle_id,
         printed_name=rec.name,
@@ -100,24 +97,21 @@ def _place_permanent(
         controller=seat,
         zone="battlefield",
         tapped=tapped,
+        annotations=ann,
         zone_timestamp=int(getattr(engine.state, "timestamp_sequence", 0)) + 1,
         entered_battlefield_turn_sequence=int(getattr(engine.state, "turn_sequence", 1)),
         known_to=list(engine.state.turn_order),
         revealed_to=list(engine.state.turn_order),
-        annotations=ann,
     )
-    engine.state.cards[oid] = card
-    engine.state.players[seat].zones["battlefield"].append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _make_stack_item(engine: CommanderEngine, seat: str, label: str, *, context: dict | None = None) -> StackItem:
     ref = engine._next_ref("S")
-    item = StackItem(
+    item = make_stack_item(
         stack_id=ref,
         ref=ref,
         controller=seat,
-        kind="spell",
         label=label,
         context={"currently_resolving": True, **(context or {})},
     )

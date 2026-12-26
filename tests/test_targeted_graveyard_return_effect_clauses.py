@@ -26,7 +26,6 @@ from quorune.compiler.return_to_hand_templates import (
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
-    CapabilityRegistry,
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
@@ -654,9 +653,9 @@ class PublicGraveyardReturnCompilerTests(unittest.TestCase):
                         public_graveyard_return_runtime_dependencies(SimpleNamespace(**{**program, **changes}))
 
     def test_public_graveyard_return_dependencies_fail_closed(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         source = "Return target creature card from a graveyard to its owner's hand."
         registry_path = ROOT / "quorune/rules/capability-registry.json"
@@ -668,9 +667,7 @@ class PublicGraveyardReturnCompilerTests(unittest.TestCase):
                 raw = read_capability_registry_document(registry_path)
                 entry = next(row for row in raw["capabilities"] if row["id"] == capability)
                 entry.update(status="blocked", blockers=["Withdrawn for the return scope witness"])
-                registry = CapabilityRegistry(raw)
-                index = build_index(registry_value=raw, declaration_source=declarations, discovered_test_ids=discovered)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
                 self.assertNotEqual("exact", self.compile(source, registry=registry).status)
                 self.assertEqual("exact", self.compile("Draw a card.", registry=registry).status)
 
@@ -904,8 +901,6 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
 
     def test_hana_kami_and_the_unspeakable_arcane_return_and_replay(self):
         from dataclasses import replace
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.card_programs.binding import bind_card_program_runtime
 
         cards = [
             {

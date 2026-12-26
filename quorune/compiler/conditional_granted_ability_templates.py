@@ -17,6 +17,7 @@ from .continuous_templates import (
     fixed_public_state_characteristics_handler,
     fixed_query_keyword_grant_handler,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 def graveyard_quoted_source_parts(text):
@@ -122,9 +123,7 @@ def graveyard_static_characteristics_handler(text: str, *, source_name: str):
             return None
         condition = FixedPublicStateConditionSpec(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=1,
             quantity=CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query[1]), schema_version=2)
-        compiled = ('continuous-public-state-grant-v1', {'handler_id':'continuous.characteristics.fixed-public-state.v1',
-            'schema_version':1, 'event':'characteristics.evaluate', 'source_condition':condition.to_dict(),
-            'target':body[0], 'modifier':body[1]}, ('continuous.characteristics.fixed_public_state', *body[2]))
+        compiled = ('continuous-public-state-grant-v1', descriptor_envelope('continuous.characteristics.fixed-public-state.v1', 'characteristics.evaluate', source_condition=condition.to_dict(), target=body[0], modifier=body[1]), ('continuous.characteristics.fixed_public_state', *body[2]))
     if compiled is None or compiled[1]['target']['kind'] != 'fixed_query':
         return None
     if compiled[1]['modifier']['power'] or compiled[1]['modifier']['toughness']:

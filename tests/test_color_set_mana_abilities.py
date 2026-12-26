@@ -29,7 +29,7 @@ from quorune.oracle_ir import (
     register_generated_programs,
 )
 from quorune.mana import extract_mana_modes
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
@@ -38,6 +38,7 @@ from quorune.semantic_runtime.color_set_mana_abilities import (
 )
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 MOX_TEXT = (
@@ -283,9 +284,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1107,10 +1106,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_commander_spend_scry_withdrawal(self):
         from quorune.mana_spend_rules import COMMANDER_SPEND_SCRY_CAPABILITY
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         original = self.db.lookup("Study Hall", fuzzy=False)
         profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -1122,11 +1118,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_SPEND_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander spend Scry withdrawal"])
-        withdrawn = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        withdrawn.mark_evidence_verified(validate_capability_evidence_index(index, registry=withdrawn))
+        withdrawn = build_verified_capability_registry(raw)
         result = compile_oracle_card(original, capability_registry=withdrawn, capability_profile="commander_review")
         self.assertTrue(result.faces[0].nodes[0].exact)
         self.assertTrue(any(f"status:{COMMANDER_SPEND_SCRY_CAPABILITY}:blocked" in blocker

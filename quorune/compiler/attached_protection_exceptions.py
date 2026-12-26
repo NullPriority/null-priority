@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from ..ability_fragments import ability_fragment_from_dict,ability_fragment_to_dict,ProtectionSpec
 from ..protection_attachment_exceptions import (
     ALL_AURAS, ALL_AURAS_CAPABILITY,
@@ -37,8 +38,7 @@ def attached_protection_exception_handler(line,*,source_name='source'):
         )
     if line.strip().casefold()=="enchanted creature has protection from the chosen color. this effect doesn't remove this aura.":
         return ('continuous-attached-source-chosen-color-protection-v1',
-                {'handler_id':CHOSEN_AURA_PROTECTION_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-                 'subject':'source_attached_creature'},(CHOSEN_AURA_PROTECTION_CAPABILITY,CAPABILITY))
+                descriptor_envelope(CHOSEN_AURA_PROTECTION_HANDLER, 'characteristics.evaluate', subject='source_attached_creature'),(CHOSEN_AURA_PROTECTION_CAPABILITY,CAPABILITY))
     match=re.fullmatch(r"Enchanted creature has protection from (white|blue|black|red|green)\. "
                       r"This effect doesn't remove (this Aura|all Auras)\.",line.strip(),re.IGNORECASE)
     retention = ALL_AURAS if match and match.group(2).casefold() == "all auras" else SOURCE_AURA

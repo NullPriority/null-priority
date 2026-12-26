@@ -8,7 +8,6 @@ from unittest import mock
 
 from common import keep_all, load_assets, make_session
 from common import minimal_card_record
-from quorune.carddb import CardRecord
 from quorune.card_programs import compile_card_program
 from quorune.compiler import keyword_nodes as keyword_nodes_module
 from quorune.convoke import (
@@ -28,7 +27,6 @@ from quorune.oracle_ir import (
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.commit import commit_cast
@@ -42,13 +40,12 @@ from quorune.semantic_runtime.cast_costs import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 class ConvokeModelTests(unittest.TestCase):
@@ -482,11 +479,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def fixture(self, seed: int, *, players: int = 2, creature_count: int = 3):
         session = make_session(
@@ -514,10 +507,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
             )[0]
             for index in range(creature_count)
         )
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -680,9 +670,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("B")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -761,10 +749,7 @@ class AffinityRuntimeTests(unittest.TestCase):
             reason="Affinity rules fixture",
         )
         engine.state.players["B"].mana_pool["C"] = 4
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -828,9 +813,7 @@ class AffinityRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("B")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "cast", "card": spell.ref})
         expected_hash = authoritative_state_hash(engine.state)

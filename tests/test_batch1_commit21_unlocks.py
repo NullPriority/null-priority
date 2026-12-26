@@ -1,21 +1,19 @@
 """Commit #21 Rust unlocks: FixedEffectPaymentModel sacrifice 2..5, discard excluded_types, Blood token."""
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from common import resolve_pinned_card_db
+from fixture_db_support import setup_pinned_db_path_cls
+from capability_registry_support import compile_pinned_card
 
 
 class Batch1Commit21RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = load_default_capability_registry()
-        cls.pinned_db = resolve_pinned_card_db()
+        setup_pinned_db_path_cls(cls)
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:
@@ -23,10 +21,9 @@ class Batch1Commit21RustUnlockTests(unittest.TestCase):
                 "SELECT oracle_id FROM cards WHERE name = ? LIMIT 1", (name,)
             ).fetchone()
             self.assertIsNotNone(row, name)
-            return compile_oracle_card(
-                db.by_oracle_id(row[0]),
-                capability_registry=self.registry,
-                capability_profile="commander_review",
+            return compile_pinned_card(
+                self.registry, db.by_oracle_id(row[0]),
+                compile_card_fn=compile_oracle_card,
             )
 
     def test_commit21_sacrifice_two_to_five_cluster_exact_and_bounded(self):

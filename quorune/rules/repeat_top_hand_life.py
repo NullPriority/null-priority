@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 REPEAT_TOP_HAND_LIFE_FIELD = "repeat_revealed_top_hand_life"
@@ -51,11 +52,7 @@ def repeat_top_hand_life_program_dependencies(program):
 
 
 def is_closed_repeat_top_hand_life_program(program):
-    try:
-        required = repeat_top_hand_life_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(repeat_top_hand_life_program_dependencies, program)
 
 
 def bind_repeat_top_hand_life(host, item, effect):

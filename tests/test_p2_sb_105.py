@@ -15,7 +15,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,14 +24,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -43,14 +36,11 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_runtime.tokens_counters_denry_exotic_runtime import (
     DENRY_KLIN_COUNTER_CHOICES,
     DENRY_KLIN_COUNTERS_COPIED_EVENT,
-    DENRY_KLIN_ENTERS_WITH_CAPABILITY,
     DENRY_KLIN_ENTERS_WITH_EVENT,
     DENRY_KLIN_ENTERS_WITH_OP,
-    DENRY_KLIN_ETB_TRIGGER_CAPABILITY,
     DENRY_KLIN_ETB_TRIGGER_OP,
     DENRY_KLIN_NAME,
     DENRY_KLIN_ORACLE_ID,
-    EXOTIC_PETS_CAPABILITY,
     EXOTIC_PETS_EVENT,
     EXOTIC_PETS_NAME,
     EXOTIC_PETS_OP,
@@ -62,18 +52,15 @@ from quorune.semantic_runtime.tokens_counters_denry_exotic_runtime import (
     bind_p2_b3_45_effect,
     execute_p2_b3_45_intent,
 )
-from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_45.json"
 _TARGET_ORACLE_IDS = (DENRY_KLIN_ORACLE_ID, EXOTIC_PETS_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -82,29 +69,14 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 10501,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB105 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    return build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB105 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
     )
 
 
@@ -122,54 +94,40 @@ def _add_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    object_id = ref
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
     if is_token:
         ann["is_token"] = True
-    card = CardInstance(
-        object_id=object_id,
+    card = _build_card_instance(
+        object_id=ref,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations={},
+        is_token=is_token,
+        counters={k: int(v) for k, v in counters.items()} if counters else None,
     )
-    card.annotations = ann
-    if is_token:
-        card.is_token = True
-    if counters:
-        for k, v in counters.items():
-            card.counters[k] = int(v)
-    engine.state.cards[card.object_id] = card
-    engine.state.players[ctrl].zones.setdefault(zone, []).append(card.object_id)
-    return card
+    card.annotations = dict(ann or {})
+    return place_zone_card(engine.state, card, seat=card.controller)
 
 
-class _FakeQuery:
+class _FakeQuery(EngineQueryStub):
     def __init__(self, engine: CommanderEngine) -> None:
-        self._engine = engine
+        super().__init__(engine, row_factory=self._make_row, default_zones=("battlefield",))
 
-    def objects(self, *, zones: tuple[str, ...] = ("battlefield",), controller: str | None = None):
-        rows = []
-        for card in self._engine.state.cards.values():
-            if card.zone not in zones:
-                continue
-            if controller is not None and card.controller != controller:
-                continue
-            ann = getattr(card, "annotations", {}) or {}
-            rows.append(
-                SimpleNamespace(
-                    ref=card.ref,
-                    controller=card.controller,
-                    type_line=ann.get("type_line", ""),
-                    counters=dict(card.counters),
-                    annotations=ann,
-                )
-            )
-        return rows
+    @staticmethod
+    def _make_row(card: CardInstance) -> SimpleNamespace:
+        ann = getattr(card, "annotations", {}) or {}
+        return SimpleNamespace(
+            ref=card.ref,
+            controller=card.controller,
+            type_line=ann.get("type_line", ""),
+            counters=dict(card.counters),
+            annotations=ann,
+        )
 
 
 class TestP2Sb105(unittest.TestCase):

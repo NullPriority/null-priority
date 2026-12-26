@@ -3,12 +3,18 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import unittest
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation import activation_condition_status
+from card_setup_support import find_owned_printed_card
+from engine_advance_support import (
+    clear_engine_priority,
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 class ExactLandFamilyTests(unittest.TestCase):
@@ -20,11 +26,7 @@ class ExactLandFamilyTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -40,13 +42,6 @@ class ExactLandFamilyTests(unittest.TestCase):
         session.state.priority_player = None
         return session
 
-    @staticmethod
-    def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
-
     def test_bounce_lands_require_controller_to_return_one_land(self):
         for index, name in enumerate(
             ("Golgari Rot Farm", "Simic Growth Chamber", "Dimir Aqueduct")
@@ -61,9 +56,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 )
                 keep_all(session)
                 engine = session.engine
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
-                engine.state.priority_player = None
+                clear_engine_priority(engine)
                 bounce = self.card(engine, "B", name)
                 own_land = self.card(engine, "B", "Island")
                 opposing_land = self.card(engine, "A", "Island")
@@ -145,7 +138,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "search_card": forest.ref,
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", forest.zone)
         self.assertFalse(forest.tapped)
         self.assertEqual("graveyard", vista.zone)
@@ -181,7 +174,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                         "payment": mana,
                     },
                 )
-                self.resolve_top(engine)
+                resolve_top_stack_item(engine)
 
                 self.assertEqual(expected_zone, artifact.zone)
                 if expected_zone == "library":
@@ -216,7 +209,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(zimone.tapped)
 
         minamo.tapped = False
@@ -265,7 +258,7 @@ class ExactLandFamilyTests(unittest.TestCase):
             "B",
             {"source": ghost_town.ref, "ability": "ab2"},
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("hand", ghost_town.zone)
 
     def test_takenuma_mills_then_returns_a_qualifying_card(self):
@@ -294,7 +287,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "payment": {"C": 3, "B": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         packet = session.packet("pilot:B", full=True)
         options = {
@@ -337,9 +330,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 controller="A",
                 log=False,
             )
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'A', 'beginning', 'upkeep')
         engine._dispatch_semantic_event(
             "step.begin",
             {"phase": "beginning", "step": "upkeep", "player": "A"},
@@ -361,7 +352,7 @@ class ExactLandFamilyTests(unittest.TestCase):
         self.assertEqual([('triggered_ability',fair.object_id)], [
             (item.kind,item.source_object_id) for item in engine.state.stack
         ])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(before_life + 1, engine.state.players["A"].life)
 
         engine.move_card(target.object_id, "library", log=False)
@@ -376,7 +367,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "payment": {"C": 4},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         packet = session.packet("pilot:A", full=True)
         search_refs = {
             row["id"]

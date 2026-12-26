@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 FATESPINNER_CAPABILITY = 'trigger.upkeep.opponent_choose_skip_phase_or_step'
 FATESPINNER_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.opponent_choose_skip_phase_or_step', 'turn.boundary.scheduled_skip', 'turn.step.static_skip')
 INNIAZ_CAPABILITY = 'trigger.attack_three_flyers.directional_nonland_control_rotation'
@@ -20,7 +21,7 @@ PSYCHIC_BATTLE_CAPS: tuple[str, ...] = ('stack.retarget.mana_value_life_loss', '
 SHARED_FATE_CAPABILITY = 'replacement.draw.exile_opponent_top_face_down_linked_play'
 SHARED_FATE_CAPS: tuple[str, ...] = ('replacement.draw.exile_opponent_top_face_down_linked_play', 'zone.draw.replacement.linked_exile_turn_play', 'zone.exile.linked_library_face_down')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_16 import (
     FAMILY_CARDS,
     apply_player_leave_cleanup,
@@ -41,7 +42,6 @@ from quorune.rules.p2_sa_16 import (
     validate_psychic_battle_retarget,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -92,44 +92,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_16",
-                    "quorune.rules.p2_sa_16",
-                ],
-                summary=f"Dedicated sa-16 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-16 clause"],
-                positive_tests=["test_p2_wire_sa_16_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_16_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_16_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave"],
-                privacy_tests=["test_p2_wire_sa_16_ruling_master_of_predicaments"],
-                replay_tests=["test_p2_wire_sa_16_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_16.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_16', 'quorune.rules.p2_sa_16'],
+        summary_template='Dedicated sa-16 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-16 clause'],
+        positive_tests=['test_p2_wire_sa_16_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_16_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_16_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave'],
+        privacy_tests=['test_p2_wire_sa_16_ruling_master_of_predicaments'],
+        replay_tests=['test_p2_wire_sa_16_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_16.',
+    )
 
 
 class P2WireSA16CompilerTests(unittest.TestCase):
@@ -141,14 +117,9 @@ class P2WireSA16CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_16_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_16"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_sa_16", FAMILY_CARDS
+        )
 
     def test_p2_wire_sa_16_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -177,7 +148,7 @@ class P2WireSA16CompilerTests(unittest.TestCase):
         for card_name, cap_id, _, _ in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

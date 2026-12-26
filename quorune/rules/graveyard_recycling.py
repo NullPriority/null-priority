@@ -9,6 +9,7 @@ from ..graveyard_recycling_model import (
     COMMANDERS_TO_HAND_GRAVEYARD_RECYCLING_CAPABILITY,
     random_graveyard_bottom_target_schema, uses_source_graveyard_recycling,
 )
+from .rdup_5_common import is_closed_node_capabilities_program
 
 _PLAYER_SCHEMA = {'zones': ['player'], 'categories': ['player'], 'player_relation': 'any', 'count': 1}
 
@@ -79,9 +80,7 @@ def source_graveyard_recycling_node_capabilities(*, effects, target_schema, mech
 
 
 def is_closed_graveyard_recycling_program(program):
-    required = graveyard_recycling_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(graveyard_recycling_node_capabilities, program)
 
 
 def graveyard_recycling_runtime_dependencies(program):

@@ -4,6 +4,11 @@ import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ExactDeckTriggerFamilyTests(unittest.TestCase):
@@ -14,8 +19,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -42,9 +46,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_ichor_wellspring_draws_on_enter_and_graveyard(self):
@@ -458,9 +460,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                 engine.state.priority_passes = []
                 engine._grant_priority("B")
                 engine.pump()
-                session.initial_checkpoint = checkpoint_envelope(session.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
                 land_action = f"play-land:{land.ref}"
                 offered = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -589,9 +589,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                 "battlefield",
                 controller="B",
             )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.move_card(
             lands[5].object_id,
             "battlefield",

@@ -17,7 +17,7 @@ from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import GameConfig, StackItem
+from quorune.model import StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ScalarChoice
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -42,6 +42,8 @@ from quorune.semantic_runtime.combat_triggers_10_runtime import (
     bind_p2_b4_01_effect,
     is_eligible_donal_spell,
 )
+from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_deck(name: str, commander_name: str, filler_names: list[str]) -> DeckDefinition:
@@ -56,17 +58,9 @@ def _make_deck(name: str, commander_name: str, filler_names: list[str]) -> DeckD
 
 def _make_engine(seed: int = 121) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    d1_filler = ["Island"] * 49 + ["Mountain"] * 50
-    d2_filler = ["Plains"] * 50 + ["Mountain"] * 49
-    d1 = _make_deck("P1", DONAL_NAME, d1_filler)
-    d2 = _make_deck("P2", "Isamaru, Hound of Konda", d2_filler)
-    engine = CommanderEngine.create(
-        db,
-        {"p1": d1, "p2": d2},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
-    return db, engine
+    d1 = _make_deck("P1", DONAL_NAME, ["Island"] * 49 + ["Mountain"] * 50)
+    d2 = _make_deck("P2", "Isamaru, Hound of Konda", ["Plains"] * 50 + ["Mountain"] * 49)
+    return db, create_seeded_engine(db, {"p1": d1, "p2": d2}, seed=seed, first_player="p1")
 
 
 def _spawn_card(engine: CommanderEngine, owner: str, card_name: str, zone: str = "battlefield"):
@@ -76,29 +70,21 @@ def _spawn_card(engine: CommanderEngine, owner: str, card_name: str, zone: str =
     assert rec is not None, f"Card not found in DB: {card_name}"
     oid = f"test-{rec.name.lower().replace(' ', '-')}-{engine._next_ref('T')}"
     card = engine._create_card_instance(
-        rec,
-        owner=owner,
-        controller=owner,
-        zone=zone,
+        rec, owner=owner, controller=owner, zone=zone,
     ) if hasattr(engine, "_create_card_instance") else None
     if card is None:
-        from quorune.model import CardInstance
-
-        ref = engine._next_ref("O")
-        card = CardInstance(
+        target = getattr(engine, "state", engine)
+        card = _build_card_instance(
             object_id=oid,
-            ref=ref,
+            ref=engine._next_ref("O"),
             oracle_id=rec.oracle_id,
             printed_name=rec.name,
             owner=owner,
             controller=owner,
             zone=zone,
-            marked_damage=0,
             annotations={"type_line": rec.type_line, "keywords": list(rec.keywords or ())},
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[owner].zones:
-            engine.state.players[owner].zones[zone].append(card.object_id)
+        card = place_zone_card(target, card, seat=card.owner, if_present=True)
     return card
 
 

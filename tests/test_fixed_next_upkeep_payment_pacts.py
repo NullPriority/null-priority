@@ -4,15 +4,14 @@ import scenario_protocol_fixture as scenario
 from unittest.mock import patch
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.delayed_triggers import FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, fixed_next_upkeep_payment_cost
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.semantics import SemanticRegistry
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = {
@@ -83,9 +82,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         ctx = self.to_next_own_upkeep(game)
         self.assertTrue(ctx["payable"])
         self.assertEqual((3, 2), (ctx["cost"]["GENERIC"], ctx["cost"]["U"]))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "pay": True}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": "choose", "pay": True})
         game = self.replay(game, load=True)
         paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertTrue(game.state.players["A"].in_game)
@@ -114,9 +111,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         self.assertNotEqual("battlefield", game.state.cards[giant.object_id].zone)
         ctx = self.to_next_own_upkeep(game)
         self.assertFalse(ctx["payable"])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "pay": True})
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertFalse(game.state.players["A"].in_game)
         self.assertTrue(all(game.state.players[seat].in_game for seat in "BCD"))
@@ -155,9 +150,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.state.delayed_triggers)
         self.assertNotIn(selected.ref, str(game.packet("pilot:C", full=True)))
         command = {"action_id": "choose", "search_cards": [selected.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         game = self.replay(game, load=True)
         chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))

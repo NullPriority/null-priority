@@ -13,9 +13,7 @@ from unittest.mock import patch
 from common import ROOT
 from test_bound_effect_programs import record
 import test_announced_x_additional_costs as controls
-from quorune.carddb import CardDatabase
 from quorune.compiler import damage_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_damage_set_model import FixedDamageSetSpec, PlayerDamageGroup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash

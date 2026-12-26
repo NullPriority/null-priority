@@ -19,7 +19,6 @@ from ..semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     MarduCharmIntent,
     RAKSHASA_VIZIER_CAPABILITY,
     RAKSHASA_VIZIER_HANDLER_ID,
-    RAKSHASA_VIZIER_NAME,
     RAKSHASA_VIZIER_OP,
     RakshasaVizierIntent,
     all_hand_refs_for,
@@ -30,9 +29,7 @@ from ..semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     legal_target_creature_refs,
     noncreature_nonland_hand_refs_for,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -40,19 +37,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
+    shared_optional_int as _optional_turn_seq,
 )
-from .model import choice_source_binding
-
-
-def _optional_turn_seq(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -142,92 +135,37 @@ class MarduCharmChoiceHandler:
 
         # Mode 1: deal 4 damage to target creature.
         if mode == MARDU_CHARM_MODE_DAMAGE:
-            target_ref = str(effect.get("target_ref") or "")
-            if not target_ref:
-                legal_creatures = legal_target_creature_refs(host_or_query, controller)
-                if not legal_creatures:
-                    return automatic_preparation(
-                        reason="mardu_charm_no_legal_creature",
-                        intent=MarduCharmIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            mode=MARDU_CHARM_MODE_DAMAGE,
-                            target_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                            turn_sequence=turn_seq,
-                        ),
-                    )
-                continuation = {
-                    "op": MARDU_CHARM_OP,
-                    "phase": "choose_creature",
-                    "mode": MARDU_CHARM_MODE_DAMAGE,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                    "legal_refs": legal_creatures,
-                    "turn_sequence": turn_seq,
-                }
-                request = SemanticChoiceRequest(
-                    prompt=(
-                        f"{MARDU_CHARM_NAME}: Choose target creature to take 4 damage."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="target_ref",
-                        legal_refs=legal_creatures,
-                        zones=("battlefield",),
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "controller": controller,
-                            "mode": MARDU_CHARM_MODE_DAMAGE,
-                            "phase": "choose_creature",
-                        }
-                    ),
-                )
-                return SemanticChoicePreparation(
-                    request=request,
-                    continuation_effect=FrozenMap(continuation),
-                )
-
-            card = _card_by_ref(host_or_query, target_ref)
-            legal = (
-                not target_illegal
-                and had_target
-                and card is not None
-                and is_creature_on_battlefield(host_or_query, card)
-                and is_targetable_permanent(host_or_query, controller, card)
-            )
-            return automatic_preparation(
-                reason=(
-                    "mardu_charm_damage_target_bound"
-                    if legal
-                    else "mardu_charm_damage_target_illegal"
-                ),
-                intent=MarduCharmIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mode=MARDU_CHARM_MODE_DAMAGE,
-                    target_ref=target_ref,
-                    had_target=had_target,
-                    target_illegal=not legal,
-                    turn_sequence=turn_seq,
-                ),
+            return self._prepare_damage_mode(
+                host_or_query, effect, controller, source_ref, had_target, target_illegal, turn_seq
             )
 
         # Mode 3: target opponent reveals hand, controller chooses noncreature,
         # nonland card, opponent discards it.
-        target_player = str(effect.get("target_player") or "")
-        if not target_player:
-            opponents = legal_opponent_seats(host_or_query, controller)
-            if not opponents:
+        return self._prepare_discard_mode(
+            host_or_query, effect, controller, source_ref, had_target, target_illegal, turn_seq
+        )
+
+    def _prepare_damage_mode(
+        self,
+        host_or_query: Any,
+        effect: Mapping[str, Any],
+        controller: str,
+        source_ref: str,
+        had_target: bool,
+        target_illegal: bool,
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
+        target_ref = str(effect.get("target_ref") or "")
+        if not target_ref:
+            legal_creatures = legal_target_creature_refs(host_or_query, controller)
+            if not legal_creatures:
                 return automatic_preparation(
-                    reason="mardu_charm_no_legal_opponent",
+                    reason="mardu_charm_no_legal_creature",
                     intent=MarduCharmIntent(
                         controller=controller,
                         source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_DISCARD,
-                        target_player="",
-                        chosen_card_ref="",
+                        mode=MARDU_CHARM_MODE_DAMAGE,
+                        target_ref="",
                         had_target=False,
                         target_illegal=True,
                         turn_sequence=turn_seq,
@@ -235,33 +173,74 @@ class MarduCharmChoiceHandler:
                 )
             continuation = {
                 "op": MARDU_CHARM_OP,
-                "phase": "choose_opponent",
-                "mode": MARDU_CHARM_MODE_DISCARD,
+                "phase": "choose_creature",
+                "mode": MARDU_CHARM_MODE_DAMAGE,
                 "controller": controller,
                 "source_ref": source_ref,
-                "legal_opponents": opponents,
+                "legal_refs": legal_creatures,
                 "turn_sequence": turn_seq,
             }
             request = SemanticChoiceRequest(
                 prompt=(
-                    f"{MARDU_CHARM_NAME}: Choose target opponent to reveal their hand."
+                    f"{MARDU_CHARM_NAME}: Choose target creature to take 4 damage."
                 ),
-                choice=ScalarChoice(
-                    field_name="target_player",
-                    legal_values=opponents,
-                    nonempty=True,
+                choice=ObjectChoice(
+                    field_name="target_ref",
+                    legal_refs=legal_creatures,
+                    zones=("battlefield",),
                 ),
                 public_context=FrozenMap(
                     {
                         "controller": controller,
-                        "mode": MARDU_CHARM_MODE_DISCARD,
-                        "phase": "choose_opponent",
+                        "mode": MARDU_CHARM_MODE_DAMAGE,
+                        "phase": "choose_creature",
                     }
                 ),
             )
             return SemanticChoicePreparation(
                 request=request,
                 continuation_effect=FrozenMap(continuation),
+            )
+
+        card = _card_by_ref(host_or_query, target_ref)
+        legal = (
+            not target_illegal
+            and had_target
+            and card is not None
+            and is_creature_on_battlefield(host_or_query, card)
+            and is_targetable_permanent(host_or_query, controller, card)
+        )
+        return automatic_preparation(
+            reason=(
+                "mardu_charm_damage_target_bound"
+                if legal
+                else "mardu_charm_damage_target_illegal"
+            ),
+            intent=MarduCharmIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mode=MARDU_CHARM_MODE_DAMAGE,
+                target_ref=target_ref,
+                had_target=had_target,
+                target_illegal=not legal,
+                turn_sequence=turn_seq,
+            ),
+        )
+
+    def _prepare_discard_mode(
+        self,
+        host_or_query: Any,
+        effect: Mapping[str, Any],
+        controller: str,
+        source_ref: str,
+        had_target: bool,
+        target_illegal: bool,
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
+        target_player = str(effect.get("target_player") or "")
+        if not target_player:
+            return self._prepare_choose_opponent(
+                host_or_query, controller, source_ref, turn_seq
             )
 
         if target_illegal or not is_legal_target_opponent(
@@ -352,6 +331,59 @@ class MarduCharmChoiceHandler:
                     "mode": MARDU_CHARM_MODE_DISCARD,
                     "phase": "choose_noncreature_nonland_card",
                     "revealed_hand_refs": revealed_refs,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_choose_opponent(
+        self,
+        host_or_query: Any,
+        controller: str,
+        source_ref: str,
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
+        opponents = legal_opponent_seats(host_or_query, controller)
+        if not opponents:
+            return automatic_preparation(
+                reason="mardu_charm_no_legal_opponent",
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_DISCARD,
+                    target_player="",
+                    chosen_card_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                    turn_sequence=turn_seq,
+                ),
+            )
+        continuation = {
+            "op": MARDU_CHARM_OP,
+            "phase": "choose_opponent",
+            "mode": MARDU_CHARM_MODE_DISCARD,
+            "controller": controller,
+            "source_ref": source_ref,
+            "legal_opponents": opponents,
+            "turn_sequence": turn_seq,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{MARDU_CHARM_NAME}: Choose target opponent to reveal their hand."
+            ),
+            choice=ScalarChoice(
+                field_name="target_player",
+                legal_values=opponents,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "mode": MARDU_CHARM_MODE_DISCARD,
+                    "phase": "choose_opponent",
                 }
             ),
         )

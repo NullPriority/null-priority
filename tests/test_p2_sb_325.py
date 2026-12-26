@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -23,6 +23,10 @@ from quorune.semantic_runtime.damage_removal_flames_homing_runtime import (
     HOMING_LIGHTNING_STATS_KEY,
     bind_p2_b7_25_effect,
 )
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 FLAMES_OID = "da8dd2ee-0ce3-4ce6-abb9-7444cefcbe83"
 HOMING_OID = "6e7f8e25-49a9-49a0-9bf4-129439344550"
@@ -31,30 +35,17 @@ BEAST_OID = "00000000-0000-0000-0000-000000000102"
 GOBLIN_OID = "00000000-0000-0000-0000-000000000103"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    return GameState(
-        game_id="test-p2-sb-325",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
+    return _make_basic_state(
+        "test-p2-sb-325",
+        seats=seats,
+        active_player=None,
+        turn_sequence=None,
         commander_oracle_ids={seat: () for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(),
     )
 
 
@@ -80,20 +71,17 @@ def _add_card(
         annotations["toughness"] = toughness
     if extra_annotations:
         annotations.update(extra_annotations)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=annotations,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(
@@ -106,17 +94,10 @@ def _make_stack_item(
     op: str,
     extra: dict | None = None,
 ) -> StackItem:
-    effect = {"op": op, "p2_b7_25_version": 1, "player": "$controller"}
-    if extra:
-        effect.update(extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b7_25_version": 1, "player": "$controller"}, extra_effect=extra,
     )
 
 

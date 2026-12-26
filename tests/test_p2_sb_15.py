@@ -74,6 +74,11 @@ from quorune.semantic_runtime.mana_casting_02_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import (
+    build_predicate_promoted_session,
+)
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -81,12 +86,6 @@ _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_15.json
 
 _TARGET_ORACLE_IDS = (LUCK_BOBBLEHEAD_ORACLE_ID, PERCEPTION_BOBBLEHEAD_ORACLE_ID)
 _TARGET_OPS = frozenset({LUCK_BOBBLEHEAD_OP, PERCEPTION_BOBBLEHEAD_OP})
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb15_program(prog) -> bool:
@@ -99,48 +98,22 @@ def _build_session(
     *,
     include_platinum_angel: bool = False,
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB15 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
-
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    extra_oracle_ids: list[str] = []
+    extra_oracle_ids: set[str] = set()
     if include_platinum_angel:
         pa_rec = db.lookup("Platinum Angel")
         records.append(pa_rec)
-        extra_oracle_ids.append(pa_rec.oracle_id)
-
-    register_generated_programs(
+        extra_oracle_ids.add(pa_rec.oracle_id)
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB15 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: prog.oracle_id in extra_oracle_ids or _is_sb15_program(prog),
     )
-
-    target_keys: set[str] = set()
-    for oid in (*_TARGET_ORACLE_IDS, *extra_oracle_ids):
-        for prog in list(sem.programs_for_oracle(oid)):
-            if oid in extra_oracle_ids or _is_sb15_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -153,30 +126,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb15_seq"):
-        engine._p2_sb15_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb15_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb15obj{engine._p2_sb15_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb15_seq",
+        id_format="sb15obj{seq:08d}",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(

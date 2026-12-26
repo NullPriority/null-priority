@@ -10,8 +10,6 @@ privacy, and deterministic replay.
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -24,9 +22,8 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.activated_mana_nodes import activated_oracle_node
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance, IdentitySnapshot
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import (
@@ -36,6 +33,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import build_exact_promoted_session
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 TEZZERET_NAME = "Tezzeret, Betrayer of Flesh"
 TEZZERET_ORACLE_ID = "5dedd5a9-bc5d-47bb-9ae1-7d683843d041"
@@ -59,31 +58,25 @@ def _add_card(
 ) -> CardInstance:
     seq = getattr(engine, "_tezzeret_test_seq", 0) + 1
     engine._tezzeret_test_seq = seq  # type: ignore[attr-defined]
-    object_id = f"tezobj{seq:08d}"
     safe = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe}-{seq:04d}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"tezobj{seq:08d}",
+        ref=ref or f"{seat}-{safe}-{seq:04d}",
         oracle_id=record.oracle_id,
         printed_name=record.name,
         owner=seat,
         controller=seat,
         zone=zone,
-        is_token=False,
+        initial_identity=IdentitySnapshot.capture(record),
         zone_timestamp=engine._next_zone_timestamp(),
-        counters=dict(counters or {}),
+        counters=counters,
         known_to=list(engine.seats) if is_public else [seat],
         revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=(
-            max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None
-        ),
+        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _build_session(
@@ -93,53 +86,17 @@ def _build_session(
     extra_card_names: tuple[str, ...] = (),
     seed: int = 290101,
 ) -> CommanderSession:
-    deck = DeckDefinition(
-        "Tezzeret Betrayer Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    sem = SemanticRegistry()
     card_names = (TEZZERET_NAME, *extra_card_names)
     records = [db.lookup(name) for name in card_names]
-    register_generated_programs(
+    return build_exact_promoted_session(
         db,
-        sem,
         records,
+        deck_name="Tezzeret Betrayer Test",
+        seed=seed,
         capability_registry=registry,
-        capability_profile="commander_review",
-        promote_exact_runtime_handlers=True,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_capability_declarations=True,
+        trust_level=None,
+        opening_mode="keep_and_advance_a_main",
     )
-    engine = CommanderEngine.create(
-        db, decks, first_player="A", config=GameConfig(seed=seed), semantics=sem
-    )
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals or dec.kind != "mulligan.declare":
-            break
-        res = session.act(principals[0], {"action_id": "keep"})
-        if not res.ok:
-            break
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
-    return session
 
 
 def _clear_hand(engine: CommanderEngine, seat: str) -> None:

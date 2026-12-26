@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
@@ -36,15 +36,15 @@ from quorune.rules.casting_additional_costs import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def fixture_card(text: str) -> CardRecord:
@@ -276,27 +276,10 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.zimone,
-            self.mishra,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.zimone, self.mishra, players=players, seed=seed,
+            priority_player="A", precombat_main=True, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_player = "A"
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -866,9 +849,8 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
 
     def test_verified_damage_sacrifice_withdrawal_preserves_the_distinct_damage_alternative(self):
         from quorune.rules.casting_additional_costs import DAMAGE_QUALIFIED_SACRIFICE_CAPABILITY
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
         capability = DAMAGE_QUALIFIED_SACRIFICE_CAPABILITY
@@ -877,10 +859,7 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped damage-qualified sacrifice withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((capability,), profile="commander_review")
         self.assertIn(f"status:{capability}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

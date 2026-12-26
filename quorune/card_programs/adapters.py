@@ -28,6 +28,7 @@ from ..semantics import SemanticProgram, SemanticRegistry
 from ..util import stable_json
 from .model import CardProgram, CardProgramError, CardProgramFace
 from .reviewed_overlay import shadowed_reviewed_program_keys
+from .validation import serialized_effect_proof
 
 
 SEMANTIC_PACK_COMPATIBILITY_COMPILER = "semantic-pack-v3-card-program-v2"
@@ -489,21 +490,101 @@ def _compile_card_program_from_ir(
     )
 
 
-def retain_rules_only_card_program(db, record, ir, registry, *, capability_registry, capability_profile):
-    """Retain a complete rules-only card in the normal runtime view."""
+def _mixed_land_entry_is_represented(ir, programs: tuple[SemanticProgram, ...]) -> bool:
+    """Require direct trusted owners of every printed sibling of a CR 305.6 reminder."""
+    if len(ir.faces) != 1 or not any(p.event == "zone.change" for p in programs):
+        return False
+    face = ir.faces[0]
+    if not any(node.kind == "reminder_text" for node in face.nodes):
+        return False
+    reminder = False
+    entry = False
+    for node in face.nodes:
+        if node.template_id == "intrinsic-basic-land-mana-reminder-v1":
+            if reminder or node.kind != "reminder_text" or node.effects or node.handlers:
+                return False
+            reminder = True
+            continue
+        if not node.lowerable or not any(
+            p.trust_level == "trusted" and p.provenance.get("face_id") == face.face_id
+            and p.provenance.get("template_id") == node.template_id
+            and p.provenance.get("source_span") == asdict(node.span)
+            for p in programs
+        ):
+            return False
+        entry |= node.kind == "replacement_effect"
+    return reminder and entry
+
+
+def _mixed_saga_chapters_are_represented(ir, programs: tuple[SemanticProgram, ...]) -> bool:
+    """Allow printed chapter triggers and their granted children on one face."""
+    if len(ir.faces) != 1:
+        return False
+    chapter = False
+    for program in programs:
+        if program.trust_level != "trusted" or program.provenance.get("face_id") != ir.faces[0].face_id:
+            return False
+        if program.provenance.get("granted_only") is True:
+            continue
+        if not (program.event or "").startswith("saga.chapter."):
+            return False
+        chapter = True
+    return chapter
+
+
+def retain_card_form_programs(
+    db, record, ir, registry, runtime_programs: tuple[SemanticProgram, ...], *,
+    capability_registry, capability_profile, existing_programs=None,
+):
+    """Retain rules-only cards and complete mixed land or Saga entry programs."""
+    # Registration supplies the group from before reviewed-program retirement.
+    # A direct call must likewise preserve existing forms, including partial sets.
+    if existing_programs is None:
+        existing_programs = registry.programs_for_oracle(record.oracle_id)
+    if existing_programs and (
+        not runtime_programs or any("generated_card_form_rule" in p.coverage for p in existing_programs)
+    ):
+        return
+    saga = _mixed_saga_chapters_are_represented(ir, runtime_programs)
+    if runtime_programs and not saga and not _mixed_land_entry_is_represented(ir, runtime_programs):
+        return
     if ir.status != "exact" or ir.material_residuals:
         return
+    # Derive the reference without overlays. The registered view cannot serve
+    # as its own proof when a reviewed program shadows a generated sibling.
     compiled = _compile_best_available_card_program_from_ir(
-        db, record, ir, semantic_registry=registry, capability_registry=capability_registry,
+        db, record, ir, semantic_registry=None, capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
     if compiled.residuals or compiled.trust_closure["trust_basis"] != "capability_closed":
         return
-    if not compiled.abilities:
+    if not compiled.abilities and not runtime_programs:
         registry.retain_empty_card_program(compiled)
-    elif all("generated_card_form_rule" in ability.coverage for ability in compiled.abilities):
-        for ability in compiled.abilities:
-            registry.put(ability)
+        return
+    forms = [a for a in compiled.abilities if "generated_card_form_rule" in a.coverage]
+    if not forms:
+        return
+    if saga:
+        # Only the compiler's inert CR 714.3a form. Read Ahead owns its own entry.
+        if len(forms) != 1 or "saga_entry_counter" not in forms[0].coverage:
+            return
+    elif runtime_programs and any(a.provenance.get("template_id") != "intrinsic_basic_land_mana" for a in forms):
+        return
+    # Order differs between lowering and CardProgram. Include structural
+    # catalogs and compare canonical wire values so 2.0 cannot stand in for 2.
+    ordinary = {a.key: serialized_effect_proof(a) for a in compiled.abilities
+                if "generated_card_form_rule" not in a.coverage}
+    if len(ordinary) + len(forms) != len(compiled.abilities) or None in ordinary.values():
+        return
+    groups = [runtime_programs, registry.programs_for_oracle(record.oracle_id)]
+    if saga and existing_programs:
+        # Filling missing keys during registration cannot certify a partial prior group.
+        groups.append(existing_programs)
+    for programs in groups:
+        if len(programs) != len(ordinary) or {p.key: serialized_effect_proof(p) for p in programs} != ordinary:
+            return
+    for ability in forms:
+        registry.put(ability)
 
 
 def compile_best_available_card_program(
@@ -527,7 +608,7 @@ def compile_best_available_card_program(
 
 def _compile_best_available_card_program_from_ir(
     db: CardDatabase, record: CardRecord, ir: Any, *,
-    semantic_registry: SemanticRegistry,
+    semantic_registry: SemanticRegistry | None,
     capability_registry: CapabilityRegistry, capability_profile: str,
 ) -> CardProgram:
     """Retain trusted-to-provisional fallback without reparsing the record."""

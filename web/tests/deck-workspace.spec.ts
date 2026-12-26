@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { abortCardImages, abortDeckEditorMedia, abortDeckPrintings } from "./support/deckEditorMocks.ts";
 
 for (const [provider, deckId, source] of [
   ["mtggoldfish", "7601404", "https://www.mtggoldfish.com/deck/7601404#paper"],
@@ -28,8 +29,7 @@ for (const [provider, deckId, source] of [
     }));
 
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-    await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+    await abortDeckEditorMedia(page);
     await page.goto("/");
     await page.getByTestId("display-name").fill("Public deck importer");
     await page.getByTestId("create-guest").click();
@@ -82,9 +82,113 @@ for (const [provider, deckId, source] of [
   });
 }
 
+for (const kind of ["txt", "csv"] as const) {
+  test("@browser-lifecycle ManaBox file ." + kind + " preserves commander choices and printings after reload", async ({ page }) => {
+    const csv = kind === "csv";
+    const commanders = csv ? ["Krenko, Tin Street Kingpin"] : ["Thrasios, Triton Hero", "Vial Smasher the Fierce"];
+    const name = csv ? "ManaBox goblins" : "ManaBox partners";
+    const lines = csv ? [
+      "Name,Set code,Collector number,Foil,Quantity,ManaBox ID,Language",
+      '"Krenko, Tin Street Kingpin",WAR,137,normal,1,101,en',
+      "Mountain,M21,269,foil,99,102,en",
+    ] : [
+      "// COMMANDER", "1 Thrasios, Triton Hero", "1 Vial Smasher the Fierce", "",
+      "// LANDS", "60 Mountain (M21) 269 *F*", "38 Mountain (DMU) 272",
+    ];
+    const lands = csv ? [
+      { name: "Mountain", board: "mainboard", quantity: 99,
+        printing: { set_code: "m21", collector_number: "269", finish: "foil", language: "en" } },
+    ] : [
+      { name: "Mountain", board: "mainboard", quantity: 60,
+        printing: { set_code: "m21", collector_number: "269", finish: "foil" } },
+      { name: "Mountain", board: "mainboard", quantity: 38,
+        printing: { set_code: "dmu", collector_number: "272" } },
+    ];
+    const leaders = commanders.map(card => ({
+      name: card, board: "commander", quantity: 1,
+      ...(csv ? { printing: { set_code: "war", collector_number: "137", finish: "nonfoil", language: "en" } } : {}),
+    }));
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await abortDeckEditorMedia(page);
+    await page.goto("/");
+    await page.getByTestId("display-name").fill("ManaBox importer");
+    await page.getByTestId("create-guest").click();
+    await page.getByRole("link", { name: "Decks", exact: true }).click();
+    await page.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: "New deck", exact: true }).click();
+    const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+    await workspace.getByLabel("Deck name", { exact: true }).fill(name);
+    await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+    await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+    const file = workspace.getByLabel(/Open .*file/i);
+    expect((await file.getAttribute("accept"))?.split(",")).toContain("." + kind);
+    if (csv) {
+      await file.setInputFiles({
+        name: "oversized.csv", mimeType: "text/csv",
+        buffer: Buffer.from("Private binder," + "x".repeat(100_000)),
+      });
+      const invalid = page.waitForResponse(r => r.url().endsWith("/api/v1/me/deck-editor/import")
+        && r.request().method() === "POST");
+      await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+      const rejected = await invalid;
+      expect(rejected.status()).toBe(422);
+      const message = await rejected.text();
+      expect(message).toContain("100,000");
+      expect(message).not.toContain("Private binder");
+    }
+    await file.setInputFiles({
+      name: "deck." + kind, mimeType: csv ? "text/csv" : "text/plain",
+      buffer: Buffer.from("\uFEFF" + lines.join("\r\n")),
+    });
+    await expect(workspace.getByLabel("Deck text or Null Priority JSON")).toHaveValue(lines.join("\n"));
+    const preview = page.waitForResponse(r => r.url().endsWith("/api/v1/me/deck-editor/import")
+      && r.request().method() === "POST");
+    await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+    const response = await preview;
+    expect(response.ok(), await response.text()).toBe(true);
+    expect((await response.json()).deck).toMatchObject({
+      commanders: csv ? [] : commanders,
+      entries: [...leaders.map(row => ({ ...row, board: csv ? "mainboard" : "commander" })), ...lands],
+    });
+    const review = workspace.getByRole("region", { name: "Import review" });
+    await expect(review.getByRole("heading", { name: "100 cards to import" })).toBeVisible();
+    for (const card of commanders) {
+      await expect(review.getByRole("listitem").filter({ hasText: card })).toContainText(csv ? "Mainboard" : "Commander");
+    }
+    await review.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+    const editor = workspace.getByRole("region", { name: "Visual deck editor" });
+    const rows = editor.getByRole("list", { name: "Deck entries" });
+    if (csv) {
+      await rows.getByRole("button", { name: /Krenko, Tin Street Kingpin Mainboard/ }).click();
+      await workspace.getByRole("region", { name: "Selected card" })
+        .getByRole("combobox", { name: "Board", exact: true }).selectOption("commander");
+    }
+    for (const card of commanders) {
+      await expect(rows.getByRole("button", { name: card + " Commander" })).toBeVisible();
+    }
+    const saved = page.waitForResponse(r => r.url().endsWith("/api/v1/me/decks/draft")
+      && r.request().method() === "POST");
+    await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+    await page.getByRole("button", { name: "Save as private", exact: true }).click();
+    const result = await saved;
+    expect(result.ok(), await result.text()).toBe(true);
+    const id = (await result.json()).deck.id;
+    await expect(page).toHaveURL(new RegExp("/decks/" + id + "$"));
+    await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
+    const reopened = page.waitForResponse(r => r.url().endsWith("/api/v1/me/decks/" + id + "?workspace=true"));
+    await page.reload();
+    const loaded = await reopened;
+    expect(loaded.ok(), await loaded.text()).toBe(true);
+    expect((await loaded.json()).deck).toMatchObject({ name, commanders, entries: [...leaders, ...lands] });
+    await expect(rows.getByRole("button", { name: /Mountain Mainboard/ })).toHaveCount(lands.length);
+    for (const card of commanders) {
+      await expect(rows.getByRole("button", { name: card + " Commander" })).toBeVisible();
+    }
+  });
+}
+
 test("@browser-lifecycle saves, reopens and submits the exact library workspace revision", async ({ page }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Workspace playtester");
   await page.getByTestId("create-guest").click();
@@ -165,8 +269,7 @@ test("@browser-lifecycle saves, reopens and submits the exact library workspace 
 
 test("@browser-lifecycle links checked rules reasons to each affected printing and clears stale checks", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.route("**/api/v1/me/deck-editor/check?coverage=true", (route) => {
     const body = route.request().postDataJSON();
     const affected_rows = body.entries.flatMap((entry: { name: string; board: string }, index: number) =>
@@ -238,8 +341,7 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
 
 test("@browser-lifecycle filters exact saved tag groups alongside board and text", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Tag grouping reviewer");
   await page.getByTestId("create-guest").click();
@@ -336,8 +438,7 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
 
 test("@browser-lifecycle toggles quick tags without changing custom groups", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Quick tags owner");
   await page.getByTestId("create-guest").click();
@@ -427,8 +528,7 @@ test("@browser-lifecycle toggles quick tags without changing custom groups", asy
 });
 
 test("@browser-lifecycle compares the stored revision pair despite working edits", async ({ page }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved predecessor reviewer");
   await page.getByTestId("create-guest").click();
@@ -489,8 +589,7 @@ test("@browser-lifecycle compares the stored revision pair despite working edits
 });
 
 test("@browser-lifecycle checks saved revision legality on demand in the current catalog", async ({ page }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Legality history reviewer");
   await page.getByTestId("create-guest").click();
@@ -547,8 +646,7 @@ test("@browser-lifecycle checks saved revision legality on demand in the current
 
 test("@browser-lifecycle counts exact printed colored pips from starting copies", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Mana breakdown reviewer");
   await page.getByTestId("create-guest").click();
@@ -583,8 +681,7 @@ test("@browser-lifecycle counts exact printed colored pips from starting copies"
 
 test("@browser-lifecycle counts catalog mana production by possible output and starting copy", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Mana production reviewer");
   await page.getByTestId("create-guest").click();
@@ -620,8 +717,7 @@ test("@browser-lifecycle counts catalog mana production by possible output and s
 
 test("@browser-lifecycle samples seven mainboard copies and computes known opening-hand odds", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Opening hand reviewer");
   await page.getByTestId("create-guest").click();
@@ -676,8 +772,7 @@ test("@browser-lifecycle samples seven mainboard copies and computes known openi
 
 test("@browser-lifecycle reviews bulk changes and exports structured metadata at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Narrow workspace playtester");
   await page.getByTestId("create-guest").click();
@@ -712,8 +807,7 @@ test("@browser-lifecycle reviews bulk changes and exports structured metadata at
 });
 
 test("@browser-lifecycle creates and revokes a read-only share of the settled revision", async ({ page, browser }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Sharing playtester");
   await page.getByTestId("create-guest").click();
@@ -749,8 +843,7 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
 });
 
 test("@browser-lifecycle automatically shares and revokes selected artwork on one public revision", async ({ page, browser }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Public artwork browser owner");
   await page.getByTestId("create-guest").click();
@@ -856,8 +949,7 @@ test("@browser-lifecycle automatically shares and revokes selected artwork on on
 });
 
 test("@browser-lifecycle reopens a portable file and keeps its printing through a reviewed text edit", async ({ page }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Portable deck editor");
   await page.getByTestId("create-guest").click();
@@ -903,8 +995,7 @@ test("@browser-lifecycle reopens a portable file and keeps its printing through 
 
 test("@browser-lifecycle reviews and saves a complete portrait artwork card", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Artwork playtester");
   await page.getByTestId("create-guest").click();
@@ -1043,7 +1134,7 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
     return route.fulfill({ json: result });
   });
   await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => route.fulfill({ json: { markdown } }));
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await abortDeckPrintings(page);
   let ringLookups = 0;
   page.on("request", (incoming) => {
     const requested = new URL(incoming.url());
@@ -1196,8 +1287,7 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
     deck_tags: ["archetype:tokens"], row_tags: [{ row: 2, name: signet.name, tags: ["role:ramp"] }],
   };
   await page.route("**/api/v1/me/deck-editor/codex", (route) => route.fulfill({ json: { review: true, primer: true } }));
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
   let review: { id: string; revision: string; created_at: string; report: typeof report } | undefined;
   let decision: "approved" | "rejected" | null = null;
   let releaseReview = false;
@@ -1410,7 +1500,7 @@ test("@browser-lifecycle discovers exact token variants and saves a chosen print
         printing: { set_code: "teoc", collector_number: "3", scryfall_id: printingId, language: "en" } },
     ] } });
   });
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortCardImages(page);
   await page.goto("/#/decks/new");
   await page.getByTestId("display-name").fill("Token printing reviewer");
   await page.getByTestId("create-guest").click();

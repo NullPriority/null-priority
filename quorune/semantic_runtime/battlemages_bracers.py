@@ -36,17 +36,22 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
-from ..entity_models import CardInstance, Event, StackItem
+from ..entity_models import CardInstance, StackItem
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from ..rules.p2_host_helpers import filtered_active_seats
+from ..mana import shared_deduct_generic_mana_pool
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -136,25 +141,8 @@ def _cards_map(state: Any) -> Mapping[str, Any]:
     return cards if isinstance(cards, Mapping) else {}
 
 
-def _player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
-
-
 def _active_seats(host_or_query: Any, state: Any) -> tuple[str, ...]:
-    direct = getattr(host_or_query, "active_seats", None)
-    if direct is not None:
-        return tuple(str(seat) for seat in direct)
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return tuple(
-            str(seat)
-            for seat, pstate in players.items()
-            if bool(getattr(pstate, "in_game", True))
-        )
-    return ()
+    return filtered_active_seats(host_or_query, state, filter_in_game=True)
 
 
 def _mana_pool(pstate: Any) -> dict[str, int]:
@@ -279,37 +267,20 @@ def spend_generic_mana(
     pstate: Any,
     amount: int = BATTLEMAGES_BRACERS_GENERIC_COST,
 ) -> dict[str, int]:
-    """Deterministically spend ``amount`` generic mana from ``pstate.mana_pool``.
-
-    Spends colorless mana first, then W, U, B, R, G (plus any other positive
-    key in sorted order). Raises ``SemanticNodeError`` if insufficient mana.
-    """
+    """Deterministically spend ``amount`` generic mana from ``pstate.mana_pool``."""
     if type(amount) is not int or amount < 0:
         raise SemanticNodeError(f"{BATTLEMAGES_BRACERS_NAME}: generic mana cost must be a nonnegative int")
     pool = _mana_pool(pstate)
-    available = sum(
-        v for v in pool.values() if type(v) is int and v > 0
+    available = sum(v for v in pool.values() if type(v) is int and v > 0)
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_SPEND_ORDER,
+        strict_type_int=True,
+        error_cls=SemanticNodeError,
+        insufficient_message=f"{BATTLEMAGES_BRACERS_NAME}: insufficient mana to pay {{{amount}}} (have {available})",
+        settle_message=f"{BATTLEMAGES_BRACERS_NAME}: failed to settle generic mana cost {{{amount}}}",
     )
-    if available < amount:
-        raise SemanticNodeError(
-            f"{BATTLEMAGES_BRACERS_NAME}: insufficient mana to pay {{{amount}}} (have {available})"
-        )
-    remaining = amount
-    spent: dict[str, int] = {}
-    ordered_keys = list(_MANA_SPEND_ORDER) + sorted(k for k in pool if k not in _MANA_SPEND_ORDER)
-    for key in ordered_keys:
-        if remaining <= 0:
-            break
-        have = pool.get(key, 0)
-        if type(have) is not int or have <= 0:
-            continue
-        take = min(have, remaining)
-        pool[key] = have - take
-        spent[key] = take
-        remaining -= take
-    if remaining != 0:
-        raise SemanticNodeError(f"{BATTLEMAGES_BRACERS_NAME}: failed to settle generic mana cost {{{amount}}}")
-    return spent
 
 
 def can_trigger_battlemages_bracers(

@@ -15,12 +15,19 @@ Covers:
 from __future__ import annotations
 
 import unittest
+from copy import deepcopy
+from dataclasses import replace
 from unittest.mock import patch
 
 import test_created_entry_aura_attachment as aura_fixture
 from common import keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.dependency_gate import keyword_dependency_gate
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
+from quorune.rules import haunt
 from quorune.rules.aura_swap import (
     AURA_SWAP_CAPABILITY,
     AURA_SWAP_HANDLER_ID,
@@ -63,6 +70,7 @@ from quorune.rules.transfigure import (
 )
 from quorune.util import normalize_mana_bundle
 from native_database_fixture import native_database_teardown
+from session_fixture_support import make_filler_deck, make_kept_session_engine
 
 
 class B6w3DependencyGateTests(unittest.TestCase):
@@ -122,16 +130,7 @@ class B6w3EpicLiveTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_epic_delayed_trigger_restriction_upkeep_copies_and_rollback(self):
         engine = self._make_engine(7025011)
@@ -228,16 +227,7 @@ class B6w3HauntLiveTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_haunt_dispatch_link_persistence_non_creature_retention_and_exile_trigger(self):
         engine = self._make_engine(7025511)
@@ -325,6 +315,324 @@ class B6w3HauntLiveTests(unittest.TestCase):
         engine.move_card(exiled.object_id, "graveyard", log=False, semantic_events=False)
         self.assertIsNone(current_haunt_link(engine.state, engine.state.cards[exiled.object_id]))
         self.assertFalse(can_exiled_card_haunt_trigger(engine.state, exiled.object_id, target.object_id))
+
+
+class HauntTriggerTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 702.55 and the February 2006 ruling on independent mode choices."""
+
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        # Each lane supplies its own catalog through MTG_CARD_DB.
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = make_filler_deck("Linked Haunt", "Isamaru, Hound of Konda", "Plains", 30)
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _scene(self, seed, *, owner="A", zone="battlefield"):
+        game = self.session(seed)
+        source = self.add(game.engine, "Orzhov Pontiff", seat=owner, zone=zone)
+        self.assert_closed(game, source)
+        return game, source
+
+    def _start(self, game, **mana):
+        for seat, pool in mana.items():
+            game.state.players[seat].mana_pool.update(pool)
+        self.prepare(game)
+        self.checkpoint(game)
+
+    def _choice(self, game, seat):
+        pending = self.resolve(game)
+        self.assertIsNotNone(pending)
+        self.assertEqual(("semantic.target", [seat]), (pending.kind, pending.actors))
+        for other in "ABCD":
+            if other != seat:
+                self.assertIsNone(game.packet("pilot:" + other, full=True)["decision"])
+        return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["target_schema"]
+
+    def _reject(self, game, seat, **fields):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", **fields}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _mode(self, game, seat, mode):
+        schema = self._choice(game, seat)
+        self.assertEqual(["mode_1", "mode_2"], schema["legal_modes"])
+        self.assertEqual((1, 1, []), (schema["min_modes"], schema["max_modes"], schema["legal_refs"]))
+        result = game.act("pilot:" + seat, {"action_id": "choose", "modes": [mode], "targets": []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual([mode], game.state.stack[-1].modes)
+
+    def _stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, name) for name in ("power", "toughness"))
+
+    def test_exact_haunt_programs_and_withdrawn_dependencies(self):
+        record = self.db.lookup("Orzhov Pontiff", fuzzy=False)
+        self.assertIn("The mode chosen when this creature enters may be different than the mode chosen "
+                      "when the creature it haunts is put into a graveyard.",
+                      [ruling.comment for ruling in self.db.rulings(record)])
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            with self.subTest(profile=profile):
+                options = {"capability_registry": self.registry, "capability_profile": profile}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                keyword, entry, departure = ir.faces[0].nodes
+                self.assertEqual(("permanent.graveyard.self", "battlefield"), (keyword.event, keyword.active_zone))
+                self.assertEqual(["creature"], keyword.target_schema["types_any"])
+                self.assertEqual(1, keyword.target_schema["count"])
+                self.assertEqual(("permanent.enter.self", "battlefield"), (entry.event, entry.active_zone))
+                self.assertEqual(("permanent.graveyard", "exile"), (departure.event, departure.active_zone))
+                self.assertEqual(entry.span, departure.span)
+                self.assertEqual(record.oracle_text.split("\n", 1)[1], entry.text)
+                self.assertEqual(record.oracle_text.split("\n", 1)[0], keyword.text)
+                self.assertEqual(entry.target_schema, departure.target_schema)
+                for before, after in (("Haunt ", "Haunt 2 "), ("it haunts", "you control"),
+                                      ("+1/+1", "+2/+2"), ("don't control", "control")):
+                    variant = replace(record, oracle_text=record.oracle_text.replace(before, after))
+                    self.assertNotEqual("exact", compile_oracle_card(variant, **options).status)
+        game, source = self._scene(70255401)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual(3, len(programs))
+        self.assertEqual(3, len({program.ability_id for program in programs}))
+        for program in programs:
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+            binding = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+            self.assertTrue(binding["strict"], binding)
+        for capability in (HAUNT_CAPABILITY, haunt.HAUNT_MODES_CAPABILITY, "target.revalidate_resolution",
+                           "choice.modal.fixed_nonrepeating", "continuous.resolution.fixed_characteristics_until_end_of_turn"):
+            self.assert_shared_capability_required(record.oracle_id, capability)
+
+    def test_entry_and_linked_death_choose_fresh_modes_and_replay(self):
+        game, source = self._scene(70255402, zone="hand")
+        own = self.add(game.engine, "Grizzly Bears", ref="own-bear")
+        target = self.add(game.engine, "Grizzly Bears", seat="B", ref="haunted-bear")
+        other = self.add(game.engine, "Grizzly Bears", seat="C", ref="other-bear")
+        small = self.add(game.engine, "Gladecover Scout", seat="D")
+        first = self.add(game.engine, "Murder", seat="B", zone="hand", ref="first-murder")
+        second = self.add(game.engine, "Murder", seat="C", zone="hand", ref="second-murder")
+        pull = self.add(game.engine, "Pull from Eternity", seat="D", zone="hand")
+        self._start(game, A={"C": 1, "W": 1, "B": 1}, B={"C": 1, "B": 2},
+                    C={"C": 1, "B": 2}, D={"W": 1})
+        self.cast_for(game, "A", source)
+        self._choice(game, "A")
+        for seat, modes in (("C", ["mode_1"]), ("A", []), ("A", ["mode_1", "mode_1"]),
+                            ("A", ["mode_1", "mode_2"]), ("A", ["mode_3"])):
+            self._reject(game, seat, modes=modes, targets=[])
+        self._reject(game, "A", modes=["mode_1"], targets=[own.ref])
+        game = self.replay(game, load=True)
+        self._mode(game, "A", "mode_1")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self._stats(game, source))
+        self.assertEqual((3, 3), self._stats(game, own))
+        self.assertEqual((2, 2), self._stats(game, target))
+        self.cast_for(game, "B", first, [source.ref])
+        self._choice(game, "A")
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.target(game, "A", [target.ref])
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        exiled = game.state.cards[source.object_id]
+        self.assertEqual("exile", exiled.zone)
+        link = current_haunt_link(game.state, exiled)
+        self.assertIsNotNone(link)
+        self.assertEqual(game.state.cards[target.object_id].logical_object_id, link.haunted_target.logical_object_id)
+        game = self.replay(game, load=True)
+        self.cast_for(game, "C", second, [target.ref])
+        self._mode(game, "A", "mode_2")
+        self.cast_for(game, "D", pull, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((3, 3), self._stats(game, own))
+        self.assertEqual((1, 1), self._stats(game, other))
+        self.assertEqual("graveyard", game.state.cards[small.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_trigger_targets_previous_controller_and_illegal_responses(self):
+        game, source = self._scene(70255403, owner="B")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        target = self.add(game.engine, "Grizzly Bears", ref="legal-bear")
+        enemy = self.add(game.engine, "Grizzly Bears", seat="D", ref="enemy-bear")
+        guard = self.add(game.engine, "Knight of Glory", seat="C")
+        scout = self.add(game.engine, "Gladecover Scout", seat="B")
+        first = self.add(game.engine, "Murder", seat="C", zone="hand", ref="kill-stolen")
+        second = self.add(game.engine, "Murder", seat="D", zone="hand", ref="kill-haunted")
+        self._start(game, A={"C": 2, "R": 1}, C={"C": 1, "B": 2}, D={"C": 1, "B": 2})
+        self.cast_for(game, "A", theft, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[source.object_id].controller)
+        self.cast_for(game, "C", first, [source.ref])
+        legal = self._choice(game, "A")["legal_refs"]
+        self.assertEqual({target.ref, enemy.ref}, set(legal))
+        for refs in ([], [source.ref], [target.ref, enemy.ref], [guard.ref], [scout.ref], ["B"]):
+            self._reject(game, "A", targets=refs)
+        self._reject(game, "B", targets=[target.ref])
+        self.target(game, "A", [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "D", second, [target.ref])
+        self._choice(game, "B")
+        self._reject(game, "A", modes=["mode_1"], targets=[])
+        self._mode(game, "B", "mode_1")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self._stats(game, scout))
+        self.assertEqual((2, 2), self._stats(game, enemy))
+        self.replay(game, load=True)
+
+    def test_departure_reentry_and_no_legal_haunt_target(self):
+        for index, case in enumerate(("none", "replaced", "cremate", "blink_before", "blink_after", "pull", "other")):
+            with self.subTest(case=case):
+                game, source = self._scene(70255410 + index)
+                kill = self.add(game.engine, "Murder", zone="hand", ref="kill-source")
+                if case == "replaced":
+                    self.add(game.engine, "Rest in Peace", seat="C")
+                if case != "none":
+                    target = self.add(game.engine, "Grizzly Bears", seat="B", ref="target-bear")
+                if case in {"blink_before", "blink_after"}:
+                    blink = self.add(game.engine, "Cloudshift", zone="hand", seat="B")
+                if case == "cremate":
+                    remove = self.add(game.engine, "Cremate", zone="hand", seat="C")
+                if case == "pull":
+                    remove = self.add(game.engine, "Pull from Eternity", zone="hand", seat="C")
+                if case in {"blink_after", "pull", "other"}:
+                    second = self.add(game.engine, "Murder", zone="hand", seat="D", ref="kill-again")
+                if case == "other":
+                    other = self.add(game.engine, "Grizzly Bears", seat="D", ref="unrelated-bear")
+                self._start(game, A={"C": 1, "B": 2}, B={"W": 1}, C={"W": 1, "B": 1}, D={"C": 1, "B": 2})
+                self.cast_for(game, "A", kill, [source.ref])
+                if case not in {"none", "replaced"}:
+                    self._choice(game, "A")
+                    self.target(game, "A", [target.ref])
+                if case == "cremate":
+                    self.cast_for(game, "C", remove, [source.ref])
+                elif case == "blink_before":
+                    self.cast_for(game, "B", blink, [target.ref])
+                self.assertIsNone(self.resolve(game))
+                exiled = game.state.cards[source.object_id]
+                if case in {"blink_after", "pull", "other"}:
+                    link = current_haunt_link(game.state, exiled)
+                    self.assertIsNotNone(link)
+                    if case == "blink_after":
+                        self.cast_for(game, "B", blink, [target.ref])
+                        self.assertIsNone(self.resolve(game))
+                        self.assertNotEqual(link.haunted_target.logical_object_id,
+                                            game.state.cards[target.object_id].logical_object_id)
+                    elif case == "pull":
+                        self.cast_for(game, "C", remove, [source.ref])
+                        self.assertIsNone(self.resolve(game))
+                        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                    self.cast_for(game, "D", second, [(other if case == "other" else target).ref])
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertEqual("exile" if case in {"replaced", "cremate"} else "graveyard", exiled.zone)
+                    self.assertIsNone(current_haunt_link(game.state, exiled))
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+        # CR 702.55b keeps the link to the object after it ceases to be a creature.
+        game, source = self._scene(70255417)
+        bomb = self.add(game.engine, "Lifespark Spellbomb")
+        land = self.add(game.engine, "Forest", seat="C", ref="temporary-creature")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        rain = self.add(game.engine, "Stone Rain", seat="B", zone="hand")
+        for index in range(3):
+            self.add(game.engine, "Mountain", seat="B", ref=f"rain-mana-{index}")
+        self._start(game, A={"G": 1, "B": 2, "C": 1})
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        animate = next(row for row in actions if row["id"].startswith(f"activate:{bomb.ref}:")
+                       and "land" in str(row).casefold())
+        result = game.act("pilot:A", {"action_id": animate["id"], "targets": [land.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", kill, [source.ref])
+        self._choice(game, "A")
+        self.target(game, "A", [land.ref])
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        types = game.engine._type_parts(game.engine._effective_card_data(game.state.cards[land.object_id])["type_line"])[0]
+        self.assertNotIn("creature", types)
+        self.cast_for(game, "B", rain, [land.ref])
+        self._mode(game, "A", "mode_1")
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_fixed_creature_sets_expire_and_survive_source_departure(self):
+        for mode in ("mode_1", "mode_2"):
+            with self.subTest(mode=mode):
+                game, source = self._scene(70255420 + int(mode[-1]), zone="hand")
+                own = self.add(game.engine, "Grizzly Bears", ref="already-controlled")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="originally-foreign")
+                returning = self.add(game.engine, "Grizzly Bears", seat="C", ref="will-return")
+                late = self.add(game.engine, "Grizzly Bears", zone="hand", ref="late-entrant")
+                theft = self.add(game.engine, "Act of Treason", zone="hand")
+                blink = self.add(game.engine, "Cloudshift", seat="C", zone="hand")
+                bounce = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+                self._start(game, A={"C": 4, "W": 1, "B": 1, "G": 1, "R": 1}, C={"W": 1}, D={"U": 1})
+                self.cast_for(game, "A", source)
+                self._mode(game, "A", mode)
+                self.cast_for(game, "D", bounce, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                positive = mode == "mode_1"
+                self.assertEqual((3, 3) if positive else (2, 2), self._stats(game, own))
+                for body in (foreign, returning):
+                    self.assertEqual((2, 2) if positive else (1, 1), self._stats(game, body))
+                self.cast_for(game, "A", theft, [foreign.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("A", game.state.cards[foreign.object_id].controller)
+                self.assertEqual((2, 2) if positive else (1, 1), self._stats(game, foreign))
+                self.cast_for(game, "C", blink, [returning.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((2, 2), self._stats(game, returning))
+                self.cast_for(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((2, 2), self._stats(game, late))
+                turn = game.state.turn_sequence
+                # The bounced source is back in hand. Discard before the
+                # control and stat effects expire during the cleanup step.
+                self.until(game, lambda current: current.state.pending_decision.kind == "cleanup.discard")
+                principal, = game.pending_principals()
+                self.assertEqual("pilot:A", principal)
+                cleanup = game.packet(principal, full=True)["decision"]["ctx"]
+                selected = [row["id"] for row in cleanup["hand"][:cleanup["count"]]]
+                result = game.act(principal, {"action_id": "discard", "cards": selected})
+                self.assertTrue(result.ok, result.summary)
+                self.until(game, lambda current: current.state.turn_sequence > turn)
+                self.assertEqual("B", game.state.cards[foreign.object_id].controller)
+                for body in (own, foreign, returning, late):
+                    self.assertEqual((2, 2), self._stats(game, body))
+                self.replay(game, load=True)
+
+    def test_haunt_identity_and_mode_mutants_fail_closed(self):
+        game, source = self._scene(70255430)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        death = next(p for p in programs if p.event == "permanent.graveyard.self")
+        linked = next(p for p in programs if p.active_zone == "exile")
+        changed = deepcopy(linked.target_schema)
+        changed["modes"]["mode_2"]["effects"][0]["power"] = 1
+        for variant in (
+            replace(death, target_schema={**death.target_schema, "count": 2}),
+            replace(death, effects=[{**death.effects[0], haunt.HAUNT_MOVE: True}]),
+            replace(linked, event_condition=None), replace(linked, active_zone="battlefield"),
+            replace(linked, target_schema=changed),
+            replace(linked, capability_dependencies=[], capability_closure=None),
+        ):
+            binding = bind_semantic_program_runtime(variant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(binding["strict"], binding)
+        # Mutate the actual producer and link owner independently. Each must
+        # change a legal play's expected outcome, without a harness exception.
+        witness = "test_entry_and_linked_death_choose_fresh_modes_and_replay"
+        for method in ("_persist_link", "haunted_departure_holds"):
+            with patch.object(haunt, method, return_value=None):
+                self.assert_mutation_detected(type(self)(witness))
+        for mode in ("mode_1", "mode_2"):
+            schema = haunt.haunt_modes()
+            schema["modes"][mode]["effects"][0]["power"] = 0
+            with patch.object(haunt, "haunt_modes", return_value=schema):
+                self.assert_mutation_detected(type(self)(witness))
 
 
 class B6w3AuraSwapDispatchTests(unittest.TestCase):

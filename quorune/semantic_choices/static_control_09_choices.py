@@ -15,23 +15,29 @@ from ..semantic_runtime.static_control_07_runtime import (
     GALLIFREY_RUNTIME_DEPS,
     GallifreyUpkeepPutIntent,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.static_control_02_runtime import (
     GhostOfRamirezReturnIntent,
     RAMIREZ_DEPS,
     RAMIREZ_HANDLER_ID,
     RAMIREZ_OP,
-)
-from .model import (
-    ScalarChoice,
 )
 from ..semantic_runtime.static_control_07_runtime import (
     KAIMA_CAPABILITY,
@@ -45,12 +51,6 @@ from ..semantic_runtime.static_control_07_runtime import (
     KaimaEndStepGoadIntent,
     KoseiCombatDamageIntent,
 )
-from .model import (
-    AutoContinue,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-)
 from ..semantic_runtime.static_control_14_runtime import (
     RECKLESS_ENDEAVOR_CAPABILITY,
     RECKLESS_ENDEAVOR_HANDLER_ID,
@@ -58,7 +58,6 @@ from ..semantic_runtime.static_control_14_runtime import (
     RECKLESS_ENDEAVOR_OP,
     REVIVIFY_CAPABILITY,
     REVIVIFY_HANDLER_ID,
-    REVIVIFY_NAME,
     REVIVIFY_OP,
     RecklessEndeavorIntent,
     RevivifyIntent,
@@ -90,7 +89,10 @@ from ..semantic_runtime.static_control_nemesis_pollen_runtime import (
     _resolve_state,
     legal_targets_for_nemesis_trap,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .response_extraction import (
+    shared_extract_optional_ref_for_keys,
+    shared_extract_scalar_for_keys,
+)
 from ..semantic_runtime.static_control_01_runtime import (
     TAWNOSS_CAPABILITY,
     TAWNOSS_HANDLER_ID,
@@ -105,16 +107,6 @@ from ..semantic_runtime.static_control_01_runtime import (
     TriskaidekaphobiaIntent,
     legal_tawnoss_tinkering_targets,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b2_36_choices ===
@@ -185,18 +177,14 @@ class GallifreyUpkeepPutChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if (
             type(player) is not str
             or player not in query.active_seats
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Gallifrey Stands upkeep continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one Doctor creature card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one Doctor creature card from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -564,10 +552,7 @@ class RecklessEndeavorChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_16_version',
-                               'Unsupported p2_b4_16_version for Reckless Endeavor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_16_version', 'Unsupported p2_b4_16_version for Reckless Endeavor')
         if not actor:
             raise SemanticChoiceError("Reckless Endeavor requires an actor")
 
@@ -623,10 +608,7 @@ class RecklessEndeavorChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_16_version',
-                               'Unsupported p2_b4_16_version for Reckless Endeavor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_16_version', 'Unsupported p2_b4_16_version for Reckless Endeavor')
         pair = _validate_die_pair(effect.get("_die_results"))
         if pair is None:
             raise SemanticChoiceError(
@@ -718,13 +700,8 @@ class RevivifyChoiceHandler:
             reason=reason,
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Revivify has no interactive choice step")
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Revivify has no interactive choice step")
 
 
 P2_B4_16_CHOICE_HANDLERS = (
@@ -734,54 +711,22 @@ P2_B4_16_CHOICE_HANDLERS = (
 
 
 # === p2_b4_59_choices ===
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
+from .response_ref_lists import shared_extract_mapping_str_tuple
 
 
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("target_ref", "selected_refs", "target_refs", "refs", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_attacker_refs(effect: Mapping[str, Any]) -> tuple[str, ...]:
-    raw = effect.get("attacker_refs")
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        return tuple(str(r) for r in raw if r)
-    return ()
+    return shared_extract_mapping_str_tuple(effect, "attacker_refs", allow_sets=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1203,21 +1148,16 @@ P2_B4_59_CHOICE_HANDLERS = (
 
 
 # === p2_b6_54_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode"):
-            if key in response:
-                return _extract_scalar_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected scalar value for '{field_name}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode'), recursive=True,
+        error_template="Expected scalar value for '{field}', got {response!r}",
     )
 
 

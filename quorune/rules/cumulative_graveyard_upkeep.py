@@ -1,6 +1,6 @@
 """Data-owned original upkeep authority for grouped graveyard costs."""
 
-from ..cumulative_graveyard_upkeep import GraveyardLibraryCostSpec, WRAPPER_VERSION
+from ..cumulative_upkeep_specs import GraveyardLibraryCostSpec, WRAPPER_VERSION
 from .cumulative_object_upkeep import CONTROLLER_UPKEEP
 
 

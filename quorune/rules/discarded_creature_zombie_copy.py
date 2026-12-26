@@ -1,8 +1,11 @@
 """Optional payment and copy of the exact committed discarded card incarnation."""
-from _quorune_rules_native import native_closed_turn_result, native_discard_copy_commit
+from ..native_rules import native
+native_discard_copy_commit = native.native_discard_copy_commit
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..token_copy_recipes import TokenCopyExceptionSpec,TokenCopyRecipeSpec
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='token.copy.paid_discarded_creature_zombie'
 OPERATION='paid_discarded_creature_zombie_copy'
 COPY_OPERATION='commit_discarded_creature_zombie_copy'
@@ -16,9 +19,11 @@ def condition():return {'all':[{'field':'previous_controller','op':'eq','value':
 def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 def runtime_dependencies(program):
     if not any(row.get('op')==OPERATION for row in program.effects):return ()
-    if not native_closed_turn_result(program, ('trigger:', 'card.discarded', 'battlefield'),
-            ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), TEMPLATE):
-        raise ValueError('Discard copy needs its original controlled creature-card discard')
+    require_native_closed_turn_result(
+        program, ('trigger:', 'card.discarded', 'battlefield'),
+        ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), TEMPLATE,
+        'Discard copy needs its original controlled creature-card discard',
+    )
     return DEPENDENCIES
 
 def bind(host,item,raw):
@@ -55,6 +60,4 @@ def bind_copy(host,item,raw):
     return {**copy_effect(),'controller':item.controller}
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

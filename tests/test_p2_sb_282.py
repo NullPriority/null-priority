@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_12_choices import (
@@ -32,55 +33,35 @@ from quorune.semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     pyreling_eot_state,
 )
 from tests.common import resolve_pinned_card_db
+from fake_query_host_support import EventLogHost
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 HEXGOLD_SLASH_ORACLE_ID = "573a3afb-3a2a-41b7-ac1a-9685b90bffa3"
 CHANDRAS_PYRELING_ORACLE_ID = "5291deb9-0b89-42c2-bde6-26f88931c3f4"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-class _MiniHost:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        next_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=f"{code}-{next_id}",
-                revision=next_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+def _MiniHost(state: GameState, card_db: CardDatabase) -> EventLogHost:
+    return EventLogHost(
+        state,
+        card_db,
+        revision_mode="count",
+        actor_as_active_player=True,
+        phase_override="main1",
+        step_override="main1",
+    )
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_282",
-        config=GameConfig(seed=282),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_282",
+        active_player=None,
+        seed=282,
+        turn_sequence=turn_sequence,
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _make_card(
@@ -94,16 +75,9 @@ def _make_card(
     owner: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner or controller,
-        controller=controller,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner or controller,
+        controller=controller, zone=zone, annotations=annotations,
     )
 
 
@@ -115,18 +89,10 @@ def _make_stack_item(
     *,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "player": controller}]}
-    if context:
-        ctx.update(context)
-    return StackItem(
-        ref=ref,
-        stack_id=f"stack_{ref}",
-        label=op,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=f"stack_{ref}", label=op, controller=controller,
+        source_object_id=source_object_id, card_object_id=None,
+        op=op, effect_fields={"player": controller}, extra_context=context,
     )
 
 

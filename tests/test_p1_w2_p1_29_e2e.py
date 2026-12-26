@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
 import unittest
 
 from common import keep_all, resolve_pinned_card_db
@@ -20,7 +18,6 @@ from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.rules.ashling_the_limitless import (
-    ASHLING_EFFECT_HANDLERS,
     ASHLING_NAME,
     END_STEP_PAYMENT_COST_TEXT,
     END_STEP_PAYMENT_OPERATION,
@@ -49,41 +46,11 @@ from quorune.rules.unbound_flourishing import (
 from quorune.semantic_runtime import default_semantic_interpreter
 from quorune.semantics import SemanticProgram, VALID_EFFECT_OPERATIONS
 from native_database_fixture import native_database_teardown
+from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from engine_advance_support import keep_all_and_clear_pending
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _install_pinned_db_lookup(engine, db: CardDatabase) -> None:
-    orig_db = engine.card_db
-    orig_record = engine.card_record
-
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
-        try:
-            return orig_record(card)
-        except KeyError:
-            return db.by_oracle_id(card.oracle_id)
-
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
-    engine.card_record = _record
 
 
 def _make_deck(name: str) -> DeckDefinition:
@@ -123,10 +90,7 @@ def _make_session(db: CardDatabase, seed: int) -> CommanderSession:
             auto_pass_empty_priority=False,
         ),
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
+    engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
     engine.state.active_player = "A"
     engine.state.priority_player = "A"
     engine.state.phase = "combat"
@@ -149,25 +113,20 @@ def _place_card(
 ) -> CardInstance:
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
-    oid = f"p129:{ref}"
-    card = CardInstance(
-        object_id=oid,
+    card = _build_card_instance(
+        object_id=f'p129:{ref}',
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=seat,
-        controller=seat,
         zone=zone,
+        owner=seat,
         is_token=is_token,
         zone_timestamp=engine._next_zone_timestamp(),
         phased_out=phased_out,
-        known_to=list(engine.seats) if zone in {"battlefield", "graveyard", "exile"} else [seat],
-        revealed_to=list(engine.seats) if zone == "battlefield" else [],
+        known_to=list(engine.seats) if zone in {'battlefield', 'graveyard', 'exile'} else [seat],
+        revealed_to=list(engine.seats) if zone == 'battlefield' else [],
     )
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True, skip_stack=True)
 
 
 def _damage_event(

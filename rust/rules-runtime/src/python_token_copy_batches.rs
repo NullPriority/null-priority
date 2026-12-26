@@ -1,10 +1,10 @@
 //! Versioned copy cohorts for the established simultaneous token creation owner.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet};
+use pyo3::types::{PyBool, PyInt, PyList, PySet};
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, exact_int, fields, get, map, string, truth, tuple, values,
+    Value, attr, call, exact_int, fields, get, map, string, truth, tuple,
 };
 
 pub(super) const MODEL: &str = "quorune.token_copy_recipes";

@@ -7,22 +7,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     P2_B6_60_OPS,
-    SCRAP_WELDER_CAPABILITY,
     SCRAP_WELDER_EVENT,
     SCRAP_WELDER_OP,
     SCRAP_WELDER_STATS_KEY,
     SCRAP_WELDER_TARGET_OP,
-    SOUL_TRANSFER_CAPABILITY,
     SOUL_TRANSFER_EVENT,
     SOUL_TRANSFER_EXILE_TARGET_OP,
     SOUL_TRANSFER_MODE_BOTH,
@@ -38,6 +35,10 @@ from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     has_scrap_welder_haste,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 SCRAP_WELDER_OID = "4ebce651-ef95-4a96-b720-a23757d641c8"
 SOUL_TRANSFER_OID = "1e46c709-5278-44f3-9f0e-f71bd9558339"
@@ -55,50 +56,23 @@ def _load_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_counter += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_counter,
-                revision=self._event_counter,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {}
-    for seat in ("P1", "P2"):
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        for z in ("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"):
-            p.zones.setdefault(z, [])
-        players[seat] = p
-    state = GameState(
-        game_id="test_p2_sb_300",
-        config=GameConfig(seed=300),
-        players=players,
-        turn_order=["P1", "P2"],
-        cards={},
+    return make_basic_state(
+        "test_p2_sb_300",
+        seats=("P1", "P2"),
+        active_player=None,
+        seed=300,
+        turn_sequence=turn_sequence,
+        zones=("stack",),
         deck_names={"P1": "D1", "P2": "D2"},
-        commander_oracle_ids={"P1": [], "P2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _add_card(
@@ -114,21 +88,16 @@ def _add_card(
     rec = db.by_oracle_id(oracle_id)
     assert rec is not None, f"Missing oracle_id in DB: {oracle_id}"
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"obj:{object_id}",
+        ref=f'obj:{object_id}',
         oracle_id=oracle_id,
         printed_name=rec.name,
-        marked_damage=0,
-        annotations={},
         zone=zone,
         owner=owner,
         controller=ctrl,
     )
-    state.cards[object_id] = card
-    target_seat = ctrl if zone == "battlefield" else owner
-    state.players[target_seat].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(
@@ -140,14 +109,15 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=f"stack:{stack_id}",
         stack_id=stack_id,
         label=label,
         kind=kind,
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "controller": controller}]},
+        op=op,
+        effect_fields={"controller": controller},
     )
 
 

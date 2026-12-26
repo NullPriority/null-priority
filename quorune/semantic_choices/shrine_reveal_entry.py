@@ -1,12 +1,7 @@
 """Reuse public prefix, ordinary entry choice, and controller shuffle owners."""
 from dataclasses import dataclass
 from collections.abc import Mapping
-from _quorune_rules_native import (native_shrine_card_matches, c10_shrine_choice_header,
-    c10_shrine_entry_envelope_valid, c10_shrine_selected_valid, c10_shrine_current_row_valid,
-    c10_shrine_initial_fields_valid, c10_shrine_response_valid, c10_shrine_is_entry_phase,
-    c10_shrine_shuffle_effect, c10_shrine_choice_projection,
-    c10_shrine_selected_continuation, c10_shrine_entry_continuation, c10_shrine_selected_reference_valid,
-    c10_shrine_should_offer, c10_shrine_is_decline, c10_shrine_reveal_intents, c10_shrine_entry_intent)
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..reveal_until_library_selection_model import read_reveal_until_prefix
 from ..rules.shrine_reveal_entry import CAPABILITY,OPERATION
@@ -14,11 +9,11 @@ from ..public_zone_moves import PublicBattlefieldController
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
 from .revealed_entry_choices import ENTRY_INPUTS,PENDING_ENTRY_CHOICE,complete_revealed_entry_choice,revealed_entry_inputs
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 
-def _shuffle(actor):return FrozenMap(c10_shrine_shuffle_effect(actor))
+def _shuffle(actor):return FrozenMap(native.c10_shrine_shuffle_effect(actor))
 
 @dataclass(frozen=True,slots=True)
 class ShrineRevealEntryChoice:
@@ -35,18 +30,18 @@ class ShrineRevealEntryChoice:
     test_modules:tuple[str,...]=('tests.test_hei_bai_c10',)
     def prepare(self,effect,context):
         actor=context.actor
-        if not c10_shrine_choice_header(effect, context, OPERATION):
+        if not native.c10_shrine_choice_header(effect, context, OPERATION):
             raise SemanticChoiceError('Shrine reveal lost its resolving controller')
-        if c10_shrine_is_entry_phase(effect):
-            if not c10_shrine_entry_envelope_valid(effect, context, ENTRY_INPUTS, PENDING_ENTRY_CHOICE):
+        if native.c10_shrine_is_entry_phase(effect):
+            if not native.c10_shrine_entry_envelope_valid(effect, context, ENTRY_INPUTS, PENDING_ENTRY_CHOICE):
                 raise SemanticChoiceError('The selected Shrine entry continuation changed')
             selected=effect.get('_selected')
-            if not c10_shrine_selected_valid(selected, Mapping):raise SemanticChoiceError('The Shrine identity is missing')
+            if not native.c10_shrine_selected_valid(selected, Mapping):raise SemanticChoiceError('The Shrine identity is missing')
             row=context.query.object(selected['ref'],zones=('library',))
-            if not c10_shrine_current_row_valid(row, actor, selected['identity'], native_shrine_card_matches):
+            if not native.c10_shrine_current_row_valid(row, actor, selected['identity'], native.native_shrine_card_matches):
                 raise SemanticChoiceError('The original revealed Shrine changed')
             retained=revealed_entry_inputs(effect,(row.ref,))
-            intent=c10_shrine_entry_intent(actor,row,context,retained,PublicBattlefieldController.ACTOR,
+            intent=native.c10_shrine_entry_intent(actor,row,context,retained,PublicBattlefieldController.ACTOR,
                 FrozenMap,RevealedBattlefieldMoveIntent)
             return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
@@ -54,11 +49,11 @@ class ShrineRevealEntryChoice:
                 reason='Shuffle after the selected Shrine entry.',
                 prepend_effects=(_shuffle(actor),),
             )
-        if not c10_shrine_initial_fields_valid(effect):raise SemanticChoiceError('Shrine reveal has unknown initial fields')
+        if not native.c10_shrine_initial_fields_valid(effect):raise SemanticChoiceError('Shrine reveal has unknown initial fields')
         rows,matched=read_reveal_until_prefix(context.query,player=actor,stop_count=1,
-            matches_row=lambda row:native_shrine_card_matches(list(row.subtypes),row.physical_card))
-        reveal=c10_shrine_reveal_intents(actor,rows,context,RevealLibraryCardsIntent)
-        if not c10_shrine_should_offer(matched):
+            matches_row=lambda row:native.native_shrine_card_matches(list(row.subtypes),row.physical_card))
+        reveal=native.c10_shrine_reveal_intents(actor,rows,context,RevealLibraryCardsIntent)
+        if not native.c10_shrine_should_offer(matched):
             return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
                 intents=reveal,
@@ -76,19 +71,19 @@ class ShrineRevealEntryChoice:
                 optional=True,
                 owner_relation='you',
             ),
-            public_context=FrozenMap(c10_shrine_choice_projection(context,row,OPERATION)),
-            continuation_effect=FrozenMap(c10_shrine_selected_continuation(effect,context,row)),
+            public_context=FrozenMap(native.c10_shrine_choice_projection(context,row,OPERATION)),
+            continuation_effect=FrozenMap(native.c10_shrine_selected_continuation(effect,context,row)),
             preparation_intents=reveal,
         )
     def complete(self,continuation,response,query):
         effect=continuation.effect;selected=effect.get('_selected')
-        if not c10_shrine_selected_valid(selected, Mapping):raise SemanticChoiceError('The original revealed Shrine is missing')
+        if not native.c10_shrine_selected_valid(selected, Mapping):raise SemanticChoiceError('The original revealed Shrine is missing')
         if PENDING_ENTRY_CHOICE in effect:return complete_revealed_entry_choice(continuation,response,query,(selected['ref'],))
         refs=response.get('cards')
-        if not c10_shrine_response_valid(effect, response, continuation, refs):
+        if not native.c10_shrine_response_valid(effect, response, continuation, refs):
             raise SemanticChoiceError('Choose at most the original revealed Shrine')
-        if c10_shrine_is_decline(refs):return SemanticChoiceCompletion(prepend_effects=(_shuffle(effect['player']),))
+        if native.c10_shrine_is_decline(refs):return SemanticChoiceCompletion(prepend_effects=(_shuffle(effect['player']),))
         row=query.object(refs[0],zones=('library',))
-        if not c10_shrine_selected_reference_valid(refs,selected) or not c10_shrine_current_row_valid(row, effect['player'], selected['identity'], native_shrine_card_matches):
+        if not native.c10_shrine_selected_reference_valid(refs,selected) or not native.c10_shrine_current_row_valid(row, effect['player'], selected['identity'], native.native_shrine_card_matches):
             raise SemanticChoiceError('The original revealed Shrine changed')
-        return SemanticChoiceCompletion(prepend_effects=(FrozenMap(c10_shrine_entry_continuation(effect)),))
+        return SemanticChoiceCompletion(prepend_effects=(FrozenMap(native.c10_shrine_entry_continuation(effect)),))

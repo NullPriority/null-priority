@@ -9,15 +9,13 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import grant_temporary_cast_permission
 from quorune.impulse_access_model import ImpulseAccessDuration, TemporaryCastPermissionGrant
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.battlefield_cascade_grants import FIRST_EXILE_CASCADE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 CARD_NAME = "Wild-Magic Sorcerer"
 PROFILE = "commander_review"
@@ -154,7 +152,6 @@ class FirstExileCascadeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(original, **options).status)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class FirstControllerCastCascadeTests(InheritedNativeFixture, unittest.TestCase):
@@ -164,9 +161,6 @@ class FirstControllerCastCascadeTests(InheritedNativeFixture, unittest.TestCase)
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -186,12 +180,7 @@ class FirstControllerCastCascadeTests(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "first-controller-cascade.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original first spell per turn", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original first spell per turn')
 
     def _ordinal(self):
         game = self.session(124800)
@@ -249,9 +238,6 @@ class OriginalLegendaryHandRevealTests(InheritedNativeFixture, unittest.TestCase
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -283,12 +269,7 @@ class OriginalLegendaryHandRevealTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "legendary-exile-prefix.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original legendary hand reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original legendary hand reveal')
 
     def _selection(self):
         game = self.session(125600)

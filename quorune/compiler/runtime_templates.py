@@ -169,7 +169,7 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
     )
 
     from ..semantic_runtime.draw_replacements import (
-        EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, LIBRARY_CHOICE_DRAW_HANDLER_ID,
+        EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, LIBRARY_CHOICE_DRAW_HANDLERS,
     )
     from ..semantic_runtime.draw_empty_library_win import HANDLER_ID as EMPTY_LIBRARY_WIN_HANDLER_ID
     from ..semantic_runtime.draw_exile_play import (
@@ -185,7 +185,7 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         DRAW_EXILE_PLAY_HANDLER_ID,
         LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
         EMPTY_LIBRARY_WIN_HANDLER_ID,
-        LIBRARY_CHOICE_DRAW_HANDLER_ID,
+        *LIBRARY_CHOICE_DRAW_HANDLERS,
     }
     return StaticRuntimeTemplate(
         compiled=draw_result,
@@ -254,60 +254,11 @@ def _step_participation_runtime_template(
     )
 
 
-def _source_permanent_participation_template(
+def _source_cost_and_permission_template(
     text: str,
     *,
     source_name: str | None,
 ) -> StaticRuntimeTemplate | None:
-    if global_alternative := _global_alternative_template(text):
-        return global_alternative
-    from .battlefield_cascade_grants import battlefield_cascade_grant_handler
-
-    cascade_grant = battlefield_cascade_grant_handler(text)
-    if cascade_grant is not None:
-        return StaticRuntimeTemplate(compiled=cascade_grant, kind="static_ability", event=cascade_grant[1]["event"],
-            active_zone="battlefield", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Battlefield Cascade requires a current static ability and the shared cast trigger")
-    goad_prohibition = static_goad_prohibition_handler(text)
-    if goad_prohibition is not None:
-        return StaticRuntimeTemplate(
-            compiled=goad_prohibition,
-            kind="static_ability",
-            event="combat.goad.prohibition",
-            dependency_reason=(
-                "controller-creature goad prohibition requires its closed "
-                "typed runtime capability"
-            ),
-        )
-    self_zone_cast = static_self_zone_cast_permission_handler(text, source_name=source_name or 'source')
-    if self_zone_cast is not None:
-        return StaticRuntimeTemplate(
-            compiled=self_zone_cast,
-            kind="static_ability",
-            event="cast.zone.permission",
-            active_zone='all' if self_zone_cast[1].get('requires_complete_card_program') is True else 'graveyard',
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if self_zone_cast[1].get('requires_complete_card_program') is True else (),
-            dependency_reason=(
-                "self-zone casting permission requires its closed typed "
-                "runtime capability"
-            ),
-        )
-    eminence = eminence_component(text, card_name=source_name or 'source')
-    if eminence is not None:
-        return StaticRuntimeTemplate(compiled=eminence,kind='static_ability',event='cast.cost.modify',active_zone='all',
-            runtime_coverage=('static_ability',CURRENT_ABILITY_FRAGMENT_COVERAGE),
-            dependency_reason='Command-or-battlefield cost reduction requires its original current source and spell subtype.')
-    loyalty_cost_modifier = static_loyalty_cost_modifier_handler(text)
-    if loyalty_cost_modifier is not None:
-        return StaticRuntimeTemplate(
-            compiled=loyalty_cost_modifier,
-            kind="static_ability",
-            event="activation.cost.modify",
-            dependency_reason=(
-                "loyalty-cost modification detection requires its closed "
-                "typed runtime capability"
-            ),
-        )
     static_cast_rule = static_cast_rule_handler(
         text,
         source_name=source_name or "",
@@ -382,6 +333,65 @@ def _source_permanent_participation_template(
             active_zone='hand' if opening_hand else 'battlefield',
             runtime_coverage=() if opening_hand else (CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         )
+    return None
+
+
+def _source_permanent_participation_template(
+    text: str,
+    *,
+    source_name: str | None,
+) -> StaticRuntimeTemplate | None:
+    if global_alternative := _global_alternative_template(text):
+        return global_alternative
+    from .battlefield_cascade_grants import battlefield_cascade_grant_handler
+
+    cascade_grant = battlefield_cascade_grant_handler(text)
+    if cascade_grant is not None:
+        return StaticRuntimeTemplate(compiled=cascade_grant, kind="static_ability", event=cascade_grant[1]["event"],
+            active_zone="battlefield", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Battlefield Cascade requires a current static ability and the shared cast trigger")
+    goad_prohibition = static_goad_prohibition_handler(text)
+    if goad_prohibition is not None:
+        return StaticRuntimeTemplate(
+            compiled=goad_prohibition,
+            kind="static_ability",
+            event="combat.goad.prohibition",
+            dependency_reason=(
+                "controller-creature goad prohibition requires its closed "
+                "typed runtime capability"
+            ),
+        )
+    self_zone_cast = static_self_zone_cast_permission_handler(text, source_name=source_name or 'source')
+    if self_zone_cast is not None:
+        return StaticRuntimeTemplate(
+            compiled=self_zone_cast,
+            kind="static_ability",
+            event="cast.zone.permission",
+            active_zone='all' if self_zone_cast[1].get('requires_complete_card_program') is True else 'graveyard',
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if self_zone_cast[1].get('requires_complete_card_program') is True else (),
+            dependency_reason=(
+                "self-zone casting permission requires its closed typed "
+                "runtime capability"
+            ),
+        )
+    eminence = eminence_component(text, card_name=source_name or 'source')
+    if eminence is not None:
+        return StaticRuntimeTemplate(compiled=eminence,kind='static_ability',event='cast.cost.modify',active_zone='all',
+            runtime_coverage=('static_ability',CURRENT_ABILITY_FRAGMENT_COVERAGE),
+            dependency_reason='Command-or-battlefield cost reduction requires its original current source and spell subtype.')
+    loyalty_cost_modifier = static_loyalty_cost_modifier_handler(text)
+    if loyalty_cost_modifier is not None:
+        return StaticRuntimeTemplate(
+            compiled=loyalty_cost_modifier,
+            kind="static_ability",
+            event="activation.cost.modify",
+            dependency_reason=(
+                "loyalty-cost modification detection requires its closed "
+                "typed runtime capability"
+            ),
+        )
+    if cost_or_permission := _source_cost_and_permission_template(text, source_name=source_name):
+        return cost_or_permission
     if participation := _step_participation_runtime_template(text, source_name=source_name):
         return participation
     entry_state = static_entry_state_handler(
@@ -609,7 +619,8 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
         )
 
     if not source_is_class and normalized.endswith(" have riot"):
-        from _quorune_rules_native import fixed_riot_grant_scope
+        from ..native_rules import native
+        fixed_riot_grant_scope = native.fixed_riot_grant_scope
 
         scope = fixed_riot_grant_scope(normalized)
         if scope is not None:

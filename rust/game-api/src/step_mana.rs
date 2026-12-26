@@ -1,5 +1,6 @@
 //! CR 106.4 mana loss and provenance at a phase or step boundary.
 
+use crate::checkpoint_io::{declared_true, invalid, is_false};
 use crate::step_mana_contract as contract;
 use crate::{
     CheckpointDraft, GameEvent, PreparedCombatEnd, PreparedPriorityPass, PriorityContinuation,
@@ -592,21 +593,4 @@ fn declared_restriction<'de, D: serde::Deserializer<'de>>(
     input: D,
 ) -> Result<Option<String>, D::Error> {
     Option::<String>::deserialize(input)
-}
-
-fn declared_true<'de, D: serde::Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
-    if bool::deserialize(input)? {
-        Ok(true)
-    } else {
-        Err(serde::de::Error::custom(
-            "A recorded Treasure marker must be true",
-        ))
-    }
-}
-
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
 }

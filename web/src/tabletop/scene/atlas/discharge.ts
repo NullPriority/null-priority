@@ -1,12 +1,12 @@
 import {AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, ShaderMaterial, Vector3} from "three";
 import type {V} from "../characters/sculpt";
+import { createSeededRng } from "../../../seededRng.ts";
 
 // A leader subdivides from electrode to electrode. Branches originate at
 // the subdivided points, so the return stroke never detaches from its path.
 export function discharge(parent: Group, anchors: V[], hue: string) {
   const positions:number[]=[], directions:number[]=[], marks:number[]=[], triangles:number[]=[];
-  let seed=19191;
-  const random=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  const random=createSeededRng(19191);
   const between=(a:Vector3,b:Vector3,steps:number)=>{
     let line=[a,b];
     for(let level=0;level<steps;level++){

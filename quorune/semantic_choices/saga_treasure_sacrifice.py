@@ -1,9 +1,9 @@
 """After Treasure creation, recheck and commit the original Saga sacrifice."""
 from dataclasses import dataclass
-from _quorune_rules_native import c10_treasure_saga_choice_valid
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.saga_treasure_sacrifice import CAPABILITY,OPERATION,SagaTreasureSacrificeIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
@@ -20,7 +20,7 @@ class SagaTreasureSacrificeChoice:
     replay_fixture:str='saga-treasure-sacrifice'
     test_modules:tuple[str,...]=('tests.test_misty_mountains_c10',)
     def prepare(self,effect,context):
-        if not c10_treasure_saga_choice_valid(effect, context, OPERATION):
+        if not native.c10_treasure_saga_choice_valid(effect, context, OPERATION):
             raise SemanticChoiceError('Saga threshold lost its original chapter source')
         intent=SagaTreasureSacrificeIntent(context.actor,context.stack_ref,effect['source_object_id'],effect['source_identity'])
         return automatic_preparation(

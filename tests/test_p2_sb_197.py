@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_card_sink
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_scout_trickster_choices import (
@@ -56,22 +57,10 @@ def _make_card(
     type_line: str = "Creature — Human",
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=f"ref_{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "keywords": list(keywords),
-        },
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return build_card_instance(
+        str(object_id), f"ref_{object_id}", oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line, keywords=keywords,
     )
-    return card
 
 
 def _make_host(
@@ -81,32 +70,12 @@ def _make_host(
     p2_life: int = 40,
     active_player: str = "p1",
 ) -> SimpleNamespace:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = p1_life
-    p2.life = p2_life
-    players = {"p1": p1, "p2": p2}
-    cards_map: dict[str, CardInstance] = {}
-    for card in cards:
-        cards_map[card.object_id] = card
-        seat = card.controller if card.zone == "battlefield" else card.owner
-        zlist = players[seat].zones.setdefault(card.zone, [])
-        if card.object_id not in zlist:
-            zlist.append(card.object_id)
-    state = SimpleNamespace(
-        players=players,
-        cards=cards_map,
-        events=[],
-        annotations=[],
-        stack=[],
-        turn_order=["p1", "p2"],
-        turn_sequence=1,
+    return make_namespace_card_sink(
+        cards,
         active_player=active_player,
-        phase="main1",
-        step="main1",
-        revision=1,
+        lives={"p1": p1_life, "p2": p2_life},
+        include_phase=True,
     )
-    return SimpleNamespace(state=state, actor=active_player)
 
 
 class TestP2SB197(unittest.TestCase):

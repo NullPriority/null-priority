@@ -29,30 +29,23 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.permissions import CapabilityManager
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, StackItem, TurnHistory
+from quorune.model import CardInstance, StackItem, TurnHistory
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.ravenous_model import ENTRY_X_FIELD, EntryXInformation
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
-    load_default_capability_registry,
     read_capability_registry_document,
 )
 from quorune.semantic_choices.static_control_09_choices import DECLINE_CHOICE, GhostOfRamirezChoiceHandler
 from quorune.semantic_runtime.static_control_02_runtime import (
-    CYBER_CONTROLLER_CAPABILITY,
-    CYBER_CONTROLLER_DEPS,
     CYBER_CONTROLLER_NAME,
-    CYBER_CONTROLLER_OP,
     CYBER_CONTROLLER_ORACLE_ID,
     CYBER_CONTROLLER_TEMPLATE_ID,
     CyberControllerEtbIntent,
     GhostOfRamirezReturnIntent,
     P2_B2_51_CAPABILITIES,
-    RAMIREZ_CAPABILITY,
     RAMIREZ_DEPS,
     RAMIREZ_NAME,
     RAMIREZ_OP,
@@ -62,8 +55,9 @@ from quorune.semantic_runtime.static_control_02_runtime import (
     execute_cyber_controller_etb_intent,
     execute_ghost_of_ramirez_return_intent,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.turn_history_model import TurnHistoryEvent
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_51.json"
@@ -73,37 +67,26 @@ _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEngine, CardDatabase]:
-    db_path = resolve_pinned_card_db()
-    db = CardDatabase(str(db_path))
-    semantics = SemanticRegistry()
-    registry = load_default_capability_registry()
-
+    db = CardDatabase(str(resolve_pinned_card_db()))
     ramirez_rec = db.by_oracle_id(RAMIREZ_ORACLE_ID)
     cyber_rec = db.by_oracle_id(CYBER_CONTROLLER_ORACLE_ID)
     island_rec = db.lookup("Island")
     isamaru_rec = db.lookup("Isamaru, Hound of Konda")
     assert ramirez_rec is not None and cyber_rec is not None and island_rec is not None and isamaru_rec is not None
-
-    register_generated_programs(
+    engine = build_registered_uniform_engine(
         db,
-        semantics,
         (ramirez_rec, cyber_rec),
-        capability_registry=registry,
-        capability_profile="commander_review",
+        deck_name="P2 SB59 Test",
+        commander=isamaru_rec.name,
+        fillers=[(island_rec.name, 40)],
+        seats=seats,
+        seed=59059,
+        trust_level=None,
         promote_exact_runtime_handlers=True,
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
         promote_exact_capability_declarations=True,
     )
-
-    deck = DeckDefinition(
-        "P2 SB59 Test",
-        [DeckEntry(isamaru_rec.name, 1, "commander"), DeckEntry(island_rec.name, 40)],
-        [isamaru_rec.name],
-    )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=59059)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=semantics)
     engine.state.turn_history = TurnHistory(
         turn_sequence=engine.state.turn_sequence,
         departure_history_version=1,
@@ -127,20 +110,18 @@ def _spawn_card(
 ) -> CardInstance:
     rec = db.by_oracle_id(oracle_id) if oracle_id else db.lookup(name or "Island")
     assert rec is not None, f"Card not found: name={name!r}, oracle_id={oracle_id!r}"
-    ctrl = controller or owner
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
         zone_change_counter=1,
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(card.object_id)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _record_history(

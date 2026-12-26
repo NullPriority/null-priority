@@ -21,6 +21,7 @@ import random
 from typing import Any
 
 from ..tap_state import VIGILANCE_KEYWORD
+from .p2_common import non_empty_str
 
 CAPABILITY_ID = "combat.attack.vigilance"
 FAMILY_ID = "p2-vigilance"
@@ -71,9 +72,7 @@ class P2VigilanceError(ValueError):
 
 
 def _require_non_empty_str(value: Any, label: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise P2VigilanceError(f"{label} must be a non-empty string")
-    return value
+    return non_empty_str(value, label, error_type=P2VigilanceError)
 
 
 def _normalize_keywords(keywords: Iterable[str]) -> frozenset[str]:
@@ -185,16 +184,7 @@ class AdarkarDelayedReturnRecord:
             raise P2VigilanceError("consumed must be a boolean")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "controller": self.controller,
-            "source_id": self.source_id,
-            "target_object_id": self.target_object_id,
-            "target_logical_object_id": self.target_logical_object_id,
-            "target_is_token": self.target_is_token,
-            "turn_number": self.turn_number,
-            "consumed": self.consumed,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> AdarkarDelayedReturnRecord:

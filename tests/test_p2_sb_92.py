@@ -24,7 +24,7 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
 from quorune.model import GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -41,13 +41,11 @@ from quorune.semantic_choices.static_control_07_choices import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
 from quorune.semantic_runtime.static_control_09_runtime import (
-    ANRAKYR_CAPABILITY,
     ANRAKYR_EVENT,
     ANRAKYR_NAME,
     ANRAKYR_OP,
     ANRAKYR_ORACLE_ID,
     AnrakyrCastArtifactIntent,
-    CHAOS_MUTATION_CAPABILITY,
     CHAOS_MUTATION_EVENT,
     CHAOS_MUTATION_NAME,
     CHAOS_MUTATION_OP,
@@ -57,19 +55,16 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     bind_p2_b3_32_effect,
     execute_p2_b3_32_intent,
 )
+from session_fixture_support import make_deck
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_32.json"
 
 
 def _make_deck(name: str, commander: str, extras: list[tuple[str, int]] | None = None) -> DeckDefinition:
-    entries = [DeckEntry(commander, 1, "commander")]
-    remaining = 99
-    for card_name, qty in (extras or []):
-        entries.append(DeckEntry(card_name, qty, "mainboard"))
-        remaining -= qty
-    entries.append(DeckEntry("Swamp", remaining, "mainboard"))
-    return DeckDefinition(name=name, commanders=(commander,), entries=tuple(entries))
+    fillers = list(extras or [])
+    fillers.append(("Swamp", 99 - sum(qty for _, qty in fillers)))
+    return make_deck(name, commander, fillers)
 
 
 def _move_named_card(engine: CommanderEngine, seat: str, card_name: str, destination: str, *, from_zone: str | None = None):
@@ -98,7 +93,7 @@ def _set_library_top_order(engine: CommanderEngine, seat: str, top_to_bottom_nam
             raise AssertionError(f"Card {name!r} not found in {seat}'s library")
         placed_ids.append(found)
         lib.remove(found)
-    # In quorune, index -1 is top of library.
+    # In Null Priority, index -1 is top of library.
     new_lib = lib + list(reversed(placed_ids))
     player.zones["library"] = new_lib
     return [engine.state.cards[oid].ref for oid in placed_ids]

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { api, type PublicGameEvent } from "./api";
+import { api, errorMessage, type PublicGameEvent } from "./api";
 
 type Load = "latest" | "older" | "newer";
 
@@ -93,7 +93,7 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
       if (current.current === buffer && !buffer.abort.signal.aborted) {
         // A reconnect may have requested a refresh while this read was
         // in flight. Let finally drain it even when the read failed.
-        const problem = error instanceof Error ? error.message : "Couldn’t load the game log.";
+        const problem = errorMessage(error, "Couldn’t load the game log.");
         if (requested === "older") buffer.olderProblem = problem;
         setView((previous) => ({
           ...previous, loading: null,

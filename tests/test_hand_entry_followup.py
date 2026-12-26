@@ -21,16 +21,19 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hand_entry_followup import (
     HAND_ENTRY_FOLLOWUP_CAPABILITY, decode_hand_entry_followup, hand_entry_followup_runtime_dependencies,
 )
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash, pass_all_priority
+from inherited_composition_fixture import InheritedNativeFixture
 
 
 ENTRY = "You may put a creature card from your hand onto the battlefield."
+FARRAGUT = "U.S.S. Farragut, Bold Explorer"
 LINKED = ENTRY + " That creature gains haste. Sacrifice that creature at the beginning of the next end step."
 
 
@@ -62,18 +65,12 @@ class HandEntryFollowupCompilerTests(unittest.TestCase):
                 hand_entry_followup_runtime_dependencies(raw_semantic_program(effects=(altered,), target_schema=None))
 
     def test_withdrawing_delayed_authority_preserves_ordinary_private_entry(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == "trigger.delayed.fixed_object_action")
         row.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(record(LINKED, "Instant"), capability_registry=registry).status)
         self.assertEqual("exact", compile_oracle_card(record(ENTRY, "Instant"), capability_registry=registry).status)
 
@@ -91,6 +88,7 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
     add = reveal.FixedRevealCostRuntimeTests.add
     checkpoint = reveal.FixedRevealCostRuntimeTests.checkpoint
     resolve = reveal.FixedRevealCostRuntimeTests.resolve
+    resolve_top = InheritedNativeFixture.resolve_top
     replay = reveal.FixedRevealCostRuntimeTests.replay
     prepare = actions.SelfPublicZoneRuntimeTests.prepare
     cast = actions.SelfPublicZoneRuntimeTests.cast
@@ -102,11 +100,30 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
     splice_actions = splice.SpliceRuntimeTests.splice_actions
     add_splice = splice.SpliceRuntimeTests.add_splice
 
-    setUpClass = native_fixture.bound_native_database_setup(
-        filename='hand-entry-followup.sqlite3',
-        sources=('bound-effect-program-cards.json', 'hand-entry-followup-cards.json'),
-        deck_name='Linked hand entry witness',
-    )
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        path = directory / "hand-entry-followup.sqlite3"
+        extra = [
+            write_fixture_card_subset(fixtures, directory, name, cards) for name, cards in (
+                ("pinned-ci-backfill-part-02-cards.json", {FARRAGUT}),
+                ("pinned-ci-backfill-part-01-cards.json", {"Containment Priest"}),
+                ("counter-then-phase-out-cards.json", {"Slip Out the Back"}),
+                ("draw-discard-replacement-cards.json", {"Abundance"}),
+                ("event-player-fixed-damage-cards.json", {"Ankh of Mishra"}),
+                ("command-zone-commander-return-cards.json", {"Command Beacon"}),
+                ("shared-card-records.json", {"Cloudshift", "Donate", "Disenchant", "Stifle", "Island",
+                                              "Evolving Wilds", "Llanowar Elves", "Splendid Reclamation",
+                                              "Song of the Dryads"}),
+            )
+        ]
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "hand-entry-followup-cards.json", *extra], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Linked hand entry witness")
 
     tearDownClass = native_database_teardown()
 
@@ -123,6 +140,351 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
     def choose(self, session, card):
         accepted = session.act("pilot:A", {"action_id": "choose", **({"card": card.ref} if card else {})})
         self.assertTrue(accepted.ok, accepted.summary)
+
+    def _landfall_scene(self, seed, *, creature="Generic Bound Body", charge=0):
+        game = self.session(seed)
+        ship = self.add(game.engine, FARRAGUT, ref="explorer")
+        self.assertEqual("3b2e3deb-1f21-4311-b8a9-4153089ac5ff", ship.oracle_id)
+        if charge:
+            ship.counters["charge"] = charge
+        land = self.add(game.engine, "Forest", zone="hand", ref="landfall-land")
+        candidate = self.add(game.engine, creature, zone="hand", ref="private-crew") if creature else None
+        self.assert_closed(game, ship)
+        return game, ship, land, candidate
+
+    def _play_for_landfall(self, game, ship, land, *, mana=None):
+        game.state.players["A"].land_plays_remaining = 1
+        scenario.prepare_checkpoint(self, game, ship, mana=mana or {})
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+        trigger, = game.state.stack
+        self.assertEqual(("A", ship.object_id, "land.enter"),
+                         (trigger.controller, trigger.source_object_id, trigger.context["event"]))
+        self.assertFalse(trigger.targets)
+
+    def _reach_delayed_bottom(self, game):
+        self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+        item, = game.state.stack
+        self.assertEqual("triggered_ability", item.kind)
+        self.assertTrue(item.context["delayed_trigger_ref"])
+        return item
+
+    def test_landfall_hand_entry_triggers_per_land_and_respects_private_choice(self):
+        for charge in (0, 7):
+            with self.subTest(charge=charge):
+                game, ship, land, body = self._landfall_scene(900110 + charge, charge=charge)
+                wrong = self.add(game.engine, "Sky Skiff", zone="hand")
+                enemy = self.add(game.engine, "Goblin Piker", zone="hand", seat="B")
+                self._play_for_landfall(game, ship, land)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual({body.ref}, self.offered_refs(game))
+                for pilot in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(pilot, full=True)
+                    self.assertNotIn(body.ref, json.dumps(packet))
+                    self.assertNotIn(wrong.ref, json.dumps(packet))
+                for pilot, bad in (("B", body), ("A", wrong), ("A", enemy)):
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:" + pilot, {"action_id": "choose", "card": bad.ref},
+                    )
+                stale = self.replay(game, load=True)
+                stale.engine.move_card(body.object_id, "library", log=False)
+                stale.engine.move_card(body.object_id, "hand", log=False)
+                assert_rejected_action_preserves_state_hash(
+                    self, stale, "pilot:A", {"action_id": "choose", "card": body.ref},
+                )
+                self.choose(game, None)
+                self.assertFalse(game.state.delayed_triggers)
+                self.assertEqual("hand", game.state.cards[body.object_id].zone)
+                self.assertNotIn(body.ref, json.dumps(game.packet("pilot:B", full=True)))
+                self.replay(game, load=True)
+
+        game, ship, land, _ = self._landfall_scene(900118, creature=None)
+        self._play_for_landfall(game, ship, land)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.delayed_triggers)
+        self.replay(game, load=True)
+
+        game, ship, _, candidate = self._landfall_scene(900119)
+        spell = self.add(game.engine, "Splendid Reclamation", zone="hand")
+        ankh = self.add(game.engine, "Ankh of Mishra", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Forest", zone="graveyard", ref=f"fallen-land-{i}")
+        scenario.prepare_checkpoint(self, game, ship, spell, ankh, mana={"C": 3, "G": 1})
+        initial_life = game.state.players["A"].life
+        self.cast(game, "A", spell)
+        self.resolve_top(game)
+        for _ in range(2):
+            if game.state.pending_decision.kind != "trigger.order":
+                break
+            group = game.state.pending_trigger_batches[0].groups[0]
+            refs = [i.ref for i in group.items]
+            self.assertEqual(2, len(refs))
+            order = {"action_id": "order", "triggers": refs[::-1]}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:D", order)
+            scenario.accepted_action(self, game.act, "pilot:" + group.controller, order)
+        self.assertEqual(["A", "A", "B", "B"], [item.controller for item in game.state.stack])
+        for choice in (None, candidate):
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertEqual(initial_life - 4, game.state.players["A"].life)
+            self.choose(game, choice)
+        self.assertEqual(1, len(game.state.delayed_triggers))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+        # Entering for an opponent, gaining control and changing type are not controlled land entries.
+        game, ship, _, _ = self._landfall_scene(900120)
+        foreign = self.add(game.engine, "Forest", seat="B", zone="hand", ref="foreign-forest")
+        game.state.players["B"].land_plays_remaining = 1
+        scenario.prepare_checkpoint(self, game, ship, actor="B", active="B")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "play-land:" + foreign.ref})
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+        game, ship, _, _ = self._landfall_scene(900121)
+        other = self.add(game.engine, "Goblin Piker")
+        aura = self.add(game.engine, "Song of the Dryads", zone="hand")
+        scenario.prepare_checkpoint(self, game, ship, mana={"C": 2, "G": 1})
+        self.cast(game, "A", aura, [other.ref])
+        pass_all_priority(game)
+        self.assertIn("land", game.engine._effective_type_parts(game.state.cards[other.object_id])[0])
+        self.assertFalse(game.state.stack)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.replay(game, load=True)
+
+        game = self.session(900129)
+        foreign_ship = self.add(game.engine, FARRAGUT, seat="B")
+        permanent = self.add(game.engine, "Forest")
+        gift = self.add(game.engine, "Donate", zone="hand")
+        scenario.prepare_checkpoint(self, game, foreign_ship, gift, mana={"C": 2, "U": 1})
+        self.cast(game, "A", gift, ["B", permanent.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[permanent.object_id].controller)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_landfall_committed_creature_gets_persistent_haste_through_source_departure(self):
+        game, ship, land, worker = self._landfall_scene(900122, creature="Llanowar Elves")
+        removal = self.add(game.engine, "Disenchant", zone="hand")
+        island = self.add(game.engine, "Island")
+        stifle = self.add(game.engine, "Stifle", zone="hand")
+        original = ship.logical_object_id
+        self._play_for_landfall(game, ship, land, mana={"C": 1, "W": 1})
+        self.cast(game, "A", removal, [ship.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual("graveyard", game.state.cards[ship.object_id].zone)
+        self.choose(game, worker)
+        self.assertTrue(self.has_haste(game, worker))
+        self.assertEqual("battlefield", game.state.cards[worker.object_id].zone)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        tap, = (a for a in actions if a.get("source") == worker.ref and a.get("mana_ability"))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": tap["id"]})
+        self.assertTrue(game.state.cards[worker.object_id].tapped)
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        delayed = self._reach_delayed_bottom(game)
+        self.assertEqual(ship.object_id, delayed.source_object_id)
+        self.assertEqual(original, delayed.context["source_logical_object_id"])
+        before = list(game.state.players["A"].zones["library"])
+        self.cast(game, "A", stifle, [delayed.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[island.object_id].tapped)
+        self.assertEqual(before, game.state.players["A"].zones["library"])
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+        self.assertTrue(self.has_haste(game, worker))
+        self.replay(game, load=True)
+
+        game, ship, land, clone = self._landfall_scene(900123, creature="Clone")
+        model = self.add(game.engine, "Generic Bound Body", seat="C", ref="public-creature")
+        self._play_for_landfall(game, ship, land)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, clone)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertFalse(game.state.delayed_triggers)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        copy = next(row["id"] for row in options if model.ref in row["id"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": copy})
+        self.assertEqual(model.printed_name, game.engine.display_name(clone.object_id))
+        self.assertTrue(self.has_haste(game, clone))
+        self.assertEqual(1, len(game.state.delayed_triggers))
+        self.replay(game, load=True)
+
+        game, ship, land, creature = self._landfall_scene(900124)
+        self.add(game.engine, "Containment Priest", seat="B")
+        self._play_for_landfall(game, ship, land)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, creature)
+        self.assertEqual("exile", game.state.cards[creature.object_id].zone)
+        self.assertFalse(game.state.delayed_triggers)
+        self.replay(game, load=True)
+
+    def test_landfall_delayed_bottom_uses_next_end_step_and_original_incarnation(self):
+        choices = {
+            "blink": ("Cloudshift", {"W": 1}), "phase": ("Slip Out the Back", {"U": 1}),
+            "destroy": ("Murder", {"B": 2, "C": 1}), "donate": ("Donate", {"U": 1, "C": 2}),
+            "change-type": ("Song of the Dryads", {"G": 1, "C": 2}),
+        }
+        checked = set()
+        for mode, (name, mana) in choices.items():
+            with self.subTest(mode=mode):
+                game, ship, land, body = self._landfall_scene(900125)
+                effect = self.add(game.engine, name, zone="hand")
+                self._play_for_landfall(game, ship, land, mana=mana)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.choose(game, body)
+                self.assertTrue(self.has_haste(game, body))
+                original = game.state.cards[body.object_id].logical_object_id
+                targets = ["B", body.ref] if mode == "donate" else [body.ref]
+                self.cast(game, "A", effect, targets)
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[body.object_id]
+                if mode == "blink":
+                    self.assertNotEqual(original, live.logical_object_id)
+                    self.assertFalse(self.has_haste(game, live))
+                elif mode == "phase":
+                    self.assertTrue(live.phased_out)
+                elif mode == "destroy":
+                    self.assertEqual("graveyard", live.zone)
+                elif mode == "donate":
+                    self.assertEqual("B", live.controller)
+                else:
+                    self.assertIn("land", game.engine._effective_type_parts(live)[0])
+                self._reach_delayed_bottom(game)
+                game = self.replay(game, load=True)
+                before = list(game.state.players["A"].zones["library"])
+                self.assertIsNone(self.resolve(game))
+                if mode in ("donate", "change-type"):
+                    self.assertEqual([body.object_id, *before[:-1]], game.state.players["A"].zones["library"])
+                    self.assertIn(before[-1], game.state.players["A"].zones["hand"])
+                    self.assertNotIn(body.object_id, game.state.players["B"].zones["library"])
+                else:
+                    self.assertEqual(before, game.state.players["A"].zones["library"])
+                    self.assertNotEqual("library", game.state.cards[body.object_id].zone)
+                self.replay(game, load=True)
+                checked.add(mode)
+        self.assertEqual(set(choices), checked)
+
+        # Entering during A's end step waits for B's end step, not A's current or next turn.
+        game, ship, _, body = self._landfall_scene(900126)
+        wilds = self.add(game.engine, "Evolving Wilds")
+        found = self.add(game.engine, "Forest", zone="library", ref="landfall-fetch")
+        scenario.prepare_checkpoint(self, game, ship, wilds)
+        self.until(game, lambda s: s.state.step == "end_step" and s.state.priority_player == "A")
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        fetch, = (row for row in legal if row["id"].startswith(f"activate:{wilds.ref}:"))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": fetch["id"], "pay": "auto"})
+        self.assertIsNotNone(self.resolve(game))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_card": found.ref})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, body)
+        self.assertTrue(self.has_haste(game, body))
+        self.assertFalse(game.state.stack)
+        self._reach_delayed_bottom(game)
+        self.assertEqual("B", game.state.active_player)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(body.object_id, game.state.players["A"].zones["library"][0])
+        self.replay(game, load=True)
+
+    def test_delayed_bottom_queues_one_reflexive_draw_after_movement_and_replays(self):
+        from quorune.rules.reanimation_followup import linked_departure_intent
+        from quorune.semantic_choices.zone_move_identity import zone_move_intent_identity
+
+        for mode in ("normal", "counter-draw", "replace-draw"):
+            with self.subTest(mode=mode):
+                game, ship, land, body = self._landfall_scene(900127)
+                if mode == "counter-draw":
+                    self.add(game.engine, "Island")
+                    denial = self.add(game.engine, "Stifle", zone="hand")
+                if mode == "replace-draw":
+                    self.add(game.engine, "Abundance")
+                self._play_for_landfall(game, ship, land)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.choose(game, body)
+                self._reach_delayed_bottom(game)
+                game = self.replay(game, load=True)
+                parent, = game.state.stack
+                effect, = parent.context["dynamic_effects"]
+                intent = linked_departure_intent(effect, actor="A", reason="linked return")
+                self.assertEqual("delayed_bottom_draw", zone_move_intent_identity(intent)[0])
+                for change in ({"action": "bounce"}, {"action": "top"}, {"reflexive": {}},
+                               {"origin": {}}, {"object": {**effect["object"], "zone_change_counter": True}}):
+                    with self.assertRaises(ValueError):
+                        linked_departure_intent({**effect, **change}, actor="A", reason="linked return")
+                before = list(game.state.players["A"].zones["library"])
+                top = game.state.cards[before[-1]]
+                count = game.state.players["A"].stats.get("shuffle_count", 0)
+                if mode == "normal":
+                    muted = self.replay(game, load=True)
+                    with patch("quorune.rules.reflexive_triggers.enqueue_resolving_reflexive", return_value=None) as omit:
+                        pass_all_priority(muted)
+                        omit.assert_called_once()
+                    self.assertEqual([body.object_id, *before], muted.state.players["A"].zones["library"])
+                    self.assertFalse(muted.state.stack)
+                self.resolve_top(game)
+                child, = game.state.stack
+                self.assertEqual(("trigger.reflexive", parent.ref, "A", ship.object_id),
+                                 (child.context["event"], child.context["reflexive_parent"],
+                                  child.controller, child.source_object_id))
+                self.assertEqual([body.object_id, *before], game.state.players["A"].zones["library"])
+                self.assertEqual(count, game.state.players["A"].stats.get("shuffle_count", 0))
+                self.assertNotIn(top.ref, json.dumps(game.packet("spectator", full=True)))
+                game = self.replay(game, load=True)
+                if mode == "counter-draw":
+                    self.cast(game, "A", denial, [child.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual([body.object_id, *before], game.state.players["A"].zones["library"])
+                elif mode == "replace-draw":
+                    self.assertEqual("draw.replacement", self.resolve(game).kind)
+                    options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    replacement, = (row["id"] for row in options if row["id"] != "draw")
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": replacement})
+                    self.assertEqual("draw.library_kind", game.state.pending_decision.kind)
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "category": "land"})
+                    self.assertIsNone(self.resolve(game))
+                    self.assertIn(top.object_id, game.state.players["A"].zones["hand"])
+                else:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual([body.object_id, *before[:-1]], game.state.players["A"].zones["library"])
+                    self.assertIn(top.object_id, game.state.players["A"].zones["hand"])
+                    self.assertNotIn(top.ref, json.dumps(game.packet("pilot:B", full=True)))
+                self.replay(game, load=True)
+
+        for redirect in (True, False):
+            with self.subTest(redirect=redirect):
+                game, ship, land, _ = self._landfall_scene(900128, creature=None)
+                beacon = self.add(game.engine, "Command Beacon")
+                commander_id, = game.state.players["A"].zones["command"]
+                scenario.prepare_checkpoint(self, game, ship, beacon)
+                legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action, = (row for row in legal if row.get("source") == beacon.ref and row.get("ability") == "ab2")
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+                decision = self.resolve(game)
+                if decision is not None and decision.kind == "replacement.order":
+                    options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    decline = next(row["id"] for row in options if row["id"].startswith("decline:"))
+                    scenario.accepted_action(self, game.act, "pilot:A",
+                                             {"action_id": "choose", "replacement": decline})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand", game.state.cards[commander_id].zone)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.choose(game, game.state.cards[commander_id])
+                self._reach_delayed_bottom(game)
+                before = list(game.state.players["A"].zones["library"])
+                self.assertEqual("replacement.order", self.resolve(game).kind)
+                game = self.replay(game, load=True)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                selected = next(row["id"] for row in options if bool(row.get("decline")) != redirect)
+                command = {"action_id": "choose", "replacement": selected}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", "replacement": "forged"},
+                )
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(0 if redirect else 1, len(game.state.stack))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("command" if redirect else "library", game.state.cards[commander_id].zone)
+                self.assertEqual(before if redirect else [commander_id, *before[:-1]],
+                                 game.state.players["A"].zones["library"])
+                self.replay(game, load=True)
 
     def test_sneak_attack_keeps_declined_cards_private_and_resumes_the_selected_entry(self):
         session = self.session(400701)

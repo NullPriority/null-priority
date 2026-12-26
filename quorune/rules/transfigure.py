@@ -15,7 +15,9 @@ import re
 from ..fixed_mana_model import FIXED_MANA_COST_PATTERN, fixed_mana_variants
 from ..model import StackItem
 from ..util import pay_mana_from_pool
+from .dependency_validators import card_mana_value_from_host
 from .keyword_meta import KeywordCostSpec, extract_keyword_variable_cost
+from .p2_common import can_pay_mana_spec
 
 TRANSFIGURE_MECHANIC = "transfigure"
 TRANSFIGURE_HANDLER_ID = "ability.activated.transfigure.v1"
@@ -78,17 +80,7 @@ def parse_transfigure_line(material_line: str) -> TransfigureSpec | None:
 
 
 def _card_mana_value(host, card) -> int | None:
-    data = host._effective_card_data(card)
-    mv = data.get("mana_value")
-    if mv is None:
-        mv = data.get("cmc")
-    if isinstance(mv, bool) or mv is None:
-        return None
-    if isinstance(mv, int):
-        return mv
-    if isinstance(mv, float) and mv.is_integer():
-        return int(mv)
-    return None
+    return card_mana_value_from_host(host, card, fallback_cmc=True, strict_optional=True)
 
 
 def _is_creature_card(host, card) -> bool:
@@ -182,14 +174,7 @@ def build_transfigure_activation_spec(material_line: str) -> dict[str, object] |
 
 def can_pay_transfigure_cost(host, actor: str, spec: TransfigureSpec) -> bool:
     """Return ``True`` when ``actor``'s current mana pool can pay ``spec.mana_cost``."""
-    player = host.state.players.get(actor)
-    if player is None:
-        return False
-    try:
-        pay_mana_from_pool(player.mana_pool, spec.mana_requirements)
-    except ValueError:
-        return False
-    return True
+    return can_pay_mana_spec(host, actor, spec)
 
 
 def dispatch_transfigure(

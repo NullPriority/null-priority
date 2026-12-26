@@ -2,6 +2,7 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR608.2d: resolve one source-local ordinary keyword choice."""
 
@@ -33,18 +34,9 @@ PRINTED_OPTIONS = (
 )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "private_replay")
 class SourceKeywordChoiceTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = combat_controls.QuantifiedTargetKeywordRuntimeTests.advance
 
     setUpClass = native_fixture.bound_native_database_setup(

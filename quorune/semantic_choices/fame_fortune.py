@@ -12,8 +12,12 @@ from ..rules.fame_fortune_choices import (
 from ..rules.targeted_control_set import TARGETED_CONTROL_SET_RECEIVERS, TARGETED_CONTROL_SET_STEPS
 from ..semantic_runtime.control_intents import GainControlSetIntent
 from ..semantic_runtime.intents import RecordChoiceIntent
-from .model import (AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion,
-                    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 _PROGRESS = frozenset({"_order", "_votes", "_selections"})
@@ -81,8 +85,7 @@ def _creatures(query, votes, selections):
     return next_seat, pools.get(next_seat, ())
 
 
-def _offers(rows):
-    return tuple((row.controller, row.ref, row.logical_object_id) for row in rows)
+from .response_ref_lists import controller_ref_and_logical_identities as _offers
 
 
 def _progress(effect, order, votes, selections, *, actor):

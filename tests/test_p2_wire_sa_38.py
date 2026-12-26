@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -74,7 +73,7 @@ PIZZASAUR_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_38 import (
     CAPABILITY_COIN_OF_MASTERY_ARTIFACT_MANA_COUNTERS,
     CAPABILITY_ELECTRIC_SEAWEED_DELAYED_DIES_DAMAGE,
@@ -104,8 +103,8 @@ from quorune.rules.p2_sa_38 import (
     pizzasaur_validate_reflexive_target,
     resolve_here_comes_a_new_hero,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -123,87 +122,40 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, _ in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "707.2"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_38",
-                    "quorune.rules.p2_sa_38",
-                ],
-                summary=f"Dedicated sa-38 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-38 clause"],
-                positive_tests=["test_p2_wire_sa_38_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_38_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_38_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_38_ruling_fast_forward_cost_and_goad"],
-                privacy_tests=["test_p2_wire_sa_38_ruling_foot_chopper_last_known_power"],
-                replay_tests=["test_p2_wire_sa_38_ruling_hero_copy_and_x_mv"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_38.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '707.2'],
+        implementation_components=['quorune.compiler.p2_wire_sa_38', 'quorune.rules.p2_sa_38'],
+        summary_template='Dedicated sa-38 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-38 clause'],
+        positive_tests=['test_p2_wire_sa_38_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_38_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_38_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_38_ruling_fast_forward_cost_and_goad'],
+        privacy_tests=['test_p2_wire_sa_38_ruling_foot_chopper_last_known_power'],
+        replay_tests=['test_p2_wire_sa_38_ruling_hero_copy_and_x_mv'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_38.',
+    )
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    for card_name, cap_id, deps, _ in _WIRED_CAP_SPECS:
-        if cap_id == missing_cap or cap_id in {entry["id"] for entry in caps}:
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2", "707.2"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_38",
-                    "quorune.rules.p2_sa_38",
-                ],
-                "applicability": {
-                    "summary": f"Dedicated sa-38 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-38 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_38_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_38_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_38_preserves_already_exact_nodes"],
-                "multiplayer_tests": ["test_p2_wire_sa_38_ruling_fast_forward_cost_and_goad"],
-                "privacy_tests": ["test_p2_wire_sa_38_ruling_foot_chopper_last_known_power"],
-                "replay_tests": ["test_p2_wire_sa_38_ruling_hero_copy_and_x_mv"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed test.",
-            }
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '707.2'],
+        implementation_components=['quorune.compiler.p2_wire_sa_38', 'quorune.rules.p2_sa_38'],
+        summary_template='Dedicated sa-38 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-38 clause'],
+        positive_tests=['test_p2_wire_sa_38_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_38_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_38_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_38_ruling_fast_forward_cost_and_goad'],
+        privacy_tests=['test_p2_wire_sa_38_ruling_foot_chopper_last_known_power'],
+        replay_tests=['test_p2_wire_sa_38_ruling_hero_copy_and_x_mv'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_38.',
+        exclude=missing_cap,
+    )
 
 
 class P2WireSA38Tests(unittest.TestCase):

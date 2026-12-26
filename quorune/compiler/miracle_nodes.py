@@ -14,7 +14,7 @@ from ..semantic_runtime.intrinsic_draw_reveals import (
     miracle_reveal_descriptor, miracle_trigger_descriptor,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 _FIXED_MIRACLE = re.compile(
@@ -79,14 +79,10 @@ def _linked_nodes(node_id, line, span, cost, capability_registry, capability_pro
         residuals, text=line, span=span,
         reason="Miracle requires the complete reveal, linked-trigger and casting lifecycle",
     )
-    closure = gate.closure
     common = dict(
         text=line, span=span, lowerable=True, exact=not residual_ids,
         mechanics=("miracle",), residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return (
         OracleNode(

@@ -13,11 +13,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import create_deck_spec_engine
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_07_choices import (
@@ -30,16 +31,13 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
     P2_B4_17_INTENT_TYPES,
     RIDE_THE_AVALANCHE_ANNOTATION,
     RIDE_THE_AVALANCHE_EVENT,
-    RIDE_THE_AVALANCHE_HANDLER_ID,
     RIDE_THE_AVALANCHE_NAME,
     RIDE_THE_AVALANCHE_OP,
     RIDE_THE_AVALANCHE_ORACLE_ID,
     RIDE_THE_AVALANCHE_RIDER_KEY,
     RIDE_THE_AVALANCHE_TRIGGER_EVENT,
-    RIDE_THE_AVALANCHE_TRIGGER_HANDLER_ID,
     RIDE_THE_AVALANCHE_TRIGGER_OP,
     SONG_OF_INSPIRATION_EVENT,
-    SONG_OF_INSPIRATION_HANDLER_ID,
     SONG_OF_INSPIRATION_NAME,
     SONG_OF_INSPIRATION_OP,
     SONG_OF_INSPIRATION_ORACLE_ID,
@@ -56,32 +54,32 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
 
 def _make_engine(seed: int = 137) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=[
-            DeckEntry(RIDE_THE_AVALANCHE_NAME, 1, "mainboard"),
-            DeckEntry(SONG_OF_INSPIRATION_NAME, 1, "mainboard"),
-            DeckEntry("Llanowar Elves", 1, "mainboard"),
-            DeckEntry("Grizzly Bears", 1, "mainboard"),
-            DeckEntry("Hill Giant", 1, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Island", 10, "mainboard"),
-        ],
-        commanders=[],
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=[
-            DeckEntry("Grizzly Bears", 1, "mainboard"),
-            DeckEntry("Forest", 20, "mainboard"),
-        ],
-        commanders=[],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"seat_a": deck_a, "seat_b": deck_b},
+        [
+            (
+                "seat_a",
+                "DeckA",
+                None,
+                [
+                    (RIDE_THE_AVALANCHE_NAME, 1),
+                    (SONG_OF_INSPIRATION_NAME, 1),
+                    ("Llanowar Elves", 1),
+                    ("Grizzly Bears", 1),
+                    ("Hill Giant", 1),
+                    ("Forest", 10),
+                    ("Island", 10),
+                ],
+            ),
+            (
+                "seat_b",
+                "DeckB",
+                None,
+                [("Grizzly Bears", 1), ("Forest", 20)],
+            ),
+        ],
+        seed=seed,
         first_player="seat_a",
-        config=GameConfig(seed=seed),
     )
     return engine, db
 
@@ -97,16 +95,8 @@ def _make_card(
     zone: str,
 ) -> CardInstance:
     rec = db.lookup(name)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        marked_damage=0,
-        annotations={},
+    return build_card_instance(
+        object_id, ref, rec.oracle_id, rec.name, owner, controller=controller, zone=zone,
     )
 
 

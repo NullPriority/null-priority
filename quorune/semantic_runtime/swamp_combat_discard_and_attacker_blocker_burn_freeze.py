@@ -10,18 +10,17 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -113,26 +112,29 @@ SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_INTENT_TYPES: tuple[
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
     """Resolve effective type line, consulting `_effective_card_data` first."""
+    if card is None:
+        return ""
     candidates: list[Any] = [host_or_query]
-    nested_host = getattr(host_or_query, "host", None)
-    if nested_host is not None:
-        candidates.append(nested_host)
+    nested = getattr(host_or_query, "host", None)
+    if nested is not None:
+        candidates.append(nested)
     for owner in candidates:
-        eff = getattr(owner, "_effective_card_data", None)
-        if callable(eff):
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
+        eff_fn = getattr(owner, "_effective_card_data", None)
+        if not callable(eff_fn):
+            continue
+        data = eff_fn(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         tl = ann.get("type_line")
         if isinstance(tl, str) and tl.strip():
             return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
     for owner in candidates:
         rec = _card_record_for(owner, card)
         if rec is not None:
@@ -159,7 +161,7 @@ def _resolve_card_in_state(host_or_query: Any, ref: str) -> Any | None:
     return _card_by_ref(host_or_query, ref) if hasattr(host_or_query, "state") else None
 
 
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state_for
+from .state_access import player_state as _player_state_for
 
 
 def _zone_id_list(pstate: Any, zone_name: str) -> list[str]:
@@ -209,11 +211,11 @@ def _move_card_to_owner_graveyard(sink: Any, card: Any) -> None:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    return str(getattr(card, "zone", "") or "").lower() == "battlefield"
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def is_swamp_permanent(host_or_query: Any, card: Any) -> bool:
@@ -775,18 +777,9 @@ def bind_swamp_combat_discard_and_attacker_blocker_burn_freeze_effect(
     op = raw_effect.get("op")
     if op not in SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
 
     item_ctx = getattr(item, "context", None)
     if op == SLAVERING_NULLS_OP:

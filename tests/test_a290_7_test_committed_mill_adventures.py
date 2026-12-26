@@ -1,11 +1,11 @@
 import unittest
 from unittest.mock import patch
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.record import authoritative_state_hash
 import test_committed_mill_adventures as fixture
 from test_committed_mill_adventures import BOOK, MANUAL, STUDY
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCase):
@@ -18,11 +18,7 @@ class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCa
     )
 
     def send(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def top_cards(self, game, names, *, seat="A"):
         cards = tuple(self.add(game.engine, name, seat=seat, zone="library", ref=f"manual-{seat}-library-{index}")

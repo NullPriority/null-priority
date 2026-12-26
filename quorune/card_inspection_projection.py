@@ -814,33 +814,11 @@ class CardInspectionProjection:
         """Collect active external restrictions, requirements, taxes, and preventions affecting card."""
         if card.zone != "battlefield" or card.face_down or card.phased_out:
             return []
-        from .ability_fragments import ActivationProhibitionSpec
-        from .bound_declaration_model import BoundStaticDeclarationRulesSpec
         from .continuous_effect_model import ContinuousObjectIdentity
-        from .control_effects import controlled_declaration_source_is_current
-        from .damage_modifier_state import PreventionDamageKind, PreventionMode
-        from .declaration_fragments import (
-            AttachedGoadSpec, DeclarationCostTemplate, DeclarationRequirementTemplate,
-            DeclarationRestrictionTemplate,
-        )
-        from .declaration_rule_effects import (
-            ResolutionDeclarationRuleEffect, ResolvedActivationProhibition,
-        )
-        from .block_capacity_rule_model import ResolvedBlockCapacityRule
-        from .chosen_attack_turn_model import ResolvedChosenAttackTurn
-        from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
-        from .damage_prevention_permission import ResolvedDamagePreventionProhibition
-        from .next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction
-        from .protected_attack_payment_model import ResolvedProtectedAttackPayment
-        from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
-        from .source_block_pair_model import ResolvedSourceBlockPair
-        from .source_untap_rule_model import ResolvedSourceUntapRestraint
 
-        state = self.state
         identity = ContinuousObjectIdentity(
             object_id=card.object_id, logical_object_id=card.logical_object_id,
         )
-        public_source = self._external_public_source
         is_creature = _is_type(effective, "creature")
         collected: list[dict[str, Any]] = []
         seen: set[tuple[Any, ...]] = set()
@@ -855,7 +833,32 @@ class CardInspectionProjection:
                 seen.add(key)
                 collected.append(row)
 
-        # 1. Active continuous journal effects
+        self._collect_continuous_external_rules(card, effective, identity, is_creature, emit)
+        self._collect_static_external_rules(
+            card, effective, is_creature, attached_goad_seats, collected, emit,
+        )
+        self._collect_goad_designation_rules(card, attached_goad_seats, emit)
+        self._collect_prevention_external_rules(card, is_creature, emit)
+        return collected
+
+    def _collect_continuous_external_rules(
+        self,
+        card: CardInstance,
+        effective: Mapping[str, Any],
+        identity: Any,
+        is_creature: bool,
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
+        from .control_effects import controlled_declaration_source_is_current
+        from .damage_prevention_permission import ResolvedDamagePreventionProhibition
+        from .declaration_rule_effects import (
+            ResolutionDeclarationRuleEffect, ResolvedActivationProhibition,
+        )
+        from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
+        from .source_untap_rule_model import ResolvedSourceUntapRestraint
+
+        state = self.state
+        public_source = self._external_public_source
         for effect in getattr(state, "continuous_effects", None) or ():
             if isinstance(effect, ResolutionDeclarationRuleEffect):
                 if not controlled_declaration_source_is_current(state, effect.controlled_source):
@@ -877,22 +880,6 @@ class CardInspectionProjection:
                     forbid_activations=effect.forbid_activations,
                 ):
                     emit(row)
-            elif isinstance(effect, ResolvedBlockCapacityRule):
-                if effect.subject == identity and effect.require_each_attacker:
-                    emit(_external_rule_row(
-                        "requirement", "Must block each attacking creature if able",
-                        duration=effect.duration.value, origin="resolution",
-                        public_source=public_source, source_id=effect.source_id,
-                        category="combat", match="blocks each",
-                    ))
-            elif isinstance(effect, ResolvedSourceBlockPair):
-                if effect.blocker == identity and effect.required:
-                    emit(_external_rule_row(
-                        "requirement", "Must block designated attacker if able",
-                        duration=effect.duration.value, origin="resolution",
-                        public_source=public_source, source_id=effect.source_id,
-                        category="combat", match="block",
-                    ))
             elif isinstance(effect, ResolvedSourceUntapRestraint):
                 if identity in effect.locked_objects:
                     emit(_external_rule_row(
@@ -917,42 +904,6 @@ class CardInspectionProjection:
                         public_source=public_source, source_id=effect.source_id,
                         category="activation", match="can't be activated",
                     ))
-            elif isinstance(effect, ResolvedNextTurnAttackRestriction):
-                if is_creature and effect.applies(state, card.controller):
-                    emit(_external_rule_row(
-                        "restriction", f"Can't attack {effect.protected_player}",
-                        duration=effect.duration.value, origin="resolution",
-                        public_source=public_source, source_id=effect.source_id,
-                        category="combat", match="can't attack", seat=effect.protected_player,
-                    ))
-            elif isinstance(effect, ResolvedCounterBoundAttackRestriction):
-                if effect.applies(card):
-                    emit(_external_rule_row(
-                        "restriction", f"Can't attack {effect.protected_player}",
-                        duration=effect.duration.value, origin="resolution",
-                        public_source=public_source, source_id=effect.source_id,
-                        category="combat", match="can't attack", seat=effect.protected_player,
-                    ))
-            elif isinstance(effect, ResolvedChosenAttackTurn):
-                if identity in effect.turn.selected and effect.turn.is_current(state, card.controller):
-                    emit(_external_rule_row(
-                        "requirement", "Must attack if able",
-                        duration="until_end_of_turn", origin="resolution",
-                        public_source=public_source, source_id=effect.source_id,
-                        category="combat", match="attack",
-                    ))
-            elif isinstance(effect, ResolvedProtectedAttackPayment):
-                if is_creature and card.controller != effect.expires_on_next_turn_of:
-                    target = (
-                        f"{effect.expires_on_next_turn_of} or their planeswalkers"
-                        if effect.cost.includes_planeswalkers else effect.expires_on_next_turn_of
-                    )
-                    emit(_external_rule_row(
-                        "tax", f"Pay {effect.cost.printed_cost} to attack {target}",
-                        duration=effect.duration.value, origin="resolution",
-                        public_source=public_source, source_id=effect.source_id,
-                        category="combat", match="unless", seat=effect.expires_on_next_turn_of,
-                    ))
             elif isinstance(effect, ResolvedDamagePreventionProhibition):
                 emit(_external_rule_row(
                     "restriction", "Damage can't be prevented",
@@ -960,8 +911,90 @@ class CardInspectionProjection:
                     public_source=public_source, source_id=effect.source_id,
                     category="damage", match="can't be prevented",
                 ))
+            else:
+                self._collect_continuous_combat_rule(effect, card, identity, is_creature, emit)
 
-        # 2. Active public battlefield static sources (attachments, global rules, taxes, goad)
+    def _collect_continuous_combat_rule(
+        self,
+        effect: Any,
+        card: CardInstance,
+        identity: Any,
+        is_creature: bool,
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
+        from .block_capacity_rule_model import ResolvedBlockCapacityRule
+        from .chosen_attack_turn_model import ResolvedChosenAttackTurn
+        from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
+        from .next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction
+        from .protected_attack_payment_model import ResolvedProtectedAttackPayment
+        from .source_block_pair_model import ResolvedSourceBlockPair
+
+        state = self.state
+        public_source = self._external_public_source
+        if isinstance(effect, ResolvedBlockCapacityRule):
+            if effect.subject == identity and effect.require_each_attacker:
+                emit(_external_rule_row(
+                    "requirement", "Must block each attacking creature if able",
+                    duration=effect.duration.value, origin="resolution",
+                    public_source=public_source, source_id=effect.source_id,
+                    category="combat", match="blocks each",
+                ))
+        elif isinstance(effect, ResolvedSourceBlockPair):
+            if effect.blocker == identity and effect.required:
+                emit(_external_rule_row(
+                    "requirement", "Must block designated attacker if able",
+                    duration=effect.duration.value, origin="resolution",
+                    public_source=public_source, source_id=effect.source_id,
+                    category="combat", match="block",
+                ))
+        elif isinstance(effect, ResolvedNextTurnAttackRestriction):
+            if is_creature and effect.applies(state, card.controller):
+                emit(_external_rule_row(
+                    "restriction", f"Can't attack {effect.protected_player}",
+                    duration=effect.duration.value, origin="resolution",
+                    public_source=public_source, source_id=effect.source_id,
+                    category="combat", match="can't attack", seat=effect.protected_player,
+                ))
+        elif isinstance(effect, ResolvedCounterBoundAttackRestriction):
+            if effect.applies(card):
+                emit(_external_rule_row(
+                    "restriction", f"Can't attack {effect.protected_player}",
+                    duration=effect.duration.value, origin="resolution",
+                    public_source=public_source, source_id=effect.source_id,
+                    category="combat", match="can't attack", seat=effect.protected_player,
+                ))
+        elif isinstance(effect, ResolvedChosenAttackTurn):
+            if identity in effect.turn.selected and effect.turn.is_current(state, card.controller):
+                emit(_external_rule_row(
+                    "requirement", "Must attack if able",
+                    duration="until_end_of_turn", origin="resolution",
+                    public_source=public_source, source_id=effect.source_id,
+                    category="combat", match="attack",
+                ))
+        elif isinstance(effect, ResolvedProtectedAttackPayment):
+            if is_creature and card.controller != effect.expires_on_next_turn_of:
+                target = (
+                    f"{effect.expires_on_next_turn_of} or their planeswalkers"
+                    if effect.cost.includes_planeswalkers else effect.expires_on_next_turn_of
+                )
+                emit(_external_rule_row(
+                    "tax", f"Pay {effect.cost.printed_cost} to attack {target}",
+                    duration=effect.duration.value, origin="resolution",
+                    public_source=public_source, source_id=effect.source_id,
+                    category="combat", match="unless", seat=effect.expires_on_next_turn_of,
+                ))
+
+    def _collect_static_external_rules(
+        self,
+        card: CardInstance,
+        effective: Mapping[str, Any],
+        is_creature: bool,
+        attached_goad_seats: set[str],
+        collected: list[dict[str, Any]],
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
+        state = self.state
+        public_source = self._external_public_source
         for source in sorted(state.cards.values(), key=lambda c: c.ref):
             if source.zone != "battlefield" or source.phased_out or source.face_down:
                 continue
@@ -973,120 +1006,10 @@ class CardInspectionProjection:
             from_fragments_before = len(collected)
             is_attached = source.attached_to == card.object_id
             for fragment in fragments:
-                if isinstance(fragment, AttachedGoadSpec):
-                    if is_attached and is_creature:
-                        source_type = str(source_effective.get("t") or "").casefold()
-                        subtypes = set(source_type.split("—", 1)[-1].split()) if "—" in source_type else set()
-                        if fragment.source_subtype.casefold() in subtypes:
-                            attached_goad_seats.add(source.controller)
-                            emit(_external_rule_row(
-                                "requirement",
-                                f"Goaded — must attack a player other than {source.controller} if able",
-                                duration="while_source_present", origin="attachment",
-                                public_source=public_source, source_id=source.object_id,
-                                category="goad", match="goad", seat=source.controller,
-                            ))
-                elif isinstance(fragment, ActivationProhibitionSpec):
-                    if fragment.relation == "attached" and is_attached:
-                        text = (
-                            "Can't activate nonmana abilities"
-                            if fragment.scope == "nonmana" else "Can't activate abilities"
-                        )
-                        emit(_external_rule_row(
-                            "restriction", text,
-                            duration="while_source_present", origin="attachment",
-                            public_source=public_source, source_id=source.object_id,
-                            category="activation", match="can't be activated",
-                        ))
-                elif isinstance(fragment, DeclarationCostTemplate):
-                    if not is_creature or card.controller == source.controller:
-                        continue
-                    if "attack" in fragment.declarations and fragment.scope == "source_controller":
-                        target = (
-                            f"{source.controller} or their planeswalkers"
-                            if fragment.includes_planeswalkers else source.controller
-                        )
-                        cost_text = fragment.printed_cost.upper()
-                        emit(_external_rule_row(
-                            "tax", f"Pay {cost_text} to attack {target}",
-                            duration="while_source_present", origin="static_ability",
-                            public_source=public_source, source_id=source.object_id,
-                            category="combat", match="unless their controller pays",
-                            seat=source.controller,
-                        ))
-                    if "block" in fragment.declarations:
-                        cost_text = fragment.printed_cost.upper()
-                        emit(_external_rule_row(
-                            "tax", f"Pay {cost_text} to block",
-                            duration="while_source_present", origin="static_ability",
-                            public_source=public_source, source_id=source.object_id,
-                            category="combat", match="block",
-                            seat=source.controller,
-                        ))
-                elif isinstance(fragment, DeclarationRestrictionTemplate):
-                    if source.object_id == card.object_id and fragment.scope == "self":
-                        continue
-                    applies = (
-                        (fragment.scope == "attached" and is_attached)
-                        or (fragment.scope == "source_opponents" and card.controller != source.controller)
-                        or (fragment.scope == "global" and source.object_id != card.object_id)
-                    )
-                    if not applies or not _matches_declaration_predicate(card, effective, fragment.subject):
-                        continue
-                    for row in _declaration_rule_rows(
-                        fragment,
-                        duration="while_source_present",
-                        origin="attachment" if fragment.scope == "attached" else "static_ability",
-                        public_source=public_source,
-                        source_id=source.object_id,
-                    ):
-                        emit(row)
-                elif isinstance(fragment, DeclarationRequirementTemplate):
-                    if source.object_id == card.object_id and fragment.scope == "self":
-                        continue
-                    if fragment.scope == "attached" and is_attached:
-                        for row in _declaration_rule_rows(
-                            fragment,
-                            duration="while_source_present",
-                            origin="attachment",
-                            public_source=public_source,
-                            source_id=source.object_id,
-                        ):
-                            emit(row)
-                elif isinstance(fragment, BoundStaticDeclarationRulesSpec):
-                    if fragment.source_condition is not None:
-                        continue
-                    if fragment.scope == "source" and source.object_id == card.object_id:
-                        continue
-                    if fragment.scope == "attached" and not is_attached:
-                        continue
-                    if fragment.exclude_source and source.object_id == card.object_id:
-                        continue
-                    if fragment.controller == "source_controller" and card.controller != source.controller:
-                        continue
-                    if fragment.controller == "source_owner" and card.owner != source.controller:
-                        continue
-                    if fragment.controller == "source_opponents" and card.controller == source.controller:
-                        continue
-                    if not _matches_basic_object_query(card, effective, fragment.query):
-                        continue
-                    for rule in fragment.rules:
-                        for row in _declaration_rule_rows(
-                            rule,
-                            duration="while_source_present",
-                            origin="attachment" if fragment.scope == "attached" else "static_ability",
-                            public_source=public_source,
-                            source_id=source.object_id,
-                        ):
-                            emit(row)
-                elif type(fragment).__name__ == "EnchantedPlayerAttackRequirementSpec":
-                    if is_creature and source.attached_player == card.controller:
-                        emit(_external_rule_row(
-                            "requirement", "Must attack if able",
-                            duration="while_source_present", origin="attachment",
-                            public_source=public_source, source_id=source.object_id,
-                            category="combat", match="attack",
-                        ))
+                self._collect_static_fragment_rule(
+                    card, effective, source, source_effective, fragment,
+                    is_creature, is_attached, attached_goad_seats, emit,
+                )
             # Exact-line fallback for uncompiled static battlefield rules (e.g. War's Toll)
             if len(collected) == from_fragments_before and source.object_id != card.object_id:
                 for row in _static_fallback_rows(
@@ -1094,7 +1017,163 @@ class CardInspectionProjection:
                 ):
                     emit(row)
 
-        # 3. Timed goad designations not already attributed by an attached goad source
+    def _collect_static_fragment_rule(
+        self,
+        card: CardInstance,
+        effective: Mapping[str, Any],
+        source: CardInstance,
+        source_effective: Mapping[str, Any],
+        fragment: Any,
+        is_creature: bool,
+        is_attached: bool,
+        attached_goad_seats: set[str],
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
+        from .ability_fragments import ActivationProhibitionSpec
+        from .declaration_fragments import AttachedGoadSpec, DeclarationCostTemplate
+
+        public_source = self._external_public_source
+        if isinstance(fragment, AttachedGoadSpec):
+            if is_attached and is_creature:
+                source_type = str(source_effective.get("t") or "").casefold()
+                subtypes = set(source_type.split("—", 1)[-1].split()) if "—" in source_type else set()
+                if fragment.source_subtype.casefold() in subtypes:
+                    attached_goad_seats.add(source.controller)
+                    emit(_external_rule_row(
+                        "requirement",
+                        f"Goaded — must attack a player other than {source.controller} if able",
+                        duration="while_source_present", origin="attachment",
+                        public_source=public_source, source_id=source.object_id,
+                        category="goad", match="goad", seat=source.controller,
+                    ))
+        elif isinstance(fragment, ActivationProhibitionSpec):
+            if fragment.relation == "attached" and is_attached:
+                text = (
+                    "Can't activate nonmana abilities"
+                    if fragment.scope == "nonmana" else "Can't activate abilities"
+                )
+                emit(_external_rule_row(
+                    "restriction", text,
+                    duration="while_source_present", origin="attachment",
+                    public_source=public_source, source_id=source.object_id,
+                    category="activation", match="can't be activated",
+                ))
+        elif isinstance(fragment, DeclarationCostTemplate):
+            if not is_creature or card.controller == source.controller:
+                return
+            if "attack" in fragment.declarations and fragment.scope == "source_controller":
+                target = (
+                    f"{source.controller} or their planeswalkers"
+                    if fragment.includes_planeswalkers else source.controller
+                )
+                cost_text = fragment.printed_cost.upper()
+                emit(_external_rule_row(
+                    "tax", f"Pay {cost_text} to attack {target}",
+                    duration="while_source_present", origin="static_ability",
+                    public_source=public_source, source_id=source.object_id,
+                    category="combat", match="unless their controller pays",
+                    seat=source.controller,
+                ))
+            if "block" in fragment.declarations:
+                cost_text = fragment.printed_cost.upper()
+                emit(_external_rule_row(
+                    "tax", f"Pay {cost_text} to block",
+                    duration="while_source_present", origin="static_ability",
+                    public_source=public_source, source_id=source.object_id,
+                    category="combat", match="block",
+                    seat=source.controller,
+                ))
+        elif type(fragment).__name__ == "EnchantedPlayerAttackRequirementSpec":
+            if is_creature and source.attached_player == card.controller:
+                emit(_external_rule_row(
+                    "requirement", "Must attack if able",
+                    duration="while_source_present", origin="attachment",
+                    public_source=public_source, source_id=source.object_id,
+                    category="combat", match="attack",
+                ))
+        else:
+            self._collect_static_declaration_rule(
+                card, effective, source, fragment, is_attached, emit,
+            )
+
+    def _collect_static_declaration_rule(
+        self,
+        card: CardInstance,
+        effective: Mapping[str, Any],
+        source: CardInstance,
+        fragment: Any,
+        is_attached: bool,
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
+        from .bound_declaration_model import BoundStaticDeclarationRulesSpec
+        from .declaration_fragments import (
+            DeclarationRequirementTemplate, DeclarationRestrictionTemplate,
+        )
+
+        public_source = self._external_public_source
+        if isinstance(fragment, DeclarationRestrictionTemplate):
+            if source.object_id == card.object_id and fragment.scope == "self":
+                return
+            applies = (
+                (fragment.scope == "attached" and is_attached)
+                or (fragment.scope == "source_opponents" and card.controller != source.controller)
+                or (fragment.scope == "global" and source.object_id != card.object_id)
+            )
+            if not applies or not _matches_declaration_predicate(card, effective, fragment.subject):
+                return
+            for row in _declaration_rule_rows(
+                fragment,
+                duration="while_source_present",
+                origin="attachment" if fragment.scope == "attached" else "static_ability",
+                public_source=public_source,
+                source_id=source.object_id,
+            ):
+                emit(row)
+        elif isinstance(fragment, DeclarationRequirementTemplate):
+            if source.object_id == card.object_id and fragment.scope == "self":
+                return
+            if fragment.scope == "attached" and is_attached:
+                for row in _declaration_rule_rows(
+                    fragment,
+                    duration="while_source_present",
+                    origin="attachment",
+                    public_source=public_source,
+                    source_id=source.object_id,
+                ):
+                    emit(row)
+        elif isinstance(fragment, BoundStaticDeclarationRulesSpec):
+            if fragment.source_condition is not None:
+                return
+            if fragment.scope == "source" and source.object_id == card.object_id:
+                return
+            if fragment.scope == "attached" and not is_attached:
+                return
+            if fragment.exclude_source and source.object_id == card.object_id:
+                return
+            if fragment.controller == "source_controller" and card.controller != source.controller:
+                return
+            if fragment.controller == "source_owner" and card.owner != source.controller:
+                return
+            if fragment.controller == "source_opponents" and card.controller == source.controller:
+                return
+            if not _matches_basic_object_query(card, effective, fragment.query):
+                return
+            for rule in fragment.rules:
+                for row in _declaration_rule_rows(
+                    rule,
+                    duration="while_source_present",
+                    origin="attachment" if fragment.scope == "attached" else "static_ability",
+                    public_source=public_source,
+                    source_id=source.object_id,
+                ):
+                    emit(row)
+
+    def _collect_goad_designation_rules(
+        self,
+        card: CardInstance,
+        attached_goad_seats: set[str],
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
         resolver = getattr(self, "goading_players_resolver", None)
         goaders = (
             resolver(card)
@@ -1108,10 +1187,19 @@ class CardInspectionProjection:
                 "requirement",
                 f"Goaded — must attack a player other than {goader} if able",
                 duration="until_next_turn", origin="designation",
-                public_source=public_source, category="goad", seat=goader,
+                public_source=self._external_public_source, category="goad", seat=goader,
             ))
 
-        # 4. Active damage prevention shields & redirections affecting this card
+    def _collect_prevention_external_rules(
+        self,
+        card: CardInstance,
+        is_creature: bool,
+        emit: Callable[[dict[str, Any]], None],
+    ) -> None:
+        from .damage_modifier_state import PreventionDamageKind, PreventionMode
+
+        state = self.state
+        public_source = self._external_public_source
         for shield in getattr(state, "damage_prevention_shields", None) or ():
             subject = shield.subject
             matches_card = (
@@ -1151,7 +1239,6 @@ class CardInspectionProjection:
                     public_source=public_source, source_id=redir.source_id,
                     category="redirection", match="redirect",
                 ))
-        return collected
 
     def _add_battlefield_details(self, obj, card, effective):
         if not card.phased_out and (count := self._public_saddle_payments(card)):

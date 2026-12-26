@@ -5,11 +5,21 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from ..replacement.immutable import thaw_value
+from ..util import stable_json
+from .condition_schema_common import controller_step_condition
+
 CAPABILITY = "trigger.multizone.battlefield_or_graveyard_subtype_upkeep_damage"
 MECHANIC = "quakebringer-multizone-upkeep-damage"
-OPERATION = "quakebringer_deal_damage_each_opponent"
+OPERATION = "damage_each_opponent"
 TEMPLATE_ID = "quakebringer-multizone-upkeep-damage-v1"
-DEPENDENCIES = (CAPABILITY,)
+DEPENDENCIES = (
+    CAPABILITY,
+    "trigger.placement.apnap",
+    "damage.amount.positive",
+    "damage.result.player_life",
+    "damage.source.stack_current_or_lki",
+)
 
 DAMAGE_AMOUNT = 2
 REQUIRED_GRAVEYARD_SUBTYPE = "Giant"
@@ -20,15 +30,38 @@ def quakebringer_damage_instruction(amount: int = DAMAGE_AMOUNT) -> dict[str, An
     """Return the closed semantic instruction for Quakebringer's upkeep trigger."""
     if type(amount) is not int or amount <= 0:
         raise ValueError("Quakebringer damage amount must be a positive integer")
-    return {
-        "op": OPERATION,
-        "schema_version": 1,
-        "amount": amount,
-        "source": "$source",
-        "controller": "$controller",
-        "active_zones": list(ACTIVE_ZONES),
-        "graveyard_requires_controlled_subtype": REQUIRED_GRAVEYARD_SUBTYPE,
-    }
+    return {"op": OPERATION, "amount": amount, "source": "$source"}
+
+
+def upkeep_condition(zone: str) -> dict[str, Any]:
+    """The subtype gate is an occurrence condition only (CR 603.4)."""
+    if zone == "battlefield":
+        return controller_step_condition("upkeep")
+    if zone != "graveyard":
+        raise ValueError("Upkeep damage requires a battlefield or graveyard source")
+    return {"all": [
+        {"field": "player", "op": "eq", "value": "$source.owner"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+        {"field": "source_controller_subtype_count", "op": "gte", "value": 1,
+         "subtype": REQUIRED_GRAVEYARD_SUBTYPE.casefold()},
+    ]}
+
+
+def runtime_dependencies(program) -> tuple[str, ...]:
+    """Admit only the two disjoint subscriptions of the printed upkeep ability."""
+    if (program.provenance.get("template_id") != TEMPLATE_ID and MECHANIC not in program.coverage
+            and CAPABILITY not in program.capability_dependencies):
+        return ()
+    zone = program.active_zone
+    if (program.provenance.get("template_id") != TEMPLATE_ID or MECHANIC not in program.coverage
+            or "intervening_condition" in program.coverage
+            or zone not in ACTIVE_ZONES or not program.ability_id.endswith(f":active-zone:{zone}")
+            or program.event != "step.begin" or program.handlers or program.target_schema is not None
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or stable_json(thaw_value(program.event_condition)) != stable_json(upkeep_condition(zone))
+            or stable_json(thaw_value(program.effects)) != stable_json([quakebringer_damage_instruction()])):
+        raise ValueError("Invalid multizone upkeep damage subscription")
+    return DEPENDENCIES
 
 
 def _card_zone(card: Any) -> str:

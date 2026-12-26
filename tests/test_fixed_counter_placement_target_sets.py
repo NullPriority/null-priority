@@ -4,13 +4,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
+from common import ROOT, load_fixture_decks, add_fixture_permanent
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
     FixedCounterPlacementTargetSetTemplate,
@@ -27,7 +25,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -45,38 +42,26 @@ from quorune.semantic_runtime.counter_placement_handlers import (
 )
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import make_object_query_row
+from stack_item_support import make_rules_fixture_session, pass_session_until
+from engine_advance_support import (
+    enter_precombat_main_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-placement-target-sets.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "optional-counter-targets.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-placement-target-sets.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'optional-counter-targets.json'))
 
 
 def _row(ref: str, *, controller: str) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
-        printed_name=ref,
-        owner=controller,
-        controller=controller,
-        zone="battlefield",
-        types=("creature",),
-    )
+    return make_object_query_row(ref, owner=controller, controller=controller, types=("creature",))
 
 
 class _TargetQuery:
@@ -426,16 +411,9 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -519,16 +497,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24) -> None:
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def test_runtime_canonicalizes_still_legal_targets_in_apnap_order(self):
         session = self.session(12290801)
@@ -820,11 +789,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             refs=[target.ref],
             source=target,
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         hidden_refs = set()
         for seat in ("B", "C", "D"):
             for index, object_id in enumerate(
@@ -833,9 +798,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
                 hidden_ref = f"private-hand-ref:{seat}:{index}"
                 engine.state.cards[object_id].ref = hidden_ref
                 hidden_refs.add(hidden_ref)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
@@ -891,11 +854,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             name="Scute Swarm",
             ref="optional-counter-target",
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         action_id = f"activate:{source.ref}:ab1"
         action = next(
             value
@@ -911,9 +870,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             target.ref,
             action["target_schema"]["legal_refs"],
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

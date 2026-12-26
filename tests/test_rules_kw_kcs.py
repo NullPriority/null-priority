@@ -17,12 +17,11 @@ under the ``commander_review`` capability profile:
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import _matches_printed_kicker
 from quorune.compiler.nonmana_kicker import compile_nonmana_kicker

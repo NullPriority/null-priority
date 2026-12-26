@@ -11,18 +11,16 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
 from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import current_temporary_play_permission
 from quorune.next_spell_cost_model import ResolvedNextSpellCostReduction
 from quorune.next_spell_costs import matching_next_spell_cost_reductions
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.loyalty_spell_results import CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Ral, Monsoon Mage // Ral, Leyline Prodigy"
@@ -81,9 +79,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def reject(self, game, command, seat="A"):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activate_index(self, game, source, index, **choices):
         from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors
@@ -645,11 +641,12 @@ class ChandraLegacyLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         synthetic.write_text(json.dumps({"schema_version": 1, "cards": [plains], "rulings": []}), encoding="utf-8")
         path = scratch / "chandra-legacy-loyalty.sqlite3"
         build_fixture_database([synthetic, fixtures / "chandra-legacy-loyalty-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chandra's live loyalty", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            "Chandra's live loyalty",
+            commander='Isamaru, Hound of Konda',
+        )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -1254,12 +1251,12 @@ class FixedAnnouncedLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
         database = directory / "loyalty-x-results.sqlite3"
         build_fixture_database(fixture, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Original reach loyalty witnesses",
-            [DeckEntry("Synthetic Reach Captain", 1, "commander"), DeckEntry("Synthetic Reach Country", 30)],
-            ["Synthetic Reach Captain"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Original reach loyalty witnesses',
+            commander='Synthetic Reach Captain',
+            land='Synthetic Reach Country',
         )
 
     def _loyalty_source(self, game, name, count):

@@ -26,11 +26,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .context import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,10 +115,10 @@ P2_B6_36_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _ordered_seats(state: Any, active_seat: str) -> tuple[str, ...]:
@@ -123,26 +130,25 @@ def _ordered_seats(state: Any, active_seat: str) -> tuple[str, ...]:
     return tuple(sorted((getattr(state, "players", None) or {}).keys()))
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
+from .card_type_queries import card_types_oid_hasattr as _card_types
 
 
 def _is_battlefield_permanent(host_or_query: Any, card: Any) -> bool:
     return card is not None and getattr(card, "zone", None) == "battlefield"
 
 
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -150,34 +156,31 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    base = 0
-    raw_power = getattr(card, "power", None)
-    if raw_power is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw_power = ann.get("power")
-    if raw_power is None:
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
         rec = _card_record_for(host_or_query, card)
         if rec is not None:
-            raw_power = getattr(rec, "power", None)
-    if isinstance(raw_power, (int, float)) and not isinstance(raw_power, bool):
-        base = int(raw_power)
-    elif isinstance(raw_power, str):
-        try:
-            base = int(raw_power.strip())
-        except ValueError:
-            base = 0
-
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
     counters = getattr(card, "counters", None) or {}
     if isinstance(counters, Mapping):
-        base += int(counters.get("+1/+1", 0) or 0)
-        base -= int(counters.get("-1/-1", 0) or 0)
-
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        bonus = ann.get("power_bonus", 0)
-        if isinstance(bonus, int) and not isinstance(bonus, bool):
-            base += bonus
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    if isinstance(ann, Mapping) and isinstance(v := ann.get("power_bonus"), int) and not isinstance(v, bool):
+        base += v
     return base
 
 
@@ -199,13 +202,13 @@ def _has_indestructible(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .event_logging import log_event_main1_strict as _log_event
 
 
 def _move_card_to_zone(
@@ -216,33 +219,34 @@ def _move_card_to_zone(
     *,
     to_top: bool = False,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", ""))
-    old_controller = str(getattr(card, "controller", "") or dest_player)
-    old_owner = str(getattr(card, "owner", "") or dest_player)
-    players = getattr(state, "players", {}) or {}
-
-    for pseat in (old_controller, old_owner, dest_player):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-
-    card.zone = dest_zone
-    card.controller = dest_player if dest_zone == "battlefield" else old_owner
-    if dest_zone != "battlefield":
-        card.tapped = False
-
-    target_player = players.get(dest_player)
-    if target_player is not None:
-        zone_list = target_player.zones.setdefault(dest_zone, [])
-        if oid in zone_list:
-            zone_list.remove(oid)
-        if to_top:
-            zone_list.insert(0, oid)
-        else:
-            zone_list.append(oid)
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            dest_zone,
+            controller=dest_player or None,
+            position="top" if to_top else None,
+        ),
+    )
+    if outcome.backend == "minimal_state" and to_top:
+        # Legacy SimpleNamespace stub convention (test_p2_sb_276:309) treats
+        # index 0 as top; real ZoneTransitionOwner hosts receive position="top"
+        # (end of list) above. Keep aligned with test_p2_sb_276 until migrated.
+        state = _resolve_state(sink)
+        players = getattr(state, "players", None) or {}
+        pstate = players.get(dest_player)
+        zones = getattr(pstate, "zones", None) if pstate is not None else None
+        if isinstance(zones, dict):
+            zlist = zones.get(dest_zone)
+            if isinstance(zlist, list) and oid in zlist:
+                zlist.remove(oid)
+                zlist.insert(0, oid)
 
 
 def _move_card_via_engine_or_state(
@@ -279,12 +283,9 @@ def gandalf_chosen_modes(
     source_object_id: str,
     source_ref: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return ()
     bucket = stats.get(GANDALF_MODES_STATS_KEY)
     if not isinstance(bucket, Mapping):
@@ -303,8 +304,7 @@ def _record_gandalf_mode(
     source_ref: str,
     mode: str,
 ) -> None:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return
     bucket = _ensure_stats_dict(pstate, GANDALF_MODES_STATS_KEY)
@@ -323,8 +323,7 @@ def _clear_gandalf_modes(
     source_object_id: str,
     source_ref: str,
 ) -> None:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return
     stats = getattr(pstate, "stats", None)
@@ -342,8 +341,7 @@ def _clear_gandalf_modes(
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_permanents(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -353,22 +351,17 @@ def legal_battlefield_permanents(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_graveyard_creature_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -460,8 +453,7 @@ def tied_greatest_power_creatures(
     host_or_query: Any,
     seat: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     controlled = [
         card
         for card in cards.values()
@@ -800,8 +792,7 @@ def _execute_gix_counters_lifelink(
                 ann["keywords"] = ["lifelink"]
             details["counters_added"] = int(intent.counters)
             details["granted_lifelink"] = True
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is not None:
         _ensure_stats_list(pstate, GIX_STATS_KEY).append(dict(details))
     _log_event(
@@ -818,8 +809,7 @@ def _execute_gix_destroy_small(
     sink: Any,
     intent: GixDestroySmallIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     targets = [
         card
         for card in cards.values()
@@ -876,8 +866,7 @@ def _execute_gix_return_creatures(
         "mode": GIX_MODE_RETURN_CREATURES,
         "returned_refs": returned_refs,
     }
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is not None:
         _ensure_stats_list(pstate, GIX_STATS_KEY).append(dict(details))
     _log_event(
@@ -908,8 +897,7 @@ def _execute_gix_sacrifice_greatest(
             owner = str(getattr(card, "owner", None) or intent.opponent)
             _move_card_via_engine_or_state(sink, card, "graveyard", owner)
             details["sacrificed_ref"] = str(card.ref)
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is not None:
         _ensure_stats_list(pstate, GIX_STATS_KEY).append(dict(details))
     _log_event(
@@ -948,13 +936,4 @@ def execute_p2_b6_36_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_36_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_36_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_36_effect = make_op_guarded_effect_binder(P2_B6_36_OPS, _bind_source_object_fields)

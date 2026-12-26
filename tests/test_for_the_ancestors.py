@@ -1,6 +1,8 @@
 """Compiler wiring, fail-closed gating, and ruling tests for For the Ancestors (CMM)."""
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path
+from fake_query_host_support import RecordingCardHost
 
 from dataclasses import dataclass, field
 import hashlib
@@ -43,6 +45,7 @@ from quorune.semantic_runtime.for_the_ancestors import (
     execute_for_the_ancestors_intent_dispatch,
     look_at_top_cards,
 )
+from stub_state_support import StubState
 
 FOR_THE_ANCESTORS_ORACLE_ID = "4caa3c55-41b3-48a3-b6a8-4d23aff7d00d"
 
@@ -77,43 +80,7 @@ def _for_the_ancestors_record() -> CardRecord:
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted"
-    )
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field_name in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field_name] = tests
-        if isinstance(caps, list):
-            if promoted["id"] in existing_ids:
-                caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-            else:
-                caps.append(promoted)
-                existing_ids.add(promoted["id"])
-        else:
-            caps[promoted["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_with_fragment_caps_from_path(base, raw, FRAGMENT_PATH)
 
 
 @dataclass
@@ -143,17 +110,14 @@ class _StubCard:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
+class _StubState(StubState):
     seed: int = 42
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState, seats: tuple[str, ...] = ("p1", "p2", "p3", "p4")) -> None:
-        self.state = state
+        super().__init__(state, log_mode="seat_dict")
         self.seats = seats
-        self.logs: list[dict[str, Any]] = []
 
     @property
     def active_seats(self) -> list[str]:
@@ -165,12 +129,6 @@ class _StubHost:
             "keywords": card.keywords,
             "oracle_text": card.oracle_text,
         }
-
-    def _log(self, seat: str, event_kind: str, message: str, payload: dict[str, Any], importance: int = 1) -> None:
-        del importance
-        self.logs.append(
-            {"seat": seat, "event": event_kind, "message": message, "payload": dict(payload)}
-        )
 
 
 @dataclass

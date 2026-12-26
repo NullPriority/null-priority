@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import DB_PATH, assert_fixture_replays, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown
@@ -25,7 +25,7 @@ from quorune.compiler.fixed_effect_clause_sequences import (
     FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
     fixed_effect_clause_sequence_template,
 )
-from quorune.model import StackItem
+from stack_item_support import stage_spell as _stage_spell
 from quorune.oracle_ir import (
     ORACLE_COMPILER_VERSION,
     _reviewed_atomic_effect_template,
@@ -538,36 +538,13 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):
-        engine = session.engine
-        engine._remove_from_zone(source)
-        engine._reset_zone_change(source, "stack")
-        source.zone = "stack"
-        source.controller = "A"
-        engine.state.stack.append(
-            StackItem(
-                stack_id=f"stack:{source.ref}",
-                ref=f"S-{source.ref}",
-                kind="spell",
-                controller="A",
-                label=source.printed_name,
-                card_object_id=source.object_id,
-                source_object_id=source.object_id,
-                semantic_key=program.key,
-                targets=list(targets),
-                default_destination="graveyard",
-                visibility=list(engine.seats),
-                context={"targets_chosen_at_creation": True},
-            )
+        _stage_spell(
+            session,
+            source,
+            program,
+            targets=targets,
+            checkpoint_fn=checkpoint_envelope,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
 
     @staticmethod
     def pass_until_choice_or_empty(session):
@@ -583,13 +560,7 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
                 raise AssertionError(result.summary)
 
     def assert_replays(self, session, name: str):
-        expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / name
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, name)
 
     def test_life_follows_shielded_destruction_and_replays(self):
         session = self.session_with_card(

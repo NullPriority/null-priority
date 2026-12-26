@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,13 +23,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -44,7 +38,6 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.combat_triggers_01_runtime import (
     FAMILYS_FAVOR_ATTACK_OP,
     FAMILYS_FAVOR_CAPABILITY,
-    FAMILYS_FAVOR_COMBAT_DAMAGE_OP,
     FAMILYS_FAVOR_GRANTED_KEY,
     FAMILYS_FAVOR_NAME,
     FAMILYS_FAVOR_ORACLE_ID,
@@ -54,14 +47,10 @@ from quorune.semantic_runtime.combat_triggers_01_runtime import (
     IDENTITY_THIEF_DELAYED_RETURN_KIND,
     IDENTITY_THIEF_NAME,
     IDENTITY_THIEF_ORACLE_ID,
-    IDENTITY_THIEF_RETURN_OP,
     P2_B3_46_INTENT_TYPES,
     P2_B3_46_OPS,
     SHIELD_COUNTER_NAME,
     FamilysFavorAttackIntent,
-    FamilysFavorCombatDamageIntent,
-    IdentityThiefAttackIntent,
-    IdentityThiefReturnIntent,
     bind_p2_b3_46_effect,
     cleanup_p2_b3_46_end_of_turn,
     execute_p2_b3_46_intent,
@@ -70,6 +59,8 @@ from quorune.semantic_runtime.combat_triggers_01_runtime import (
     resolve_familys_favor_combat_damage,
     trigger_identity_thief_end_step_returns,
 )
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -85,13 +76,7 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 10601,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB106 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    return CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
+    return create_uniform_commander_engine(db, deck_name="P2 SB106 Test", seats=seats, seed=seed)
 
 
 def _place_on_battlefield(
@@ -108,26 +93,22 @@ def _place_on_battlefield(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
         is_token=is_token,
-        attacking=attacking,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        counters=dict(counters or {}),
+        annotations=annotations,
+        counters=counters,
     )
-    engine.state.cards[object_id] = card
-    bf = engine.state.players[ctrl].zones.setdefault("battlefield", [])
-    if object_id not in bf:
-        bf.append(object_id)
-    return card
+    if attacking:
+        card.attacking = True
+    return place_zone_card(target, card, seat=card.controller, dedup=True)
 
 
 class TestP2SB106(unittest.TestCase):

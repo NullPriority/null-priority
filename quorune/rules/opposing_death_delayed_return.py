@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..characteristic_evaluation import type_parts
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..effect_contracts import REANIMATE_OPERATION
 from ..errors import GameRuleError
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
@@ -258,8 +258,7 @@ def apply_opposing_death_delayed_return(host, effect, *, actor, reason):
         emblem = version == LILIANA_EMBLEM_VERSION
         equipped = version == EQUIPPED_DEATH_DELAYED_RETURN_VERSION
         kinds = {"triggered_ability", "triggered_ability_copy"} if equipped else {"triggered_ability"}
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (
             item is None or item.kind not in kinds or actor not in host.active_seats
             or item.controller != actor or effect["controller"] != actor

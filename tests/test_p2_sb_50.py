@@ -63,7 +63,6 @@ from quorune.semantic_runtime.combat_triggers_05_runtime import (
     THRILL_KILL_CAPABILITY,
     THRILL_KILL_DISCARD_HANDLER_ID,
     THRILL_KILL_DISCARD_OP,
-    THRILL_KILL_INSTANCE_ID,
     THRILL_KILL_LKI_SNAPSHOT_CONTEXT,
     THRILL_KILL_NAME,
     THRILL_KILL_ORACLE_ID,
@@ -88,6 +87,8 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_trigger_events import ZoneTransitionKind
+from capability_registry_support import extend_registry_with_templates
+from engine_advance_support import keep_all_mulligans_loop, pass_until_seat_main_loop
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -100,27 +101,16 @@ _TARGET_ORACLE_IDS = (
 
 
 def _cloned_registry_with_sb50_trusted_p2_sb_50() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    existing_ids = {c["id"] for c in raw["capabilities"]}
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (THRILL_KILL_CAPABILITY, list(THRILL_KILL_RUNTIME_DEPS)),
-        (KATE_STEWART_CAPABILITY, list(KATE_STEWART_RUNTIME_DEPS)),
-    ):
-        if cap_id in existing_ids:
-            continue
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-        existing_ids.add(cap_id)
-    return CapabilityRegistry(raw)
+    overrides = {"dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [
+            (THRILL_KILL_CAPABILITY, "token.creation.fixed_definition", {**overrides, "dependencies": list(THRILL_KILL_RUNTIME_DEPS)}),
+            (KATE_STEWART_CAPABILITY, "token.creation.fixed_definition", {**overrides, "dependencies": list(KATE_STEWART_RUNTIME_DEPS)}),
+        ],
+        deep_copy=True,
+        verify_evidence=False,
+    )
 
 
 def _is_sb50_program_p2_sb_50(prog) -> bool:
@@ -173,31 +163,8 @@ def _build_session_p2_sb_50(db: CardDatabase, seed: int = 5001) -> tuple[Command
 
     engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
+    pass_until_seat_main_loop(session)
     return session, trusted_reg
 
 

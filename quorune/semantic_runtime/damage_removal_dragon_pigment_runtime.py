@@ -20,8 +20,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .card_type_queries import card_types_and_subtypes_lower_frozen as shared_card_types_and_subtypes_lower_frozen
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -69,33 +71,25 @@ P2_B6_04_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_name as _card_type_line
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset(), frozenset()
-    types, subtypes, _ = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-    )
+    return shared_card_types_and_subtypes_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -152,74 +146,32 @@ def _is_dragon_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int:
     """Return integer printed power for a card (e.g. a Dragon card in hand)."""
-    for source in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
-        if source is None:
-            continue
-        raw = source.get("power") if isinstance(source, Mapping) else getattr(source, "power", None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            stripped = raw.strip()
-            if stripped.lstrip("-").isdigit():
-                return int(stripped)
+    raw = getattr(card, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping):
+        raw = ann.get("power")
+    if raw is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
     return 0
 
 
-def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
-    """Compute effective power/toughness including Layer 7c deltas."""
-    base: int | None = None
-    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        for source in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
-            if source is None:
-                continue
-            raw = source.get(stat) if isinstance(source, Mapping) else getattr(source, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-                break
-            if isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
-                base = int(raw.strip())
-                break
-    if base is None:
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    delta = plus - minus
-    state = _resolve_state(host_or_query)
-    state_ann = getattr(state, "annotations", None)
-    if isinstance(state_ann, list):
-        cur_turn = _current_turn_sequence(host_or_query)
-        target_ref = str(getattr(card, "ref", "") or "")
-        delta_key = f"{stat}_delta"
-        for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
-                continue
-            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
-                continue
-            d = entry.get(delta_key)
-            if isinstance(d, int) and not isinstance(d, bool):
-                delta += d
-    return base + delta
+from .effective_stats import effective_int_stat_mapping_safe as _effective_int_stat
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -296,15 +248,10 @@ def legal_dragons_fire_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_pigment_storm_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def parse_dragons_fire_dragon_choice(raw_choice: str) -> tuple[str, str]:
@@ -405,7 +352,7 @@ P2_B6_04_INTENT_TYPES = (
 # Intent execution
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 
 
 def _execute_dragons_fire(
@@ -511,7 +458,8 @@ def _compute_excess_damage(
     """Compute excess damage using native rules helper when available."""
     if damage <= 0:
         return 0
-    from _quorune_rules_native import committed_lethal_excess
+    from ..native_rules import native
+    committed_lethal_excess = native.committed_lethal_excess
 
     raw_excess = committed_lethal_excess(
         damage,
@@ -612,13 +560,4 @@ def execute_p2_b6_04_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_04_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_04_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_04_effect = make_op_guarded_effect_binder(P2_B6_04_OPS, _bind_source_fields)

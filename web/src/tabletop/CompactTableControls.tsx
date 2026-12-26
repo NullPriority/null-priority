@@ -3,12 +3,12 @@ import { seatHasChoice, type ChoiceNavigation } from "./scene/choiceNavigation";
 import type { OutSeat } from "./seatDeparture";
 import { zoneNames, type CardPlacement, type SceneSeat } from "./scene/boardLayout";
 import styles from "./compactTable.module.css";
+import { prefersReducedMotion, REDUCED_MOTION_QUERY } from "../reducedMotion";
 
 export type TablePanel = "viewer" | "activity" | "zones";
 
 const compactQuery = "(max-width: 1199px)";
 const landscapeQuery = "(min-width: 540px) and (max-height: 760px) and (min-aspect-ratio: 6/5)";
-const motionQuery = "(prefers-reduced-motion: reduce)";
 const forcedColorsQuery = "(forced-colors: active)";
 const wideQuery = "(min-width: 2800px) and (min-aspect-ratio: 21/9)";
 
@@ -17,7 +17,7 @@ function displayMode() {
     compact: window.matchMedia(compactQuery).matches,
     landscape: window.matchMedia(landscapeQuery).matches,
     forcedColors: window.matchMedia(forcedColorsQuery).matches,
-    reducedMotion: window.matchMedia(motionQuery).matches,
+    reducedMotion: prefersReducedMotion(window),
     ultrawide: window.matchMedia(wideQuery).matches,
   };
 }
@@ -33,7 +33,7 @@ export function useMeridianDisplay(field: RefObject<HTMLDivElement | null>) {
   const focusPanel = useRef(false);
 
   useLayoutEffect(() => {
-    const media = [compactQuery, landscapeQuery, forcedColorsQuery, wideQuery, motionQuery].map(query => window.matchMedia(query));
+    const media = [compactQuery, landscapeQuery, forcedColorsQuery, wideQuery, REDUCED_MOTION_QUERY].map(query => window.matchMedia(query));
     const change = () => {
       const next = displayMode();
       const previous = activeMode.current;

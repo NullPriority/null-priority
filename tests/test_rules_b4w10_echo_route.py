@@ -35,6 +35,7 @@ from quorune.echo import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from capability_registry_support import extend_registry_with_templates
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -58,25 +59,11 @@ def _b4w10_echo_record(text: str, suffix: int, keywords: tuple[str, ...] = ("Ech
 
 
 def _b4w10_registry_with_variable_echo_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    existing = next((row for row in raw["capabilities"] if row["id"] == VARIABLE_ECHO_CAPABILITY), None)
-    if existing is None:
-        template = dict(
-            next(
-                row
-                for row in raw["capabilities"]
-                if row["id"] == FIXED_MANA_ECHO_CAPABILITY
-            )
-        )
-        template["id"] = VARIABLE_ECHO_CAPABILITY
-        template["official_rules"] = ["702.1b", "702.30a"]
-        raw["capabilities"].append(template)
-    else:
-        existing["status"] = "trusted"
-        existing["blockers"] = []
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
-    return registry
+    return extend_registry_with_templates(
+        REGISTRY_PATH,
+        [(VARIABLE_ECHO_CAPABILITY, FIXED_MANA_ECHO_CAPABILITY, {"official_rules": ["702.1b", "702.30a"], "status": "trusted", "blockers": []})],
+        evidence_fingerprint=load_default_capability_registry().evidence_fingerprint,
+    )
 
 
 def _b4w10_variable_echo_program(

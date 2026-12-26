@@ -1,12 +1,11 @@
 //! Owned graveyard attachment targets and one replacement-aware attached entry group.
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, sequence, string,
-    truth, tuple, values,
+    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, string, truth, tuple,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet};
+use pyo3::types::{PyBool, PyDict, PyList};
 
 const FIELD: &str = "graveyard_attachment_entry";
 const OP: &str = "reanimate_targets";

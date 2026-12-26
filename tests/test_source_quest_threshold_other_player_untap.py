@@ -11,15 +11,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_step_owner import TURN_STEPS
 from quorune.untap_step import SOURCE_QUEST_UNTAP_CAPABILITY as CAPABILITY, SOURCE_QUEST_UNTAP_SCOPE
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 NAME = "Quest for Renewal"
@@ -39,11 +37,12 @@ class SourceQuestThresholdOtherPlayerUntapTests(InheritedNativeFixture, unittest
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "source-quest-untap.sqlite3"
         build_fixture_database([basic, FIXTURES / "source-quest-threshold-other-player-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Quest threshold untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Quest threshold untap',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def programs(self):
         record = self.db.lookup(NAME, fuzzy=False)

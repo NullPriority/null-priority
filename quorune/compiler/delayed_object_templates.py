@@ -5,6 +5,36 @@ from ..rules.source_references import SourceReferenceSpec
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT,DAMAGE_PERMANENT_OBJECT
 
 
+def paid_sacrifice_return_template(ability, text, *, public_timing):
+    from ..delayed_object_model import (
+        PAID_RETURN_BODY, PAID_RETURN_PRICE, PAID_RETURN_TEMPLATE, paid_sacrifice_return_effect,
+    )
+
+    if (public_timing is not None or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.cost_text != PAID_RETURN_PRICE or ability.activation_limit is not None
+            or ability.sorcery_speed or ability.activation_conditions
+            or " ".join(text.replace("’", "'").split()) != PAID_RETURN_BODY):
+        return None
+    return PAID_RETURN_TEMPLATE, (paid_sacrifice_return_effect(),), None, (DELAYED_OBJECT_MECHANIC,)
+
+
+def paid_sacrifice_return_gate(*, effects, target_schema, mechanics, active_zone, cost_schema,
+                               capability_registry, capability_profile):
+    from ..delayed_object_model import (
+        PAID_RETURN_CAPABILITY, is_paid_sacrifice_return, delayed_object_node_capabilities,
+    )
+    from ..rules.sacrifice_battlefield_return import paid_return_price_is_closed
+    from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+    if not any(is_paid_sacrifice_return(effect) for effect in effects):
+        return None
+    required = delayed_object_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if not required or active_zone != "battlefield" or not paid_return_price_is_closed(cost_schema):
+        return DependencyGate(blockers=(f"capability:{PAID_RETURN_CAPABILITY}",))
+    return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+
+
 def paid_source_owner_hand_template(ability, text, *, source_name, public_timing):
     if (public_timing is not None or ability.zones != ("battlefield",)
             or ability.cost_text != "{2}{U}{U}" or ability.mana_ability or ability.sorcery_speed
@@ -122,13 +152,11 @@ def _delayed_source_counter_result(binding,body,*,card_name):
 
 def controlled_death_delayed_return_node(*, node_id, line, material_line, span, card_name,
         capability_registry, capability_profile, residuals):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..delayed_object_model import (
         CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES, CONTROLLED_DEATH_DELAYED_RETURN_EVENT,
         controlled_death_delayed_return_condition, controlled_death_delayed_return_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
     from ..rules.source_death_delayed_hand_return import (
         MULTICOLOR_DEATH_HAND_DEPENDENCIES, MULTICOLOR_DEATH_HAND_TEMPLATE, multicolor_death_hand_condition,
@@ -157,19 +185,19 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
         condition = controlled_death_delayed_return_condition()
         effect = controlled_death_delayed_return_effect()
         dependencies = CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES
-    gate = explicit_capabilities_gate(dependencies,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=dependencies,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT,
         reason="Delayed death return requires the original observer, graveyard arrivals and next-end-step owners",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT, lowerable=True, exact=not gate.blockers,
         template_id=template,
-        effects=(effect,), target_schema=None,
+        effects=(effect,),
+        target_schema=None,
         event_condition=condition,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(DELAYED_OBJECT_MECHANIC, "cr-603-handling-triggered-abilities"),
-        residual_ids=residual_ids, **gate.node_capabilities(),
     )

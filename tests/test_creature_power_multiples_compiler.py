@@ -1,6 +1,5 @@
 """Closed version-two doubling preserves the legacy power-damage descriptor."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 import json
 import unittest
 from common import ROOT
@@ -8,7 +7,7 @@ import test_fixed_creature_power_damage as controls
 from quorune.oracle_ir import compile_oracle_card
 from quorune.creature_power_damage_model import creature_power_damage_multiplier, CREATURE_POWER_DAMAGE_MULTIPLE_CAPABILITY as CAPABILITY
 from quorune.rules.creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
-from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
+from quorune.rules.capabilities import load_default_capability_registry
 
 TEXT = "Target creature you control deals damage equal to twice its power to target creature you don't control."
 
@@ -60,11 +59,8 @@ class CreaturePowerMultipleCompilerTests(unittest.TestCase):
             self.assertEqual((), fixed_creature_power_damage_node_capabilities(effects=changed, target_schema=node.target_schema, mechanic_ids=node.mechanics))
 
     def test_power_multiple_verified_withdrawal_rejects_new_form_and_retains_plain_damage(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['Fixed multiplier withdrawn'])
-        registry = CapabilityRegistry(raw);index = build_index(registry_value=raw, declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact', self.compile(TEXT, registry).status)
         self.assertEqual('exact', self.compile(TEXT.replace('twice ', ''), registry).status)

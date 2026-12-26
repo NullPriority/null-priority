@@ -220,18 +220,39 @@ fn players_with_more_lands(
     compare_counts(controller, &players, &lands, std::cmp::Ordering::Greater)
 }
 
+pub(crate) fn compare_seat_counts<'a>(
+    controller: &str,
+    active_seats: impl Iterator<Item = &'a str>,
+    counts: &std::collections::HashMap<&str, usize>,
+    order: std::cmp::Ordering,
+) -> usize {
+    let own = counts.get(controller).copied().unwrap_or(0);
+    active_seats
+        .filter(|&seat| {
+            seat != controller && counts.get(seat).copied().unwrap_or(0).cmp(&own) == order
+        })
+        .count()
+}
+
 fn compare_counts(
     controller: &str,
     players: &[(String, bool)],
     members: &[String],
     order: std::cmp::Ordering,
 ) -> usize {
-    let count = |seat: &str| members.iter().filter(|s| s.as_str() == seat).count();
-    let own = count(controller);
-    players
-        .iter()
-        .filter(|(seat, active)| *active && seat != controller && count(seat).cmp(&own) == order)
-        .count()
+    let mut counts: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::with_capacity(players.len());
+    for member in members {
+        *counts.entry(member.as_str()).or_insert(0) += 1;
+    }
+    compare_seat_counts(
+        controller,
+        players
+            .iter()
+            .filter_map(|(seat, active)| active.then_some(seat.as_str())),
+        &counts,
+        order,
+    )
 }
 
 #[test]

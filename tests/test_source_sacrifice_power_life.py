@@ -12,13 +12,14 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import SCALAR_REFERENCE_CONTEXT
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Syr Ginger, the Meal Ender"
@@ -154,9 +155,7 @@ class SourceSacrificePowerLifeNativeTests(InheritedNativeFixture, unittest.TestC
         self.priority(game, "A")
         action, = self.activate_offer(game, source)
         command = {"action_id": action["id"], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assert_paid_source(game, source, original, 4, owner="C")
         self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])

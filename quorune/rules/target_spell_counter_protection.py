@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Closed target-spell counter protection using the existing stack counter owner."""
 
@@ -65,12 +66,7 @@ def target_spell_counter_protection_node_capabilities(*, effects, target_schema,
 
 
 def is_closed_target_spell_counter_protection_program(program) -> bool:
-    required = target_spell_counter_protection_node_capabilities(
-        effects=program.effects,
-        target_schema=program.target_schema,
-        mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(target_spell_counter_protection_node_capabilities, program)
 
 
 def target_spell_counter_protection_template(text: str):

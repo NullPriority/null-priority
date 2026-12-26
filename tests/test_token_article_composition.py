@@ -1,20 +1,15 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,re,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Slime Molding','Spoils of Blood','Miming Slime','Kin-Tree Invocation','Seed Guardian','Wurmcalling',
@@ -234,12 +229,9 @@ class TokenArticleCompositionTests(unittest.TestCase):
         s=self.replay(s,load=True);self.assertIsNone(self.settle(s));self.assertEqual(0,s.state.cards[source.object_id].counters.get('foreshadow',0));self.token(s,8);self.private_replay(s,private)
 
     def test_verified_token_withdrawal_and_fresh_article_and_numeric_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn token definition'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(self.db.lookup('Slime Molding'),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+CAP+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
         from quorune.compiler import token_templates as owner

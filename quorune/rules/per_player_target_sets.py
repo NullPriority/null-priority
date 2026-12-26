@@ -9,6 +9,7 @@ from ..compiler.per_player_target_sets import PER_PLAYER_TARGET_CAPABILITY,PER_P
 from ..compiler.any_number_target_sets import ANY_NUMBER_TARGET_MECHANIC
 from ..compiler.fixed_homogeneous_target_sets import FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC
 from .any_number_target_shapes import any_number_target_node_capabilities
+from .rdup_5_common import is_closed_node_capabilities_program
 from .fixed_homogeneous_target_set_capability_shapes import _OPERATION_MECHANICS
 from .opponent_exile_draw_results import OPPONENT_EXILE_DRAW_FIELD, opponent_exile_draw_payload_dependencies
 
@@ -99,8 +100,7 @@ def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def is_closed_per_player_target_program(program):
-    required=per_player_target_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(per_player_target_node_capabilities, program)
 
 
 def per_player_target_runtime_dependencies(program):

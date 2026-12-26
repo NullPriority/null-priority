@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import keep_all, load_assets
-from quorune import CommanderSession, GameConfig
+from common import load_assets
+from quorune import CommanderSession
 from quorune.abilities import ActivatedAbility
 from quorune.drawing.coordinator import PendingProcessDrawHold
 from quorune.morph import (
@@ -39,44 +38,17 @@ from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_proposal
 from quorune.zone_object_state import ZoneObjectStateError, mark_card_face_down_for_morph
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import make_duel_session as _make_duel_session
+from engine_advance_support import enter_main_and_find_simple_creature
 
 
 def _make_session(db, mishra, zimone, seed: int) -> CommanderSession:
-    session = CommanderSession.create(
-        db,
-        {"A": zimone, "B": mishra},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
-    )
-    keep_all(session)
-    session.engine.permissions.invalidate_current()
-    session.engine.state.pending_decision = None
-    return session
+    return _make_duel_session(db, {"A": zimone, "B": mishra}, seed)
 
 
 def _simple_card_proposal(engine, seat: str):
     """Find a playable non-targeted cheap card in seat's hand, or pick one and put it in hand."""
-    state = engine.state
-    state.active_player = seat
-    state.phase = "precombat_main"
-    state.step = "main"
-    state.stack.clear()
-    player = state.players[seat]
-    chosen = None
-    for oid in list(player.zones["hand"]) + list(player.zones["library"]):
-        card = state.cards[oid]
-        rec = engine.card_record(card)
-        tline = (rec.type_line or "").casefold()
-        if "land" in tline or "creature" not in tline:
-            continue
-        if rec.mana_cost and "{" in rec.mana_cost and "X" not in rec.mana_cost.upper():
-            chosen = card
-            break
+    player, chosen = enter_main_and_find_simple_creature(engine, seat)
     assert chosen is not None, "Expected a creature card in deck"
     if chosen.zone != "hand":
         engine._remove_from_zone(chosen)

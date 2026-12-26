@@ -1,12 +1,10 @@
 """Exact compiler wiring, fail-closed, and Scryfall ruling tests for p2-haste-atk."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import registry_without_caps, upsert_card_spec_registry
 
 import json
-import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -14,12 +12,12 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 # Constants migrated from retired quorune.compiler.p2_wire_haste_combat to p2_wire_specs/sb_3.json.
 CAP_CHAOS_DRAGON = 'trigger.combat_begin.each_player_d20_highest_opponent_cant_attack'
 CAP_CLOUD_EX_SOLDIER = 'trigger.attack.draw_per_equipped_attacker_power_threshold_treasures'
 CAP_GARNA = 'trigger.etb.return_graveyard_creatures_put_this_turn_to_hand'
 CAP_HOSTILITY = 'replacement.damage.prevent_spell_to_opponent_create_elemental_shaman_tokens'
-CAP_LIGHTNING_RUNNER = 'trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat'
 CAP_SKULLBRIAR = 'static.zone_change.retain_counters_except_hand_library'
 CAP_TERRITORIAL_HELLKITE = 'trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap'
 CHAOS_DRAGON_DEPS = ('combat.declaration.typed_components', 'trigger.combat_begin.each_player_d20_highest_opponent_cant_attack', 'trigger.placement.apnap')
@@ -30,8 +28,6 @@ GARNA_DEPS = ('trigger.etb.return_graveyard_creatures_put_this_turn_to_hand', 't
 GARNA_TEMPLATE = 'p2-garna-etb-graveyard-return-v1'
 HOSTILITY_DEPS = ('combat.attack.haste', 'damage.prevention.aftermath.token_creation', 'replacement.damage.prevent_spell_to_opponent_create_elemental_shaman_tokens')
 HOSTILITY_TEMPLATE = 'p2-hostility-spell-damage-prevention-tokens-v1'
-LIGHTNING_RUNNER_DEPS = ('cost.energy.fixed_resolution_payment', 'trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'turn.phase.extra_combat_after_current')
-LIGHTNING_RUNNER_TEMPLATE = 'p2-lightning-runner-attack-energy-extra-combat-v1'
 SKULLBRIAR_DEPS = ('counter.producer.fixed_effect', 'static.zone_change.retain_counters_except_hand_library', 'trigger.event.normalized_zone_change')
 SKULLBRIAR_TEMPLATE = 'p2-skullbriar-retain-counters-zone-change-v1'
 TERRITORIAL_HELLKITE_DEPS = ('combat.declaration.typed_components', 'trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap', 'trigger.placement.apnap')
@@ -114,15 +110,6 @@ CARD_SPECS: tuple[tuple[str, str, int, tuple[str, ...], str, int, int], ...] = (
         2,
     ),
     (
-        "Lightning Runner",
-        CAP_LIGHTNING_RUNNER,
-        1,
-        LIGHTNING_RUNNER_DEPS,
-        LIGHTNING_RUNNER_TEMPLATE,
-        2,
-        1,
-    ),
-    (
         "Skullbriar, the Walking Grave",
         CAP_SKULLBRIAR,
         2,
@@ -145,97 +132,23 @@ EXPECTED_RULINGS_COUNTS: dict[str, int] = {
 
 
 def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    caps: list[dict[str, object]] = raw["capabilities"]
-    by_id = {entry["id"]: entry for entry in caps}
-
-    for _, cap_id, _, deps, _, _, _ in CARD_SPECS:
-        external_deps = [d for d in deps if d != cap_id]
-        profiles = ["commander_review"] if cap_id == CAP_GARNA else [
-            "traditional",
-            "commander_duel",
-            "commander_review",
-        ]
-        if cap_id in by_id:
-            entry = by_id[cap_id]
-            entry["status"] = "trusted"
-            entry["blockers"] = []
-            entry["dependencies"] = external_deps
-            entry["supported_profiles"] = profiles
-        else:
-            caps.append({
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "applicability": {
-                    "summary": f"P2 wire handler for {cap_id}.",
-                    "inputs": ["pinned catalog oracle text"],
-                    "outputs": ["exact typed Oracle IR node"],
-                    "exclusions": ["unmatched face text or missing capability"],
-                },
-                "official_rules": ["603.2"],
-                "supported_profiles": profiles,
-                "dependencies": external_deps,
-                "implementation_components": [
-                    "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
-                ],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Fails closed in test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Fails closed on mismatched text or missing capability.",
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"],
-                "negative_tests": ["test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"],
-                "interaction_tests": ["test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"],
-                "multiplayer_tests": ["test_p2_wire_haste_combat_territorial_hellkite_rulings"],
-                "privacy_tests": ["test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"],
-                "replay_tests": ["test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"],
-                "blockers": [],
-            })
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return upsert_card_spec_registry(
+        CARD_SPECS,
+        registry_path=REGISTRY_PATH,
+        evidence_fingerprint=base.evidence_fingerprint,
+        implementation_components=['quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS'],
+        main_test='test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed',
+        multiplayer_test='test_p2_wire_haste_combat_territorial_hellkite_rulings',
+        profile_overrides={CAP_GARNA: ['commander_review']},
+    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry.get("id") not in removed]
-    for entry in raw["capabilities"]:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
-
-
-def _all_blockers(card_ir: object) -> set[str]:
-    return {
-        blocker
-        for residual in card_ir.material_residuals  # type: ignore[attr-defined]
-        for blocker in residual.blockers
-    }
+    return registry_without_caps(base, *cap_ids, registry_path=REGISTRY_PATH)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(f"file:{PINNED_DB}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY published_at, id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id, read_only=True, order_by="published_at, id")
 
 
 class P2WireHasteCombatTests(unittest.TestCase):
@@ -321,6 +234,19 @@ class P2WireHasteCombatTests(unittest.TestCase):
                 )
                 self.assertNotEqual("exact", ir_none.status)
                 self.assertTrue(ir_none.material_residuals)
+
+    def test_energy_attack_uses_the_registered_counter_trigger(self) -> None:
+        card = self.db.lookup("Lightning Runner", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        keywords, attack = ir.faces[0].nodes
+        self.assertTrue(keywords.lowerable and attack.lowerable)
+        self.assertEqual("fixed-counter-source-attacks-trigger-v1", attack.template_id)
+        self.assertIn("trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat", attack.capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual(2, len(programs))
+        self.assertFalse(any(card.name in h.face_names for h in discover_p2_face_handlers(refresh=True)))
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE).status)
 
     def test_p2_wire_haste_combat_scryfall_rulings_inventory(self) -> None:
         total = 0

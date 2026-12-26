@@ -21,9 +21,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     DecisionMapChoice,
@@ -41,14 +41,12 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.damage_removal_02_runtime import (
     P2_B4_43_INTENT_TYPES,
     P2_B4_43_OPS,
-    REVERSE_THE_SANDS_CAPABILITY,
     REVERSE_THE_SANDS_EVENT,
     REVERSE_THE_SANDS_HANDLER_ID,
     REVERSE_THE_SANDS_NAME,
     REVERSE_THE_SANDS_OP,
     REVERSE_THE_SANDS_ORACLE_ID,
     REVERSE_THE_SANDS_STATS_KEY,
-    WHIMS_OF_THE_FATES_CAPABILITY,
     WHIMS_OF_THE_FATES_EVENT,
     WHIMS_OF_THE_FATES_HANDLER_ID,
     WHIMS_OF_THE_FATES_NAME,
@@ -56,22 +54,15 @@ from quorune.semantic_runtime.damage_removal_02_runtime import (
     WHIMS_OF_THE_FATES_ORACLE_ID,
     WHIMS_OF_THE_FATES_STATS_KEY,
     ReverseTheSandsIntent,
-    WhimsOfTheFatesIntent,
     bind_p2_b4_43_effect,
     choose_random_pile_index,
     resolve_whims_player_order,
 )
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 def _make_deck(name: str, commander: str, basic: str) -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        entries=[
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(basic, 99, "mainboard"),
-        ],
-        commanders=[commander],
-    )
+    return make_deck(name, commander, [(basic, 99)])
 
 
 def _create_engine(seed: int = 42, *, player_count: int = 3) -> CommanderEngine:
@@ -82,12 +73,7 @@ def _create_engine(seed: int = 42, *, player_count: int = 3) -> CommanderEngine:
     }
     if player_count >= 3:
         decks["p3"] = _make_deck("D3", "Isamaru, Hound of Konda", "Forest")
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    return create_seeded_engine(db, decks, seed=seed, first_player="p1")
 
 
 def _battlefield_cards_for(engine: CommanderEngine, seat: str, count: int) -> list[CardInstance]:

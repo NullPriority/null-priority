@@ -97,7 +97,6 @@
         "p2_b2_02_three_dog_attack",
         "p2_b2_07_unexplained_absence_exile_cloak",
         "p2_b2_15_renegade_silent_end_step",
-        "p2_b2_17_curse_of_fenric_ch1",
         "p2_b2_18_master_formed_anew_body_thief",
         "p2_b4_17_ride_the_avalanche_trigger",
         "p2_b4_26_channeled_force_resolve",
@@ -252,13 +251,9 @@
         "p2_b1_w05_motherlode_reflexive_target",
         "p2_b2_08_clavileno_attack_bless",
         "p2_b2_10_blink_shuffle_investigate",
-        "p2_b2_10_xolatoyac_flood_land",
-        "p2_b2_17_curse_of_fenric_ch2",
-        "p2_b2_17_curse_of_fenric_ch3",
         "p2_b2_22_tegan_brave_heart",
         "p2_b2_26_dalek_emperor_sacrifice",
         "p2_b2_28_eleventh_hour_ch3",
-        "p2_b2_30_flood_of_mars_attack",
         "p2_b2_31_etchings_sacrifice_indestructible",
         "p2_b2_32_vault_87_ch2",
         "p2_b3_09_guff_rewrites_history_resolve"
@@ -351,7 +346,6 @@
       "operations": [
         "p2_b2_09_hakbal_combat_merfolk_explore",
         "p2_b2_37_midnight_crusader_shuttle_villainous",
-        "p2_b3_01_the_rani_mark_token",
         "p2_b3_20_dromokas_command_modal",
         "p2_b3_27_enter_the_god_eternals",
         "p2_b3_45_exotic_pets",
@@ -1021,11 +1015,13 @@
     {
       "families": [
         "F02",
+        "F07",
         "F08",
         "F12",
-        "F13"
+        "F13",
+        "F35"
       ],
-      "evidence": "Payment branches combine optional mana controls, hand or permanent reference costs, zero-or-unit-size selection and an independent bottom ordering. Preserve cost dependencies.",
+      "evidence": "Payment branches combine optional mana controls, hand or permanent reference costs, zero-or-unit-size selection and an independent bottom ordering. Preserve cost dependencies. The target-value energy branch accepts only a boolean pay after target announcement, including a zero price. The fixed attack branch offers a separate eight-energy payment after the gain.",
       "operations": [
         "offer_optional_mana_payment"
       ]
@@ -1430,6 +1426,17 @@
         "artifact_search_exchange",
         "search_paid_equipment_or_vehicle",
         "transmute_artifact"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17",
+        "F40"
+      ],
+      "evidence": "The controller may finish the private Equipment search without finding a card. After entry, the controller chooses a legal creature from the issued attachment options.",
+      "operations": [
+        "search_equipment_and_attach"
       ]
     },
     {
@@ -2531,6 +2538,64 @@
       "evidence": "TargetAssignmentChoice accepts an ordered targets list of the original length or omission to retain all originals. Every target must be legal. Distinct originals require distinct replacements. Ordinary dispatch has incompatible arguments.",
       "operations": [
         "battlemages_bracers_choose_copy_targets"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F40"
+      ],
+      "evidence": "LinkedMassEntryChoice requests a private earliest-first permutation of cards for timestamps, or one issued attachment or protector value for a returning Aura or Siege. Completion checks the original exile identity and resumes the held entry. See MassExileRollTests for the three branches. Live form coverage remains unverified.",
+      "operations": [
+        "choose_linked_mass_entry"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F40"
+      ],
+      "evidence": "DistinctEquipmentChoiceHandler creates the tokens automatically, then accepts cards as an empty array or one unused legal Equipment reference for the current token. No eligible Equipment advances automatically. The final batch rechecks both identities. See DistinctEquipmentCastTests. Live form coverage remains unverified.",
+      "operations": [
+        "goldwardens_gambit_create_and_equip"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F13",
+        "F22"
+      ],
+      "evidence": "MemoryEvidenceChoice mills first and skips the request if evidence is insufficient. Otherwise cards is a private array of distinct references from the actor's graveyard. Empty declines. Payment requires total mana value at least nine. The reflexive target and cast follow separately. See MemoryCombatTests. Live form coverage remains unverified.",
+      "operations": [
+        "memory_vampire_reflexive_cast"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F23",
+        "F40"
+      ],
+      "evidence": "Each opponent with an eligible card selects one public graveyard reference in turn order, starting with the active player. The controller may then choose one of their own cards. The linked exile choice validates the original source and prior responders. See test_botany_opponents_apnap_and_own_option.",
+      "operations": [
+        "choose_linked_graveyard_exile"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18",
+        "F21",
+        "F40"
+      ],
+      "evidence": "CountedCreatureEntry.prepare moves the complete set of revealed creatures without a new selection. If entry requires a choice, prepare_revealed_entry_choice issues the actual ordering, attachment or protector prompt. The response is checked against the revealed objects before the shuffle. See test_simultaneous_entry_and_trigger_queue.",
+      "operations": [
+        "enter_counted_creature_prefix"
       ]
     }
   ]

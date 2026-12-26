@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
+from zipfile import ZipFile
 
 from scripts.generated_artifacts import (
     GeneratedArtifactInputGroups,
@@ -22,24 +26,117 @@ from scripts.generated_owner_cache import (
     database_builder_input_fingerprint,
     pinned_database_identity,
     GeneratedOwnerCacheError,
+    OwnerCacheBusy,
     _python_import_closure,
     _ref_text_cache,
     affected_owner_plan,
     propagated_affected_owner_ids,
     compiler_identity_status,
     owner_input_identity,
+    owner_cache_directory,
+    owner_cache_lease,
+    repository_owner_cache_root,
+    revalidate_owner_receipt,
+    build_owner_receipt,
     resolved_worktree_inputs,
     restore_owner_artifact,
     store_owner_artifact,
 )
 from scripts.cloud_generated_artifacts import (
     CloudGeneratedArtifactError,
+    read_bundle_reports,
     run_owner,
 )
 from scripts.find_reusable_workflow_artifact import find_reusable_run
+from scripts.source_tree_fingerprint import tracked_ref_source_fingerprint
 
 
 class GeneratedOwnerCacheTests(unittest.TestCase):
+    def test_read_bundle_reports_binds_base_and_keeps_candidate_files(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._repository(root)
+            report_path = "coverage/report.json"
+            manifest_path = root / "platform" / "generated-artifacts.json"
+            manifest_path.parent.mkdir()
+            manifest = json.loads(
+                (ROOT / "platform" / "generated-artifacts.json").read_text(encoding="utf-8")
+            )
+            artifact_owner = next(
+                row for row in manifest["generators"] if row["id"] == "protocol-reference"
+            )
+            manifest["generators"] = [{**artifact_owner, "outputs": [report_path]}]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            subprocess.run(["git", "add", "platform"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-qm", "base"], cwd=root, check=True)
+            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            (root / "candidate.txt").write_text("candidate source\n", encoding="utf-8")
+            subprocess.run(["git", "add", "candidate.txt"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-qm", "candidate"], cwd=root, check=True)
+
+            candidate_report = root / report_path
+            candidate_report.parent.mkdir()
+            candidate_report.write_bytes(b"candidate report")
+            archive = root / "base.zip"
+            base_bytes = b"base report"
+            receipt = {
+                "schema_version": 2,
+                "kind": "generated_bundle",
+                "source_commit": base,
+                "source_tree_fingerprint": tracked_ref_source_fingerprint(root, base),
+                "artifact_outputs": [report_path],
+                "tracked_outputs": [],
+                "outputs": {report_path: hashlib.sha256(base_bytes).hexdigest()},
+            }
+
+            def write_archive(receipt, raw):
+                with ZipFile(archive, "w") as bundle:
+                    bundle.writestr("local/cloud-receipts/bundle.json", json.dumps(receipt))
+                    bundle.writestr(report_path, raw)
+
+            write_archive(receipt, base_bytes)
+            args = {
+                "root": root,
+                "expected_commit": base,
+                "expected_sha256": dict(receipt["outputs"]),
+                "archive": archive,
+            }
+            self.assertEqual({report_path: base_bytes}, read_bundle_reports(**args))
+            with self.assertRaisesRegex(CloudGeneratedArtifactError, "outside the committed generated manifest"):
+                read_bundle_reports(**{**args, "expected_sha256": {"coverage/unknown.json": "a" * 64}})
+            for bad_receipt, payload, error in (
+                ({**receipt, "source_commit": "a" * 40}, base_bytes, "different source commit"),
+                ({**receipt, "source_tree_fingerprint": "a" * 64}, base_bytes, "committed source"),
+                ({**receipt, "artifact_outputs": []}, base_bytes, "committed source"),
+                (receipt, b"corrupt", "Generated report is corrupt"),
+                (
+                    {**receipt, "outputs": {report_path: hashlib.sha256(b"fake base").hexdigest()}},
+                    b"fake base",
+                    "contradicts its committed identity",
+                ),
+            ):
+                with self.subTest(error=error):
+                    write_archive(bad_receipt, payload)
+                    with self.assertRaisesRegex(CloudGeneratedArtifactError, error):
+                        read_bundle_reports(**args)
+            self.assertEqual(b"candidate report", candidate_report.read_bytes())
+            self.assertNotEqual(
+                base, subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
+            )
+
+    def test_read_bundle_reports_rejects_wrong_download_digest(self):
+        with mock.patch(
+            "scripts.cloud_generated_artifacts._download_bundle_archive",
+            return_value=({"digest": "sha256:" + "0" * 64}, b"unverified archive"),
+        ):
+            with self.assertRaisesRegex(CloudGeneratedArtifactError, "archive digest"):
+                read_bundle_reports(
+                    root=ROOT,
+                    expected_commit="a" * 40,
+                    expected_sha256={"coverage/report.json": "a" * 64},
+                    repository="owner/repository",
+                )
+
     def test_batched_compiler_sentinel_preserves_base_and_removed_imports(self):
         with TemporaryDirectory() as raw:
             root = Path(raw)
@@ -349,6 +446,225 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
                     root=root,
                 )
 
+    def test_common_cache_restores_identical_inputs_in_another_worktree(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw) / "main"
+            root.mkdir()
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            other = Path(raw) / "worktree"
+            subprocess.run(["git", "worktree", "add", "--detach", "-q", str(other), "HEAD"], cwd=root, check=True)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            other_identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=other, database=None)
+            shared = repository_owner_cache_root(root=root)
+            self.assertEqual(shared, repository_owner_cache_root(root=other))
+            self.assertEqual(identity, other_identity)
+            artifact = owner_cache_directory(shared, identity)
+            store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            (other / "output.txt").write_text("stale\n", encoding="utf-8")
+            restore_owner_artifact(spec, other_identity, artifact_dir=artifact, root=other)
+            self.assertEqual("generated\n", (other / "output.txt").read_text(encoding="utf-8"))
+            (other / "src/value.py").write_text("VALUE = 2\n", encoding="utf-8")
+            changed = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=other, database=None)
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "receipt is stale"):
+                restore_owner_artifact(spec, changed, artifact_dir=artifact, root=other)
+
+    def test_interrupted_publication_never_exposes_a_partial_cache_key(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = owner_cache_directory(repository_owner_cache_root(root=root), identity)
+            with mock.patch("scripts.generated_owner_cache.shutil.copyfile", side_effect=OSError("interrupted copy")):
+                with self.assertRaisesRegex(OSError, "interrupted copy"):
+                    store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            self.assertFalse(artifact.exists())
+            self.assertEqual([], list(artifact.parent.iterdir()))
+            self.assertEqual("generated\n", (root / "output.txt").read_text(encoding="utf-8"))
+
+    def test_same_key_concurrent_publication_is_immutable(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = owner_cache_directory(repository_owner_cache_root(root=root), identity)
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                results = [workers.submit(store_owner_artifact, spec, identity, artifact_dir=artifact, root=root) for _ in range(2)]
+                self.assertEqual(results[0].result(), results[1].result())
+            (root / "output.txt").write_text("different result\n", encoding="utf-8")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "contradicts immutable cache"):
+                store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            self.assertEqual("generated\n", (artifact / "output.txt").read_text(encoding="utf-8"))
+
+    def test_publication_guard_refuses_inputs_changed_during_cache_copy(self):
+        import shutil
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = owner_cache_directory(repository_owner_cache_root(root=root), identity)
+            copyfile = shutil.copyfile
+
+            def change_during_copy(source, destination):
+                result = copyfile(source, destination)
+                (root / "src/value.py").write_text("VALUE = 2\n", encoding="utf-8")
+                return result
+
+            def unchanged_inputs():
+                current = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+                if current != identity:
+                    raise GeneratedOwnerCacheError("inputs changed before publication")
+
+            with mock.patch("scripts.generated_owner_cache.shutil.copyfile", side_effect=change_during_copy):
+                with self.assertRaisesRegex(GeneratedOwnerCacheError, "inputs changed before publication"):
+                    store_owner_artifact(spec, identity, artifact_dir=artifact, root=root, before_publish=unchanged_inputs)
+            self.assertFalse(artifact.exists())
+            self.assertEqual([], list(artifact.parent.iterdir()))
+
+    def test_corrupt_later_payload_does_not_install_earlier_payload(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            spec = replace(spec, outputs=("first.txt", "second.txt"))
+            for name in spec.outputs:
+                (root / name).write_text("generated\n", encoding="utf-8")
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = root / "cache"
+            store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            for name in spec.outputs:
+                (root / name).write_text("keep candidate\n", encoding="utf-8")
+            (artifact / "second.txt").write_text("corrupt\n", encoding="utf-8")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "missing or corrupt"):
+                restore_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            self.assertEqual(["keep candidate\n"] * 2, [(root / name).read_text(encoding="utf-8") for name in spec.outputs])
+
+    def test_git_normalization_mismatch_is_rejected_before_install(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = root / "cache"
+            store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            receipt_path = artifact / "_owner_receipt.json"
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            receipt["outputs"]["output.txt"]["git_blob_oid"] = "f" * 40
+            receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+            (root / "output.txt").write_text("keep candidate\n", encoding="utf-8")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "normalization changed"):
+                restore_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            self.assertEqual("keep candidate\n", (root / "output.txt").read_text(encoding="utf-8"))
+
+    def test_cache_restore_rejects_redirected_output_destination(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            if os.name == "nt":
+                spec = replace(spec, outputs=("redirect/output.txt",))
+                (root / "redirect").mkdir()
+                (root / "output.txt").rename(root / spec.outputs[0])
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = root / "cache"
+            store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            outside = root / "unrelated" / "output.txt"
+            outside.parent.mkdir()
+            outside.write_text("keep unrelated\n", encoding="utf-8")
+            target = root / spec.outputs[0]
+            target.unlink()
+            if os.name == "nt":
+                import _winapi
+                target.parent.rmdir()
+                _winapi.CreateJunction(str(outside.parent), str(target.parent))
+            else:
+                target.symlink_to(outside)
+            self.assertEqual(outside.resolve(), target.resolve())
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "destination is redirected"):
+                restore_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            self.assertEqual("keep unrelated\n", outside.read_text(encoding="utf-8"))
+
+    def test_corrupt_matching_cache_is_not_overwritten_by_publication(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            artifact = root / "cache"
+            store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            (artifact / "output.txt").write_text("corrupt\n", encoding="utf-8")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "missing or corrupt"):
+                store_owner_artifact(spec, identity, artifact_dir=artifact, root=root)
+            self.assertEqual("corrupt\n", (artifact / "output.txt").read_text(encoding="utf-8"))
+
+    def test_cache_lease_is_bounded_never_stolen_by_age_and_released_on_error(self):
+        with TemporaryDirectory() as raw:
+            artifact = Path(raw) / "owner" / ("a" * 64)
+            lease = artifact.with_name(f".{artifact.name}.lease")
+            with owner_cache_lease(artifact):
+                os.utime(lease, (1, 1))
+                with self.assertRaises(OwnerCacheBusy):
+                    with owner_cache_lease(artifact):
+                        self.fail("A held lease must not be stolen")
+            self.assertFalse(lease.exists())
+            with self.assertRaisesRegex(RuntimeError, "failed producer"):
+                with owner_cache_lease(artifact):
+                    raise RuntimeError("failed producer")
+            self.assertFalse(lease.exists())
+            for timeout in (-1, 31):
+                with self.assertRaises(ValueError):
+                    with owner_cache_lease(artifact, timeout_seconds=timeout):
+                        self.fail("Unbounded lease waits are invalid")
+
+    def test_cache_lease_does_not_remove_a_replaced_lease(self):
+        with TemporaryDirectory() as raw:
+            artifact = Path(raw) / ("a" * 64)
+            lease = artifact.with_name(f".{artifact.name}.lease")
+            with owner_cache_lease(artifact):
+                lease.write_text("different owner\n", encoding="utf-8")
+            self.assertEqual("different owner\n", lease.read_text(encoding="utf-8"))
+
+    def test_receipt_rebind_rejects_dirty_source_at_the_same_head(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=None)
+            receipt = build_owner_receipt(spec, identity, root=root)
+            self.assertEqual(identity, revalidate_owner_receipt(spec, receipt, specs=(spec,), input_groups=groups, root=root))
+            (root / "src/value.py").write_text("VALUE = 2\n", encoding="utf-8")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "receipt is stale"):
+                revalidate_owner_receipt(spec, receipt, specs=(spec,), input_groups=groups, root=root)
+
+    def test_receipt_rebind_requires_current_database_builder_attestation(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, groups = self._fixture(root)
+            for relative in _DATABASE_BUILDER_INPUTS:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    path.write_text(relative + "\n", encoding="utf-8")
+            spec = replace(spec, database_identity="pinned-card-database")
+            with mock.patch("scripts.generated_owner_cache.pinned_database_identity", return_value="b" * 64):
+                identity = owner_input_identity(spec, specs=(spec,), input_groups=groups, root=root, database=root / "pinned.sqlite3")
+            receipt = build_owner_receipt(spec, identity, root=root)
+            attestation = database_builder_input_fingerprint(root=root)
+            self.assertEqual(identity, revalidate_owner_receipt(spec, receipt, specs=(spec,), input_groups=groups, root=root, attested_database_builder_fingerprint=attestation))
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "attestation is missing or stale"):
+                revalidate_owner_receipt(spec, receipt, specs=(spec,), input_groups=groups, root=root)
+            (root / "rules/manifest.json").write_text("changed pin\n", encoding="utf-8")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "attestation is missing or stale"):
+                revalidate_owner_receipt(spec, receipt, specs=(spec,), input_groups=groups, root=root, attested_database_builder_fingerprint=attestation)
+            with mock.patch("scripts.generated_owner_cache.pinned_database_identity", return_value="c" * 64):
+                with self.assertRaisesRegex(GeneratedOwnerCacheError, "receipt is stale"):
+                    revalidate_owner_receipt(spec, receipt, specs=(spec,), input_groups=groups, root=root, database=root / "pinned.sqlite3")
+
     def test_repository_manifest_declares_safe_input_closures(self):
         specs = load_manifest()
         groups = load_input_groups()
@@ -447,7 +763,7 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
             reuse_policy="safe",
         )
         identity = mock.Mock(fingerprint="a" * 64)
-        artifact_receipt = mock.Mock()
+        artifact_receipt = mock.Mock(outputs=(("selected.txt", "hash", "blob"),))
         artifact_receipt.to_dict.return_value = {"owner": "selected-owner"}
         local = ROOT / "local"
         local.mkdir(exist_ok=True)
@@ -507,7 +823,7 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
             reuse_policy="safe",
         )
         identity = mock.Mock(fingerprint="a" * 64)
-        artifact_receipt = mock.Mock()
+        artifact_receipt = mock.Mock(outputs=(("selected.txt", "hash", "blob"),))
         artifact_receipt.to_dict.return_value = {"owner": "selected-owner"}
         local = ROOT / "local"
         local.mkdir(exist_ok=True)

@@ -9,20 +9,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import card_controller as _card_controller, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import (
+    card_record_for_oid_hasattr as _card_record_for,
+    card_type_line_card_ann_rec_oid_hasattr as _card_type_line,
+    card_type_parts_resolved as _card_type_parts_resolved,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..characteristic_evaluation import type_parts
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -137,46 +140,34 @@ def _current_turn_sequence(state: Any) -> int | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = (
-            str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-        )
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    return frozenset(), frozenset(), frozenset()
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+    return _card_type_parts_resolved(
+        host_or_query,
+        card,
+        steps=("type_line_fn", "rec", "ann"),
+        type_parts_fn=type_parts,
+        type_line_fn=_card_type_line,
+        record_for_fn=_card_record_for,
+        require_card=True,
+        ann_parts_fallback=False,
+        container="frozenset",
+        normalize="casefold",
+        ann_mapping_cls=Mapping,
+    )
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    zone = str(getattr(card, "zone", "") or "").casefold()
-    return zone == "battlefield"
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
@@ -224,31 +215,36 @@ def legal_any_target_refs(host_or_query: Any, controller: str = "") -> tuple[str
     creatures/planeswalkers/battles on the battlefield without shroud, or
     opponents' hexproof). Used only at cast/resolution time.
     """
+    def _player_ok(st: Any, seat: str, pstate: Any) -> bool:
+        return _is_player_in_game(st, seat) and not (
+            seat != controller and _player_has_untargetable_restriction(pstate)
+        )
+
+    def _card_ok(hq: Any, card: Any) -> bool:
+        if not _is_damageable_permanent(hq, card):
+            return False
+        if _card_has_untargetable_keyword(card):
+            if str(_card_controller(card)) != controller:
+                return False
+            kws = {str(k).casefold() for k in (getattr(card, "keywords", None) or ())}
+            if bool(getattr(card, "shroud", False)) or "shroud" in kws:
+                return False
+        return True
+
+    refs: list[str] = []
     state = _resolve_state(host_or_query)
     if state is None:
         return ()
-    refs: list[str] = []
     players = getattr(state, "players", None)
     if isinstance(players, Mapping):
-        for seat, pstate in players.items():
-            if not _is_player_in_game(state, seat):
-                continue
-            if str(seat) != controller and _player_has_untargetable_restriction(pstate):
-                continue
-            refs.append(str(seat))
+        for seat in players.keys():
+            if _player_ok(state, str(seat), players[seat]):
+                refs.append(str(seat))
     for card in _iter_state_cards(host_or_query):
-        if not _is_damageable_permanent(host_or_query, card):
-            continue
-        if _card_has_untargetable_keyword(card):
-            ctrl = _card_controller(card)
-            if str(ctrl) != controller:
-                continue
-            keywords = {str(k).casefold() for k in (getattr(card, "keywords", None) or ())}
-            if bool(getattr(card, "shroud", False)) or "shroud" in keywords:
-                continue
-        ref = _card_ref(card)
-        if ref:
-            refs.append(ref)
+        if _card_ok(host_or_query, card):
+            ref = _card_ref(card)
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
     return tuple(refs)
 
 
@@ -480,6 +476,85 @@ def _apply_divine_deflection_damage(
     return damage_record
 
 
+def _normalize_divine_deflection_events(
+    incoming_events: Sequence[Mapping[str, Any]],
+    controller: str,
+) -> tuple[list[dict[str, Any]], list[int]]:
+    eligible_indices: list[int] = []
+    normalized: list[dict[str, Any]] = []
+    for idx, ev in enumerate(incoming_events):
+        amt = max(0, int(ev.get("amount", 0)))
+        rec_ref = str(ev.get("recipient_ref") or "")
+        rec_kind = str(ev.get("recipient_kind") or "permanent").casefold()
+        rec_ctrl = str(
+            ev.get("recipient_controller")
+            or (rec_ref if rec_kind == "player" else "")
+        )
+        can_prevent = bool(ev.get("can_be_prevented", True))
+        protects = (rec_ref == controller) if rec_kind == "player" else (rec_ctrl == controller)
+        eligible = protects and can_prevent and amt > 0
+        if eligible:
+            eligible_indices.append(idx)
+        normalized.append(
+            {
+                "index": idx,
+                "source_ref": str(ev.get("source_ref") or ""),
+                "recipient_ref": rec_ref,
+                "recipient_kind": rec_kind,
+                "recipient_controller": rec_ctrl,
+                "amount": amt,
+                "is_combat": bool(ev.get("is_combat", False)),
+                "can_be_prevented": can_prevent,
+                "eligible": eligible,
+            }
+        )
+    return normalized, eligible_indices
+
+
+def _choose_divine_deflection_prevented(
+    normalized: list[dict[str, Any]],
+    eligible_indices: list[int],
+    remaining: int,
+    allocation: Mapping[int, int] | Sequence[int] | None,
+) -> dict[int, int]:
+    chosen_prevent: dict[int, int] = {i: 0 for i in range(len(normalized))}
+    if allocation is not None:
+        if isinstance(allocation, Mapping):
+            alloc_map = {int(k): int(v) for k, v in allocation.items()}
+        else:
+            alloc_map = {i: int(v) for i, v in enumerate(allocation)}
+        alloc_total = 0
+        for idx, val in alloc_map.items():
+            if idx < 0 or idx >= len(normalized):
+                raise SemanticNodeError(f"Invalid damage event index: {idx}")
+            if val < 0:
+                raise SemanticNodeError("Prevented damage allocation must be non-negative")
+            ev = normalized[idx]
+            if not ev["eligible"] and val > 0:
+                raise SemanticNodeError(
+                    f"Event {idx} is not eligible for prevention by {DIVINE_DEFLECTION_NAME}"
+                )
+            if val > ev["amount"]:
+                raise SemanticNodeError(
+                    f"Cannot prevent {val} damage from event {idx} dealing {ev['amount']}"
+                )
+            chosen_prevent[idx] = val
+            alloc_total += val
+        if alloc_total > remaining:
+            raise SemanticNodeError(
+                f"Allocation {alloc_total} exceeds remaining shield {remaining}"
+            )
+    else:
+        budget = remaining
+        for idx in eligible_indices:
+            if budget <= 0:
+                break
+            take = min(budget, normalized[idx]["amount"])
+            chosen_prevent[idx] = take
+            budget -= take
+    return chosen_prevent
+
+
 def apply_divine_deflection_prevention(
     sink: Any,
     controller: str,
@@ -526,73 +601,13 @@ def apply_divine_deflection_prevention(
     shield = shields[0]
     remaining = int(shield.get("remaining", 0))
 
-    eligible_indices: list[int] = []
-    normalized: list[dict[str, Any]] = []
-    for idx, ev in enumerate(incoming_events):
-        amt = max(0, int(ev.get("amount", 0)))
-        rec_ref = str(ev.get("recipient_ref") or "")
-        rec_kind = str(ev.get("recipient_kind") or "permanent").casefold()
-        rec_ctrl = str(
-            ev.get("recipient_controller")
-            or (rec_ref if rec_kind == "player" else "")
-        )
-        can_prevent = bool(ev.get("can_be_prevented", True))
-        if rec_kind == "player":
-            protects = rec_ref == controller
-        else:
-            protects = rec_ctrl == controller
-        eligible = protects and can_prevent and amt > 0
-        if eligible:
-            eligible_indices.append(idx)
-        normalized.append(
-            {
-                "index": idx,
-                "source_ref": str(ev.get("source_ref") or ""),
-                "recipient_ref": rec_ref,
-                "recipient_kind": rec_kind,
-                "recipient_controller": rec_ctrl,
-                "amount": amt,
-                "is_combat": bool(ev.get("is_combat", False)),
-                "can_be_prevented": can_prevent,
-                "eligible": eligible,
-            }
-        )
+    normalized, eligible_indices = _normalize_divine_deflection_events(
+        incoming_events, controller
+    )
 
-    chosen_prevent: dict[int, int] = {i: 0 for i in range(len(normalized))}
-    if allocation is not None:
-        if isinstance(allocation, Mapping):
-            alloc_map = {int(k): int(v) for k, v in allocation.items()}
-        else:
-            alloc_map = {i: int(v) for i, v in enumerate(allocation)}
-        alloc_total = 0
-        for idx, val in alloc_map.items():
-            if idx < 0 or idx >= len(normalized):
-                raise SemanticNodeError(f"Invalid damage event index: {idx}")
-            if val < 0:
-                raise SemanticNodeError("Prevented damage allocation must be non-negative")
-            ev = normalized[idx]
-            if not ev["eligible"] and val > 0:
-                raise SemanticNodeError(
-                    f"Event {idx} is not eligible for prevention by {DIVINE_DEFLECTION_NAME}"
-                )
-            if val > ev["amount"]:
-                raise SemanticNodeError(
-                    f"Cannot prevent {val} damage from event {idx} dealing {ev['amount']}"
-                )
-            chosen_prevent[idx] = val
-            alloc_total += val
-        if alloc_total > remaining:
-            raise SemanticNodeError(
-                f"Allocation {alloc_total} exceeds remaining shield {remaining}"
-            )
-    else:
-        budget = remaining
-        for idx in eligible_indices:
-            if budget <= 0:
-                break
-            take = min(budget, normalized[idx]["amount"])
-            chosen_prevent[idx] = take
-            budget -= take
+    chosen_prevent = _choose_divine_deflection_prevented(
+        normalized, eligible_indices, remaining, allocation
+    )
 
     total_prevented = 0
     event_results: list[dict[str, Any]] = []

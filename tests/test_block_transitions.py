@@ -4,12 +4,9 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
@@ -25,17 +22,14 @@ from quorune.block_transitions import (
     derive_block_keyword_trigger_occurrences,
     resolve_block_keyword_trigger,
 )
-from quorune.carddb import CardDatabase
 from quorune.combat_relationship_state import (
     BlockDeclarationAssignment,
     CombatRelationshipStateError,
     commit_block_declaration,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 def _spec(
@@ -622,9 +616,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(session, lambda s: s.state.pending_decision.kind == 'combat.blockers')
         assigned = [attacker.ref for attacker in attackers]
         command = {'action_id': 'block', 'blocks': {wall.ref: assigned}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         result = scenario.accepted_action(self, session.act, 'pilot:B', command)
 
     def add_control_response(self, session):

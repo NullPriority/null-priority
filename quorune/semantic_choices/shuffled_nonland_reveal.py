@@ -12,7 +12,7 @@ from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelect
 from ..semantic_runtime.intents import RevealLibraryCardsIntent, ShuffleLibraryIntent
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 
@@ -38,8 +38,7 @@ def prepare_shuffle(effect, context):
     return _automatic(effect, "Reveal from the shuffled library.", (intent,), _phase(REVEAL, context))
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import library_selection_identity as _identity
 
 
 def _reveal(effect, context):

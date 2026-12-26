@@ -3,18 +3,17 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import copy
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from common import keep_all, make_session, pass_current, load_fixture_decks
 from common import assert_fixture_replays
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.compiler.modal_templates import (
     FIXED_CHOOSE_ONE_MODAL_CAPABILITY,
     FIXED_CHOOSE_ONE_MODAL_MECHANIC,
@@ -26,8 +25,10 @@ from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 REAL_MODAL_CARDS = {
@@ -79,15 +80,7 @@ REAL_MODAL_CARDS = {
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-choose-one-modal.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "fixed-choose-one-modal-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-choose-one-modal.sqlite3", ('scryfall-exact-lists.json', 'fixed-choose-one-modal-cards.json'))
 
 
 class FixedChooseOneModalCompilerTests(unittest.TestCase):
@@ -277,16 +270,11 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
     def prepare_main(session, source):
         engine = session.engine
         engine.move_card(source.object_id, "hand", controller="A", log=False)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update({"C": 4, "R": 1})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def cast_action(session, source):
@@ -601,9 +589,7 @@ class PerplexingTestNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def private_replay(self, game, secret):
         import json

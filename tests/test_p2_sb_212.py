@@ -11,7 +11,7 @@ import json
 import unittest
 from pathlib import Path
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnHistory
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -37,42 +37,22 @@ from quorune.semantic_runtime.tokens_counters_09_runtime import (
     bind_p2_b5_32_effect,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_history_state as _make_history_state
+from fake_runtime_support import ConfigurableEventSink
 
 
 def _make_state() -> GameState:
-    players = {}
-    for seat in ("P1", "P2"):
-        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    state = GameState(
-        game_id="test-p2-sb-212",
-        config=GameConfig(seed=212),
-        players=players,
-        cards={},
-        deck_names={"P1": "P1-deck", "P2": "P2-deck"},
-        commander_oracle_ids={"P1": [], "P2": []},
-        turn_order=["P1", "P2"],
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_history_state(
+        "test-p2-sb-212",
+        seats=("P1", "P2"),
+        seed=212,
+        life=40,
         active_player="P1",
         priority_player="P1",
         phase="main",
         step="precombat_main",
-        turn_sequence=1,
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
     )
-    return state
 
 
 def _add_card(
@@ -93,46 +73,24 @@ def _add_card(
         anns["type_line"] = type_line
     if is_creature:
         anns["is_creature"] = True
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=anns,
         zone=zone,
         owner=owner,
-        controller=controller or owner,
+        controller=controller,
+        annotations=anns,
     )
     card.tapped = False
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(
-        object_id
-    )
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=self.state.active_player,
-                phase=str(self.state.phase or ""),
-                step=str(self.state.step or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _getattr_phase_step = True
 
 
 class TestP2Sb212(unittest.TestCase):

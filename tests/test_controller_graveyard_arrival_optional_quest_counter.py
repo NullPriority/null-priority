@@ -13,16 +13,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_counter_capability_shapes import OWNED_GRAVEYARD_QUEST_COUNTER_CAPABILITY as CAPABILITY
 from quorune.rules.opposing_owner_entry_life import OPPOSING_GRAVEYARD_LIFE_CAPABILITY, QUEST_SOURCE_OBSERVATION
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 NAME = "Quest for Ancient Secrets"
@@ -217,11 +215,12 @@ class ControllerGraveyardArrivalQuestCounterTests(InheritedNativeFixture, unitte
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "owned-graveyard-quest.sqlite3"
         build_fixture_database([basic, FIXTURES / "controller-graveyard-arrival-optional-quest-counter-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owned graveyard arrival", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Owned graveyard arrival',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def programs(self):
         record = self.db.lookup(NAME, fuzzy=False)

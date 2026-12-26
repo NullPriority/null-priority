@@ -527,10 +527,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
             MOST_LIFE_ATTACK_COMBAT_CAPABILITY, ExtraCombatUntap, extra_combat_effect,
         )
         from quorune.rules.attacked_player_life import MOST_LIFE_ATTACK_COVERAGE, first_most_life_attack_condition
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_controller_creature_keyword_absence import register_card
 
         name = "Scourge of the Throne"
@@ -566,12 +563,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
         raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == MOST_LIFE_ATTACK_COMBAT_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold the first-attack most-life extra combat owner"])
-        registry = CapabilityRegistry(raw)
-        evidence = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry, capability_profile=profile).status)
         with patch("quorune.compiler.public_trigger_conditions._first_most_life_attack_binding", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile).status)

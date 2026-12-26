@@ -1,7 +1,6 @@
 """A chapter creates an end-of-turn repeated cast trigger after its Saga leaves."""
 import native_database_fixture as native_fixture
 import unittest
-from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD

@@ -22,6 +22,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 import test_ability_source_counter_targets as native
 import test_provoke_rules as combat
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FirebendingTokenRuntimeTests(unittest.TestCase):
@@ -270,9 +271,7 @@ class FirebendingSiblingTests(InheritedNativeFixture, unittest.TestCase):
         return game
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def keywords(self, game, card):
         return {k.casefold() for k in game.engine._effective_card_data(game.state.cards[card.object_id])["keywords"]}

@@ -26,7 +26,6 @@ from ..semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     ZndrspltsJudgmentIntent,
     controlled_creature_refs,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -34,6 +33,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.bounce_exile_04_runtime import (
     SPARK_CAPABILITY,
@@ -81,23 +86,12 @@ from ..semantic_runtime.bounce_exile_01_runtime import (
     SerpentOfYawningDepthsStaticIntent,
     agonizing_remorse_candidates,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .response_extraction import shared_extract_strict_choice_value
 
 
 # === p2_b3_51_choices ===
 def _require_version_and_actor(effect: Mapping[str, Any], context: Any, label: str) -> str:
-    if effect.get("p2_b3_51_version") != 1:
-        raise SemanticChoiceError(f"{label} effect version is invalid")
-    actor = effect.get("_actor") or getattr(context, "actor", None)
-    if type(actor) is not str or not actor:
-        raise SemanticChoiceError(f"{label} requires a valid actor")
+    actor = shared_validate_version_and_actor(effect, context, "p2_b3_51_version", f"{label} effect version is invalid", f"{label} requires a valid actor")
     return actor
 
 
@@ -241,21 +235,12 @@ def _normalize_str_map(raw: Any) -> dict[str, str]:
 
 
 def _extract_choice_value(answer: Any, field_name: str) -> str:
-    if isinstance(answer, Mapping):
-        val = answer.get(field_name)
-    else:
-        val = answer
-    if isinstance(val, (list, tuple)):
-        if len(val) != 1:
-            raise SemanticChoiceError(
-                f"{ZNDRSPLTS_JUDGMENT_NAME} requires exactly 1 choice for {field_name}"
-            )
-        val = val[0]
-    if type(val) is not str or not val:
-        raise SemanticChoiceError(
-            f"{ZNDRSPLTS_JUDGMENT_NAME} invalid answer for {field_name}: {answer!r}"
-        )
-    return val
+    return shared_extract_strict_choice_value(
+        answer,
+        field_name,
+        len_error=f"{ZNDRSPLTS_JUDGMENT_NAME} requires exactly 1 choice for {{field}}",
+        invalid_error=f"{ZNDRSPLTS_JUDGMENT_NAME} invalid answer for {{field}}: {{answer!r}}",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,6 +275,53 @@ class ZndrspltsJudgmentChoiceHandler:
     mutation_path: tuple[str, ...] = ("battlefield", "hand")
     replay_fixture: str = "zndrsplts-judgment"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_111",)
+
+    @staticmethod
+    def _request_creature_choice(
+        effect: Mapping[str, Any],
+        *,
+        actor: str,
+        players: tuple[str, ...],
+        player_choices: dict[str, str],
+        copy_choices: dict[str, str],
+        bounce_choices: dict[str, str],
+        phase: str,
+        player_id: str,
+        legal_refs: tuple[str, ...],
+        prompt: str,
+        field_name: str,
+    ) -> SemanticChoicePreparation:
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "_actor": actor,
+                "_players": players,
+                "_player_choices": FrozenMap(player_choices),
+                "_copy_choices": FrozenMap(copy_choices),
+                "_bounce_choices": FrozenMap(bounce_choices),
+                "_phase": phase,
+                "_current_player": player_id,
+                "_legal_refs": legal_refs,
+            }
+        )
+        return requested_preparation(
+            prompt=prompt,
+            choice=ObjectChoice(
+                field_name=field_name,
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                    "phase": phase,
+                    "target_player": player_id,
+                    "legal_refs": list(legal_refs),
+                }
+            ),
+            continuation_effect=continuation,
+        )
 
     def _next_step(
         self,
@@ -350,39 +382,21 @@ class ZndrspltsJudgmentChoiceHandler:
                 legal_refs = controlled_creature_refs(query, fid)
                 if not legal_refs:
                     continue
-                continuation = FrozenMap(
-                    {
-                        **dict(effect),
-                        "_actor": actor,
-                        "_players": players,
-                        "_player_choices": FrozenMap(player_choices),
-                        "_copy_choices": FrozenMap(copy_choices),
-                        "_bounce_choices": FrozenMap(bounce_choices),
-                        "_phase": "friend_copy",
-                        "_current_player": fid,
-                        "_legal_refs": legal_refs,
-                    }
-                )
-                return requested_preparation(
+                return self._request_creature_choice(
+                    effect,
+                    actor=actor,
+                    players=players,
+                    player_choices=player_choices,
+                    copy_choices=copy_choices,
+                    bounce_choices=bounce_choices,
+                    phase="friend_copy",
+                    player_id=fid,
+                    legal_refs=legal_refs,
                     prompt=(
                         f"{ZNDRSPLTS_JUDGMENT_NAME}: Friend {fid}, choose a "
                         "creature you control to create a token copy of."
                     ),
-                    choice=ObjectChoice(
-                        field_name="copy_creature_ref",
-                        legal_refs=legal_refs,
-                        zones=("battlefield",),
-                        visibility="actor_private",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                            "phase": "friend_copy",
-                            "target_player": fid,
-                            "legal_refs": list(legal_refs),
-                        }
-                    ),
-                    continuation_effect=continuation,
+                    field_name="copy_creature_ref",
                 )
 
             # Phase 3: foes choose a creature they control to return to owner's hand.
@@ -392,39 +406,21 @@ class ZndrspltsJudgmentChoiceHandler:
                 legal_refs = controlled_creature_refs(query, eid)
                 if not legal_refs:
                     continue
-                continuation = FrozenMap(
-                    {
-                        **dict(effect),
-                        "_actor": actor,
-                        "_players": players,
-                        "_player_choices": FrozenMap(player_choices),
-                        "_copy_choices": FrozenMap(copy_choices),
-                        "_bounce_choices": FrozenMap(bounce_choices),
-                        "_phase": "foe_bounce",
-                        "_current_player": eid,
-                        "_legal_refs": legal_refs,
-                    }
-                )
-                return requested_preparation(
+                return self._request_creature_choice(
+                    effect,
+                    actor=actor,
+                    players=players,
+                    player_choices=player_choices,
+                    copy_choices=copy_choices,
+                    bounce_choices=bounce_choices,
+                    phase="foe_bounce",
+                    player_id=eid,
+                    legal_refs=legal_refs,
                     prompt=(
                         f"{ZNDRSPLTS_JUDGMENT_NAME}: Foe {eid}, choose a "
                         "creature you control to return to its owner's hand."
                     ),
-                    choice=ObjectChoice(
-                        field_name="bounce_creature_ref",
-                        legal_refs=legal_refs,
-                        zones=("battlefield",),
-                        visibility="actor_private",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                            "phase": "foe_bounce",
-                            "target_player": eid,
-                            "legal_refs": list(legal_refs),
-                        }
-                    ),
-                    continuation_effect=continuation,
+                    field_name="bounce_creature_ref",
                 )
 
         # All phases complete — emit intent (executes friends first, then foes).
@@ -549,18 +545,7 @@ P2_B3_51_CHOICE_HANDLERS = (
 
 
 # === p2_b6_53_choices ===
-def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single value for '{field_name}', got {response!r}"
-    )
+from .response_extraction import shared_extract_single_text_value as _extract_single_value
 
 
 @dataclass(frozen=True)
@@ -680,9 +665,7 @@ class SparkOfCreativityDecisionChoiceHandler:
         else:
             mana_value = int(mana_value or 0)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["target_ref"] = target_ref
         cont["exiled_ref"] = exiled_ref
         cont["mana_value"] = max(0, int(mana_value))
@@ -1012,7 +995,7 @@ P2_B6_53_CHOICE_HANDLERS = (
 
 
 # === p2_b7_20_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 
@@ -1107,9 +1090,7 @@ class AgonizingRemorseChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_opponent"] = target_opponent
         continuation["_revealed_hand_refs"] = revealed_hand_refs
         continuation["_hand_nonland_refs"] = hand_nonland_refs

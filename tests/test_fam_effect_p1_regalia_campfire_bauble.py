@@ -4,20 +4,16 @@
 - Urza's Bauble (#70)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_trusted_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
-from pathlib import Path
-import sqlite3
-import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.graveyard_recycling_model import (
     COMMANDERS_TO_HAND_GRAVEYARD_RECYCLING_VERSION,
     GraveyardRecyclingSpec,
@@ -34,120 +30,69 @@ from quorune.semantic_runtime.random_hand_look import (
     LOOK_RANDOM_HAND_CARD_CAPABILITY,
     random_hand_look_node_capabilities,
 )
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from session_fixture_support import load_card_fixture, setup_extra_cards_replay_cls
+from tests.engine_card_fixture_support import bind_witness_methods
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    new_entries = [
-        {
-            "id": CONTROLLER_REDIRECTION_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": ["damage.prevention.order", "damage.replacement.order"],
-            "official_rules": ["608.2b", "614.1", "614.9", "615.1", "615.5"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.rules.chosen_damage_redirection.chosen_damage_redirection_subjects",
-                "quorune.damage_modifier_state.DamageRedirectionEffect",
-                "quorune.damage_prevention.collect_damage_modifier_effects",
-                "quorune.compiler.activated_mana_nodes._compiled_activated_effect",
-            ],
-        },
-        {
-            "id": "zone.move.owned_commanders_and_shuffle_graveyard",
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": ["zone.shuffle.whole_graveyard", "zone.change.destination_replacement"],
-            "official_rules": ["400.7", "608.2b", "701.24a", "903.3", "903.9b"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.graveyard_recycling_model.GraveyardRecyclingSpec",
-                "quorune.rules.graveyard_recycling.resolve_graveyard_recycling",
-                "quorune.compiler.graveyard_recycling_templates.graveyard_recycling_template",
-            ],
-        },
-        {
-            "id": LOOK_RANDOM_HAND_CARD_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": ["target.revalidate_resolution", "trigger.delayed.fixed_next_turn_draw"],
-            "official_rules": ["402.3", "608.2b", "608.2c", "608.2h"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.random_hand_look.LookRandomHandCardHandler",
-                "quorune.semantic_runtime.random_hand_look.execute_look_random_hand_card",
-                "quorune.semantic_runtime.random_hand_look.random_hand_look_delayed_draw_template",
-            ],
-        },
-    ]
-    for entry in new_entries:
-        for key, value in template.items():
-            entry.setdefault(key, value)
-    new_ids = {entry["id"] for entry in new_entries}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in new_ids]
-    raw["capabilities"].extend(new_entries)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+    return extend_registry_with_trusted_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                CONTROLLER_REDIRECTION_CAPABILITY,
+                {
+                    "dependencies": ["damage.prevention.order", "damage.replacement.order"],
+                    "official_rules": ["608.2b", "614.1", "614.9", "615.1", "615.5"],
+                    "implementation_components": [
+                        "quorune.rules.chosen_damage_redirection.chosen_damage_redirection_subjects",
+                        "quorune.damage_modifier_state.DamageRedirectionEffect",
+                        "quorune.damage_prevention.collect_damage_modifier_effects",
+                        "quorune.compiler.activated_mana_nodes._compiled_activated_effect",
+                    ],
+                },
+            ),
+            (
+                "zone.move.owned_commanders_and_shuffle_graveyard",
+                {
+                    "dependencies": ["zone.shuffle.whole_graveyard", "zone.change.destination_replacement"],
+                    "official_rules": ["400.7", "608.2b", "701.24a", "903.3", "903.9b"],
+                    "implementation_components": [
+                        "quorune.graveyard_recycling_model.GraveyardRecyclingSpec",
+                        "quorune.rules.graveyard_recycling.resolve_graveyard_recycling",
+                        "quorune.compiler.graveyard_recycling_templates.graveyard_recycling_template",
+                    ],
+                },
+            ),
+            (
+                LOOK_RANDOM_HAND_CARD_CAPABILITY,
+                {
+                    "dependencies": ["target.revalidate_resolution", "trigger.delayed.fixed_next_turn_draw"],
+                    "official_rules": ["402.3", "608.2b", "608.2c", "608.2h"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.random_hand_look.LookRandomHandCardHandler",
+                        "quorune.semantic_runtime.random_hand_look.execute_look_random_hand_card",
+                        "quorune.semantic_runtime.random_hand_look.random_hand_look_delayed_draw_template",
+                    ],
+                },
+            ),
+        ],
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:
-    con = sqlite3.connect(PINNED_DB)
-    con.row_factory = sqlite3.Row
-    row = con.execute("SELECT * FROM cards WHERE name = ? LIMIT 1", (name,)).fetchone()
-    con.close()
-    cols = set(row.keys())
-    card = dict(json.loads(row["raw_json"]))
-    for key in ("oracle_id", "name", "mana_cost", "type_line", "oracle_text", "layout", "mana_value", "cmc", "power", "toughness", "loyalty"):
-        if key in cols and row[key] is not None:
-            card.setdefault(key, row[key])
-    card.setdefault("cmc", float(row["mana_value"]) if "mana_value" in cols and row["mana_value"] is not None else 0.0)
-    for key in ("colors", "color_identity", "keywords"):
-        if key in cols and row[key] is not None:
-            val = row[key]
-            card.setdefault(key, json.loads(val) if isinstance(val, str) else list(val))
-    card.setdefault("produced_mana", [])
-    card.setdefault("legalities", {"commander": "legal"})
-    return card
+    return load_card_fixture(PINNED_DB, name)
 
 
 def _advance(test_case, session, predicate):
-    for _ in range(120):
-        session.engine.pump()
-        if predicate(session) and session.state.pending_decision is not None:
-            return
-        decision = session.state.pending_decision
-        test_case.assertIsNotNone(decision)
-        principal = session.pending_principals()[0]
-        if decision.kind == "priority":
-            command = {"action_id": "pass"}
-        elif decision.kind == "combat.attackers":
-            command = {"action_id": "attack", "attacks": {}}
-        elif decision.kind == "combat.blockers":
-            command = {"action_id": "block", "blocks": {}}
-        elif decision.kind == "trigger.order":
-            command = {"action_id": "order", "triggers": [item.ref for item in session.state.pending_trigger_batches[0].items]}
-        elif decision.kind == "cleanup.discard":
-            ctx = session.packet(principal, full=True)["decision"]["ctx"]
-            command = {"a": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]}
-        else:
-            test_case.fail("Unexpected journey decision " + decision.kind)
-        result = session.act(principal, command)
-        test_case.assertTrue(result.ok, result.summary)
-    test_case.fail("Journey did not reach expected state")
+    from runtime_assertion_support import advance_journey_until
+
+    advance_journey_until(test_case, session, predicate, max_steps=120)
 
 
 class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):
@@ -236,31 +181,21 @@ class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class ThreeP1RuntimeReplayTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "p1-three.sqlite3"
-        extra = Path(cls.temporary.name) / "p1-three-cards.json"
-        cards = [_load_card_fixture(n) for n in ("General's Regalia", "Campfire", "Urza's Bauble", "Shock")]
-        extra.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", extra], path)
-        cls.db = CardDatabase(path)
-        cls.registry = _build_extended_registry()
-        cls.deck = DeckDefinition(
-            "Three P1",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
+        setup_extra_cards_replay_cls(
+            cls,
+            base_fixture=ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+            db_filename='p1-three.sqlite3',
+            extra_filename='p1-three-cards.json',
+            card_names=("General's Regalia", 'Campfire', "Urza's Bauble", 'Shock'),
+            load_card_fixture_fn=_load_card_fixture,
+            extended_registry_fn=_build_extended_registry,
+            deck_name='Three P1',
         )
 
     tearDownClass = native_database_teardown()

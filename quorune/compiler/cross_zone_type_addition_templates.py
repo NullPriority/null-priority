@@ -23,6 +23,7 @@ from ..semantic_runtime.cross_zone_type_additions import (
 
 
 from .chosen_basic_land_entry import chosen_basic_land_handler
+from .descriptor_template_common import descriptor_envelope
 
 
 _CREATURES = re.compile(
@@ -52,22 +53,25 @@ def cross_zone_type_addition_handler(text):
     if chosen_basic_land := chosen_basic_land_handler(material):
         return chosen_basic_land
     if material.casefold() == "this creature is the chosen type in addition to its other types.":
-        return ("static-self-chosen-subtype-v1", {
-            "handler_id": SELF_CHOSEN_SUBTYPE_CONTINUOUS_HANDLER_ID, "schema_version": 1,
-            "event": "characteristics.evaluate", "requires_complete_card_program": True,
-        }, (ENTRY_DESIGNATION_CAPABILITY, SELF_CHOSEN_SUBTYPE_CAPABILITY))
+        return ("static-self-chosen-subtype-v1", descriptor_envelope(
+            SELF_CHOSEN_SUBTYPE_CONTINUOUS_HANDLER_ID,
+            "characteristics.evaluate",
+            requires_complete_card_program=True,
+        ), (ENTRY_DESIGNATION_CAPABILITY, SELF_CHOSEN_SUBTYPE_CAPABILITY))
     if material.casefold() == "each creature you control is the chosen type in addition to its other types.":
-        return ("static-controlled-chosen-creature-subtype-v1", {
-            "handler_id": CONTROLLED_CHOSEN_CREATURE_SUBTYPE_HANDLER, "schema_version": 1,
-            "event": "characteristics.evaluate", "requires_complete_card_program": True,
-        }, (ENTRY_DESIGNATION_CAPABILITY, CONTROLLED_CHOSEN_CREATURE_SUBTYPE_CAPABILITY))
+        return ("static-controlled-chosen-creature-subtype-v1", descriptor_envelope(
+            CONTROLLED_CHOSEN_CREATURE_SUBTYPE_HANDLER,
+            "characteristics.evaluate",
+            requires_complete_card_program=True,
+        ), (ENTRY_DESIGNATION_CAPABILITY, CONTROLLED_CHOSEN_CREATURE_SUBTYPE_CAPABILITY))
     if _ALL_CREATURE_SUBTYPES.fullmatch(material) is not None:
         spec = CrossZoneTypeAdditionSpec(None, "creatures", True, schema_version=2)
-        return ("static-cross-zone-all-creature-types-v2", {
-            "handler_id": CROSS_ZONE_TYPE_ADDITION_HANDLER, "schema_version": 1,
-            "event": "characteristics.evaluate", "requires_complete_card_program": True,
-            "addition": spec.to_dict(),
-        }, (CROSS_ZONE_ALL_CREATURE_TYPES_CAPABILITY,))
+        return ("static-cross-zone-all-creature-types-v2", descriptor_envelope(
+            CROSS_ZONE_TYPE_ADDITION_HANDLER,
+            "characteristics.evaluate",
+            requires_complete_card_program=True,
+            addition=spec.to_dict(),
+        ), (CROSS_ZONE_ALL_CREATURE_TYPES_CAPABILITY,))
     for grammar, receiver, owned in (
         (_CREATURES, "creatures", True),
         (_NONLAND, "nonland_permanents", True),
@@ -77,16 +81,18 @@ def cross_zone_type_addition_handler(text):
         if match is not None:
             added_type = match["type"].casefold()
             if added_type == "the chosen type":
-                return ("static-cross-zone-chosen-creature-type-v1", {
-                    "handler_id": CROSS_ZONE_CHOSEN_CREATURE_TYPE_HANDLER, "schema_version": 1,
-                    "event": "characteristics.evaluate", "requires_complete_card_program": True,
-                }, CROSS_ZONE_CHOSEN_CREATURE_TYPE_CAPABILITY)
+                return ("static-cross-zone-chosen-creature-type-v1", descriptor_envelope(
+                    CROSS_ZONE_CHOSEN_CREATURE_TYPE_HANDLER,
+                    "characteristics.evaluate",
+                    requires_complete_card_program=True,
+                ), CROSS_ZONE_CHOSEN_CREATURE_TYPE_CAPABILITY)
             spec = CrossZoneTypeAdditionSpec(added_type.removesuffix("s"), receiver, owned)
-            return ("static-cross-zone-type-addition-v1", {
-                "handler_id": CROSS_ZONE_TYPE_ADDITION_HANDLER, "schema_version": 1,
-                "event": "characteristics.evaluate", "requires_complete_card_program": True,
-                "addition": spec.to_dict(),
-            }, CROSS_ZONE_TYPE_ADDITION_CAPABILITY)
+            return ("static-cross-zone-type-addition-v1", descriptor_envelope(
+                CROSS_ZONE_TYPE_ADDITION_HANDLER,
+                "characteristics.evaluate",
+                requires_complete_card_program=True,
+                addition=spec.to_dict(),
+            ), CROSS_ZONE_TYPE_ADDITION_CAPABILITY)
     return None
 
 
@@ -113,12 +119,11 @@ def off_battlefield_self_creature_handler(text: str, *, source_name: str):
         return None
     return (
         "off-battlefield-self-creature-characteristics-v1",
-        {
-            "handler_id": OFF_BATTLEFIELD_SELF_CREATURE_HANDLER,
-            "schema_version": 1,
-            "event": "continuous",
-            "requires_complete_card_program": True,
-            "characteristics": spec.to_dict(),
-        },
+        descriptor_envelope(
+            OFF_BATTLEFIELD_SELF_CREATURE_HANDLER,
+            "continuous",
+            requires_complete_card_program=True,
+            characteristics=spec.to_dict(),
+        ),
         OFF_BATTLEFIELD_SELF_CREATURE_CAPABILITY,
     )

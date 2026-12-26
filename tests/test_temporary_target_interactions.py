@@ -2,6 +2,11 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
 
 """Independent CR 608/611/613/702.16 contracts for temporary target effects.
 
@@ -50,6 +55,8 @@ from quorune.rules.temporary_target_interaction_shapes import (
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
+import test_bound_effect_programs as _actions_mod
 
 
 FIXTURE_PATH = ROOT / "tests/fixtures/temporary-target-interaction-cards.json"
@@ -269,6 +276,7 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", self.compile(text).status)
 
 
+@bind_witness_methods(_actions_mod.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay")
 class PublicProtectionGrantRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -281,16 +289,10 @@ class PublicProtectionGrantRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
-    add=_Actions.add
-    ready=_Actions.ready
-    checkpoint=_Actions.checkpoint
-    resolve=_Actions.resolve
-    replay=_Actions.replay
 
     def session(self,seed):
         from quorune.semantics import SemanticRegistry
-        session=self._Actions.session(self,seed)
+        session=_actions_mod.BoundEffectProgramRuntimeTests.session(self,seed)
         session.engine.semantics=SemanticRegistry(include_builtin_packs=False)
         register_generated_programs(self.db,session.engine.semantics,tuple(self.db.iter_cards()),
             trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',
@@ -399,10 +401,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed)
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         records = tuple(self.db.by_oracle_id(row["oracle_id"]) for row in json.loads(FIXTURE_PATH.read_text(encoding='utf-8'))["cards"] if row["oracle_text"])
         register_generated_programs(
             self.db, engine.semantics, records, trust_level="provisional", capability_registry=self.registry,
@@ -437,10 +436,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         if mana:
             engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
@@ -449,9 +445,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         return next(a for a in actions if a.get("card") == card.ref or a["id"].startswith("activate:" + card.ref + ":"))
 
     def checkpoint(self, session):
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def resolve(self, session):
         for _ in range(48):
@@ -945,9 +939,9 @@ class CardTypeProtectionCompilerTests(unittest.TestCase):
                 witness()
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class CardTypeProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
 
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

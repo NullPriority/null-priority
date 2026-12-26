@@ -10,13 +10,14 @@ from common import keep_all, load_assets, make_session
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import (
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
 
 
 class ObjectReferenceResolutionTests(unittest.TestCase):
@@ -138,18 +139,9 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-        )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        return session.engine
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, priority_player=None,
+        ).engine
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -593,10 +585,7 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
             players=2,
             seed=4012,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         commander_id = engine.state.players["B"].zones["command"][0]
         commander = engine.move_card(
             commander_id,
@@ -625,9 +614,7 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
             and row.get("ability") == "ab2"
         )
         engine._issue_priority("B", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

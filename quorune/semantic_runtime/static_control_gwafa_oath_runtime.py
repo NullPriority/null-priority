@@ -29,9 +29,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
+from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .draw_replacements import draw_one_card
+from .event_logging import log_event_dict_fallback
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -139,7 +142,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return False
-    types, _subtypes, _supertypes = type_parts(tl)
+    types, _, _ = type_parts(tl)
     return "creature" in types
 
 
@@ -177,21 +180,7 @@ def _add_counter(sink: Any, card: Any, kind: str, amount: int = 1) -> int:
 
 
 def _log_event(sink: Any, actor: str, kind: str, message: str, details: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, kind, message, details)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            {
-                "kind": kind,
-                "actor": actor,
-                "message": message,
-                "details": dict(details),
-            }
-        )
+    log_event_dict_fallback(sink, actor, kind, message, details, log_method="_log")
 
 
 def _move_card(
@@ -202,67 +191,27 @@ def _move_card(
     controller: str | None = None,
     reason: str = "",
 ) -> Any:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        if destination == "battlefield" and controller is not None:
-            return move_fn(card.object_id, destination, controller=controller)
-        return move_fn(card.object_id, destination)
-    # Fallback direct state mutation for lightweight mocks
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    old_owner = getattr(card, "owner", None)
-    old_ctrl = getattr(card, "controller", old_owner)
-    for seat in (old_ctrl, old_owner):
-        if seat and seat in state.players:
-            zmap = getattr(state.players[seat], "zones", {})
-            if isinstance(zmap, dict) and old_zone in zmap:
-                lst = zmap[old_zone]
-                if card.object_id in lst:
-                    lst.remove(card.object_id)
-    target_seat = controller if destination == "battlefield" and controller else old_owner
-    card.zone = destination
-    if destination == "battlefield" and controller is not None:
-        card.controller = controller
-    elif destination in ("graveyard", "hand", "library", "exile"):
-        card.controller = old_owner
-    if target_seat and target_seat in state.players:
-        zmap = getattr(state.players[target_seat], "zones", {})
-        if isinstance(zmap, dict):
-            zmap.setdefault(destination, []).append(card.object_id)
-    _ = reason
+    if card is None:
+        return None
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return card
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=(controller or None) if destination == "battlefield" else None,
+            reason=str(reason or ""),
+        ),
+    )
     return card
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str = "") -> str | None:
-    """Draw a single card for ``player`` using ``sink`` helpers or ``library[-1]``."""
-    draw_cards_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_cards_fn):
-        try:
-            draw_cards_fn(player, 1)
-            return player
-        except Exception:
-            pass
-    draw_fn = getattr(sink, "draw", None)
-    if callable(draw_fn):
-        try:
-            draw_fn(player)
-            return player
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return None
-    zones = getattr(player_state, "zones", {})
-    library = zones.get("library", []) if isinstance(zones, dict) else []
-    if not library:
-        return None
-    top_oid = library[-1]
-    card = state.cards.get(top_oid)
-    if card is None:
-        return None
-    _move_card(sink, card, "hand", reason=reason)
-    return card.ref
+    """Draw a single card for ``player`` through the host draw contract."""
+    return draw_one_card(sink, player, reason=reason)
 
 
 def _is_gwafa_hazid(card: Any) -> bool:

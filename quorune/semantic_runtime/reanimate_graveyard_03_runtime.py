@@ -5,25 +5,44 @@ Bundles: p2_b7_16_runtime, p2_b7_32_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .context import (
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+
+from .card_value_helpers import game_seed_from_state_config as _shared_game_seed_from_state_config
+
+
+def _game_seed(host_or_query: Any) -> int:
+    return _shared_game_seed_from_state_config(host_or_query)
+
+
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
+from .event_logging import log_event_main1_strict as _log_event
+from .card_movement import draw_one_card_bool as _draw_one_card
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .zone_target_queries import (
+    parse_int_or_none as shared_parse_int_or_none,
+    plan_single_d20_roll as shared_plan_single_d20_roll,
+)
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b7_16_runtime ===
@@ -80,19 +99,22 @@ P2_B7_16_OPS: frozenset[str] = frozenset(
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    types_found: set[str] = set()
+    if card is None:
+        return frozenset()
+    types_out: set[str] = set()
     tl = _card_type_line(host_or_query, card)
     if tl:
-        types, _, _ = type_parts(tl)
-        types_found.update(t.lower() for t in types)
+        t_p, _, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(
-                str(t).strip().lower() for t in added_types if str(t).strip()
-            )
-    return frozenset(types_found)
+        raw = ann.get("added_types")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for item in raw:
+                val = str(item).strip().lower()
+                if val:
+                    types_out.add(val)
+    return frozenset(types_out)
 
 
 
@@ -105,35 +127,26 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 def _move_card_to_exile(sink: Any, card: Any, *, exiling_controller: str) -> None:
     """Exile ``card`` from its current zone, preserving ``exiling_controller``."""
-    oid = str(getattr(card, "object_id", ""))
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid,
-            "exile",
-            exiling_controller=exiling_controller,
-        )
+    if card is None:
         return
-
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    owner = str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    old_zone = str(getattr(card, "zone", "") or "")
-    owner_state = players.get(owner)
-    if owner_state is not None and old_zone:
-        src_zone = owner_state.zones.get(old_zone)
-        if isinstance(src_zone, list) and oid in src_zone:
-            src_zone.remove(oid)
-    exile_owner = players.get(owner) or players.get(exiling_controller)
-    if exile_owner is not None:
-        exile_zone = exile_owner.zones.setdefault("exile", [])
-        if oid not in exile_zone:
-            exile_zone.append(oid)
-    card.zone = "exile"
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        ann["exiled_by_controller"] = exiling_controller
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+            tapped=False,
+        ),
+    )
+    if outcome.backend == "minimal_state":
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict):
+            ann["exiled_by_controller"] = exiling_controller
 
 
 def _pay_generic_one_mana(pstate: Any) -> bool:
@@ -163,19 +176,10 @@ def wizards_spellbook_roll(
     stack_ref: str = "",
 ) -> FixedDieRollOccurrence:
     """Deterministically roll a single d20 for Wizard's Spellbook."""
-    state = _resolve_state(host_or_query)
-    turn_seq = _current_turn_sequence(state)
-    seed = _game_seed(host_or_query)
-    instruction_key = (
-        f"p2_b7_16:wizards_spellbook:{source_ref}:{turn_seq}:{stack_ref}"
-    )
-    return plan_fixed_die_roll(
-        20,
-        seed=seed,
-        instruction_key=instruction_key,
-        seat=actor,
-        rolls=1,
-        ignore_lowest=0,
+    return shared_plan_single_d20_roll(
+        host_or_query, actor=actor, source_ref=source_ref, stack_ref=stack_ref,
+        key_prefix="p2_b7_16:wizards_spellbook", resolve_state_fn=_resolve_state,
+        turn_sequence_fn=_current_turn_sequence, game_seed_fn=_game_seed, plan_die_roll_fn=plan_fixed_die_roll,
     )
 
 
@@ -218,12 +222,9 @@ def wizards_spellbook_exiled_refs(
     source_ref: str,
 ) -> tuple[str, ...]:
     """Return refs of cards linked as exiled with ``source_ref`` (CR 607.2a)."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return ()
     mapping = stats.get(WIZARDS_SPELLBOOK_EXILED_KEY)
     if not isinstance(mapping, Mapping):
@@ -241,8 +242,7 @@ def wizards_spellbook_record_exiled(
     card_ref: str,
 ) -> tuple[str, ...]:
     """Record ``card_ref`` as exiled with ``source_ref`` on ``PlayerState.stats``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None or not card_ref:
         return ()
     mapping = _ensure_stats_dict(pstate, WIZARDS_SPELLBOOK_EXILED_KEY)
@@ -257,8 +257,7 @@ def wizards_spellbook_record_exiled(
 
 def wizards_spellbook_legal_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all instant/sorcery cards currently in any graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return tuple(
         str(card.ref)
         for card in cards.values()
@@ -342,8 +341,7 @@ def _execute_wizards_spellbook(
     sink: Any,
     intent: WizardsSpellbookIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
 
     if not intent.target_legal or not intent.target_ref:
         details: dict[str, Any] = {
@@ -480,8 +478,7 @@ def _execute_oblivions_hunger(
     sink: Any,
     intent: OblivionsHungerIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     target_card = _card_by_ref(sink, intent.target_ref) if intent.target_ref else None
 
     if not oblivions_hunger_is_legal_target(sink, intent.controller, target_card):
@@ -638,36 +635,22 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
         return None
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping) and "mana_value" in ann:
-        mv = ann.get("mana_value")
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return int(mv)
-    mv_attr = getattr(card, "mana_value", None)
-    if isinstance(mv_attr, (int, float)) and not isinstance(mv_attr, bool):
-        return int(mv_attr)
+        val = ann.get("mana_value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    val = getattr(card, "mana_value", None)
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(val)
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return int(rec_mv)
+        val = getattr(rec, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
     return None
 
 
 def _parse_int_stat(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return int(value)
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        try:
-            return int(text)
-        except ValueError:
-            return None
-    return None
+    return shared_parse_int_or_none(value)
 
 
 def _card_toughness(host_or_query: Any, card: Any) -> int | None:
@@ -724,8 +707,7 @@ def gruesome_menagerie_candidates(
     excluded_refs: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Return legal creature card refs in ``controller``'s graveyard with ``mana_value``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     graveyard = (getattr(pstate, "zones", None) or {}).get("graveyard") or ()
@@ -754,8 +736,7 @@ def gruesome_menagerie_candidates(
 
 def count_controlled_islands(host_or_query: Any, controller: str) -> int:
     """Return the number of Islands on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -774,8 +755,7 @@ def engulf_the_shore_targets(
 ) -> tuple[int, tuple[str, ...]]:
     """Return ``(island_count, creature_refs_to_bounce)`` for Engulf the Shore."""
     island_count = count_controlled_islands(host_or_query, controller)
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -824,8 +804,7 @@ def _execute_gruesome_menagerie(
     sink: Any,
     intent: GruesomeMenagerieIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     returned_refs: list[str] = []
     returned_oids: list[str] = []
     skipped_refs: list[str] = []

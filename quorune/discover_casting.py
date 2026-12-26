@@ -11,7 +11,9 @@ from .fixed_top_exile import (CHOSEN_IMPULSE_SCOPES, OPPONENT_CHOSEN_IMPULSE_SCO
     FIXED_TOP_EXILE_OPERATION, FIXED_TOP_EXILE_OFFER_OPERATION,
     ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE, RESOLVING_TOP_PLAY_SCOPE,
     RESOLVING_TOP_PLAY_SCOPES, fixed_top_exile_result_rows, validate_fixed_top_exile)
-from .fixed_top_exile import ANNOUNCED_SUBSET, announced_spell_subset
+from .fixed_top_exile import (
+    ANNOUNCED_SUBSET, DISTINCT_LANDS_CAPABILITY, DISTINCT_LANDS_PREFIX, announced_spell_subset, distinct_lands_prefix,
+)
 from .land_exile_source_return_model import LAND_EXILE_RETURN_SCOPE
 from .rules.bargain_search import was_search_spell_bargained
 from .targeted_exile_land_entry import TARGETED_EXILE_LAND_ENTRY_SCOPE, uses_targeted_exile_land_entry
@@ -23,6 +25,71 @@ from .rules.resolving_cast_payments import commit_resolving_exile_cast
 from .rules.linked_exile_copy_cast import (
     LINKED_EXILE_COPY_AUTHORITY, require_linked_copy_cast, require_linked_copy_program,
 )
+
+
+def _require_prefix_activation(host, item, actor, supplier):
+    from .rules.discover_capability_shapes import validate_distinct_land_activation
+    from .team import TeamLedger
+
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (program is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or item.x_value is not None
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True
+            or item.controller != actor or tuple(item.targets) != (supplier,)
+            or actor not in host.active_seats or supplier not in host.active_seats
+            or not TeamLedger.read(host.state).are_opponents(actor, supplier)
+            or not host.semantic_program_is_current_trusted(program)):
+        raise GameRuleError("The fixed opponent prefix lost its original resolving activation")
+    validate_distinct_land_activation(program)
+
+
+def _prefix_member(identity):
+    return discover_options_fingerprint((identity.to_dict(),))
+
+
+def bind_distinct_land_prefix(host, item, instruction):
+    """Lock one resolution-time count and the expected arrivals, without publishing library refs."""
+    from .discover_model import discover_zone_counter
+    from .dynamic_characteristics import query_characteristic_count
+    from .rules.distinct_land_entry import controlled_distinct_lands_at_least
+    from .rules.library_selection import LibrarySelectionObjectIdentity
+
+    if (validate_fixed_top_exile(instruction) != DISTINCT_LANDS_PREFIX
+            or len(item.targets) != 1 or DISTINCT_LANDS_PREFIX in item.context):
+        raise GameRuleError("The fixed opponent prefix requires a fresh activation")
+    supplier, = item.targets
+    _require_prefix_activation(host, item, item.controller, supplier)
+    count = query_characteristic_count(host, item, controlled_distinct_lands_at_least(1).quantity)
+    bound = distinct_lands_prefix(player=item.controller, supplier=supplier, count=count)
+    library = host.state.players[supplier].zones["library"]
+    members = []
+    for key in reversed(library[-count:] if count else ()):
+        card = host.state.cards[key]
+        if card.owner != supplier or not card.is_card_object or card.zone != "library":
+            raise GameRuleError("The supplying library contains an invalid prefix object")
+        arrival = LibrarySelectionObjectIdentity(card.object_id,
+            f"{card.object_id}@{discover_zone_counter(card) + 1}", card.ref)
+        members.append(_prefix_member(arrival))
+    item.context[DISTINCT_LANDS_PREFIX] = {
+        "stack": item.ref, "instruction": dict(bound), "members": members, "cast": None,
+    }
+    return bound
+
+
+def require_prefix_receipt(host, item, actor, supplier, *, instruction=None, identities=None):
+    _require_prefix_activation(host, item, actor, supplier)
+    receipt = item.context.get(DISTINCT_LANDS_PREFIX)
+    if (not isinstance(receipt, dict) or set(receipt) != {"stack", "instruction", "members", "cast"}
+            or receipt["stack"] != item.ref or not isinstance(receipt["members"], list)
+            or validate_fixed_top_exile(receipt["instruction"], resolved=True) != DISTINCT_LANDS_PREFIX
+            or receipt["instruction"]["supplier"] != supplier or receipt["instruction"]["player"] != actor
+            or len(receipt["members"]) > receipt["instruction"]["count"]
+            or instruction is not None and receipt["instruction"] != dict(instruction)
+            or identities is not None and receipt["members"] != [_prefix_member(card) for card in identities]
+            or receipt["cast"] is not None and receipt["cast"] not in receipt["members"]):
+        raise GameRuleError("The fixed opponent prefix changed its supplier, count or captured cards")
+    return receipt
 
 
 def resolving_exile_library_refs(host, *, actor, effect):
@@ -38,8 +105,11 @@ def resolving_exile_library_refs(host, *, actor, effect):
         scope = validate_fixed_top_exile(effect, resolved=True)
         if effect["player"] != actor:
             raise StateInvariantError("The fixed top exile controller changed")
+        if scope == DISTINCT_LANDS_PREFIX:
+            item = host.state.stack[-1] if host.state.stack else None
+            require_prefix_receipt(host, item, actor, effect["supplier"], instruction=effect)
         supplied = {"cast_event_library", LAND_EXILE_RETURN_SCOPE, TARGETED_EXILE_LAND_ENTRY_SCOPE,
-                    OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
+                    OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, DISTINCT_LANDS_PREFIX}
         if scope == targeted_nonland.SCOPE:
             instruction = effect["instruction"] if SCAN_FIELD in effect else effect
             targeted_nonland.require_scan_source(host, instruction)
@@ -48,6 +118,7 @@ def resolving_exile_library_refs(host, *, actor, effect):
             owners = host.active_seats if scope in ("each_library", *NONLAND_BATCH_SCOPES) else (
                 (effect["supplier"],) if scope in supplied else ())
         count = effect["count"] if scope in {
+            DISTINCT_LANDS_PREFIX,
             TARGETED_EXILE_LAND_ENTRY_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE,
         } else 1
         if count == 0:
@@ -98,6 +169,14 @@ def require_discover_resolution(host, *, actor, stack_ref, progress=None):
     item = next((item for item in host.state.stack if item.ref == stack_ref), None)
     if item is None or not item.context.get('currently_resolving'):
         raise GameRuleError('The current Discover resolution changed')
+    if item.kind in {"activated_ability", "activated_ability_copy"}:
+        program = host.semantics.get(item.semantic_key)
+        bound = program is not None and DISTINCT_LANDS_CAPABILITY in program.capability_dependencies
+        if bound != (DISTINCT_LANDS_PREFIX in item.context):
+            raise GameRuleError("The opponent prefix lost its resolution receipt")
+        if bound and progress is not None and not progress.fixed_prefix_cleanup and (
+                progress.fixed_top_payment != "free" or progress.copy_parent_ref is not None):
+            raise GameRuleError("The opponent prefix cannot be used as another resolving cast permission")
     scan = progress.name_scan if progress is not None else None
     if scan is None:
         from .rules.zoyowas_justice import admitted_owner_discover
@@ -210,6 +289,13 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
     if item is None:return ()
     progress = ExileCastProgress.from_dict(effect['progress'])
     require_discover_resolution(host, actor=actor, stack_ref=item.ref, progress=progress)
+    prefix_bound = DISTINCT_LANDS_PREFIX in item.context
+    if prefix_bound:
+        receipt = require_prefix_receipt(host, item, actor, progress.supplier)
+        if (receipt["cast"] is not None or progress.fixed_top_payment != "free"
+                or progress.copy_parent_ref is not None or progress.candidate is None
+                or _prefix_member(progress.candidate) not in receipt["members"]):
+            raise GameRuleError("The selected card is outside this one-shot opponent prefix")
     if progress.copy_parent_ref is not None and progress.copy_parent_ref != item.ref:
         raise GameRuleError("An exiled copy is authorized only during its original resolution")
     require_discover_exile(host,progress,actor=actor)
@@ -237,7 +323,8 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
             host, item=item, actor=actor, card=card,
         )
         return _fixed_top_cast_option_pairs(host, actor=actor, card=card, progress=progress,
-                                            authorized_face_down=hideaway, limit=_subset_limit(host, item), spells_only=rolled)
+                                            authorized_face_down=hideaway, limit=_subset_limit(host, item),
+                                            spells_only=rolled or prefix_bound)
     options=host._one_shot_exile_cast_options(actor=actor,card=card,maximum_mana_value=None)
     result=[]
     if progress.private_search_parent is not None:
@@ -306,6 +393,13 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
     if instruction["player"] != actor:
         raise GameRuleError("Fixed top exile casting controller changed")
     scope = instruction["scope"]
+    if scope == DISTINCT_LANDS_PREFIX or DISTINCT_LANDS_PREFIX in item.context:
+        if scope != DISTINCT_LANDS_PREFIX:
+            raise GameRuleError("The opponent prefix cannot use a different casting permission")
+        receipt = require_prefix_receipt(host, item, actor, instruction["supplier"], instruction=instruction,
+                                         identities=tuple(identity for _, identity in rows))
+        if receipt["cast"] is not None:
+            raise GameRuleError("The resolving prefix has already granted its one spell")
     from .rules.random_graveyard_returns import EXILE_CAST_SCOPE, is_closed_random_exile_cast_program
 
     from .rules.wand_of_wonder import CAST_SCOPE, checked_offer
@@ -356,7 +450,8 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
                 continue
         progress = ExileCastProgress(None, (identity,), identity.ref, owner, payment)
         options.extend(public for public, _ in _fixed_top_cast_option_pairs(
-            host, actor=actor, card=card, progress=progress, limit=limit, spells_only=scope == CAST_SCOPE))
+            host, actor=actor, card=card, progress=progress, limit=limit,
+            spells_only=scope in {CAST_SCOPE, DISTINCT_LANDS_PREFIX}))
         if scope in RESOLVING_TOP_PLAY_SCOPES:
             options.extend(resolving_exile_land_play_options(host, actor, card, supplier=owner if foreign else None))
     return tuple(options)
@@ -490,6 +585,8 @@ def execute_discover_cast(host,intent):
     if spell is None:
         raise StateInvariantError('The Discover choice created no spell')
     if intent.progress.fixed_top_payment == "free":
+        if DISTINCT_LANDS_PREFIX in item.context:
+            item.context[DISTINCT_LANDS_PREFIX]["cast"] = _prefix_member(intent.progress.candidate)
         if "wand_of_wonder_result" in item.context:
             item.context["wand_of_wonder_result"]["cast"].append(intent.progress.candidate.ref)
         from .rules.random_graveyard_returns import is_closed_random_exile_cast_program

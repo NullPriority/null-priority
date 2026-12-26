@@ -102,6 +102,10 @@ def reflexive_payment_template(text, *, compile_effect, bound_trigger=False, all
         )
     except (TypeError, ValueError, KeyError):
         return None
+    return _payment_result(payment, program)
+
+
+def _payment_result(payment, program):
     from ..rules.reflexive_payment_shapes import reflexive_payment_parts, reflexive_program_capabilities
     if not reflexive_program_capabilities(program):
         return None
@@ -116,6 +120,28 @@ def reflexive_payment_template(text, *, compile_effect, bound_trigger=False, all
     identity = hashlib.sha256(stable_json(effect).encode('utf-8')).hexdigest()[:16]
     return ('fixed-reflexive-payment-' + identity + '-v1', (effect,), None,
         (FIXED_EFFECT_PAYMENT_MECHANIC, REFLEXIVE_PAYMENT_MECHANIC))
+
+
+def bound_discard_defender_stat_result(binding, body):
+    """CR 603.12. The source attack takes no target, only its paid child does."""
+    from ..rules.reflexive_payment_shapes import (
+        BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, bound_discard_defender_stat_child,
+    )
+
+    if (binding.variant != "source_attacks" or binding.event.value != "creature.attacks"
+            or binding.active_zone != "battlefield" or binding.body != body
+            or binding.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}):
+        return None
+    expected = ("You may discard a card. When you do, target creature defending player controls "
+                "gets -X/-X until end of turn, where X is the number of artifacts you control "
+                "plus the number of artifact cards in your graveyard.")
+    if " ".join(body.split()).casefold() != expected.casefold():
+        return None
+    payment = fixed_effect_payment_spec("discard a card")
+    if payment is None:
+        return None
+    result = _payment_result(payment, bound_discard_defender_stat_child())
+    return (BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, *result[1:]) if result is not None else None
 
 
 def bound_energy_attack_angel_result(binding, text):

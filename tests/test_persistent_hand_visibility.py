@@ -14,7 +14,6 @@ from scripts.build_test_database import build_fixture_database
 import test_myrel_composition as controls
 import test_ability_label_composition as journeys
 import test_fixed_copy_type_exceptions as copies
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Revelation','Wandering Eye','Telepathy',"Seer's Vision")
@@ -186,13 +185,10 @@ class PersistentHandVisibilityTests(unittest.TestCase):
         self.cast(s,draw2,seat='B',payment={'U':1});self.assertIsNone(self.resolve(s));self.visibility(s,hidden,{'B'});self.replay(s,load=True)
 
     def test_verified_withdrawal_and_fresh_grant_omission_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(c for c in changed['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn hand visibility authority'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in NAMES:
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+CAP+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))

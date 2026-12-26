@@ -2,13 +2,15 @@
 
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..rules.one_revealed_card_placement import (
-    ENTER_REVEALED_TOP_OPERATION, OneRevealedCardPlacement, PLACE_REVEALED_TOP_OPERATION,
-    REVEAL_ONE_TOP_CAPABILITIES, REVEAL_ONE_TOP_OPERATION,
+    OneRevealedCardPlacement,
+    PLACE_REVEALED_TOP_OPERATION,
+    REVEAL_ONE_TOP_CAPABILITIES,
+    REVEAL_ONE_TOP_OPERATION,
 )
 from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
 from .fixed_library_selection import _current_library_top, _identity

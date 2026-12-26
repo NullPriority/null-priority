@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY, exact_mana_only_x_activation_cost
 from ..replacement.immutable import FrozenMap, thaw_value
 from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+from .rdup_5_common import is_closed_native_program
 
 
 ANNOUNCED_GRAVEYARD_COPY_VERSION = "announced_graveyard_copy_version"
@@ -112,11 +113,7 @@ def announced_graveyard_copy_runtime_dependencies(program):
 
 
 def is_closed_announced_graveyard_copy_program(program) -> bool:
-    try:
-        required = announced_graveyard_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(announced_graveyard_copy_runtime_dependencies, program)
 
 
 def retained_announced_graveyard_ability(program, *, sorcery_only):

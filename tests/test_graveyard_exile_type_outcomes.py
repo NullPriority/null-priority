@@ -11,9 +11,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_targeted_graveyard_exile as previous
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 from quorune.compiler.graveyard_exile_type_outcome_templates import graveyard_exile_type_outcome_template
@@ -22,6 +19,7 @@ from quorune.rules.graveyard_exile_type_outcomes import (
     GRAVEYARD_EXILE_TYPE_OUTCOME_OPERATION,
     GraveyardExileTypeOutcomeSpec,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 BODY = ('Exile target card from a graveyard. If it was a creature card, create a 2/2 black Rogue creature token. '
@@ -218,11 +216,12 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
             ROOT / 'tests/fixtures/targeted-graveyard-exile-cards.json',
             ROOT / 'tests/fixtures/graveyard-exile-type-outcome-cards.json',
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Overlapping graveyard exile types', [
-            DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Overlapping graveyard exile types',
+            commander='Sliver Hivelord',
+        )
 
     def cast_and_announce(self, session, source, target):
         scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})

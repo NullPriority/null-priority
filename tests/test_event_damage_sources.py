@@ -179,8 +179,6 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=self.registry,capability_profile='commander_review').status)
 
     def test_existing_self_reflectors_keep_old_source_references_without_new_dealer_authority(self):
-        from quorune.carddb import CardDatabase
-        from quorune.compiler.ir_model import OracleNode
         from test_qualified_zone_event_queries import query_record
         record=query_record('Whenever this creature is dealt damage, it deals that much damage to any target.')
         ir=compile_oracle_card(record,capability_registry=self.registry,capability_profile='commander_review')
@@ -189,16 +187,11 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
 
     def test_verified_event_dealer_withdrawal_blocks_new_originals_and_keeps_self_reflection(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_qualified_zone_event_queries import query_record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==EVENT_DAMAGE_SOURCE_CAPABILITY).update(status='blocked',blockers=['sealed dealer source owner withdrawn'])
-        registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in NAMES:
             self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status)
         old=query_record('Whenever this creature is dealt damage, it deals that much damage to any target.')
@@ -351,10 +344,7 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
         from quorune.life_gain_permission import (
             DEALT_DAMAGE_LIFE_GAIN_PROHIBITION_CAPABILITY, DEALT_DAMAGE_LIFE_GAIN_PROHIBITION_FIELD,
         )
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_controller_creature_keyword_absence import register_card
 
         card = self.db.lookup(NEMESIS, fuzzy=False)
@@ -385,13 +375,7 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
         document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in document["capabilities"] if row["id"] == DEALT_DAMAGE_LIFE_GAIN_PROHIBITION_CAPABILITY)
         row.update(status="blocked", blockers=["Fixture: game-duration life authority withdrawn"])
-        registry = CapabilityRegistry(document)
-        proof_index = build_index(
-            registry_value=document,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(proof_index, registry=registry))
+        registry = build_verified_capability_registry(document)
         ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
         self.assertNotEqual("exact", ir.status)
         self.assertTrue(any(DEALT_DAMAGE_LIFE_GAIN_PROHIBITION_CAPABILITY in blocker
@@ -1212,8 +1196,6 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
 
     def test_nested_ghoul_source_deals_damage_creates_zombie_token_and_replay(self):
         from dataclasses import replace
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.card_programs.binding import bind_card_program_runtime
         from quorune.oracle_ir import compile_oracle_card
 
         cards = [

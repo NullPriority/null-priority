@@ -3,7 +3,8 @@ from ..entry_copy import copiable_oracle_id
 from ..rules import source_power_damage_floor
 
 from dataclasses import dataclass, field, replace
-from _quorune_rules_native import native_decode_damage_quantity, native_source_counter_damage_amount
+from ..native_rules import native
+native_source_counter_damage_amount = native.native_source_counter_damage_amount
 from ..counter_names import normalized_counter_name
 from ..replacement.immutable import freeze_value, thaw_value
 from functools import lru_cache
@@ -330,17 +331,6 @@ def _condition_v2(value: Any) -> DamageReplacementCondition:
     )
 
 
-def _relation_predicate(
-    relation: str,
-    source_controller: str,
-) -> Mapping[str, Any] | None:
-    if relation == "any":
-        return None
-    if relation == "source_controller":
-        return {"eq": source_controller}
-    return {"not_in": [source_controller, None]}
-
-
 def _event_conditions(
     condition: DamageReplacementCondition,
     context: DamageReplacementSourceContext,
@@ -350,18 +340,18 @@ def _event_conditions(
     # Unpreventable damage remains positive, so CR 615.12 still applies every
     # applicable prevention effect once without reducing the amount.
     result: dict[str, Any] = {"amount": {"not_in": [0]}}
-    source = _relation_predicate(
-        condition.source_controller_relation,
-        context.source_controller,
-    )
-    if source is not None:
-        result["source_controller"] = source
-    target = _relation_predicate(
-        condition.target_controller_relation,
-        context.source_controller,
-    )
-    if target is not None:
-        result["target_controller"] = target
+    if condition.source_controller_relation != "any":
+        result["source_controller"] = (
+            {"eq": context.source_controller}
+            if condition.source_controller_relation == "source_controller"
+            else {"not_in": [context.source_controller, None]}
+        )
+    if condition.target_controller_relation != "any":
+        result["target_controller"] = (
+            {"eq": context.source_controller}
+            if condition.target_controller_relation == "source_controller"
+            else {"not_in": [context.source_controller, None]}
+        )
     if condition.target_kinds:
         result["target_kind"] = {"in": list(condition.target_kinds)}
     if condition.source_types_all:
@@ -437,7 +427,7 @@ class DamageQuantityReplacementHandler:
         exact_fields(modification, {"multiplier", "additional"}, field="damage quantity modification")
         condition = descriptor["condition"]
         try:
-            multiplier, additional, counter = native_decode_damage_quantity(
+            multiplier, additional, counter = native.native_decode_damage_quantity(
                 thaw_value(freeze_value(modification)), descriptor["schema_version"],
                 thaw_value(freeze_value(condition)) if self.schema_version == 2 else None,
                 self.handler_id, self.schema_version, normalized_counter_name,
@@ -505,14 +495,12 @@ class AttachedCombatDamageDoubleHandler(DamageQuantityReplacementHandler):
         return DamageQuantityReplacementHandler.validate(self, descriptor)
 
     def lower(self, descriptor, context):
-        from _quorune_rules_native import SourceQualifiedDamageDouble
-
         if context.attached_combat_logical_id is None:
             return ()
         replacement = self.replacement_effect(descriptor, context)
-        predicate = (SourceQualifiedDamageDouble.equipped_combat_received_predicate
+        predicate = (native.SourceQualifiedDamageDouble.equipped_combat_received_predicate
                      if self.handler_id == EQUIPPED_COMBAT_DOUBLE_HANDLERS["received"]
-                     else SourceQualifiedDamageDouble.attached_combat_predicate)
+                     else native.SourceQualifiedDamageDouble.attached_combat_predicate)
         predicates = predicate(context.attached_combat_logical_id)
         return (replace(replacement, conditions={**replacement.conditions, **predicates}),)
 

@@ -20,7 +20,14 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
+from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,25 +87,24 @@ P2_B5_07_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
@@ -115,28 +121,45 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        return anns
-    new_anns: list[dict[str, Any]] = []
-    state.annotations = new_anns
-    return new_anns
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if isinstance(existing, list):
-        return existing
-    new_list: list[dict[str, Any]] = []
-    stats[key] = new_list
-    return new_list
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
+from .state_access import current_turn_sequence as shared_current_turn_sequence_d6fcaa9f
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=dict(details),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
+            )
+        )
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card(
@@ -146,64 +169,21 @@ def _move_card(
     *,
     controller: str | None = None,
 ) -> Any:
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if isinstance(sink, ZoneTransitionOwner):
-            return sink.move_card(object_id, destination, controller=controller)
-        zto = getattr(sink, "zone_transitions", None)
-        if zto is not None and hasattr(zto, "move_card"):
-            return zto.move_card(object_id, destination, controller=controller)
-    except Exception:
-        pass
-    if hasattr(sink, "move_card"):
-        kwargs: dict[str, Any] = {}
-        if controller is not None:
-            kwargs["controller"] = controller
-        return sink.move_card(object_id, destination, **kwargs)
     state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(object_id)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
-        raise SemanticNodeError(f"Card not found for move: {object_id}")
-    old_zone = str(getattr(card, "zone", "") or "")
-    owner = str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None) or {}
-        if old_zone in zones and isinstance(zones[old_zone], list):
-            if object_id in zones[old_zone]:
-                zones[old_zone].remove(object_id)
-        if destination in zones and isinstance(zones[destination], list):
-            if object_id not in zones[destination]:
-                zones[destination].append(object_id)
-    card.zone = destination
-    if controller is not None:
-        card.controller = controller
+        return None
+    if object_id:
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(object_id, destination, controller=controller or None),
+        )
     return card
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        copy_overlay = ann.get("copy_overlay")
-        if isinstance(copy_overlay, Mapping):
-            ov_tl = copy_overlay.get("type_line")
-            if isinstance(ov_tl, str) and ov_tl.strip():
-                return ov_tl
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_copy_overlay", "ann", "card", "rec"), record_for_fn=_lookup_card_record)
 
 
 def _strip_legendary(type_line: str) -> str:
@@ -234,19 +214,15 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _subtypes, _supertypes = type_parts(tl)
-        if set(types) & PERMANENT_CARD_TYPES:
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("is_permanent") is True:
-            return True
-        for key in ("is_artifact", "is_battle", "is_creature", "is_enchantment", "is_land", "is_planeswalker"):
-            if ann.get(key) is True:
-                return True
-    return False
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(
+        host_or_query,
+        card,
+        PERMANENT_CARD_TYPES,
+        type_line_fn=_card_type_line,
+        check_annotations=True,
+    )
 
 
 def _snapshot_counters(card: Any) -> dict[str, int]:
@@ -422,8 +398,7 @@ def legal_dominion_saboteur_copy_targets(
     Note: Dominion Saboteur does NOT target (shroud/hexproof/protection do not
     restrict choosing a permanent to copy). Exclude the entering source itself.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -438,9 +413,7 @@ def legal_dominion_saboteur_copy_targets(
 
 def _player_spells_cast_this_game(host_or_query: Any, actor: str) -> int:
     """Count spells cast by ``actor`` in this game across known engine trackers."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is not None:
         stats = getattr(pstate, "stats", None) or {}
         for key in ("spells_cast_game", "spells_cast_this_game", "total_spells_cast"):
@@ -488,27 +461,7 @@ def top_library_refs(
     count: int = FIRST_CONTACT_MILL_COUNT,
 ) -> tuple[str, ...]:
     """Return the refs of the top ``count`` cards of ``actor``'s library."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or ()
-    if not library:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    # Library top is the end of the list in quorune convention; handle empty cleanly.
-    top_oids = list(library[-count:]) if count > 0 else []
-    top_oids.reverse()
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    return tuple(refs)
+    return shared_top_library_refs(_resolve_state(host_or_query), actor, count)
 
 
 def legal_first_contact_return_refs(
@@ -580,9 +533,7 @@ def bind_p2_b5_07_effect(
             card = _card_by_object_id_or_ref(host, src_oid)
             if card is not None:
                 source_ref = str(getattr(card, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     return bound
 
 

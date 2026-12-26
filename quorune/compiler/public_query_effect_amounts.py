@@ -16,7 +16,6 @@ from ..query_effect_amount_model import (
 from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from ..characteristic_fragments import CharacteristicQuantitySpec
 from ..rules.source_references import SourceReferenceSpec
-from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 from .live_battlefield_quantities import resolution_quantity
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 from .declared_effect_amounts import (

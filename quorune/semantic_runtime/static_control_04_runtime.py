@@ -11,24 +11,63 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .context import (
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_bind_versioned_actor_source,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+from .card_type_queries import card_keywords as _card_keywords
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .state_access import current_turn_sequence as shared_current_turn_sequence_d6fcaa9f
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=dict(details),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
+            )
+        )
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
+from .effect_source_binding import shared_bind_actor_source_fields
+from .event_logging import append_state_event
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_60_runtime ===
@@ -102,28 +141,15 @@ def _is_targetable_by_ray_of_command(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from blue."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if "protection from blue" in kws or "protection from instants" in kws:
-        return False
-    if "protection from everything" in kws:
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"blue", "u", "instant", "instants", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from blue", "protection from instants", "protection from everything"),
+        blocked_protection_tokens=("blue", "u", "instant", "instants", "everything"),
+    )
 
 
 def _active_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
@@ -267,9 +293,7 @@ def _next_ruhan_combat_index(
     source_object_id: str,
     turn_sequence: int,
 ) -> int:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return 1
     riders = getattr(pstate, "stats", None) or {}
@@ -315,32 +339,33 @@ P2_B4_60_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_60_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_60_OPS:
-        return None
-    if raw_effect.get("p2_b4_60_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_60_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    coerce_str_or_none,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == RAY_OF_COMMAND_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref") is not None:
-                bound["target_ref"] = str(item_ctx["target_ref"] or "")
-        if op == RUHAN_OP:
-            if "chosen_opponent" not in bound and item_ctx.get("chosen_opponent") is not None:
-                val = item_ctx.get("chosen_opponent")
-                bound["chosen_opponent"] = str(val) if val else None
-            if "combat_index" not in bound and item_ctx.get("combat_index") is not None:
-                bound["combat_index"] = int(item_ctx["combat_index"])
-
-    return bound
+bind_p2_b4_60_effect = make_declarative_op_effect_binder(
+    P2_B4_60_OPS,
+    from_versioned_actor_source("p2_b4_60_version", shared_bind_actor_source_fields),
+    {
+        RAY_OF_COMMAND_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),
+            )
+        ),
+        RUHAN_OP: OpBindRule(
+            context_fields=(
+                ContextField("chosen_opponent", when="not_none", coerce=coerce_str_or_none),
+                ContextField("combat_index", when="not_none", coerce=int),
+            )
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -352,11 +377,11 @@ def _execute_ray_of_command(
     intent: RayOfCommandIntent,
 ) -> tuple[str, dict[str, Any]]:
     state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
+    _players = getattr(state, "players", None) or {}
     actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
     turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     target_ref = intent.target_ref
@@ -637,9 +662,9 @@ def _execute_ruhan_of_the_fomori(
     intent: RuhanOfTheFomoriIntent,
 ) -> tuple[str, dict[str, Any]]:
     state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
+    _players = getattr(state, "players", None) or {}
     actor = intent.actor
-    actor_pstate = players.get(actor)
+    actor_pstate = _players.get(actor)
     source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
     source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
     turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
@@ -953,14 +978,7 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    types, _, _ = _card_types(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, types_fn=_card_types)
 
 
 
@@ -973,30 +991,16 @@ def _append_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    from ..entity_models import Event
-
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    event_id = len(events) + 1
-    revision = int(getattr(state, "revision", 0) or 0)
-    turn_sequence = _current_turn_sequence(state)
-    active_player = str(getattr(state, "active_player", None) or actor or "")
-    phase = str(getattr(state, "phase", None) or "main")
-    step = str(getattr(state, "step", None) or "")
-    events.append(
-        Event(
-            event_id=event_id,
-            revision=revision,
-            turn_sequence=turn_sequence,
-            active_player=active_player,
-            phase=phase,
-            step=step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
+    append_state_event(
+        state,
+        code=code,
+        summary=summary,
+        details=details,
+        actor=actor,
+        active_player=str(getattr(state, "active_player", None) or actor or ""),
+        phase=str(getattr(state, "phase", None) or "main"),
+        step=str(getattr(state, "step", None) or ""),
+        turn_sequence=_current_turn_sequence(state),
     )
 
 
@@ -1027,8 +1031,7 @@ def legal_players_for_panther_pounce(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_creatures_for_panther_pounce(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all non-phased-out creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -1155,6 +1158,61 @@ def execute_marvel_boy_counter_intent(
     }
 
 
+def _apply_panther_pounce_creature_buff(
+    sink: Any,
+    state: Any,
+    target_creature: Any,
+    source_ref: str | None,
+) -> bool:
+    from ..continuous_effect_state import commit_continuous_effect
+    from ..continuous_effects import (
+        ContinuousEffect,
+        ContinuousEffectDuration,
+        ContinuousEffectOrigin,
+        ContinuousObjectIdentity,
+        ContinuousOperation,
+        Layer,
+    )
+    from ..object_predicate import ObjectQuerySpec
+
+    identity = ContinuousObjectIdentity(
+        target_creature.object_id,
+        getattr(target_creature, "logical_object_id", target_creature.object_id),
+    )
+    ts = _next_timestamp(sink)
+    pt_effect = ContinuousEffect(
+        effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}pt:{target_creature.object_id}:{ts}",
+        source_id=source_ref or target_creature.object_id,
+        layer=Layer.POWER_TOUGHNESS,
+        sublayer="7c",
+        timestamp=ts,
+        operations=(ContinuousOperation("modify_power_toughness", (1, 0)),),
+        origin=ContinuousEffectOrigin.RESOLUTION,
+        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        applies=ObjectQuerySpec(zones=("battlefield",)),
+        locked_objects=(identity,),
+    )
+    flying_effect = ContinuousEffect(
+        effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}flying:{target_creature.object_id}:{ts + 1}",
+        source_id=source_ref or target_creature.object_id,
+        layer=Layer.ABILITY,
+        sublayer="6",
+        timestamp=ts + 1,
+        operations=(ContinuousOperation("add_ability", "Flying"),),
+        origin=ContinuousEffectOrigin.RESOLUTION,
+        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        applies=ObjectQuerySpec(zones=("battlefield",)),
+        locked_objects=(identity,),
+    )
+    commit_continuous_effect(state, pt_effect)
+    commit_continuous_effect(state, flying_effect)
+
+    if bool(getattr(target_creature, "tapped", False)):
+        target_creature.tapped = False
+        return True
+    return False
+
+
 def execute_panther_pounce_intent(
     sink: Any,
     intent: PantherPounceIntent,
@@ -1166,18 +1224,8 @@ def execute_panther_pounce_intent(
        until end of turn.
     3. Untap that creature.
     """
-    from ..continuous_effect_state import commit_continuous_effect
-    from ..continuous_effects import (
-        ContinuousEffect,
-        ContinuousEffectDuration,
-        ContinuousEffectOrigin,
-        ContinuousObjectIdentity,
-        ContinuousOperation,
-        Layer,
-    )
     from ..effect_runtime.objects_stack_and_tokens import _record_and_dispatch_investigate
     from ..fixed_token_production import FixedInvestigateSpec
-    from ..object_predicate import ObjectQuerySpec
     from ..token_creation import create_tokens
 
     state = _resolve_state(sink)
@@ -1247,45 +1295,18 @@ def execute_panther_pounce_intent(
     granted_flying = False
     untapped = False
     if creature_legal and target_creature is not None:
-        identity = ContinuousObjectIdentity(
-            target_creature.object_id,
-            getattr(target_creature, "logical_object_id", target_creature.object_id),
+        untapped = _apply_panther_pounce_creature_buff(
+            sink, state, target_creature, intent.source_ref
         )
-        ts = _next_timestamp(sink)
-        pt_effect = ContinuousEffect(
-            effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}pt:{target_creature.object_id}:{ts}",
-            source_id=intent.source_ref or target_creature.object_id,
-            layer=Layer.POWER_TOUGHNESS,
-            sublayer="7c",
-            timestamp=ts,
-            operations=(ContinuousOperation("modify_power_toughness", (1, 0)),),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(identity,),
-        )
-        flying_effect = ContinuousEffect(
-            effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}flying:{target_creature.object_id}:{ts + 1}",
-            source_id=intent.source_ref or target_creature.object_id,
-            layer=Layer.ABILITY,
-            sublayer="6",
-            timestamp=ts + 1,
-            operations=(ContinuousOperation("add_ability", "Flying"),),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(identity,),
-        )
-        commit_continuous_effect(state, pt_effect)
-        commit_continuous_effect(state, flying_effect)
         pumped = True
         granted_flying = True
 
-        was_tapped = bool(getattr(target_creature, "tapped", False))
-        if was_tapped:
-            target_creature.tapped = False
-            untapped = True
-
+    resolved_ref = (
+        getattr(target_creature, "ref", intent.target_creature_ref)
+        if creature_legal
+        else None
+    )
+    resolved_player = intent.target_player if player_legal else None
     _append_event(
         state,
         actor=intent.actor,
@@ -1295,13 +1316,9 @@ def execute_panther_pounce_intent(
             "source_ref": intent.source_ref,
             "fizzled": False,
             "investigated": investigated,
-            "target_player": intent.target_player if player_legal else None,
+            "target_player": resolved_player,
             "clues_created": list(clues_created),
-            "target_creature_ref": (
-                getattr(target_creature, "ref", intent.target_creature_ref)
-                if creature_legal
-                else None
-            ),
+            "target_creature_ref": resolved_ref,
             "pumped": pumped,
             "granted_flying": granted_flying,
             "untapped": untapped,
@@ -1311,13 +1328,9 @@ def execute_panther_pounce_intent(
     return {
         "fizzled": False,
         "investigated": investigated,
-        "target_player": intent.target_player if player_legal else None,
+        "target_player": resolved_player,
         "clues_created": clues_created,
-        "target_creature_ref": (
-            getattr(target_creature, "ref", intent.target_creature_ref)
-            if creature_legal
-            else None
-        ),
+        "target_creature_ref": resolved_ref,
         "pumped": pumped,
         "granted_flying": granted_flying,
         "untapped": untapped,
@@ -1344,8 +1357,7 @@ def bind_p2_b5_22_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_22_OPS:
         return None
-    if raw_effect.get("p2_b5_22_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_22_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_22_version", op)
 
     actor = str(raw_effect.get("_actor") or getattr(item, "controller", "") or "")
     source_oid = getattr(item, "source_object_id", None) or getattr(item, "card_object_id", None)
@@ -1357,9 +1369,7 @@ def bind_p2_b5_22_effect(
         or ""
     )
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     if op == MARVEL_BOY_OP and source_card is not None:
         bound.setdefault(
             "expected_logical_object_id",

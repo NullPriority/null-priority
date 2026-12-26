@@ -11,8 +11,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import find_fixture_card, keep_all, load_assets, make_session
+from common import load_assets
 from quorune.model import CardInstance
 from quorune.oracle_ir import register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
@@ -22,6 +21,8 @@ from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind, normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class B1w12TriggerAndPlayTests(unittest.TestCase):
@@ -33,15 +34,9 @@ class B1w12TriggerAndPlayTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(
         self,
@@ -69,8 +64,7 @@ class B1w12TriggerAndPlayTests(unittest.TestCase):
             known_to=viewers,
             revealed_to=list(viewers),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,

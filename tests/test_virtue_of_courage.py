@@ -2,11 +2,10 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.record import authoritative_state_hash
+from native_database_fixture import bound_native_database_setup
 from quorune.rules.noncombat_damage_impulse import CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class VirtueOfCourageTests(InheritedNativeFixture, unittest.TestCase):
@@ -50,9 +49,7 @@ class VirtueOfCourageTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn(first.ref, json.dumps(game.packet("pilot:B", full=True)))
                     game = self.replay(game, load=True)
                     command = {"action_id": "choose", "choice": "apply" if mode == "accept" else "decline"}
-                    before = authoritative_state_hash(game.state)
-                    self.assertFalse(game.act("pilot:B", command).ok)
-                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                     result = game.act("pilot:A", command)
                     self.assertTrue(result.ok, result.summary)
                 expected = "exile" if mode == "accept" else "library"

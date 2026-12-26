@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 NOTED_MANA_CAPABILITY = "mana.production.last_noted_activation_type"
@@ -169,8 +170,4 @@ def noted_mana_program_dependencies(program):
 def is_closed_noted_mana_charge_program(program):
     if tuple(program.effects) != (_COUNTER_EFFECT,):
         return False
-    try:
-        required = noted_mana_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(noted_mana_program_dependencies, program)

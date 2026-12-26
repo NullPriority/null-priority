@@ -1,5 +1,5 @@
-import { useQuietTable } from "./support/playtest";
-import { serveOfflinePrints } from "./support/offlinePrints";
+import { useQuietTable } from "./support/playtest.ts";
+import { serveOfflinePrints } from "./support/offlinePrints.ts";
 import {expect, test} from "@playwright/test";
 
 for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real "+players+"-seat game and guides three turns through blocking", async ({page})=>{

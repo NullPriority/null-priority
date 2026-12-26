@@ -12,14 +12,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, ATTACHMENT_INFORMATION_VERSION
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.tap_state_capability_shapes import OPTIONAL_EQUIPPED_TAP_STATE_FIELD
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Sword of the Paruns"
@@ -65,21 +65,19 @@ class OptionalEquippedTapStateNativeTests(InheritedNativeFixture, unittest.TestC
         fixtures = ROOT / "tests/fixtures"
         database = Path(cls.temporary.name) / "optional-equipped-tap-state.sqlite3"
         build_fixture_database([fixtures / p for p in (FIXTURE, *SUPPORT_FIXTURES)], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional Equipment tap state", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Optional Equipment tap state',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def accept(self, game, seat, command):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return result
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def ability(self, game, gear, *, equip=False, seat="A"):
         self.priority(game, seat)

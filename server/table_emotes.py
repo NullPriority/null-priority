@@ -18,7 +18,7 @@ from pydantic import Field, field_validator
 from quorune.runtime import GameActorClosed, GameActorUnavailable, GameManager
 
 from .game_reconnect_presence import HumanGameSeat, current_human_game_seats
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
 
@@ -34,7 +34,7 @@ _TALK_PATH = "/api/v1/games/{game_id}/table-talk"
 _TALK_TTL_SECONDS = 10 * 60
 _TALK_COOLDOWN_SECONDS = 6
 _CHAT_COOLDOWN_SECONDS = 1
-_GameID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+_GameID = Annotated[str, Path(pattern=HEX_ID_32_PATTERN)]
 
 
 class _EmoteRuntime(RequestRuntime, Protocol):
@@ -250,37 +250,24 @@ def _require_sender(
     return sender
 
 
-def register_table_emote_routes(
-    app: FastAPI, *,
-    can_receive_live_emotes: LiveEmoteEligibility | None = None,
-    clock: Callable[[], float] = monotonic,
-) -> None:
-    from .table_chat import register_table_chat_routes
+def _talk_sender(runtime: _EmoteRuntime, game_id: str, guest_id: str) -> HumanGameSeat:
+    store = runtime.store
+    member = store.game_membership(game_id, guest_id)
+    sender = _human_sender(store, game_id, guest_id, member)
+    if sender is None:
+        raise StoreForbidden("Only seated human players can use table talk.")
+    return sender
 
-    register_table_chat_routes(app)
-    emotes = _TableEmotes(clock)
 
-    def receives(runtime: _EmoteRuntime, game_id: str, guest_id: str, membership: Mapping[str, Any]) -> bool:
-        if can_receive_live_emotes is None:
-            return _seated_member(membership)
-        return can_receive_live_emotes(runtime, game_id, guest_id, membership)
-
-    def talk_sender(runtime: _EmoteRuntime, game_id: str, guest_id: str) -> HumanGameSeat:
-        store = runtime.store
-        member = store.game_membership(game_id, guest_id)
-        sender = _human_sender(store, game_id, guest_id, member)
-        if sender is None:
-            raise StoreForbidden("Only seated human players can use table talk.")
-        return sender
-
+def _register_table_talk_routes(app: FastAPI) -> None:
     @app.get(_TALK_PATH)
     async def table_talk(
         game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),
         runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
-            talk_sender(runtime, game_id, guest["guest_id"])
+            _talk_sender(runtime, game_id, guest["guest_id"])
             active = runtime.store.game_row(game_id)["status"] in {"active", "paused"}
             targets = sorted(runtime.store.game_codex_seats(game_id)) if active and runtime.codex_lobby.provider else []
             return {"targets": targets, "messages": runtime.codex_lobby.table_talk.visible(game_id)}
@@ -292,10 +279,10 @@ def register_table_emote_routes(
         game_id: _GameID, body: _TalkPost, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
-            sender = talk_sender(runtime, game_id, guest_id)
+            sender = _talk_sender(runtime, game_id, guest_id)
             if runtime.store.game_row(game_id)["status"] not in {"active", "paused"}:
                 raise HTTPException(409, "Table talk requires a live match.")
             if not runtime.codex_lobby.provider or body.target not in runtime.store.game_codex_seats(game_id):
@@ -314,7 +301,7 @@ def register_table_emote_routes(
                 if capture["lifecycle"]["status"] not in {"active", "paused"}:
                     raise HTTPException(409, "Table talk requires a live match.")
                 if (runtime.store.authenticate(_bearer(request) or "")["guest_id"] != guest_id
-                        or talk_sender(runtime, game_id, guest_id) != sender):
+                        or _talk_sender(runtime, game_id, guest_id) != sender):
                     raise StoreForbidden("Your table talk seat changed.")
                 if body.target not in runtime.store.game_codex_seats(game_id):
                     raise HTTPException(422, "Choose a Codex seat in this match.")
@@ -327,12 +314,21 @@ def register_table_emote_routes(
         except (KeyError, GameActorClosed, GameActorUnavailable) as exc:
             raise HTTPException(409, "This match is temporarily unavailable.") from exc
 
+
+def _register_table_emote_feed_routes(
+    app: FastAPI, emotes: _TableEmotes, can_receive_live_emotes: LiveEmoteEligibility | None,
+) -> None:
+    def receives(runtime: _EmoteRuntime, game_id: str, guest_id: str, membership: Mapping[str, Any]) -> bool:
+        if can_receive_live_emotes is None:
+            return _seated_member(membership)
+        return can_receive_live_emotes(runtime, game_id, guest_id, membership)
+
     @app.get(_GAME_PATH)
     def table_emotes(
         game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),
         runtime: _EmoteRuntime = Depends(_runtime),
     ) -> _EmoteFeed:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
             membership = runtime.store.game_membership(game_id, guest_id)
@@ -353,7 +349,7 @@ def register_table_emote_routes(
         game_id: _GameID, body: _EmotePost | _FigurePost, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         store = runtime.store
         try:
@@ -390,3 +386,16 @@ def register_table_emote_routes(
             raise _translate_store_error(exc) from exc
         except (KeyError, GameActorClosed, GameActorUnavailable) as exc:
             raise HTTPException(409, "Table emotes require an active game.") from exc
+
+
+def register_table_emote_routes(
+    app: FastAPI, *,
+    can_receive_live_emotes: LiveEmoteEligibility | None = None,
+    clock: Callable[[], float] = monotonic,
+) -> None:
+    from .table_chat import register_table_chat_routes
+
+    register_table_chat_routes(app)
+    emotes = _TableEmotes(clock)
+    _register_table_talk_routes(app)
+    _register_table_emote_feed_routes(app, emotes, can_receive_live_emotes)

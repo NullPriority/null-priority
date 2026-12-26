@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_wisecrack_x_choices import (
@@ -37,6 +37,8 @@ from quorune.semantic_runtime.combat_triggers_02_runtime import (
     collect_x23_deadly_weapon_triggers,
     is_other_mutant_entered_for_x23,
 )
+from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_35.json"
@@ -58,19 +60,13 @@ def _make_player(seat: str, life: int = 40) -> PlayerState:
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
     _TEST_CARD_META.clear()
-    players = {seat: _make_player(seat) for seat in seats}
-    state = GameState(
+    return make_gamestate(
         game_id="test-p2-sb-215",
-        config=GameConfig(seed=42),
-        players=players,
-        cards={},
+        seats=seats,
+        players={seat: _make_player(seat) for seat in seats},
+        seed=42,
         deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    return state
 
 
 _TEST_CARD_META: dict[str, dict[str, Any]] = {}
@@ -92,38 +88,31 @@ def _add_card(
     counters: dict[str, int] | None = None,
     marked_damage: int = 0,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=str(object_id),
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations={},
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        marked_damage=marked_damage,
     )
     card.counters = dict(counters or {})
-    # Store lightweight metadata used by _effective_card_data in _FakeSink
+    place_zone_card(state, card, seat=card.controller)
     _TEST_CARD_META[str(object_id)] = {
-        "name": printed_name,
-        "type_line": type_line,
-        "power": power,
-        "toughness": toughness,
-        "keywords": [],
-        "colors": [],
+        "name": printed_name, "type_line": type_line, "power": power,
+        "toughness": toughness, "keywords": [], "colors": [],
     }
-    state.cards[str(object_id)] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(str(object_id))
     return card
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.card_db = None
-        self._event_seq = 0
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _phase = "main"
+    _step = "main"
 
     def _effective_card_data(self, card: Any) -> dict[str, Any]:
         meta = _TEST_CARD_META.get(str(getattr(card, "object_id", "")))
@@ -137,23 +126,6 @@ class _FakeSink:
             "keywords": [],
             "colors": [],
         }
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase="main",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 class TestP2Sb215(unittest.TestCase):

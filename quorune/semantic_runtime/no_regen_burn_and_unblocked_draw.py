@@ -10,21 +10,25 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_movement import draw_one_card_bool as _draw_one_card
+from .state_access import (
+    state_turn_sequence as _current_turn_sequence,
+    logical_incarnation as _logical_incarnation,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_current_turn_sequence_fc903167 as _current_turn_sequence,
-    shared_draw_one_card_dcb33937 as _draw_one_card,
-    shared_is_creature_on_battlefield_4c77e470 as _is_creature_on_battlefield,
-    shared_logical_incarnation_613ac2d5 as _logical_incarnation,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+
+
+def _is_creature_on_battlefield(host: Any, card: Any | None) -> bool:
+    if card is None or card.zone != "battlefield" or card.phased_out:
+        return False
+    eff = host._effective_card_data(card)
+    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
+    return "creature" in types
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -160,20 +164,14 @@ def _player_seats(host_or_query: Any) -> tuple[str, ...]:
 
 def _iter_battlefield_cards(host_or_query: Any) -> list[Any]:
     state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None)
+    cards = getattr(state, "cards", None) if state is not None else None
     if isinstance(cards, Mapping):
-        return [
-            c
-            for c in cards.values()
-            if str(getattr(c, "zone", "") or "").lower() == "battlefield"
-        ]
-    if isinstance(cards, (list, tuple)):
-        return [
-            c
-            for c in cards
-            if str(getattr(c, "zone", "") or "").lower() == "battlefield"
-        ]
-    return []
+        items = list(cards.values())
+    elif isinstance(cards, (list, tuple)):
+        items = list(cards)
+    else:
+        return []
+    return [c for c in items if str(getattr(c, "zone", "") or "").lower() == "battlefield"]
 
 
 def _card_ref_of(card: Any) -> str:
@@ -219,18 +217,12 @@ def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return all legal 'any target' refs (players, battlefield creatures,
     planeswalkers, and battles) in deterministic order.
     """
-    out: list[str] = list(_player_seats(host_or_query))
+    refs: list[str] = list(_player_seats(host_or_query))
     for card in _iter_battlefield_cards(host_or_query):
         ref = _card_ref_of(card)
-        if not ref:
-            continue
-        if classify_any_target(host_or_query, ref) in {
-            "creature",
-            "planeswalker",
-            "battle",
-        }:
-            out.append(ref)
-    return tuple(dict.fromkeys(out))
+        if isinstance(ref, str) and ref and classify_any_target(host_or_query, ref) in {"creature", "planeswalker", "battle"}:
+            refs.append(ref)
+    return tuple(dict.fromkeys(refs))
 
 
 # ---------------------------------------------------------------------------

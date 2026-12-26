@@ -4,9 +4,10 @@ import json
 import unittest
 from pathlib import Path
 
-from common import keep_all, load_assets, make_session, find_fixture_card
+from common import load_assets, find_fixture_card
 from quorune.replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 def move_choosing_entry_name(test, engine, card, name):
@@ -31,18 +32,9 @@ class LinkedAbilityRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-        )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = "A"
-        return session.engine
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, priority_player="A",
+        ).engine
 
     @staticmethod
     def card(engine, owner: str, name: str):

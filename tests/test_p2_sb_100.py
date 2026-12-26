@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -23,19 +22,16 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
     ObjectChoice,
     SemanticChoiceError,
-    SemanticChoiceRequest,
 )
 from quorune.semantic_runtime.static_control_03_runtime import (
     GRELL_PHILOSOPHER_CAPABILITY,
@@ -67,7 +63,9 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     haunted_one_active_for_owner,
     spend_blue_as_any_color,
 )
-from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,26 +74,13 @@ _TARGET_ORACLE_IDS = (GRELL_PHILOSOPHER_ORACLE_ID, HAUNTED_ONE_ORACLE_ID)
 
 
 def _cloned_registry_with_sb100_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    existing_ids = {c["id"] for c in raw["capabilities"]}
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
+    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (GRELL_PHILOSOPHER_CAPABILITY, HAUNTED_ONE_CAPABILITY)],
+        deep_copy=True,
+        verify_evidence=False,
     )
-    for cap_id in (GRELL_PHILOSOPHER_CAPABILITY, HAUNTED_ONE_CAPABILITY):
-        if cap_id in existing_ids:
-            continue
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-        existing_ids.add(cap_id)
-    return CapabilityRegistry(raw)
 
 
 def _build_engine(
@@ -104,22 +89,15 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
     seed: int = 10001,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB100 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)),
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB100 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_cloned_registry_with_sb100_trusted(),
+        attach_capabilities=True,
+        ensure_semantics=True,
     )
-    engine.capabilities = _cloned_registry_with_sb100_trusted()
-    if engine.semantics is None:
-        engine.semantics = SemanticRegistry()
-    return engine
 
 
 def _put_on_battlefield(
@@ -136,41 +114,28 @@ def _put_on_battlefield(
     toughness: str | None = None,
     is_commander: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    oid = f"obj-{ref}"
-    resolved_oracle_id = oracle_id
-    if resolved_oracle_id is None:
-        resolved_oracle_id = engine.card_db.lookup(name).oracle_id
-    copy_overrides: dict[str, object] = {
-        "name": name,
-        "type_line": type_line,
-        "oracle_text": oracle_text,
-    }
+    resolved_oracle_id = oracle_id if oracle_id is not None else engine.card_db.lookup(name).oracle_id
+    copy_overrides: dict[str, object] = {"name": name, "type_line": type_line, "oracle_text": oracle_text}
     if power is not None:
         copy_overrides["power"] = power
     if toughness is not None:
         copy_overrides["toughness"] = toughness
-    annotations: dict[str, object] = {
-        "type_line": type_line,
-        "oracle_text": oracle_text,
-        "copy_overrides": copy_overrides,
-    }
+    annotations: dict[str, object] = {"type_line": type_line, "oracle_text": oracle_text, "copy_overrides": copy_overrides}
     if is_commander:
         annotations["is_commander"] = True
-    card = CardInstance(
-        object_id=oid,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj-{ref}",
         ref=ref,
         oracle_id=resolved_oracle_id,
         printed_name=name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
         is_commander=is_commander,
         annotations=annotations,
     )
-    engine.state.cards[oid] = card
-    engine.state.players[ctrl].zones["battlefield"].append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 class _SimpleQuery:

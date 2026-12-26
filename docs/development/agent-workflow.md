@@ -51,6 +51,70 @@ symbol and caller retrieval against that revision. Keep the database, machine
 configuration and exports outside tracked source. Compiler overlays change the
 reference population, so validate actual callers before comparing percentages.
 
+## Periodic generated cache refresh
+
+The graph index and generated card reports are separate products. Keep generated
+reports available in the persistent integration checkout, with immutable owner
+artifacts under `generated-owner-cache` in the repository's Git common directory.
+Linked worktrees reuse those keys while keeping their own materialized outputs,
+environments and receipts. Separate clones have separate stores. Existing valid
+keys under a checkout's `local/generated-owner-cache` are promoted on demand.
+
+The installed integration controller may call this hook after it has verified
+and selected a clean detached source. It must retain its existing writer lock
+and skip the call while a consolidation hold is active. Pass the controller's
+verified full SHA, not a fresh `git rev-parse` used to hide selection drift:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\refresh_generated_cache.py `
+  --expected-head <controller-verified-full-sha> `
+  --db "C:\path\to\the\pinned\scryfall-current.sqlite3" `
+  --owner compact-ci-card-dependencies
+```
+
+The selected compact owner brings in its declared prerequisite closure,
+including the corpus, frontier, reusable pieces and architecture evidence.
+It does not select cohort measurements or the manual harvest ledger. Request
+`--owner work-selection-cohort-measurements` as well only when that measurement
+is needed. Omitting `--owner` selects every reusable owner, not every manifest
+owner. Neither mode writes manual history or certifies a candidate.
+
+On an unchanged source, the hook validates the pinned database and matches
+the prior selected output hashes and complete cache payloads. It then returns
+`unchanged` without running any owner. A new source or missing output enters
+the same owner runner used by local finalization and CI. Only missing input
+keys generate work; valid keys restore their outputs. An owner is the smallest
+rebuild unit. A shared compiler contract change can still require one complete
+corpus pass. A warm compiler key without a matching frontier key may require
+a separate frontier build; a cold compiler run supplies both products once.
+
+Each completed owner publishes an atomic reusable key, so interruption or a
+later owner failure retains completed work. `--max-seconds` is an optional
+budget checked between owners, not a hard writer timeout. `--max-owners`
+limits newly generated artifact owners; prerequisite checks and cache hits
+do not consume it. The next attempt resumes through completed keys. There is
+no fixed consolidation duration or requirement to keep working until a timer
+expires. The controller's interval is only an attempt cadence.
+
+Exit 0 means warmed or unchanged. Exit 2 means deferred or incomplete, including
+a busy lease, checkout edits, a branch checkout, source movement, a budget
+boundary, or owner-level failures collected by warming. Exit 1 is a top-level
+configuration or validation failure. Keep the structured
+result and per-owner timing, hit/miss reason and deferral diagnostics in existing
+controller logs. `--result-file local/generated-cache-refresh/last-result.json`
+atomically writes the structured outcome separately from process logs; the
+destination must remain within this worktree's non-redirected `local/` directory.
+Do not delete or rewrite a corrupt immutable key to make the
+refresh appear successful. Diagnose it explicitly. A crashed producer can leave
+a lease; confirm its writer has stopped before explicit operator recovery, and
+never clear leases solely because of age.
+
+The hook does not install a scheduled task, fetch or switch Git, refresh SCIP,
+index SpannerCG, acquire the controller's hold, or publish changes. Wire it into
+the existing controller; do not create a competing refresh loop. Its operational
+checkpoint is not a finalization receipt. Keep selected source, indexed source,
+generated-owner state and CI acceptance visible as separate identities.
+
 ## Shared development and scope
 
 When the user authorizes two developers, both share the development checkout
@@ -123,13 +187,14 @@ durable handoff record for current family, latest private commit, completed
 families, pending evidence, measured gains, exact blocker and next action. Label
 unmeasured gains and unknown effort; do not run a census for a status update.
 
-Keep the filesystem equally bounded. The normal layout is the canonical
-`C:\Code Projects\Quorune` checkout plus, only while Slot B is active, one
-`C:\Code Projects\Quorune-<batch>` worktree. Before creating that second
-worktree, remove any stale registered worktree after verifying it is clean and
-contains no unpublished work. As soon as a branch merges or is abandoned,
-remove its checkout with `git worktree remove`, run `git worktree prune`, and
-retain the branch itself only when it still protects unique work. Never leave
+Keep the filesystem equally bounded. Use one canonical checkout and keep one
+additional worktree only while Slot B is active. Example paths are
+`C:\Code Projects\NullPriority` and `C:\Code Projects\NullPriority-<batch>`.
+Before creating that second worktree, remove any stale registered worktree
+after verifying it is clean and contains no unpublished work. As soon as a
+branch merges or is abandoned, remove its checkout with `git worktree remove`,
+run `git worktree prune`, and retain the branch itself only when it still
+protects unique work. Never leave
 one top-level project directory per historical pull request.
 
 ## Enter a worktree
@@ -216,11 +281,11 @@ Inspect the deterministic impact plan without executing the broad gate:
 ```
 
 The dry-run output is a required change-impact inventory, not proof that the
-identified work ran. Its `generated-finalization` step is the canonical
-generated-output obligation. After source, tests, and documentation form a
-coherent worktree—and **before the final commit**—satisfy the automatic
-deterministic writers through either the local finalizer or the exact-source
-cloud artifact workflow.
+identified work ran. Its generated-output obligations are satisfied by required
+CI or by explicit local finalization when a task needs that evidence locally.
+Do not turn the inventory into a mandatory repeated local corpus run. After
+source, tests and documentation form a coherent worktree, use the normal PR
+pipeline for the remaining generated and acceptance checks.
 
 When a user-authorized focused check covers a semantic-handler or runtime-
 component registration change, include
@@ -228,18 +293,16 @@ component registration change, include
 in that focused set. Family-level registration evidence does not replace the
 global inventory ratchet.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\finalize_generated.py --write
-```
-
 For a database-backed change, push directly on the feature branch. Pull-request
 CI automatically generates, validates, and publishes the immutable
 `generated-reports-<sha>` bundle and updates the tracked-output checks without
 requiring a separate generation branch, `QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON`,
 manual bundle download, or a second commit. If you want to inspect derived
-reports locally before pushing, run `scripts/finalize_generated.py --write` (with
-`--db <path>` for corpus-backed owners) to populate gitignored repository paths,
-or download `generated-reports-<sha>` from the CI run.
+reports locally before pushing, use `scripts/finalize_generated.py --warm-cache
+--owner <id> --db <path>` to populate selected ignored reports and reuse completed
+keys. This mode checks tracked prerequisites without changing them. Run
+`--write` only for explicit complete local finalization, or install a matching
+`generated-reports-<sha>` bundle from CI through its verified installer.
 
 Owner artifacts are keyed by declared content inputs rather than commit SHA,
 so a content-identical merge commit reuses the PR census and downstream work.
@@ -253,15 +316,16 @@ when its committed output changes.
 write permissions while verifying all tracked runtime/pinned outputs stay
 byte-identical. Use manual `workflow_dispatch` only for recovery or diagnosis.
 
-The finalizer runs `scripts/validate_architecture.py --check` after generation,
+Complete `--write` or `--assemble` finalization runs
+`scripts/validate_architecture.py --check` after generation or assembly,
 so reviewed operation inventories, architecture exceptions, direct-write
 ratchets, and module boundaries remain enforced. `scripts/finalize_generated.py
 --check --tracked-only` verifies only committed runtime/pinned outputs on a
 clean source checkout.
 
-When compiler, capability, CardProgram, or card-support behavior changes, run
-the database-backed census in that same local finalization step or select the
-cloud route above:
+For explicit local finalization of compiler, capability, CardProgram, or
+card-support changes, supply the pinned database. Otherwise, required CI supplies
+the generated evidence through the cloud route above:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\finalize_generated.py --write --db data\scryfall-current.sqlite3
@@ -291,19 +355,19 @@ to discover that drift; the ordinary finalizer command owns it.
 `--write` repeats changed owners and their downstream automatic/derived writers
 until a pass changes nothing, then runs every freshness check, documentation
 validation, and diff hygiene. Database-backed corpus writers use `--db <path>`
-or `MTG_CARD_DB`; omitting the database does not refresh those reports. The
-tracked pre-push hook first accepts a current ordinary receipt because that
-finalization already checks database-backed freshness. It also accepts a current
-database-bound receipt by verifying the database path and fingerprint recorded
-by that finalization, including when the database lives in the canonical
-worktree. A stale receipt blocks publication until refreshed through the cloud workflow or explicit local finalization. An explicit `MTG_CARD_DB` requires a receipt bound to that
-exact database. Manual performance baselines are never rewritten implicitly.
+or `MTG_CARD_DB`; omitting the database does not refresh those reports. Explicit
+local finalization receipts bind the source, generated outputs and selected
+database identity. They can avoid redundant local finalization, but the fast
+pre-push hook does not require or validate them. Ordinary source pushes use the
+normal PR pipeline described above; CI owns required generation and source
+validation. Manual performance baselines are never rewritten implicitly.
 
-Inspect every changed generated output, stage it with the source that caused
-it, and make the final commit only after the command succeeds. Do not defer this
-step until CI and do not repair platform status, architecture audit, and
-reusable-piece fingerprints in separate follow-up commits. Use `--check` for
-read-only diagnosis; do not run it immediately after a successful `--write`.
+When explicit local finalization is required for the task, inspect its changed
+tracked outputs and stage them with the authoritative source. Do not hand-order
+platform status, architecture audit and reusable-piece fingerprint writers.
+Ordinary source publication does not require this local corpus pass. Use
+`--check` for read-only diagnosis; do not run it immediately after a successful
+`--write` on unchanged inputs.
 
 If a database-backed finalizer run reaches a later owner and fails, fix the
 source error first. When that correction cannot affect earlier owners, resume
@@ -465,9 +529,10 @@ For a deterministic omission:
    correction. Do not patch only the first failed job.
 3. Run only the directly relevant local diagnostic permitted by the development
    policy above.
-4. Rerun applicable compilation and parsing, then use
-   `scripts/finalize_generated.py --write`; run any remaining architecture,
-   repository, or platform-specific validators.
+4. Rerun applicable compilation, parsing and the focused failing contract.
+   Warm only impact-selected generated owners when their reports are needed
+   locally. Complete local `finalize_generated.py --write` is for explicit
+   local certification; required CI handles the remaining acceptance checks.
 5. When the dry-run impact map or an existing validator reasonably should have
    identified the obligation, update that map or validator in the same branch.
 6. When duplicated lists, copied workflow arguments, or independently maintained

@@ -143,7 +143,8 @@ def each_opponent_library_top_exile_result(
     if _active_zone(binding) != "battlefield" or body != getattr(binding, "body", None):
         return None
     printed = _normalized_body(body).replace("’", "'")
-    from _quorune_rules_native import native_private_bottom_body
+    from ..native_rules import native
+    native_private_bottom_body = native.native_private_bottom_body
     from ..opponent_library_exile_model import private_bottom_effect
     from ..rules.poison_private_exile import MECHANIC
     if (event == 'step.begin' and is_controller_end_step_schedule(condition)

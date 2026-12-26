@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 from .stack_controller_payment_cost import STACK_CONTROLLER_PAYMENT_CAPABILITY
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 VERSION = 7
@@ -53,8 +54,7 @@ def whole_hand_counter_runtime_dependencies(program):
                    if marks_whole_hand_counter(effect))
     if not marked:
         return ()
-    if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
-            or tuple(program.effects) != marked or len(marked) != 1 or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None):
+    if (not is_unconditional_direct_spell_program(program)
+            or tuple(program.effects) != marked or len(marked) != 1):
         raise ValueError("Whole-hand counter payment requires its original resolving spell")
     return whole_hand_counter_dependencies(marked[0], program.target_schema)

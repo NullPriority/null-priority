@@ -11,18 +11,28 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _get_player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -102,11 +112,7 @@ OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_INTENT_TYPES: tuple[type[An
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_object_id(card: Any) -> str:
@@ -158,16 +164,9 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> int | None:
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return None
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        raw = getattr(state, attr, None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-    return None
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return current_turn_sequence(host_or_query, fallback, resolve_state_fn=_resolve_state, attrs=("turn_sequence", "turn_number", "turn"), default=None)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
@@ -178,23 +177,17 @@ def _ensure_card_annotations(card: Any) -> dict[str, Any]:
     return ann
 
 
-def _move_to_graveyard(state: Any, card: Any) -> None:
-    object_id = _card_object_id(card)
-    owner = _card_owner(card)
-    if object_id:
-        _remove_from_all_zones(state, object_id)
-    setattr(card, "zone", "graveyard")
-    setattr(card, "tapped", False)
-    if hasattr(card, "marked_damage"):
-        setattr(card, "marked_damage", 0)
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping) and owner in players:
-        pstate = players[owner]
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            gy = zones.setdefault("graveyard", [])
-            if isinstance(gy, list) and object_id and object_id not in gy:
-                gy.append(object_id)
+def _move_to_graveyard(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = _card_object_id(card)
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=_card_owner(card) or None),
+    )
 
 
 def _player_seats(host_or_query: Any) -> tuple[str, ...]:
@@ -205,13 +198,6 @@ def _player_seats(host_or_query: Any) -> tuple[str, ...]:
     if isinstance(players, Mapping):
         return tuple(str(seat) for seat in players.keys())
     return ()
-
-
-def _get_player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _is_player_eliminated(pstate: Any) -> bool:
@@ -228,16 +214,20 @@ def _is_player_eliminated(pstate: Any) -> bool:
 def legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by opponents of controller."""
     refs: list[str] = []
+    seen: set[str] = set()
     for card in _iter_state_cards(host_or_query):
+        ref = _card_ref(card)
+        if not ref or ref in seen:
+            continue
         if not _is_battlefield_creature(host_or_query, card):
             continue
         card_ctrl = _card_controller(card)
         if not card_ctrl or card_ctrl == controller:
             continue
-        ref = _card_ref(card)
-        if ref:
-            refs.append(ref)
-    return tuple(sorted(set(refs)))
+        seen.add(ref)
+        refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def legal_target_player_seats(host_or_query: Any, controller: str = "") -> tuple[str, ...]:
@@ -505,7 +495,7 @@ def _execute_structural_collapse(
     for ref in chosen_order:
         card = _card_by_ref(sink, ref)
         if card is not None and _is_on_battlefield(card):
-            _move_to_graveyard(state, card)
+            _move_to_graveyard(sink, card)
             sacrificed_refs.append(ref)
 
     damage_amount = max(0, int(intent.damage_amount))

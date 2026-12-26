@@ -41,26 +41,13 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .response_extraction import shared_extract_coerced_single_ref
 
 
 def _extract_selected_ref(response: Any) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response else ""
-    if isinstance(response, Mapping):
-        for key in ("target_ref", "selected", "refs", "value", "object_ref"):
-            if key in response:
-                val = response[key]
-                if val is None:
-                    return ""
-                if isinstance(val, (list, tuple)):
-                    return str(val[0]) if val else ""
-                return str(val)
-        return ""
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_single_ref(
+        response, ("target_ref", "selected", "refs", "value", "object_ref"), (), first_present_key=True
+    )
 
 
 # ---------------------------------------------------------------------------

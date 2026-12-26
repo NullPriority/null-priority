@@ -8,7 +8,10 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..replacement.immutable import FrozenMap
 from .committed_quantity_followups import fixed_quantity_effect, quantity_followup_from_count
 from .destruction_result_model import DESTRUCTION_RESULT_CAPABILITY
-from .effect_shape_walkers import nested_effects
+from .spell_closure_common import (
+    destroy_followup_program_dependencies,
+    destroy_followup_target_dependencies,
+)
 
 
 DESTROY_SUBTYPE_TOUGHNESS_KIND = "destroy_subtype_toughness_life"
@@ -71,24 +74,26 @@ def uses_destroy_subtype_toughness_life(effect) -> bool:
 
 
 def destroy_subtype_toughness_dependencies(effect, target_schema):
-    if (not uses_destroy_subtype_toughness_life(effect) or set(effect) != {"op", "card", "followup"}
-            or effect["card"] != "$target.0" or not isinstance(target_schema, Mapping)
-            or type(target_schema.get("count")) is not int
-            or FrozenMap(target_schema) != _CREATURE_TARGET):
-        raise ValueError("Destroy subtype toughness life requires exactly one target creature")
-    DestroySubtypeToughnessLife.from_dict(effect["followup"])
-    return (DESTRUCTION_RESULT_CAPABILITY, "permanent.destroy.effect", "life.change.effect",
-            "target.revalidate_resolution")
+    return destroy_followup_target_dependencies(
+        effect,
+        target_schema,
+        matches=uses_destroy_subtype_toughness_life,
+        expected_target=_CREATURE_TARGET,
+        descriptor_cls=DestroySubtypeToughnessLife,
+        capabilities=(
+            DESTRUCTION_RESULT_CAPABILITY,
+            "permanent.destroy.effect",
+            "life.change.effect",
+            "target.revalidate_resolution",
+        ),
+        error_message="Destroy subtype toughness life requires exactly one target creature",
+    )
 
 
 def destroy_subtype_toughness_program_dependencies(program):
-    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
-                   if uses_destroy_subtype_toughness_life(effect))
-    if not marked:
-        return ()
-    if (len(marked) != 1 or tuple(program.effects) != marked or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
-        raise ValueError("Destroy subtype toughness life requires its direct spell instruction")
-    return destroy_subtype_toughness_dependencies(marked[0], program.target_schema)
+    return destroy_followup_program_dependencies(
+        program,
+        matches=uses_destroy_subtype_toughness_life,
+        dependencies=destroy_subtype_toughness_dependencies,
+        error_message="Destroy subtype toughness life requires its direct spell instruction",
+    )

@@ -9,11 +9,8 @@ import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_teardown
 from quorune.carddb_characteristics import public_object_rules_names
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.characteristic_fragments import (
     PUBLIC_NAMED_COUNT_CAPABILITY, CharacteristicQuantitySpec,
     CharacteristicQuantityScope as S, CharacteristicQuantityReduction as R,
@@ -580,15 +577,13 @@ class PublicZoneQuantityTests(unittest.TestCase):
         self.assertEqual('hand',s.state.cards[drawn.object_id].zone);self.private_replay(s,private)
 
     def test_verified_producer_withdrawal_and_fresh_missing_count_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         from copy import deepcopy
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in ((COLLECTION,'Crackling Drake'),(SIZE,'Body of Research')):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn public collection'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=decl)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
         from quorune import public_zone_quantities as owner

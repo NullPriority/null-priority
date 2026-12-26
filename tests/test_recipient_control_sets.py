@@ -1,5 +1,4 @@
 """Targeted recipients, original source exclusion and untargeted handoffs."""
-from copy import deepcopy
 from dataclasses import replace
 import json,unittest
 from types import SimpleNamespace

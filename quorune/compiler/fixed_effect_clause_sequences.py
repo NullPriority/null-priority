@@ -101,7 +101,8 @@ def _source_and_subtype_hand_pump_clauses(text, compile_clause, source_name):
     normalized = " ".join(text.casefold().split())
     if not source_name or " you control each get +x/+x " not in normalized:
         return None
-    from _quorune_rules_native import source_and_controlled_subtype_hand_pump_parts
+    from ..native_rules import native
+    source_and_controlled_subtype_hand_pump_parts = native.source_and_controlled_subtype_hand_pump_parts
     from ..creature_subtypes import canonical_creature_subtype_surface
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 
@@ -133,7 +134,8 @@ def _source_and_subtype_hand_pump_clauses(text, compile_clause, source_name):
 
 
 def _period_sentence_clauses(text: str) -> tuple[str, str] | None:
-    from _quorune_rules_native import split_fixed_effect_sentences
+    from ..native_rules import native
+    split_fixed_effect_sentences = native.split_fixed_effect_sentences
 
     return split_fixed_effect_sentences(text)
 
@@ -152,7 +154,8 @@ def _top_level_scope_text(text: str) -> str:
 def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple[str, str] | None:
     """Retain period grammar and close two top-level printed-order clauses."""
     if text.casefold().startswith("each opponent sacrifices a creature of their choice and "):
-        from _quorune_rules_native import native_joined_sacrifice_return_clauses
+        from ..native_rules import native
+        native_joined_sacrifice_return_clauses = native.native_joined_sacrifice_return_clauses
 
         if ordered := native_joined_sacrifice_return_clauses(" ".join(text.split())):
             return ordered

@@ -20,6 +20,8 @@ Covers:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 import copy
 import json
 from pathlib import Path
@@ -32,9 +34,8 @@ from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GoadDesignation, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -42,7 +43,7 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
 )
-from quorune.semantic_runtime import default_semantic_handler_registry, executor
+from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_metadata import active_goading_players
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticSourceContext
 from quorune.semantic_runtime.combat_triggers_09_runtime import (
@@ -63,6 +64,7 @@ from quorune.semantic_runtime.combat_triggers_09_runtime import (
     mesmerist_legal_target_refs,
     mesmerist_skulk_damage_matches,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CAP_FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_34.json"
@@ -98,14 +100,7 @@ def _dummy_card_record(
 
 def _make_engine(db: CardDatabase, *, seat_count: int = 4) -> CommanderEngine:
     seats = ["A", "B", "C", "D"][:seat_count]
-    deck = DeckDefinition(
-        "P2 SB34 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=34019)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config)
+    engine = create_uniform_commander_engine(db, deck_name="P2 SB34 Test", seats=seats, seed=34019)
     engine._p2_sb34_synth = {}  # type: ignore[attr-defined]
     orig_card_record = engine.card_record
 
@@ -184,10 +179,8 @@ def _push_resolving_stack_item(
     targets: tuple[str, ...] = (),
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"currently_resolving": True}
-    if extra_context:
-        ctx.update(extra_context)
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=f"stack:{ref}",
         ref=ref,
         kind="ability",
@@ -195,10 +188,8 @@ def _push_resolving_stack_item(
         label=source_card.printed_name,
         source_object_id=source_card.object_id,
         targets=list(targets),
-        context=ctx,
+        extra_context=extra_context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _make_handler_context(

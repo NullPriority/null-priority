@@ -15,13 +15,22 @@ from ..semantic_runtime.tokens_counters_08_runtime import (
     SYNTH_ATTACK_OP,
     SynthAttackExileChoiceIntent,
 )
-from .model import prepare_choice_request
 from .model import (
+    AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.tokens_counters_denry_exotic_runtime import (
     DENRY_KLIN_COUNTER_CHOICES,
@@ -41,11 +50,6 @@ from ..semantic_runtime.tokens_counters_denry_exotic_runtime import (
     ExoticPetsIntent,
     collect_counter_kinds_among_creatures,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_13_runtime import (
     GEOMETRIC_NEXUS_CHARGE_CAPABILITY,
     GEOMETRIC_NEXUS_CHARGE_HANDLER_ID,
@@ -93,7 +97,8 @@ from ..semantic_runtime.tokens_counters_unseal_elrond_runtime import (
     legal_battlefield_creatures,
     legal_graveyard_creature_cards,
 )
-from .model import choice_source_binding
+from .response_extraction import shared_extract_bool_for_keys
+from .response_ref_lists import shared_extract_selected_refs_for_keys, shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b1_15_choices ===
@@ -128,9 +133,10 @@ class SynthAttackExileChoiceHandler:
         actor = context.actor
         if type(actor) is not str or actor not in context.query.active_seats:
             raise SemanticChoiceError("Synth Eradicator trigger requires an active controller")
-        energy = effect.get("energy", 2)
-        if type(energy) is not int or energy < 1:
-            raise SemanticChoiceError("Synth Eradicator energy amount must be positive")
+        energy = effect.get("energy")
+        if (type(energy) is not int or energy != 2 or type(effect.get("p2_b1_15_version")) is not int
+                or effect["p2_b1_15_version"] != 1):
+            raise SemanticChoiceError("The attack requires the original two-energy instruction")
 
         lib_refs = context.query.library_refs(actor, top_first=True)
         pre_intents: list[ZoneMoveIntent] = []
@@ -140,14 +146,20 @@ class SynthAttackExileChoiceHandler:
             top_ref = lib_refs[0]
             top = context.query.object(top_ref, zones=("library",))
             if top is not None:
+                physical, separator, number = top.logical_object_id.rpartition("@")
+                if not separator or physical != top.object_id or not number.isdecimal():
+                    raise SemanticChoiceError("Missing top-card incarnation")
                 exiled_ref = top.ref
-                exiled_logical = top.logical_object_id
+                # Only the direct transition from this exact library object
+                # can authorize play. A subsequent return to exile cannot.
+                exiled_logical = f"{physical}@{int(number) + 1}"
                 pre_intents.append(
                     ZoneMoveIntent(
                         actor=actor,
                         object_ref=top.ref,
                         expected_zones=("library",),
                         destination="exile",
+                        expected_zone_change_counter=int(number),
                         reason="Synth Eradicator",
                         optional_if_missing=True,
                     )
@@ -193,8 +205,8 @@ class SynthAttackExileChoiceHandler:
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
         actor = effect.get("_player")
-        energy = effect.get("energy", 2)
-        if type(actor) is not str or actor not in query.active_seats or type(energy) is not int or energy < 1:
+        energy = effect.get("energy")
+        if type(actor) is not str or actor not in query.active_seats or type(energy) is not int or energy != 2:
             raise SemanticChoiceError("Synth Eradicator continuation is invalid")
 
         raw_choice = response.get("get_energy")
@@ -250,11 +262,7 @@ class DenryKlinEntersWithChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_105",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_45_version") != 1:
-            raise SemanticChoiceError("Denry Klin enters-with effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Denry Klin enters-with requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_45_version", "Denry Klin enters-with effect version is invalid", "Denry Klin enters-with requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Denry Klin enters-with requires a valid source_ref")
@@ -293,9 +301,7 @@ class DenryKlinEntersWithChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         if (
             effect.get("p2_b3_45_version") != 1
@@ -387,14 +393,8 @@ class DenryKlinEtbTriggerChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Denry Klin ETB trigger does not accept a manual choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Denry Klin ETB trigger does not accept a manual choice response")
 
 
 # ---------------------------------------------------------------------------
@@ -486,11 +486,7 @@ class ExoticPetsChoiceHandler:
         )
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_45_version") != 1:
-            raise SemanticChoiceError("Exotic Pets effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Exotic Pets requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_45_version", "Exotic Pets effect version is invalid", "Exotic Pets requires a valid actor")
 
         raw_token_refs = effect.get("_token_refs")
         if isinstance(raw_token_refs, (list, tuple)) and len(raw_token_refs) > 0:
@@ -534,9 +530,7 @@ class ExoticPetsChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         token_refs = effect.get("_token_refs")
         remaining = effect.get("_remaining_counter_kinds")
         raw_assignments = effect.get("_assignments") or ()
@@ -603,26 +597,9 @@ P2_B3_45_CHOICE_HANDLERS = (
 
 # === p2_b4_19_choices ===
 def _extract_selected_refs(response: Any, field_name: str = "selected_land_refs") -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        for key in (field_name, "land_refs", "selected_refs", "refs"):
-            if key in response:
-                raw = response[key]
-                break
-        else:
-            raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,) if response else ()
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported land choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+    return shared_extract_selected_refs_for_keys(
+        response, field_name, ('land_refs', 'selected_refs', 'refs'), unsupported_label='land choice',
+    )
 
 
 def _resolve_die_results(effect: Mapping[str, Any], context: Any, actor: str, source_ref: str) -> tuple[int, int]:
@@ -981,49 +958,20 @@ P2_B4_19_CHOICE_HANDLERS = (
 
 # === p2_b6_35_choices ===
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "decline", "none"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "return_refs",
-            "target_refs",
-            "selected_refs",
-            "refs",
-            "values",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('return_refs', 'target_refs', 'selected_refs', 'refs', 'values', 'value', 'choice'),
+        decline_tokens=('', 'decline', 'none'),
     )
 
 
 def _extract_yes_no(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in ("yes", "true", "draw", "accept"):
-            return True
-        if norm in ("no", "false", "decline", "skip"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "draw", "accept", "value", "choice"):
-            if key in response:
-                return _extract_yes_no(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported yes/no response: {type(response).__name__}"
+    return shared_extract_bool_for_keys(
+        response,
+        (field_name, "draw", "accept", "value", "choice"),
+        true_tokens=("yes", "true", "draw", "accept"),
+        false_tokens=("no", "false", "decline", "skip"),
+        error_template="Unsupported yes/no response: {type}",
+        field_name=field_name,
     )
 
 

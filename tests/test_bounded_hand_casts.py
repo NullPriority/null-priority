@@ -52,7 +52,6 @@ class BoundedHandCastModelTests(unittest.TestCase):
                 with self.assertRaises((ValueError,TypeError)):validate_bounded_hand_cast_identity({**raw,**change})
 
 
-from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
 from quorune.errors import GameRuleError
@@ -169,9 +168,7 @@ class LegendaryWizardHandCastContractTests(unittest.TestCase):
     def test_legendary_wizard_hand_cast_requires_own_combat_and_public_count_authority(self):
         from dataclasses import replace
 
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         supported = (
             "At the beginning of combat on your turn, you may cast an instant or sorcery spell with mana "
@@ -192,13 +189,7 @@ class LegendaryWizardHandCastContractTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         count = next(row for row in raw["capabilities"] if row["id"] == "quantity_expression.public_query_effect_amount")
         count.update(status="blocked", blockers=["public count authority withdrawn"])
-        registry = CapabilityRegistry(raw)
-        evidence = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(creature, capability_registry=registry).status)
         fixed = compiler_controls.record(
             "You may cast a spell with mana value 3 or less from your hand without paying its mana cost.",
@@ -757,7 +748,6 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
                 self.assertEqual(3,len([c for c in s.state.cards.values() if c.zone=='battlefield' and c.object_kind=='token' and c.controller=='A']));self.replay(s,load=True)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 ELECTRODOMINANCE = "Electrodominance"

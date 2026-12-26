@@ -10,13 +10,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.revealed_library_top_templates import one_revealed_card_placement_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.one_revealed_card_placement import OneRevealedCardPlacement
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 LENS = "Fixture Forest Lens"
@@ -191,11 +189,7 @@ class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "scry-land-draw.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original scry and public reveal", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original scry and public reveal')
 
     def test_ordered_scry_and_exact_tapped_entry_are_closed(self):
         from dataclasses import replace

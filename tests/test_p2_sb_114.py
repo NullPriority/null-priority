@@ -24,7 +24,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
@@ -50,6 +50,8 @@ from quorune.semantic_runtime.damage_removal_goblin_runtime import (
     GoblinKaboomistUpkeepIntent,
     bind_p2_b3_54_effect,
 )
+from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_decks(db: CardDatabase) -> dict[str, DeckDefinition]:
@@ -80,13 +82,7 @@ def _make_decks(db: CardDatabase) -> dict[str, DeckDefinition]:
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 114) -> CommanderEngine:
-    decks = _make_decks(db)
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    return create_seeded_engine(db, _make_decks(db), seed=seed, first_player="p1")
 
 
 def _place_permanent(
@@ -101,23 +97,20 @@ def _place_permanent(
     oid: str | None = None,
 ) -> CardInstance:
     rec = db.lookup(card_name)
-    ctrl = controller or owner
     object_id = oid or f"test:{card_name.lower().replace(' ', '_')}:{len(engine.state.cards) + 1}"
-    ref = f"ref:{object_id}"
-    inst = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
-        ref=ref,
+        ref=f"ref:{object_id}",
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
         tapped=tapped,
-        annotations=dict(annotations or {}),
+        annotations=annotations,
     )
-    engine.state.cards[object_id] = inst
-    engine.state.players[ctrl].zones["battlefield"].append(object_id)
-    return inst
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _find_seed(instruction_key: str, seat: str, want_win: bool) -> int:

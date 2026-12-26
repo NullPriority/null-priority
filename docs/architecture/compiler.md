@@ -7571,7 +7571,11 @@ qualification, and independently exact effects use the existing trigger and
 result owners. The snapshot has its own inferred capability requirement.
 Source-only “attacks alone” subscriptions also require that exact attacking
 source and the declaration's sealed alone fact. They do not recheck the current
-number of attacking creatures. An unqualified source attack may restrict
+number of attacking creatures. A separate player-specific attack trigger
+checks for other creatures attacking the same player at declaration and
+again on resolution. Attacks on different players qualify independently.
+The chosen combat mode applies to the original attacker, even if the source
+leaves play. An unqualified source attack may restrict
 that original permanent during its current controller's next actual untap
 step. The ordinary untargeted trigger uses the existing source-incarnation
 and tap-state owners. An intervening zone change leaves the returned object
@@ -7854,8 +7858,14 @@ attack and block occurrences. A source that enters or attacks can use the
 existing source connive result. Eerie binds the controlled enchantment entry
 and full-unlock branches separately. A represented graveyard self-return uses
 the source owner for both predicates. Cross-zone Cycling/death pairs, other
-commander or Room subjects, linked Haunt, chosen or another-object predicates,
-unavailable event producers, and more than two events remain residual.
+commander or Room subjects, chosen or another-object predicates, unavailable
+event producers, and more than two events remain residual in this grammar.
+
+Permanent Haunt with a linked modal trigger has a separate source-spanned
+route. It binds the graveyard arrival, the entry trigger and the exiled
+object's observation of the haunted permanent leaving for the graveyard.
+The link records the original incarnations. The mode is chosen separately
+for each occurrence. Other uses of Haunt remain outside this route.
 
 A printed shared-type split permanent contributes a source-spanned type-line
 form to the CardProgram. An own-door trigger binds its exact printed face,

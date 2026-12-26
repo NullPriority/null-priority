@@ -4,22 +4,17 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
-from copy import deepcopy
 import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.counter_doubling import snapshot_all_counter_doubling,CounterDoublingError
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.all_kind_counter_shapes import ALL_KIND_COUNTER_CAPABILITY as CAP,validate_all_kind_counter_effect
 from quorune.compiler.all_kind_counter_doubling import all_kind_counter_doubling_template
 from scripts.build_test_database import build_fixture_database
 from test_counter_doubling import permanent
 import test_quantified_counter_targets as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Deepglow Skate','Vorel of the Hull Clade','Gilder Bairn','Zimone, Paradox Sculptor','Arcade Cabinet','The Thing')
@@ -292,14 +287,10 @@ class AllKindCounterTests(unittest.TestCase):
             self.assertIsNone(all_kind_counter_doubling_template(text),text)
 
     def test_verified_all_kind_withdrawal_rejects_complete_sources_without_unverified_evidence(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn all-kind producer'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in ('Deepglow Skate','The Thing'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]

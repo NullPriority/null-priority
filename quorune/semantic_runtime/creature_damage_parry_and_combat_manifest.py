@@ -44,17 +44,16 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..manifest import MANIFEST_MARKER, library_face_down_annotations
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import (
+    ensure_stats_list as _ensure_stats_list,
+    ensure_card_annotations_dict as _ensure_annotations,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
-)
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,17 +109,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_primary_types(host_or_query, card)
 
 
-def _has_targeting_block(card: Any, controller: str) -> bool:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, Mapping):
-        return False
-    if ann.get("shroud") is True or ann.get("illegal_target") is True:
-        return True
-    if ann.get("hexproof") is True:
-        card_ctrl = str(getattr(card, "controller", "") or "")
-        if card_ctrl and controller and card_ctrl != controller:
-            return True
-    return False
+from ..target_protection import has_targeting_block as _has_targeting_block
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
@@ -129,14 +118,6 @@ def _iter_state_cards(host_or_query: Any) -> list[Any]:
     if isinstance(cards, Mapping):
         return list(cards.values())
     return []
-
-
-def _ensure_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        card.annotations = ann
-    return ann
 
 
 def is_legal_creature_target(
@@ -248,18 +229,18 @@ def manifested_card_owner_view(card: Any, viewer_seat: str) -> dict[str, Any]:
 
 
 def _top_library_card(state: Any, host_or_query: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if not isinstance(players, Mapping):
+    if state is None:
         return None
-    pstate = players.get(seat)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(seat) if isinstance(players, Mapping) else None
     if pstate is None:
         return None
-    zones = getattr(pstate, "zones", None) or {}
-    library = list(zones.get("library", ()))
-    if not library:
+    zones = getattr(pstate, "zones", None)
+    lib = (zones or {}).get("library")
+    if not lib:
         return None
-    top_id = str(library[0])
-    cards = getattr(state, "cards", None) or {}
+    top_id = str(lib[0])
     card = cards.get(top_id)
     if card is None:
         card = _card_by_ref(host_or_query, top_id)

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, gameOpenBlockLabel, request, type GameOpenBlock } from "./api";
+import { api, errorMessage, gameOpenBlockLabel, request, type GameOpenBlock } from "./api";
+import { mediumDateTimeFormat as calendar } from "./formatLabel";
 import "./ai-match-history.css";
 
 const formatLabels = {
@@ -26,7 +27,6 @@ type HistoryView = { query: string; data: MatchHistory; verified: boolean };
 
 const states = { active: "Playing", paused: "Paused", complete: "Completed", aborted: "Abandoned" };
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
-const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function count(value: number, one: string, many = one + "s") {
   return String(value) + " " + (value === 1 ? one : many);
@@ -95,7 +95,7 @@ export function AiMatchHistory({ onGame, compact = false }: { compact?: boolean;
         const verified = await request<MatchHistory>(endpoint, { signal });
         if (!signal.aborted) setView({ query, data: verified, verified: true });
       } catch (error) {
-        if (!signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load AI games.");
+        if (!signal.aborted) setProblem(errorMessage(error, "Couldn’t load AI games."));
       }
     }
     void load();
@@ -109,7 +109,7 @@ export function AiMatchHistory({ onGame, compact = false }: { compact?: boolean;
       const opened = game.can_rejoin ? (await api.game(game.game_id)).game : await api.watchPublicGame(game.game_id);
       onGame(opened.game_id, opened.room_id);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t open the game.");
+      setProblem(errorMessage(error, "Couldn’t open the game."));
     } finally {
       setOpening("");
     }

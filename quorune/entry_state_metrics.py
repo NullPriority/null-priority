@@ -7,6 +7,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from .characteristic_read_frames import characteristic_read_method
 from .entry_state_conditions import FixedEntryMetric, OPTIONAL_CONTROLLER_ENTRY_METRICS
 from .landwalk import BASIC_LAND_TYPES
+from .team import TeamLedger
 
 
 class EntryConditionMetricHost(Protocol):
@@ -80,6 +81,7 @@ def entry_condition_metrics(
         )
     if destination_controller is None:
         return metrics
+    teams = TeamLedger.read(host.state)
     if FixedEntryMetric.CONTROLLER_IS_ACTIVE in optional_metrics:
         metrics[FixedEntryMetric.CONTROLLER_IS_ACTIVE.value] = int(host.state.active_player == destination_controller)
     basic_metric = {
@@ -109,7 +111,7 @@ def entry_condition_metrics(
                 for subtype, metric in basic_metric.items():
                     if subtype in subtypes:
                         metrics[metric.value] += 1
-            else:
+            elif teams.are_opponents(destination_controller, controller):
                 metrics[FixedEntryMetric.OPPONENT_LANDS.value] += 1
         if controller != destination_controller:
             continue

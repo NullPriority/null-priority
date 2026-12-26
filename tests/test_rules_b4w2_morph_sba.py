@@ -16,6 +16,7 @@ from quorune.morph import (
     compile_fixed_mana_morph,
 )
 from quorune.rules.game_numbers import reject_fixed_special_action_x
+from card_setup_support import make_default_test_session
 
 
 class RulesB4w2Tests(unittest.TestCase):
@@ -25,18 +26,15 @@ class RulesB4w2Tests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def _combat_session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.phase = "combat"

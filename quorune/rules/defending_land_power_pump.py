@@ -2,7 +2,7 @@
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_transition_model import AttackTransitionEvent
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 
@@ -78,8 +78,7 @@ def defending_land_power_pump_runtime_dependencies(program):
 
 
 def resolve_defending_land_power_pump(host, effect, card, *, actor):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((frame for frame in host.state.stack if frame.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (
         item is None or item.kind != "triggered_ability" or item.controller != actor
         or item.context.get("event") != EVENT

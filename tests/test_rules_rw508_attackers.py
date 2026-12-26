@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import keep_all, load_assets, make_session
+from common import assert_fixture_replays, keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.aura import SimpleEnchantSpec
@@ -20,6 +20,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.wars_toll_attack_rule import ConditionalAllOrNothingAttackGroup
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class RulesRW508AttackersTests(unittest.TestCase):
@@ -30,18 +31,15 @@ class RulesRW508AttackersTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.phase = "combat"
@@ -77,12 +75,7 @@ class RulesRW508AttackersTests(unittest.TestCase):
         return engine._resolve_object(seat, ref, zones={"battlefield"})
 
     def _assert_replay(self, session):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "rw508"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
-            self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, "rw508")
 
     def test_rw508_1c_only_attack_alone_scopes_trigger_variable_and_allows_other_pair(self):
         session = self._combat_session(50800101, players=2)

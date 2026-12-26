@@ -7,15 +7,14 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune import characteristic_evaluation
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.characteristic_fragments import CharacteristicFragmentError, QueryCharacteristicModifierSpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Sardian Cliffstomper"
@@ -127,9 +126,7 @@ class ControllerTurnBasicLandThresholdPowerTests(InheritedNativeFixture, unittes
         command = {"action_id": f"play-land:{new_land.ref}"}
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(command["action_id"], {row["id"] for row in actions})
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual((4, 4), self.stats(game, cliff))
 

@@ -9,13 +9,11 @@ from ..other_spell_history_model import (
 )
 from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
+from .damage_capability_shapes import damageable_target_schema
 
 
 _DAMAGE = {"op": "damage", "source": "$source", "target": "$target.0", "amount": 2}
-_DAMAGE_TARGET = {
-    "zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-    "predicate": "damageable", "count": 1,
-}
+_DAMAGE_TARGET = damageable_target_schema()
 _CONDITION_MECHANIC = "fixed-resolution-public-condition"
 
 

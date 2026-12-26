@@ -1,20 +1,18 @@
 """Wave 13 P1 final spell_effect rows: Chef's Kiss, Murmurs from Beyond, Zoyowa's Justice."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from activated_oracle_fixture import ActivatedOracleFixture
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discover_model import DISCOVER_OPERATION
 from quorune.model import CardInstance, StackItem
@@ -47,51 +45,41 @@ from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticC
 from quorune.semantic_choices.murmurs_from_beyond import MurmursFromBeyondChoiceHandler
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from session_fixture_support import register_exact_card_programs
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    existing = {row["id"] for row in raw["capabilities"]}
-    for cap_id, rules, deps, mod in (
-        (CK_CAP, ["115.9", "707.10c"], CK_DEPS, "quorune.rules.chefs_kiss"),
-        (MFB_CAP, ["401.4", "608.2c", "701.16a"], MFB_DEPS, "quorune.rules.murmurs_from_beyond"),
-        (ZJ_CAP, ["115.1", "701.55a"], ZJ_DEPS, "quorune.rules.zoyowas_justice"),
-    ):
-        if cap_id in existing:
-            continue
-        raw["capabilities"].append({
-            "id": cap_id,
-            "version": 1,
-            "status": "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "replay"],
-            "dependencies": [d for d in deps if d != cap_id],
-            "official_rules": rules,
-            "blockers": [],
-            "applicability": {
-                "summary": f"Isolated Wave 13 verification capability for {cap_id}.",
-                "inputs": ["compiled spell resolution"],
-                "outputs": ["closed effect execution"],
-                "exclusions": ["uncompiled variants"],
-            },
-            "implementation_components": [mod],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Fails closed when absent from active registry.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Removing validation alters observed outcomes.",
-            "positive_tests": ["test_p1_wave13_final_spells"],
-            "negative_tests": ["test_p1_wave13_final_spells"],
-            "interaction_tests": ["test_p1_wave13_final_spells"],
-            "multiplayer_tests": ["test_p1_wave13_final_spells"],
-            "privacy_tests": ["test_p1_wave13_final_spells"],
-            "replay_tests": ["test_p1_wave13_final_spells"],
-        })
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    return build_registry_from_entries(
+        [
+            build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            dependencies=[d for d in deps if d != cap_id],
+            implementation_components=[mod],
+            summary=f'Isolated Wave 13 verification capability for {cap_id}.',
+            inputs=['compiled spell resolution'],
+            outputs=['closed effect execution'],
+            exclusions=['uncompiled variants'],
+            positive_tests=['test_p1_wave13_final_spells'],
+            negative_tests=['test_p1_wave13_final_spells'],
+            interaction_tests=['test_p1_wave13_final_spells'],
+            multiplayer_tests=['test_p1_wave13_final_spells'],
+            privacy_tests=['test_p1_wave13_final_spells'],
+            replay_tests=['test_p1_wave13_final_spells'],
+            dependency_fail_closed_rationale='Fails closed when absent from active registry.',
+            implementation_mutation_rationale='Removing validation alters observed outcomes.',
+            required_evidence=['positive', 'negative', 'interaction', 'multiplayer', 'replay'],
+            )
+            for (cap_id, rules, deps, mod) in ((CK_CAP, ['115.9', '707.10c'], CK_DEPS, 'quorune.rules.chefs_kiss'), (MFB_CAP, ['401.4', '608.2c', '701.16a'], MFB_DEPS, 'quorune.rules.murmurs_from_beyond'), (ZJ_CAP, ['115.1', '701.55a'], ZJ_DEPS, 'quorune.rules.zoyowas_justice'))
+        ],
+        registry_path=Path(DEFAULT_CAPABILITY_REGISTRY),
+        replace_existing=False,
+        evidence_fingerprint="0" * 64,
+    )
 
 
 def _cont(handler, eff):
@@ -114,16 +102,11 @@ def _cont(handler, eff):
 
 
 def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceContext:
-    return SemanticChoiceContext(
-        actor=actor,
-        stack_ref="S:W13",
-        stack_controller=stack_controller,
-        stack_label="Wave 13 Spell",
-        source_ref="C:src",
-        card_ref=None,
-        semantic_program_id="prog:w13",
-        semantic_program_version=1,
-        query=query,
+    from runtime_assertion_support import make_semantic_choice_context
+
+    return make_semantic_choice_context(
+        actor, query, stack_ref="S:W13", stack_controller=stack_controller,
+        stack_label="Wave 13 Spell", semantic_program_id="prog:w13",
     )
 
 
@@ -143,19 +126,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_card(self, engine, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        register_generated_programs(
-            self.pinned_db,
-            engine.semantics,
-            (record,),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
-        )
-        return record
+        return register_exact_card_programs(self.pinned_db, engine.semantics, self.pinned_db.lookup(name, fuzzy=False), capability_registry=self.registry)
 
     def _place_card(self, engine, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
         row = self.pinned_db.lookup(name, fuzzy=False)
@@ -171,10 +142,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack") else [seat],
             revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack") else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def test_wave13_default_fails_closed_and_extended_compiles_exact(self):
         raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))

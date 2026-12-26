@@ -1,5 +1,4 @@
 """CR109.2/118/205.3/400.7: current subtypes, owner hand and locked prices."""
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest

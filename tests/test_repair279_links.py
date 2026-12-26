@@ -1,4 +1,3 @@
-import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 

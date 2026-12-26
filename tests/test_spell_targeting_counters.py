@@ -28,6 +28,7 @@ from quorune.stack_spell_targeting import (
 from scripts.build_test_database import build_fixture_database
 from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -165,9 +166,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         return action
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _hand(self, game, seat):
         return set(game.state.players[seat].zones["hand"])
@@ -603,10 +602,9 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_withdrawal_distinguishes_spell_target_revalidation_counter_and_private_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -616,9 +614,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
                 document = deepcopy(original)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Current spell target counter authority withdrawn"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

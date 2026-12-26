@@ -9,6 +9,7 @@ import unittest
 
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.model import CardInstance
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.rules.exile_piles import (
     EXILE_PILE_TAG_ANNOTATION,
     ExilePileError,
@@ -58,21 +59,11 @@ def _make_card(
     known_to: list[str] | None = None,
     revealed_to: list[str] | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=f"ref-{object_id}",
-        oracle_id=f"oracle-{object_id}",
-        printed_name=f"Secret Card {object_id}",
-        owner=owner,
-        controller=owner if controller is None else controller,
-        zone=zone,
-        object_kind=object_kind,
-        is_token=is_token,
-        zone_change_counter=zone_change_counter,
-        zone_timestamp=zone_timestamp,
-        face_down=face_down,
-        known_to=list(known_to or []),
-        revealed_to=list(revealed_to or []),
+    return build_card_instance(
+        object_id, f"ref-{object_id}", f"oracle-{object_id}", f"Secret Card {object_id}", owner,
+        controller=controller, zone=zone, object_kind=object_kind, is_token=is_token,
+        zone_change_counter=zone_change_counter, zone_timestamp=zone_timestamp,
+        face_down=face_down, known_to=known_to or [], revealed_to=revealed_to or [],
     )
 
 

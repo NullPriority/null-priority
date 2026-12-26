@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {Visit} from "../atlas/visitPath";
+import { noHit } from "../atlas/motionMath";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshDepthMaterial, RGBADepthPacking, type Material } from "three";
 import { isFigure, roster, type Figure } from "../../motion/figureCatalog";
@@ -13,6 +14,7 @@ import { figureDurations, perform, watchTable, type Rig } from "./motion";
 import { advanceCue, beginCue, type FigureCue } from "./poseTransition";
 import { buildCameo, playCameo } from "./cameos";
 import { heads } from "./heads";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props = {
   gaze?:{readonly current:Visit|undefined}; displayWidth?:number; model:string; anchor:SeatPlacement; size:Size; motion:boolean; illuminated?:boolean;
@@ -105,8 +107,6 @@ function dispose(root:Group){
     material.dispose();
   }
 }
-const noHit=()=>undefined;
-
 export function RosterAvatar({model,anchor,size,motion,illuminated,register,observation,sample,displayWidth,gaze}:Props){
   const id=isFigure(model)?model:"keeper";
   const width=anchor.avatar.width;
@@ -126,7 +126,7 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
   const canvas=useThree(state=>state.gl.domElement);
   const invalidate=useThree(state=>state.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
-  const reduced=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const reduced=useReducedMotionQuery(owner);
   const clock=useRef<FigureCue|undefined>(undefined);
   const scanning=useRef(false);
   const looking=useRef(false);

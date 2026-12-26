@@ -6,7 +6,7 @@ from typing import Any, Mapping
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
-from ..object_query import query_objects
+from ..object_query import count_objects
 from ..all_colors import ALL_COLORS
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..resolution_color_model import is_targeted_color_choice, targeted_color_response
@@ -485,12 +485,12 @@ def _creature_type_result_effect(scope, subtype, *, actor, query, stack_ref):
         return scope.modifier_effect(subtype)
     predicate = scope.battlefield_query(subtype, actor=actor)
     if scope is ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW:
-        count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+        count = count_objects(query.objects(zones=("battlefield",), controller=actor), predicate)
         return {"op": "draw", "player": actor, "count": count, "private": True}
     if scope is ChosenCreatureTypeResult.CONTROLLED_CREATURE_TREASURE:
         from ..fixed_token_production import treasure_token_effect
 
-        count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+        count = count_objects(query.objects(zones=("battlefield",), controller=actor), predicate)
         return {**treasure_token_effect(count), "controller": actor} if count else None
     if scope is ChosenCreatureTypeResult.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
         return {
@@ -517,12 +517,12 @@ def _complete_creature_type_result(continuation, response, query):
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
     if scope is ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
-        from _quorune_rules_native import native_target_player_chosen_type_results
+        from ..native_rules import native
 
         player = effect["target_player"]
         _require_creature_type_target(query, continuation.stack_ref, player)
         predicate = scope.battlefield_query(subtype, actor=player)
-        results = native_target_player_chosen_type_results(query, predicate, player)
+        results = native.native_target_player_chosen_type_results(query, predicate, player)
         return intent_completion(intent=chosen, prepend_effects=tuple(FrozenMap(row) for row in results))
     if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
         from .chosen_type_protection import complete_chosen_type_protection
@@ -542,7 +542,7 @@ def _complete_creature_type_result(continuation, response, query):
             count = 1
             if scope is ChosenCreatureTypeResult.CONTROLLED_COUNT_REVEAL_ENTRY:
                 predicate = scope.battlefield_query(subtype, actor=actor)
-                count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+                count = count_objects(query.objects(zones=("battlefield",), controller=actor), predicate)
             intents = chosen_type_library_entry_intents(query, actor=actor, subtype=subtype,
                                                        stop_count=count,
                                                        stack_ref=continuation.stack_ref, reason="Chosen-type entry")
@@ -623,6 +623,7 @@ class ChooseOptionHandler:
     continuation_fields: tuple[str, ...] = (
         "options",
         "then_by_choice",
+        "paid_attacker_counter_choice",
         "reselect_attack", "_reselection_identity", "_recipients",
         "chosen_opponent_hand_surplus_version",
         "_legal_values",
@@ -694,6 +695,15 @@ class ChooseOptionHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        from ..rules.paid_attack_counter_results import CHOICE_FIELD, validate_paid_choice
+        if CHOICE_FIELD in effect:
+            if context.actor != context.stack_controller:
+                raise SemanticChoiceError("Only the resolving attack controller can choose")
+            if not validate_paid_choice(effect, context.query, actor=context.actor, stack_ref=context.stack_ref):
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The declared attacker is no longer present",
+                )
         from ..rules.creature_exchange_payment import FIELD as CREATURE_EXCHANGE, QUOTE as CREATURE_EXCHANGE_QUOTE
         if CREATURE_EXCHANGE in effect or CREATURE_EXCHANGE_QUOTE in effect:
             from .creature_exchange_payment import prepare_creature_exchange, prepare_creature_exchange_payment
@@ -802,12 +812,12 @@ class ChooseOptionHandler:
             ),
         )
 
-    def complete(
-        self,
+    @staticmethod
+    def _dispatch_complete_handler(
         continuation: SemanticChoiceContinuation,
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
+    ) -> SemanticChoiceCompletion | None:
         from ..rules.creature_exchange_payment import QUOTE as CREATURE_EXCHANGE_QUOTE
         if "reselect_attack" in continuation.effect:
             from .attack_reselection import complete_reselection
@@ -863,6 +873,21 @@ class ChooseOptionHandler:
             from .venture import complete_venture_choice
 
             return complete_venture_choice(continuation, response, query)
+        return None
+
+    def complete(
+        self,
+        continuation: SemanticChoiceContinuation,
+        response: Mapping[str, Any],
+        query: SemanticChoiceQuery,
+    ) -> SemanticChoiceCompletion:
+        from ..rules.paid_attack_counter_results import CHOICE_FIELD, validate_paid_choice
+        if CHOICE_FIELD in continuation.effect:
+            validate_paid_choice(continuation.effect, query, actor=continuation.semantic_frame.controller,
+                                 stack_ref=continuation.stack_ref, response=response)
+        dispatched = self._dispatch_complete_handler(continuation, response, query)
+        if dispatched is not None:
+            return dispatched
         if is_targeted_color_choice(continuation.effect):
             if "choice_schema" in response and (
                 not isinstance(response["choice_schema"], Mapping)

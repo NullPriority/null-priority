@@ -39,35 +39,18 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_require_version_actor_source_turn_seq,
 )
-from .model import automatic_preparation, intent_completion
-from .model import legal_refs_choice_context
-from .model import require_choice_version
+from .response_extraction import shared_extract_first_stripped_ref_for_keys
 
 
 def _extract_optional_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_optional_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        for key in (field_name, "copy_ref", "return_ref", "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_first_stripped_ref_for_keys(
+        response, field_name, ('copy_ref', 'return_ref', 'target_ref', 'selected_ref', 'chosen_ref', 'ref'),
+        decline_first=True,
     )
 
 
@@ -118,11 +101,7 @@ class DominionSaboteurChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_07_version',
-                               'Unsupported p2_b5_07_version for Dominion Saboteur')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_07_version', 'Unsupported p2_b5_07_version for Dominion Saboteur', _current_turn_sequence)
         legal_refs = legal_dominion_saboteur_copy_targets(context, source_ref)
 
         if "copy_ref" in effect:
@@ -206,11 +185,7 @@ class DominionSaboteurChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_07_version',
-                               'Unsupported p2_b5_07_version for Dominion Saboteur')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_07_version', 'Unsupported p2_b5_07_version for Dominion Saboteur', _current_turn_sequence)
         legal_refs = legal_dominion_saboteur_copy_targets(context, source_ref)
 
         copy_ref = ""
@@ -284,11 +259,7 @@ class FirstContactChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_07_version',
-                               'Unsupported p2_b5_07_version for First Contact')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_07_version', 'Unsupported p2_b5_07_version for First Contact', _current_turn_sequence)
         first_spell_override = (
             bool(effect["is_first_spell_this_game"])
             if effect.get("is_first_spell_this_game") is not None
@@ -398,11 +369,7 @@ class FirstContactChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_07_version',
-                               'Unsupported p2_b5_07_version for First Contact')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_07_version', 'Unsupported p2_b5_07_version for First Contact', _current_turn_sequence)
         first_spell_override = (
             bool(effect["is_first_spell_this_game"])
             if effect.get("is_first_spell_this_game") is not None

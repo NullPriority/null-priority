@@ -21,7 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -75,10 +75,10 @@ P2_B6_35_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _active_seat(host_or_query: Any) -> str:
@@ -91,21 +91,34 @@ def _active_seat(host_or_query: Any) -> str:
     return turn_order[0] if turn_order else ""
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card_type_line
+from .card_type_queries import card_record_for_oid_hasattr as shared_card_record_for_1d70c5ca
+from .card_type_queries import is_creature_card_checked
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        ann_tl = annotations.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl.strip():
+            return ann_tl
+    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl.strip():
+            return rec_tl
+    return ""
+
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_phased_out(card: Any) -> bool:
@@ -117,34 +130,26 @@ def _is_phased_out(card: Any) -> bool:
     return False
 
 
-def _remove_from_all_zones(state: Any, oid: str) -> None:
-    players = getattr(state, "players", {}) or {}
-    for pstate in players.values():
-        zones = getattr(pstate, "zones", None) or {}
-        for zone_list in zones.values():
-            while oid in zone_list:
-                zone_list.remove(oid)
-
-
 def _move_card_to_zone(
     host_or_sink: Any,
     card: Any,
     destination_zone: str,
     destination_player: str,
 ) -> None:
-    state = _resolve_state(host_or_sink)
-    oid = card.object_id
-    _remove_from_all_zones(state, oid)
-    card.zone = destination_zone
-    card.controller = destination_player
-    if destination_zone in ("hand", "graveyard", "library", "exile"):
-        card.marked_damage = 0
-        if hasattr(card, "tapped"):
-            card.tapped = False
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(destination_player)
-    if pstate is not None:
-        pstate.zones.setdefault(destination_zone, []).append(oid)
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        host_or_sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination_zone,
+            controller=destination_player or None,
+        ),
+    )
 
 
 def _append_player_stat(state: Any, seat: str, key: str, entry: dict[str, Any]) -> None:
@@ -159,7 +164,8 @@ def _append_player_stat(state: Any, seat: str, key: str, entry: dict[str, Any]) 
             bucket.append(entry)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+from .event_logging import log_sink_event as _log_event
 
 
 def _nonneg_int(value: Any, default: int = 0) -> int:
@@ -203,8 +209,7 @@ def legal_graveyard_creature_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -221,20 +226,23 @@ def legal_graveyard_creature_cards(
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    seen: set[str] = set()
+    out: list[str] = []
     for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
+        if (
+            getattr(card, "zone", None) != "battlefield"
+            or bool(getattr(card, "phased_out", False))
+            or _is_phased_out(card)
+            or not _is_creature_card(host_or_query, card)
+        ):
             continue
-        if _is_phased_out(card):
-            continue
-        if not _is_creature_card(host_or_query, card):
-            continue
-        ref = getattr(card, "ref", None)
-        if isinstance(ref, str) and ref and ref not in refs:
-            refs.append(ref)
-    return tuple(sorted(refs))
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and ref not in seen:
+            seen.add(ref)
+            out.append(ref)
+    out.sort()
+    return tuple(out)
 
 
 # ---------------------------------------------------------------------------
@@ -527,29 +535,23 @@ def execute_p2_b6_35_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_35_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_35_OPS:
-        return None
-    controller = str(
-        raw_effect.get("controller")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    if op == UNSEAL_THE_NECROPOLIS_OP:
-        bound.setdefault("mill_count", UNSEAL_MILL_COUNT)
-    elif op == ELROND_SCRY_OP:
+def _post_bind_p2_b6_35(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any],
+) -> dict[str, Any]:
+    if op == ELROND_SCRY_OP:
         bound["scry_count"] = _extract_scry_count(raw_effect, item)
     return bound
+
+
+bind_p2_b6_35_effect = make_declarative_op_effect_binder(
+    P2_B6_35_OPS,
+    lambda host, item, raw_effect, op: shared_bind_controller_source(
+        raw_effect,
+        str(raw_effect.get("controller") or getattr(item, "controller", "") or ""),
+        str(raw_effect.get("source_ref") or getattr(item, "ref", "") or ""),
+    ),
+    rules={
+        UNSEAL_THE_NECROPOLIS_OP: OpBindRule(defaults={"mill_count": UNSEAL_MILL_COUNT}),
+    },
+    post_bind=_post_bind_p2_b6_35,
+)

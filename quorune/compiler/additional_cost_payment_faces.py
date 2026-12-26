@@ -116,9 +116,7 @@ def compile_additional_cost_payment_face(*,record,face_id,face_name,oracle_text,
         added.append(append_residual(residuals,kind='spell_payment_composition',text=oracle_text[node.span.start:node.span.end],span=node.span,
             reason='Concurrent Convoke and Improvise need a shared mixed tap-payment plan',blockers=('concurrent tap-payment mechanisms',)))
     node=replace(node,text=oracle_text[node.span.start:node.span.end],mechanics=mechanics,
-        exact=node.exact and not added,residual_ids=(*node.residual_ids,*added),capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        exact=node.exact and not added,residual_ids=(*node.residual_ids,*added),**gate.node_capabilities())
     nodes=[node]
     for index,(line,material,span) in enumerate(payments,1):
         mechanic=material.strip().rstrip('.').casefold()

@@ -336,6 +336,16 @@ def _public_spell_action_spec(material_line: str, *, card_name: str | None) -> F
         return _spell_spec("spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",
                            "fixed-counter-magecraft-spell-action-trigger-v1", _SPELL_ACTION_MECH,
                            condition=opponent_spell_action_condition())
+    copied = re.fullmatch(
+        r"Whenever you copy an instant spell, (?P<body>put a \+1/\+1 counter on (?P<source>.+)\.)",
+        material_line, re.IGNORECASE,
+    )
+    if copied and _source_subject(copied["source"], card_name=card_name):
+        from ..rules.event_spell_copy import INSTANT_COPY_COUNTER_TEMPLATE, controller_instant_copy_condition
+
+        return _spell_spec("spell.cast_or_copy", "controller_copies_instant", copied["body"],
+                           INSTANT_COPY_COUNTER_TEMPLATE, _SPELL_ACTION_MECH,
+                           condition=controller_instant_copy_condition())
     if magecraft := _MAGECRAFT_TRIGGER.fullmatch(material_line):
         return _spell_spec("spell.cast_or_copy", "magecraft_instant_or_sorcery", magecraft.group("body"),
                            "fixed-counter-magecraft-spell-action-trigger-v1", _SPELL_ACTION_MECH,
@@ -405,12 +415,27 @@ def _battalion_spec(material_line: str, *, card_name: str | None) -> FixedPublic
 
 def _artifact_graveyard_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     if gy_or_exile := re.fullmatch(
-        r"Whenever an artifact is put into a graveyard from the battlefield "
+        r"Whenever (?:an artifact|(?P<including_self>this creature or another nontoken artifact you control)) "
+        r"is put into a graveyard from the battlefield "
         r"or is put into exile from the battlefield, (?P<body>.+)",
         material_line, re.IGNORECASE,
     ):
-        return _zone_spec("permanent.leave", "artifact_leaves_to_graveyard_or_exile", gy_or_exile["body"],
-                          condition={"all": [_eq("from", "battlefield"), _has("types", "artifact"),
+        variant = "artifact_leaves_to_graveyard_or_exile"
+        subject = _has("types", "artifact")
+        if gy_or_exile["including_self"]:
+            # CR 603.10a and 700.7. Only the other permanent must be a nontoken artifact.
+            variant = "source_or_controlled_nontoken_artifact_to_graveyard_or_exile"
+            incarnation = "card_object_identity"
+            subject = {"any": [
+                _all_conditions(_eq("card", _SRC_REF), _eq(incarnation, "$source.logical_object_id")),
+                _all_conditions(
+                    {"field": incarnation, "op": "truthy", "value": True},
+                    _ne(incarnation, "$source.logical_object_id"), _ne("card", _SRC_REF),
+                    _eq("previous_controller", _SRC_CTRL), _eq("token", False), subject,
+                ),
+            ]}
+        return _zone_spec("permanent.leave", variant, gy_or_exile["body"],
+                          condition={"all": [_eq("from", "battlefield"), subject,
                                              {"any": [_eq("to", "graveyard"), _eq("to", "exile")]}]})
     match = re.fullmatch(
         r"Whenever an artifact(?P<controller> an opponent controls)? is put into "
@@ -768,6 +793,19 @@ def _paid_artifact_entrant_copy_spec(material_line: str) -> FixedPublicEventBind
                       template="fixed-counter-artifact-entry-trigger-v1", condition=entry_condition())
 
 
+def _nontoken_artifact_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    match = re.fullmatch(
+        r"Whenever a nontoken artifact you control enters, (?P<body>put a quest counter on this enchantment\..+)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    from ..rules.source_counter_token_threshold import VARIANT, entry_condition
+
+    return _zone_spec("artifact.enter", VARIANT, match["body"],
+                      template="fixed-counter-artifact-entry-trigger-v1", condition=entry_condition())
+
+
 def _other_nontoken_creature_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY, other_nontoken_creature_entry_condition
 
@@ -786,6 +824,7 @@ def _closed_public_zone_event_spec(
         or _controlled_entry_spec(material_line)
         or _other_nontoken_creature_entry_spec(material_line)
         or _paid_artifact_entrant_copy_spec(material_line)
+        or _nontoken_artifact_entry_spec(material_line)
         or _graveyard_departure_spec(material_line)
     )
 
@@ -985,6 +1024,16 @@ def _face_transition_spec(material_line: str) -> FixedPublicEventBindingSpec | N
         return _zone_spec("permanent.enter", "controlled_face_down_permanent_enters", entry["body"],
                           template="fixed-counter-face-down-entry-v1",
                           condition={"all": conditions}, capabilities=(FACE_DOWN_ENTRY_CAPABILITY,))
+    if fight := re.fullmatch(
+        r"Whenever a permanent you control is turned face up, "
+        r"(?P<body>if it['\u2019]s a creature, you may have it fight target creature you don['\u2019]t control\.)",
+        material_line, re.IGNORECASE,
+    ):
+        from ..rules import turned_face_up_fight
+
+        return _action_spec(TURN_FACE_UP_EVENT, "controlled_permanent_turned_face_up",
+                            fight["body"], _FACE_UP_TMPL, condition=turned_face_up_fight.condition(),
+                            capabilities=turned_face_up_fight.REQUIREMENTS)
     if other_creature_turned := re.fullmatch(
         r"Whenever another permanent you control is turned face up, if it['’]s a creature, (?P<body>.+)",
         material_line, re.IGNORECASE,

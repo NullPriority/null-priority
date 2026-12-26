@@ -1,12 +1,15 @@
 """One affected opponent chooses their highest-mana creature or planeswalker."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_greatest_mana_eligible, native_targeted_greatest_mana_sacrifice_body
+from ..native_rules import native
+native_greatest_mana_eligible = native.native_greatest_mana_eligible
+native_targeted_greatest_mana_sacrifice_body = native.native_targeted_greatest_mana_sacrifice_body
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..power_sacrifice_model import (
     GREATEST_POWER_SACRIFICE_FIELD, TARGETED_GREATEST_MANA_VERSION as VERSION,
     _targeted_greatest_mana_player_schema as target_schema,
     parse_targeted_greatest_mana_effect as parse_effect, targeted_greatest_mana_effect as result_effect,
 )
+from .spell_closure_common import is_unconditional_direct_spell_program
 CAPABILITY = 'choice.affected_player.target_opponent_greatest_mana_sacrifice'
 MECHANIC = 'fixed-affected-player-sacrifice'
 DEPENDENCIES = (CAPABILITY,'choice.affected_player.fixed_sacrifice','quantity_expression.public_query_effect_amount',
@@ -58,8 +61,7 @@ def runtime_dependencies(program):
                 if isinstance(candidate,dict) and isinstance(candidate.get(GREATEST_POWER_SACRIFICE_FIELD),dict) and candidate[GREATEST_POWER_SACRIFICE_FIELD].get('schema_version')==VERSION:
                     found.append((definition,candidate))
     if not found and CAPABILITY not in getattr(program,'capability_dependencies',()):return ()
-    if ((program.event,program.active_zone)!=('resolve','stack') or not program.ability_id.startswith('spell:')
-            or program.effects or program.handlers or program.cost_schema is not None or program.event_condition is not None
+    if (not is_unconditional_direct_spell_program(program) or program.effects
             or not isinstance(schema,dict) or type(schema.get('mode_count')) is not int or schema.get('mode_count')!=1 or len(found)!=1):
         raise ValueError('Targeted greatest mana sacrifice requires one original selected-mode spell')
     definition,candidate=found[0]

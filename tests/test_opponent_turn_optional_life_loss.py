@@ -12,9 +12,9 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.spell_cast_predicates import fixed_spell_cast_binding_spec
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Faerie Tauntings"
@@ -91,9 +91,7 @@ class OpponentTurnOptionalLifeLossTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("semantic.choice", decision.kind)
         self.assertEqual(["pilot:A"], list(game.pending_principals()))
         command = {"action_id": "choose", "choice": answer}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game

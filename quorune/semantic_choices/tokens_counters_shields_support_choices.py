@@ -38,13 +38,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
-from .model import legal_refs_choice_context
-from .model import require_choice_version
+from .response_extraction import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -97,11 +99,7 @@ class ShieldsUpChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_09_version',
-                               'Unsupported p2_b5_09_version for Shields Up!')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_09_version', 'Unsupported p2_b5_09_version for Shields Up!', _current_turn_sequence)
         legal_refs = legal_shields_up_targets(context, actor)
 
         if "target_ref" in effect and effect.get("target_ref"):
@@ -181,11 +179,7 @@ class ShieldsUpChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_09_version',
-                               'Unsupported p2_b5_09_version for Shields Up!')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_09_version', 'Unsupported p2_b5_09_version for Shields Up!', _current_turn_sequence)
         legal_refs = legal_shields_up_targets(context, actor)
 
         target_ref = ""
@@ -250,10 +244,7 @@ class SupportMissionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_09_version',
-                               'Unsupported p2_b5_09_version for Support Mission')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_09_version', 'Unsupported p2_b5_09_version for Support Mission')
         entering_ref = str(effect.get("entering_ref") or "")
         last_known = effect.get("last_known_quest_counters")
         last_known_int = int(last_known) if last_known is not None else None
@@ -287,10 +278,7 @@ class SupportMissionChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_09_version',
-                               'Unsupported p2_b5_09_version for Support Mission')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_09_version', 'Unsupported p2_b5_09_version for Support Mission')
         entering_ref = str(effect.get("entering_ref") or "")
         if not entering_ref and response is not None:
             entering_ref = _extract_single_ref(response, "entering_ref")

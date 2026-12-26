@@ -8,7 +8,10 @@ commands, caps and report handling. Reuse its census and candidate template.
 
 Start from a repeated duty: target selection, amount calculation, effect ordering,
 private choice, retained result, duration, event matching or authoritative mutation.
-A batch label or similar function name is only a lead. Establish what an additional
+A batch label or similar function name is only a lead. Legacy `p1_*`, `p2_*`,
+`p2_wire_*`, `p2_b*`, `wNN`, and `semantic_runtime_helpers_NN` bucket modules
+are migration leads to be retired into mechanic-named owners after verifying all
+callers, registries, and dynamic registrations. Establish what an additional
 consumer currently has to add across compiler, capability, choice, runtime and
 evidence owners.
 
@@ -51,9 +54,9 @@ refresh only affected source on resume. Candidate IDs identify work records and
 must never become runtime operation IDs.
 
 Rank first by clarity of ownership and semantic risk, then repeated maintenance,
-consumer fan-out and credible net reduction. Within an active card campaign retain
-its priority policy. In dedicated consolidation use the authorized architecture
-scope; do not relabel campaign priorities to justify a refactor.
+consumer fan-out and credible net reduction. `P1`/`P2`/`P3` labels are strictly
+work-queue metadata, not implementation categories or module boundaries; do not
+create wave- or priority-scoped owners or relabel queues to justify a refactor.
 
 ## Decide the next step
 

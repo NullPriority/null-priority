@@ -15,8 +15,9 @@ from ..crime_model import crime_fact_dependencies
 from ..rules.conditional_free_cast_shapes import conditional_free_cast_capabilities
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
-from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .runtime_templates import static_runtime_template
+from .descriptor_template_common import descriptor_envelope
 
 
 _DAMAGEABLE_CARD_TYPES = frozenset({"battle", "creature", "planeswalker"})
@@ -71,7 +72,6 @@ def runtime_handler_node(
             reason=dependency_reason,
         )
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind=kind,
@@ -96,7 +96,8 @@ def _current_static_rule_fragment(material_line):
     if legend := static_legend_rule_exemption_handler(material_line):
         return legend, "Legend-rule exemptions require their current static ability and state-based owner"
 
-    from _quorune_rules_native import native_triggered_token_protection_text
+    from ..native_rules import native
+    native_triggered_token_protection_text = native.native_triggered_token_protection_text
 
     if not native_triggered_token_protection_text(material_line):
         return None
@@ -104,7 +105,7 @@ def _current_static_rule_fragment(material_line):
     from ..triggered_token_movement_model import CAPABILITY, HANDLER, TriggeredTokenMoveProhibitionSpec
 
     fragment = ability_fragment_to_dict(TriggeredTokenMoveProhibitionSpec())
-    descriptor = {"handler_id": HANDLER, "schema_version": 1, "event": "continuous", "fragment": fragment}
+    descriptor = descriptor_envelope(HANDLER, "continuous", fragment=fragment)
     compiled = "static-triggered-creature-token-movement-prohibition-v1", descriptor, CAPABILITY
     return compiled, "Triggered token moves require their exact static protection source"
 

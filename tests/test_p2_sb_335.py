@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.combat_triggers_18_runtime import (
@@ -33,6 +33,10 @@ from quorune.semantic_runtime.combat_triggers_18_runtime import (
     is_demonfire_hellbent,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 DEMONFIRE_OID = "314a5c76-1a68-433b-a383-1834400254a8"
 RUBBLEBELT_RAIDERS_OID = "7904dd02-f231-4538-b1bb-81bce69309b1"
@@ -40,34 +44,11 @@ GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "P1": PlayerState(seat="P1", name="P1", in_game=True),
-        "P2": PlayerState(seat="P2", name="P2", in_game=True),
-    }
-    state = GameState(
-        game_id="test-p2-sb-335",
-        config=GameConfig(),
-        players=players,
-        turn_order=["P1", "P2"],
-        cards={},
-        deck_names={"P1": "Deck1", "P2": "Deck2"},
-        commander_oracle_ids={"P1": [], "P2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test-p2-sb-335', seats=('P1', 'P2'), active_player=None, seed=None, turn_sequence=turn_sequence, deck_names={'P1': 'Deck1', 'P2': 'Deck2'})
 
 
 def _add_card(
@@ -83,22 +64,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    state.players[owner if zone != "battlefield" else ctrl].zones.setdefault(
-        zone, []
-    ).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 def _make_stack_item(
@@ -112,17 +88,9 @@ def _make_stack_item(
     effect: dict,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [effect]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effect=effect, extra_context=extra_context,
     )
 
 

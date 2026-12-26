@@ -1,7 +1,6 @@
 """Command-zone cast trigger grants haste to the original spell and draws two."""
-from collections.abc import Mapping
-from _quorune_rules_native import native_tyvar_elf_emblem
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='emblem.elf_spell_haste_and_draw'
 OPERATION = "grant_keyword_until_end_of_turn"
 FIELD = "resolving_elf_spell_haste"
@@ -56,6 +55,4 @@ def apply(host,effect,*,actor,operation,reason):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

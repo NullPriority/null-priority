@@ -20,8 +20,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from .event_logging import emit_log_or_emit_with_flat_annotation as _emit_log_or_emit_with_flat_annotation_helper
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -83,24 +84,40 @@ FISH_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
+
+
+
+
+from .card_type_queries import is_creature_card_checked
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
+
+
+from ..characteristic_evaluation import type_parts
 
 
 def is_creature_row(row: Any) -> bool:
+    """Return True if ``row``'s type line or annotation type line contains ``creature``."""
     tl = getattr(row, "type_line", None)
     if not isinstance(tl, str) or not tl.strip():
         ann = getattr(row, "annotations", None)
@@ -118,9 +135,7 @@ def is_token_card(card: Any) -> bool:
     if getattr(card, "token_definition", None) is not None:
         return True
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("is_token", False)):
-        return True
-    return False
+    return isinstance(ann, Mapping) and bool(ann.get("is_token", False))
 
 
 def _positive_counters(card: Any) -> dict[str, int]:
@@ -153,7 +168,23 @@ def collect_counter_kinds_among_creatures(query: Any, actor: str) -> tuple[str, 
     return tuple(sorted(kinds))
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    _emit_log_or_emit_with_flat_annotation_helper(
+        sink,
+        code,
+        summary,
+        details,
+        changed_players=changed_players,
+        actor=actor,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -436,17 +467,10 @@ def bind_p2_b3_45_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_45_OPS:
         return None
-    if raw_effect.get("p2_b3_45_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_45_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_45_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     if op == DENRY_KLIN_ETB_TRIGGER_OP:
         details = getattr(item, "event_details", None) or getattr(item, "details", None)

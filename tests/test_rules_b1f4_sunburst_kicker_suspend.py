@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
+from engine_card_fixture_support import place_zone_card
 """Focused conformance tests for CR 702.44 (Sunburst), CR 702.33 (Kicker), and CR 702.62 (Suspend)."""
 
 from dataclasses import replace
@@ -11,17 +14,21 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import ROOT, keep_all, load_fixture_decks, make_session, prepare_fixture_main_phase, register_current_fixture_programs
+from common import (
+    ROOT,
+    load_fixture_decks,
+    prepare_fixture_main_phase,
+    register_current_fixture_programs,
+)
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import KickerReceipt, KickerSource
 from quorune.errors import GameRuleError
 from quorune.kicker import compile_fixed_mana_kicker
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance
 from quorune.multikicker_model import FixedManaMultikickerSpec
 from quorune.oracle_ir import generated_programs
 from quorune.paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid, PairedManaKickerSpec
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.sunburst import (
     SUNBURST_CREATURE_COUNTER,
@@ -125,16 +132,9 @@ class B1F4SunburstRulesTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(self, engine, *, seat: str, name: str, ref: str, zone: str) -> CardInstance:
         record = self.db.lookup(name)
@@ -157,10 +157,7 @@ class B1F4SunburstRulesTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def _register_sunburst_programs(self, engine, card: CardInstance, *, oracle_text: str | None = None):
         base_record = self.db.by_oracle_id(card.oracle_id)
@@ -276,9 +273,7 @@ class B1F4SunburstRulesTests(unittest.TestCase):
                     pool[key] = 0
                 pool.update(pool_update)
                 prepare_fixture_main_phase(session, "C")
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 result = session.act("pilot:C", {"action_id": f"cast:{card.ref}", "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)
                 self.assertEqual(expected_colors, engine.state.stack[-1].mana_colors_spent)
@@ -398,16 +393,9 @@ class B1F4SuspendRulesTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(self, session, *, name: str, ref: str, seat: str = "A", zone: str = "hand") -> CardInstance:
         from quorune.oracle_ir import register_generated_programs
@@ -427,8 +415,7 @@ class B1F4SuspendRulesTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,
@@ -527,9 +514,7 @@ class B1F4SuspendRulesTests(unittest.TestCase):
         engine = session.engine
         bloom = self._add_card(session, name="Lotus Bloom", ref="free-bloom", seat="A", zone="exile")
         self._add_card(session, name="Sphere of Resistance", ref="tax", seat="B", zone="battlefield")
-        engine.state.active_player = "B"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'B', 'beginning', 'upkeep')
         # Cannot pay the mandatory {1} tax yet.
         self.assertEqual(
             (),

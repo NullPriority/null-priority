@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Controller-bound instant timing for temporary spell and creature-card play."""
 
@@ -9,6 +10,7 @@ from ..cast_timing import CastTimingPermission, type_line_has_card_type
 from ..maximum_hand_size import collect_game_rule_effects
 from ..temporary_cast_rule_model import ResolvedNextTurnSorceryTiming
 from ..errors import GameRuleError
+from .rdup_5_common import single_effect_node_capabilities
 from .scope_store_common import decode_enum_scopes, load_turn_scopes, store_turn_scopes
 
 
@@ -65,19 +67,15 @@ def temporary_cast_timing_payload_dependencies(effect):
 
 
 def temporary_cast_timing_node_capabilities(*, effects, target_schema, mechanic_ids, **_unused):
-    if target_schema is not None or len(effects) != 1 or TEMPORARY_CAST_TIMING_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return temporary_cast_timing_payload_dependencies(effects[0])
-    except (TypeError, ValueError):
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=TEMPORARY_CAST_TIMING_MECHANIC,
+        payload_dependencies_fn=temporary_cast_timing_payload_dependencies,
+    )
 
 
 def is_closed_temporary_cast_timing_program(program):
-    required = temporary_cast_timing_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(temporary_cast_timing_node_capabilities, program)
 
 
 def _decode_timing_scopes(raw) -> tuple[TemporaryCastTimingScope, ...]:

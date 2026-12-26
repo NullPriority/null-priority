@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { ShaderMaterial } from "three";
+import { prefersReducedMotion } from "../../reducedMotion";
 
 const vertex = `
   varying vec2 at;
@@ -85,7 +86,7 @@ function Ink({clock, size, rotation, id, active, onRest}: Props & {onRest: () =>
     }
     const doc = gl.domElement.ownerDocument;
     if (start.current === null) start.current = frames.elapsedTime;
-    const t = doc.hidden || doc.defaultView!.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const t = doc.hidden || prefersReducedMotion(doc.defaultView!)
       ? 1 : Math.min(1, (frames.elapsedTime - start.current) / .32);
     shader.release.value = t * t * (3 - 2 * t);
     if (t < 1) invalidate();

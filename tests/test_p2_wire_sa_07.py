@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,11 +6,14 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from card_setup_support import compile_exact_card_and_programs
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 AREX_CAPABILITY = 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped'
 AREX_CAPS = ('quantity_expression.distinct_public_names', 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 CHEKOV_CAPABILITY = 'replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random'
-CHEKOV_CAPS = ('replacement.draw.opponent_multidraw_split', 'replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random', 'zone.draw.replacement.controller_library_choice')
+CHEKOV_CAPS = (CHEKOV_CAPABILITY, "zone.draw.result_generated_ordering",
+               "library.select.reveal_until_controller", "zone.change.destination_replacement")
 PLANET_KILLER_CAPABILITY = 'trigger.combat_damage.player_self_plus_one_counters_per_land_controlled'
 PLANET_KILLER_CAPS = ('counter.producer.fixed_effect', 'trigger.combat_damage.player_self_plus_one_counters_per_land_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 UHURA_CAPABILITY = 'activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random'
@@ -32,7 +34,6 @@ from quorune.rules.p2_sa_07 import (
     resolve_uhura_activation,
     validate_uhura_free_cast,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -73,44 +74,21 @@ _WIRED_NODE_IDS: dict[str, tuple[str, ...]] = {
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["602.2", "603.2", "608.2", "614.1"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_07",
-                ],
-                summary=f"Dedicated sa-07 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-07 clause"],
-                positive_tests=["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_07_fail_closed_without_cap_or_none"],
-                interaction_tests=["test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable"],
-                multiplayer_tests=["test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"],
-                privacy_tests=["test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"],
-                replay_tests=["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['602.2', '603.2', '608.2', '614.1'],
+        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_07'],
+        summary_template='Dedicated sa-07 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-07 clause'],
+        positive_tests=['test_p2_wire_sa_07_all_wired_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_07_fail_closed_without_cap_or_none'],
+        interaction_tests=['test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable'],
+        multiplayer_tests=['test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast'],
+        privacy_tests=['test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match'],
+        replay_tests=['test_p2_wire_sa_07_all_wired_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
+    )
 
 
 class P2WireSA07CompilerTests(unittest.TestCase):
@@ -130,7 +108,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-07-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_FAMILY_CARDS))
+        self.assertEqual(claimed, set(WIRED_FAMILY_CARDS) - {"Lt. Arex, Ever-Adapting", "Pavel Chekov, First Posting"})
         for exact_card in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, claimed)
 
@@ -151,21 +129,12 @@ class P2WireSA07CompilerTests(unittest.TestCase):
         self.assertEqual(ir_cmd.material_residuals, ())
 
     def test_p2_wire_sa_07_all_wired_cards_exact_with_caps(self) -> None:
-        for card_name in WIRED_FAMILY_CARDS:
+        for card_name in _WIRED_NODE_IDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for prog in programs:
@@ -177,18 +146,51 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                         self.assertEqual(node.residual_ids, ())
 
     def test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable(self) -> None:
+        from quorune.private_hand_entry_model import decode_private_hand_collection
+        from quorune.rules.private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_TEMPLATE
+
         for card_name, wired_ids in _WIRED_NODE_IDS.items():
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 ir = compile_oracle_card(
                     record,
-                    capability_registry=self.reg_with_caps,
+                    capability_registry=(self.default_reg if card_name in {"Lt. Arex, Ever-Adapting", "Pavel Chekov, First Posting"}
+                                         else self.reg_with_caps),
                     capability_profile="commander_review",
                 )
                 nodes_by_id = {n.node_id: n for face in ir.faces for n in face.nodes}
                 for nid in wired_ids:
                     node = nodes_by_id[nid]
-                    if card_name == "Planet Killer":
+                    if card_name == "Lt. Arex, Ever-Adapting":
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(DRAW_THEN_LAND_ENTRY_TEMPLATE, node.template_id)
+                        self.assertEqual("permanent.enter.self", node.event)
+                        self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
+                        self.assertTrue({AREX_CAPABILITY, "zone.move.private_hand_collection",
+                                         "zone.draw.library_to_hand", "trigger.event.normalized_zone_change",
+                                         "trigger.placement.apnap"} <= set(node.capability_dependencies))
+                        draw, entry = node.effects
+                        self.assertEqual({"op": "draw", "player": "$controller", "count": 3, "private": True}, draw)
+                        spec = decode_private_hand_collection(entry)
+                        self.assertEqual((3, True, ("land",)), (spec.maximum, spec.tapped, spec.query.types_all))
+                    elif card_name == "Pavel Chekov, First Posting":
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(("replacement_effect", "battlefield", "draw"),
+                                         (node.kind, node.active_zone, node.event))
+                        self.assertEqual(record.oracle_text, node.text)
+                        self.assertTrue(set(CHEKOV_CAPS) <= set(node.capability_dependencies))
+                        program, = generated_programs(self.db, record, capability_registry=self.default_reg,
+                                                      capability_profile="commander_review")
+                        descriptor, = program.handlers
+                        self.assertEqual("replacement.draw.controller_library_random_bottom.v2", descriptor["handler_id"])
+                        self.assertEqual("random", descriptor["modification"]["remainder_order"])
+                    elif card_name == "Lieutenant Nyota Uhura":
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(node.template_id, "opponent-distinct-land-prefix-one-spell-v1")
+                        self.assertIn(UHURA_CAPABILITY, node.capability_dependencies)
+                    elif card_name == "Planet Killer":
                         self.assertTrue(node.lowerable)
                         self.assertEqual(node.template_id, "fixed-counter-source-combat-damage-player-trigger-v1")
                         self.assertIn(PLANET_KILLER_CAPABILITY, node.capability_dependencies)
@@ -207,7 +209,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 ir_missing = compile_oracle_card(
                     record,
-                    capability_registry=_registry_without_cap(cap_id),
+                    capability_registry=registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id),
                     capability_profile="commander_review",
                 )
                 self.assertNotEqual(ir_missing.status, "exact")
@@ -225,7 +227,11 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                 none_blockers = {
                     b for r in ir_none.material_residuals for b in r.blockers
                 }
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+                if card_name == "Lt. Arex, Ever-Adapting":
+                    # The generic grammar reports missing mechanics when there is no registry.
+                    self.assertTrue(none_blockers)
+                else:
+                    self.assertIn(f"capability:{cap_id}", none_blockers)
 
 
 class P2WireSA07RulingsTests(unittest.TestCase):

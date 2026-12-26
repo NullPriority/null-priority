@@ -8,11 +8,11 @@ from quorune.abilities import (
     ActivationCondition,
     ActivationConditionKind,
 )
-from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.rules.activation import activation_condition_status
 
 
-class _Host:
+class _Host(RecordingCardHost):
     def __init__(self, type_lines: dict[str, object]) -> None:
         cards = {
             object_id: SimpleNamespace(
@@ -23,7 +23,7 @@ class _Host:
             for object_id in type_lines
         }
         self._type_lines = type_lines
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             active_player="A",
             turn_sequence=1,
             cards=cards,
@@ -37,14 +37,12 @@ class _Host:
                 )
             },
         )
+        super().__init__(state)
 
-    def _effective_card_data(self, card):
+    def _effective_card_data(self, card, *, maximum_layer=None):
+        del maximum_layer
         object_id = card if isinstance(card, str) else card.object_id
         return {"type_line": self._type_lines[object_id]}
-
-    @staticmethod
-    def _type_parts(type_line: str):
-        return type_parts(type_line)
 
 
 def _ability(kind: str) -> ActivatedAbility:

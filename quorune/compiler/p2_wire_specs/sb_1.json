@@ -3213,48 +3213,6 @@
       "expected_node_count": 1
     },
     {
-      "handler_id": "b33-confiscation-coup",
-      "source": "p2_wire_b33_control_steal",
-      "card_name": "Confiscation Coup",
-      "face_name": "Confiscation Coup",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Choose target artifact or creature. You get {E}{E}{E}{E} (four energy counters), then you may pay an amount of {E} equal to that permanent's mana value. If you do, gain control of it."
-          },
-          "node_index": 0,
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "event": "resolve",
-          "template_id": "p2-b33-confiscation-coup-energy-control-v1",
-          "effects": [
-            {
-              "op": "p2_b33_confiscation_coup_resolve",
-              "p2_b33_control_steal_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-b33-energy-gain-pay-mv-control",
-            "cr-202-3-mana-value",
-            "cr-613-1b-layer-2-control",
-            "cr-800-4a-multiplayer-leave-game"
-          ],
-          "capability_deps": [
-            "continuous.control.fixed_resolution",
-            "cost.energy.fixed_resolution_payment",
-            "spell.energy.gain_four_pay_mv_gain_control"
-          ],
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ],
-          "reason": "Confiscation Coup requires gaining four energy counters on resolution and optionally paying the target permanent's mana value in energy to gain control."
-        }
-      ],
-      "expected_node_count": 1
-    },
-    {
       "handler_id": "b33-disorder-in-the-court",
       "source": "p2_wire_b33_control_steal",
       "card_name": "Disorder in the Court",

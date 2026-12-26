@@ -16,8 +16,6 @@ Every test method is uniquely prefixed ``test_kw2_ck_``.
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -58,7 +56,6 @@ from quorune.rules.kicker_variants import (
     compile_hybrid_multikicker,
     compile_variable_mana_kicker,
 )
-from quorune.record import authoritative_state_hash
 
 from common import (
     add_fixture_permanent,
@@ -69,6 +66,7 @@ from common import (
     resolve_pinned_card_db,
 )
 from quorune.model import CardInstance
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 _PINNED_DB = resolve_pinned_card_db()
 
@@ -200,9 +198,7 @@ class RulesKw2CyclingKickerTests(unittest.TestCase):
             if not with_land:
                 continue
             command = {"action_id": offers[0]["id"], "cost_cards": [land.ref]}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:B", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
             result = game.act("pilot:A", command)
             self.assertTrue(result.ok, result.summary)
             self.assertEqual("graveyard", game.state.cards[source.object_id].zone)

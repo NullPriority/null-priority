@@ -7,6 +7,7 @@ from ..damage_modifier_state import (
     DamagePreventionScope, SOURCE_NEXT_INSTANCE_BATCH_FIELD, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
 )
 from ..replacement.immutable import thaw_value
+from .damage_capability_shapes import damageable_target_schema
 from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed
 
 
@@ -274,8 +275,7 @@ def targeted_prevention_result_runtime_dependencies(program):
 
 
 def cycled_optional_prevention_schema():
-    return {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-            "predicate": "damageable", "count": 1}
+    return damageable_target_schema()
 
 
 def cycled_optional_prevention_effect(*, actor="$controller", source="$source", target="$target.0"):
@@ -386,8 +386,7 @@ def fixed_chosen_source_damageable_capabilities(*, effects, target_schema, mecha
     from ..compiler.prevention_templates import _chosen_source_effect
 
     if (len(effects) != 1 or "cr-615-prevention-effects" not in mechanic_ids
-            or target_schema != {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-                                 "predicate": "damageable", "count": 1}):
+            or target_schema != damageable_target_schema()):
         return ()
     expected = _chosen_source_effect(
         shield={"op": "create_damage_prevention_shield", "source": "$source", "subject": "$target.0",

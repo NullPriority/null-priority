@@ -389,6 +389,21 @@ def validate_commander_pair(
         raise CommanderPairingError(
             "Two commanders must designate distinct Commander-legal cards"
         )
+    return _validate_pairing_permissions(
+        card_db, registry, commanders, capability_profile=capability_profile, choice=choice,
+    )
+
+
+def _validate_pairing_permissions(
+    card_db: "CardDatabase",
+    registry: PairingProgramRegistry | None,
+    commanders: tuple["CardRecord", "CardRecord"],
+    *,
+    capability_profile: str,
+    choice: CommanderPairingKind | None,
+) -> tuple[CommanderPairingDeclaration | None, ...]:
+    """Resolve the printed permissions after checking the physical designations."""
+    first, second = commanders
     if not _is_legendary(first) or not _is_legendary(second):
         raise CommanderPairingError(
             "Both cards in a two-commander designation must be legendary"
@@ -847,7 +862,10 @@ def _validated_counts(card_db, registry, deck, strict_profile, mainboard_only,
             and all(_masters_partner(card_db, registry, card) for card in commander_records)
         )
     if len(commander_records) == 2 and not masters_pair:
-        validate_commander_pair(
+        # CR 903.13f allows two copies already charged to a Draft pool.
+        # It does not supply a new pairing permission or resolve a choice.
+        validate_pair = _validate_pairing_permissions if draft_pool is not None else validate_commander_pair
+        validate_pair(
             card_db, registry, commander_records, capability_profile=strict_profile or "commander_review",
             choice=deck.commander_pairing,
         )

@@ -25,8 +25,16 @@ import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import bind_item_card_actor_source_ref as shared_bind_item_card_actor_source_ref
+from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,73 +92,53 @@ P2_B4_20_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        state = _resolve_state(host_or_query)
-        card_db = getattr(state, "card_db", None)
-    if card_db is not None:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup) and getattr(card, "oracle_id", None):
-            row = lookup(card.oracle_id)
-            if isinstance(row, Mapping):
-                tl = row.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            elif row is not None:
-                tl = getattr(row, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping) and data.get("mana_value") is not None:
-            return max(0, int(data["mana_value"]))
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        state = _resolve_state(host_or_query)
-        card_db = getattr(state, "card_db", None)
-    if card_db is not None:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup) and getattr(card, "oracle_id", None):
-            row = lookup(card.oracle_id)
-            if isinstance(row, Mapping) and row.get("mana_value") is not None:
-                return max(0, int(row["mana_value"]))
-            elif row is not None:
-                mv = getattr(row, "mana_value", None)
-                if mv is not None:
-                    return max(0, int(mv))
+    if card is None:
+        return 0
+    def _num(val: Any) -> int | None:
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+        return None
+    if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (n := _num(data.get("mana_value"))) is not None:
+                return n
+        except Exception:
+            pass
+    db = (
+        getattr(host_or_query, "card_db", None)
+        or getattr(host_or_query, "db", None)
+        or getattr(getattr(host_or_query, "engine", None), "card_db", None)
+        or getattr(_resolve_state(host_or_query), "card_db", None)
+    )
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    row = lfn(str(arg))
+                    if row is not None:
+                        val = row.get("mana_value") if isinstance(row, Mapping) else getattr(row, "mana_value", None)
+                        if (n := _num(val)) is not None:
+                            return n
+                except Exception:
+                    pass
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_value") is not None:
-        return max(0, int(ann["mana_value"]))
-    mv = getattr(card, "mana_value", None)
-    if mv is not None:
-        return max(0, int(mv))
+    if isinstance(ann, Mapping) and (n := _num(ann.get("mana_value"))) is not None:
+        return n
+    if (n := _num(getattr(card, "mana_value", None))) is not None:
+        return n
     return 0
 
 
@@ -162,10 +150,10 @@ def _is_instant_or_sorcery(host_or_query: Any, card: Any) -> bool:
     return "instant" in types or "sorcery" in types
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
+from .event_logging import log_sink_event_no_copy as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 
 
 def _player_stats(state: Any, seat: str) -> dict[str, Any]:
@@ -179,7 +167,11 @@ def _player_stats(state: Any, seat: str) -> dict[str, Any]:
     return stats
 
 
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
 
 
 def _deterministic_shuffle_key(seed: Any, salt: str, value: str) -> str:
@@ -206,8 +198,7 @@ def living_lore_graveyard_candidates(
     actor: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of instant or sorcery cards in ``actor``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(actor)
+    state, player_state = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if player_state is None:
         return ()
     refs: list[str] = []
@@ -223,12 +214,9 @@ def living_lore_exiled_links(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return all recorded Living Lore exiled-card links for ``actor``."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(LIVING_LORE_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -286,17 +274,7 @@ def top_x_library_cards(
     x_value: int,
 ) -> tuple[Any, ...]:
     """Return up to ``x_value`` cards from the top of ``player``'s library, top-first."""
-    if x_value <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return ()
-    library = tuple(player_state.zones.get("library", ()))
-    if not library:
-        return ()
-    top_oids = list(reversed(library[-x_value:]))
-    return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
+    return shared_top_n_library_cards(host_or_query, player, x_value)
 
 
 def muse_vortex_castable_refs(
@@ -436,24 +414,7 @@ def bind_p2_b4_20_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_20_OPS:
         return None
-    if raw_effect.get("p2_b4_20_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_20_version for {op}")
-
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_20_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     if op == MUSE_VORTEX_OP and "x_value" not in bound:
         item_ctx = getattr(item, "context", None)
         if isinstance(item_ctx, Mapping):
@@ -658,13 +619,15 @@ def _execute_living_lore_combat_damage(
     # Capture exiled link before CR 400.7 zone change from sacrificing Living Lore.
     link = living_lore_link_for_source(state, intent.actor, intent.source_ref)
 
-    from ..zone_transitions import ZoneTransitionOwner
-
-    ZoneTransitionOwner(sink).move_card(
-        source_card.object_id,
-        "graveyard",
-        controller=source_card.owner,
-        reason=f"{LIVING_LORE_NAME} combat damage sacrifice",
+    dispatch_zone_move(
+        sink,
+        source_card,
+        ZoneMoveRequest(
+            source_card.object_id,
+            "graveyard",
+            controller=source_card.owner or None,
+            reason=f"{LIVING_LORE_NAME} combat damage sacrifice",
+        ),
     )
 
     cast_stack_id: str | None = None

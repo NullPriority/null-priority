@@ -7,6 +7,7 @@ from ..additional_beginning_model import (
     decode_additional_beginning_instruction,
 )
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_typed_program
 
 
 def additional_beginning_runtime_dependencies(program):
@@ -27,8 +28,4 @@ def additional_beginning_runtime_dependencies(program):
 
 
 def is_closed_additional_beginning_program(program):
-    try:
-        required = additional_beginning_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(additional_beginning_runtime_dependencies, program)

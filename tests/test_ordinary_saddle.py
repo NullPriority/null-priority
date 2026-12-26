@@ -22,7 +22,7 @@ from quorune.crew import crew_candidates
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.entry_permanent_results import (
     ENTRY_ANIMATION_OPERATION, ENTRY_PERMANENT_RESULT_CAPABILITY,
     entry_permanent_result_runtime_dependencies,
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalog
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 ATTACK = "Whenever this creature attacks while saddled, it gets +1/+2 and gains flying until end of turn."
@@ -94,18 +95,12 @@ class SaddleCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", self.compile(ATTACK.replace("this creature", "a creature you control")).status)
 
     def test_saddle_owner_withdrawal_rejects_attack(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == SADDLE_CAPABILITY)
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", self.compile(ATTACK, registry=registry).status)
         self.assertEqual("exact", self.compile("Flying", registry=registry).status)
 
@@ -146,18 +141,12 @@ class SaddleCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(invalid).status)
 
     def test_entry_permanent_results_require_the_normalized_zone_event(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.normalized_zone_change")
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text in (ENTRY_SADDLE, ENTRY_ANIMATION):
             self.assertNotEqual("exact", self.compile(text, registry=registry).status)
         self.assertEqual("exact", self.compile("Flying", registry=registry).status)
@@ -170,13 +159,9 @@ class SaddleCompilerTests(unittest.TestCase):
                     self.assertNotEqual("exact", self.compile(text).status)
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class SaddleNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
     prepare = actions.SelfPublicZoneRuntimeTests.prepare
     cast = actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = actions.SelfPublicZoneRuntimeTests.assert_closed

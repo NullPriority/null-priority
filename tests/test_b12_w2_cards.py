@@ -2,31 +2,24 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.compiler.fixed_resolution_characteristics import (
     fixed_resolution_characteristics_effect_template,
 )
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash
+from quorune.model import CardInstance
+from quorune.oracle_ir import compile_oracle_card
 from quorune.regeneration import create_regeneration_shield
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_permanent_recipients import (
     damaged_creature_destroy_effect,
     damaged_creature_destroy_node_capabilities,
 )
 from quorune.rules.modal_capability_shapes import FIXED_MODAL_WRAPPER_MECHANICS
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -292,6 +285,14 @@ _WAVE2_NAMES = ("Putrid Warrior", "Orc General", "Mephitic Ooze", "Dripping Dead
 class Batch12Wave2CardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
         cls._tmpdir = tempfile.TemporaryDirectory()
         root = Path(cls._tmpdir.name)
         fixture_path = root / "b12-w2-cards.json"
@@ -305,89 +306,50 @@ class Batch12Wave2CardTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition(
             "b12-w2",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 99),
-            ],
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)],
             ["Isamaru, Hound of Konda"],
         )
 
     tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
-        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
-        if not pinned or not Path(pinned).exists():
-            return
-        with CardDatabase(Path(pinned)) as real_db:
-            real = real_db.lookup(name, fuzzy=False)
-            local = self.db.lookup(name, fuzzy=False)
-            self.assertEqual(real.oracle_id, local.oracle_id)
-            self.assertEqual(real.mana_cost, local.mana_cost)
-            self.assertEqual(real.type_line, local.type_line)
-            self.assertEqual(real.oracle_text, local.oracle_text)
-
-    def _make_game(self, seed: int, *card_names: str):
-        session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
-        keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
-        register_generated_programs(
-            self.db,
-            session.engine.semantics,
-            records,
-            trust_level="trusted",
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        assert_matches_pinned_if_available(
+            self,
+            self.db.lookup(name, fuzzy=False),
+            fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
-        engine = session.engine
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.active_player = "A"
-        engine.permissions.invalidate_current()
-        engine._grant_priority("A")
-        return session
+
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, tapped: bool = False) -> CardInstance:
-        record = self.db.lookup(name, fuzzy=False)
-        engine = session.engine
-        oid = f"b12w2-{ref}"
-        card = CardInstance(
-            object_id=oid,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=owner,
-            controller=owner,
-            zone=zone,
-            ref=ref,
-            tapped=tapped,
-        )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones[zone].append(oid)
-        if zone == "battlefield":
-            engine._reset_zone_change(card, "battlefield")
-        return card
+        return put_named_card(session, "b12w2", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def _drain_stack(self, session) -> None:
-        engine = session.engine
-        for _ in range(40):
-            if not engine.state.stack:
-                return
-            decision = engine.state.pending_decision
-            if decision is not None and decision.kind != "priority":
-                return
-            if not session.pending_principals():
-                engine._issue_priority(engine.state.priority_player or engine.state.active_player)
-            pass_current(session)
+        drain_stack_until_choice(session)
 
     def test_b12w2_pinned_catalog_exact_parity(self):
-        for name in _WAVE2_NAMES:
+        for name, record in (
+            ("Putrid Warrior", self.db.lookup("Putrid Warrior", fuzzy=False)),
+            ("Orc General", self.db.lookup("Orc General", fuzzy=False)),
+            ("Mephitic Ooze", self.db.lookup("Mephitic Ooze", fuzzy=False)),
+            ("Dripping Dead", self.db.lookup("Dripping Dead", fuzzy=False)),
+        ):
             with self.subTest(card=name):
-                self._assert_matches_pinned_if_available(name)
-                record = self.db.lookup(name, fuzzy=False)
+                assert_matches_pinned_if_available(
+                    self,
+                    record,
+                    fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
+                )
                 compiled = compile_oracle_card(
                     record,
                     capability_registry=self.registry,
@@ -422,7 +384,10 @@ class Batch12Wave2CardTests(unittest.TestCase):
     def test_b12w2_putrid_warrior_both_modes_and_replay(self):
         for mode_id, expected_delta in (("mode_1", -1), ("mode_2", 1)):
             with self.subTest(mode=mode_id):
-                session = self._make_game(1210 + (0 if mode_id == "mode_1" else 1), "Putrid Warrior")
+                session = self._make_game(
+                    1210 + (0 if mode_id == "mode_1" else 1),
+                    self.db.lookup("Putrid Warrior", fuzzy=False),
+                )
                 engine = session.engine
                 warrior = self._put_card(session, "Putrid Warrior", owner="A", zone="battlefield", ref="pw-1")
                 before_life = {seat: engine.state.players[seat].life for seat in ("A", "B", "C", "D")}
@@ -477,7 +442,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self.assertEqual(effects[0]["predicate"]["exclude_ref"], "$source.zone_object")
         self.assertEqual(effects[0]["predicate"]["subtypes_all"], ["orc"])
 
-        session = self._make_game(1220, "Orc General")
+        session = self._make_game(1220, self.db.lookup("Orc General", fuzzy=False))
         engine = session.engine
         general = self._put_card(session, "Orc General", owner="A", zone="battlefield", ref="og-1")
         own_orc = self._put_card(session, "Ironclaw Orcs", owner="A", zone="battlefield", ref="orc-a")
@@ -529,7 +494,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self.assertEqual(self._pt(engine, cards[opp_orc.object_id]), (2, 2))
 
     def test_b12w2_mephitic_ooze_destroys_through_regeneration_and_scales_with_artifacts(self):
-        session = self._make_game(1230, "Mephitic Ooze")
+        session = self._make_game(1230, self.db.lookup("Mephitic Ooze", fuzzy=False))
         engine = session.engine
         ooze = self._put_card(session, "Mephitic Ooze", owner="A", zone="battlefield", ref="ooze-1")
         self._put_card(session, "Sol Ring", owner="A", zone="battlefield", ref="sr-1")
@@ -583,7 +548,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_b12w2_dripping_dead_cannot_block_and_destroys_without_regeneration(self):
-        session = self._make_game(1240, "Dripping Dead")
+        session = self._make_game(1240, self.db.lookup("Dripping Dead", fuzzy=False))
         engine = session.engine
         dead = self._put_card(session, "Dripping Dead", owner="A", zone="battlefield", ref="dd-1")
         attacker = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="bear-atk")

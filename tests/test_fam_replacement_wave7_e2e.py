@@ -1,10 +1,7 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -39,22 +36,18 @@ from quorune.rules.turn_controlled_graveyard_exile_return import (
     COSMIC_INTERVENTION_CAPABILITY,
     apply_cosmic_intervention_return,
 )
-from quorune.semantic_runtime import zone_replacements as sr_zone_replacements
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_excluding_caps
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    excluded = set(cap_ids)
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    return registry_excluding_caps(*cap_ids)
 
 
 def _extended_caps() -> CapabilityRegistry:
@@ -102,21 +95,19 @@ def _extended_caps() -> CapabilityRegistry:
 def _add_card(session, db, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
     engine = session.engine
     record = db.lookup(name)
-    card = CardInstance(
-        object_id=f"fixture:{ref}",
+    card = _build_card_instance(
+        object_id=f'fixture:{ref}',
+        ref=ref,
         oracle_id=record.oracle_id,
         printed_name=record.name,
+        zone=zone,
         owner=owner,
         controller=owner,
-        zone=zone,
         zone_timestamp=engine.state.event_sequence + 1,
-        ref=ref,
         known_to=list(engine.seats),
         revealed_to=list(engine.seats),
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[owner].zones[zone].append(card.object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True)
 
 
 class ReplacementFamilyWave7E2ETests(unittest.TestCase):

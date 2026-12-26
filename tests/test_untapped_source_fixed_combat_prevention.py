@@ -7,13 +7,11 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.damage_replacements import (
@@ -21,6 +19,7 @@ from quorune.semantic_runtime.damage_replacements import (
     FixedUntappedDamagePreventionHandler,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Thunderstaff"
@@ -126,9 +125,7 @@ class UntappedSourceFixedCombatPreventionTests(InheritedNativeFixture, unittest.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
         command = {"action_id": offer["id"], "targets": list(targets), "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.resolve_top(game)

@@ -13,14 +13,12 @@ from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASING_CAPABILITY
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.occurrence_object_results import COUNTER_THEN_PHASE_OUT_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Slip Out the Back"
@@ -39,12 +37,12 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
             "fixed-one-counter-movement-cards.json", "ability-kind-cost-modifier-cards.json",
             "activation-result-views-cards.json", "bound-effect-program-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter and phase out", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Counter and phase out',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_exact_binding_and_counter_placement_and_phase_owners_stay_independent(self):
         printed = self.db.lookup(CARD, fuzzy=False)
@@ -87,9 +85,7 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
         self.cast(game, "A", source, [creature.ref])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_paid_opponent_phases_with_foreign_equipment_and_returns_before_untap(self):
         game = self.session(70226011)

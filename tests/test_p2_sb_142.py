@@ -10,8 +10,6 @@ import pathlib
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.engine import CommanderEngine, GameConfig
 from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -40,6 +38,8 @@ from quorune.semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     ruxa_pt_bonus_for_creature,
     strip_reminder_text,
 )
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 
 class _DummyContext:
@@ -49,29 +49,14 @@ class _DummyContext:
 
 def _make_engine(seed: int = 142):
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="p2-sb-142-a",
-        entries=[
-            DeckEntry("Ruxa, Patient Professor", 1, "commander"),
-            DeckEntry("Revival Experiment", 1, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Swamp", 10, "mainboard"),
-        ],
-        commanders=("Ruxa, Patient Professor",),
-    )
-    deck_b = DeckDefinition(
-        name="p2-sb-142-b",
-        entries=[
-            DeckEntry("Ruxa, Patient Professor", 1, "commander"),
-            DeckEntry("Forest", 10, "mainboard"),
-        ],
-        commanders=("Ruxa, Patient Professor",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b},
+        [
+            ("P1", "p2-sb-142-a", "Ruxa, Patient Professor", (("Revival Experiment", 1), ("Forest", 10), ("Swamp", 10))),
+            ("P2", "p2-sb-142-b", "Ruxa, Patient Professor", (("Forest", 10),)),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
     )
 
 
@@ -90,31 +75,21 @@ def _add_card(
     keywords: tuple[str, ...] = (),
     extra_annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    ann = {
-        "type_line": type_line,
-        "oracle_text": oracle_text,
-        "keywords": list(keywords),
-    }
+    ann = {"type_line": type_line, "oracle_text": oracle_text, "keywords": list(keywords)}
     if extra_annotations:
         ann.update(extra_annotations)
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=str(object_id),
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
-        marked_damage=0,
         annotations=ann,
     )
-    engine.state.cards[card.object_id] = card
-    if zone != "stack":
-        zone_list = engine.state.players[owner if zone in ("graveyard", "hand", "library") else ctrl].zones[zone]
-        if card.object_id not in zone_list:
-            zone_list.append(card.object_id)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "glh_owner"), strict=True, skip_stack=True, dedup=True)
 
 
 class TestP2Sb142(unittest.TestCase):
@@ -322,11 +297,11 @@ class TestP2Sb142(unittest.TestCase):
             engine,
             object_id="9103",
             ref="gy-flying",
-            oracle_id="000d5588-5a4c-434e-988d-396632ade42c",
-            printed_name="Storm Crow",
+            oracle_id="7744bae4-a8b7-44a5-9b4c-0048ad4cc448",
+            printed_name="Air Elemental",
             owner="P1",
             zone="graveyard",
-            type_line="Creature — Bird",
+            type_line="Creature — Elemental",
             oracle_text="Flying",
             keywords=("Flying",),
         )

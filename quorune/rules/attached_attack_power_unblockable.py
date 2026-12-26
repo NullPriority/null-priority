@@ -15,6 +15,7 @@ from ..continuous_conditions import (
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import validate_bound_trigger_program
 
 
 CONDITION_KIND = "attached_creature_power_at_most"
@@ -157,15 +158,18 @@ def bind_attached_attack_power_unblockable(host, item, effects):
         for eff in nested_effects(effects)
     ):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Attached attack unblockable lost its original ability or committed attack event"
+    program = validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=attached_attack_power_runtime_dependencies,
+        expected_effects=(unblockable_effect(),),
+        error_message=error_message,
+    )
     try:
-        required = attached_attack_power_runtime_dependencies(program) if program is not None else ()
-        if (not required or not set(required).issubset(program.capability_dependencies)
-                or not host.semantic_program_is_current_trusted(program)
-                or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
-                or item.context.get("event") != EVENT
-                or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (unblockable_effect(),)):
-            raise ValueError("Attached attack unblockable lost its original ability or committed attack event")
+        if item.targets or item.context.get("event") != EVENT:
+            raise ValueError(error_message)
         max_power = attached_power_at_most_event_condition(program.event_condition)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc

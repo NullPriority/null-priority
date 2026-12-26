@@ -197,3 +197,12 @@ class SemanticChoiceRegistry:
             separators=(",", ":"),
         )
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def describe_choice_passthrough(handler: Any) -> dict[str, Any]:
+    return {
+        "handler_id": handler.handler_id,
+        "operation": handler.operation,
+        "schema_version": handler.schema_version,
+        "capability_dependencies": list(handler.capability_dependencies),
+    }

@@ -247,3 +247,229 @@ class SystemAccountsAndHistoryTests(unittest.TestCase):
         self.assertEqual("game_rules_build_required", matches[older]["open_block"])
         with TestClient(self.app) as unsigned:
             self.assertEqual(401, unsigned.get(_HISTORY, params={"availability": "summary"}).status_code)
+
+
+class AccountIdentityStoreTests(unittest.TestCase):
+    GOOGLE = "https://accounts.google.com"
+    APPLE = "https://appleid.apple.com"
+    EMAIL = "person@example.invalid"
+
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "accounts.sqlite3"
+        self.store = ServerStore(self.path)
+
+    def _claim(self, provider, token=None, *, tab=None, email=None):
+        tab = tab or uuid4().hex
+        state, proof = self.store.create_account_attempt(
+            provider=provider, tab_id=tab, link_credential=token, email=email,
+        )
+        return self.store.consume_account_attempt(state, provider=provider, tab_id=tab, browser_proof=proof)
+
+    def test_durable_owner_rotates_only_linking_session_and_recovers_all_methods(self):
+        from server.discord_auth import DiscordIdentity
+        from server.store_errors import StoreForbidden, StoreNotFound
+        from server.table_settings import TableSettingsPatch
+
+        guest, token = self.store.create_guest("Private test player")
+        owner = guest["guest_id"]
+        deck = SystemAccountsAndHistoryTests.deck("Private deck", "Talrand, Sky Summoner")
+        saved = self.store.save_library_deck(owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        settings = TableSettingsPatch(guest_id=owner, preferences={"autoPass": False})
+        self.store.update_table_settings(owner, settings)
+        self.store = ServerStore(self.path)
+        self.assertEqual(owner, self.store.authenticate(token)["guest_id"])
+        state, _ = self.store.create_discord_attempt(tab_id=uuid4().hex, link_credential=token)
+        previous = self.store.discord_guest(
+            DiscordIdentity("9007199254740992", "Discord test"), attempt=self.store.consume_discord_attempt(state),
+        )
+        for provider, issuer in (("google", self.GOOGLE), ("apple", self.APPLE)):
+            current = self.store.account_guest(attempt=self._claim(provider, previous), issuer=issuer, subject="42")
+            with self.assertRaises(StoreForbidden):
+                self.store.authenticate(previous)
+            self.assertEqual(owner, self.store.authenticate(current)["guest_id"])
+            previous = current
+        linked = self.store.account_guest(attempt=self._claim("email", previous, email=self.EMAIL))
+        self.assertEqual(["discord", "google", "apple", "email"], self.store.linked_methods(owner))
+        self.store = ServerStore(self.path)
+        recovered = self.store.account_guest(attempt=self._claim("email", email="person@EXAMPLE.INVALID"))
+        self.store.revoke_session(linked)
+        for obsolete in (token, previous, linked):
+            with self.assertRaises(StoreForbidden):
+                self.store.authenticate(obsolete)
+        self.assertEqual(owner, self.store.authenticate(recovered)["guest_id"])
+        self.assertEqual(deck.to_dict(), self.store.saved_deck(owner, saved["id"]).to_dict())
+        self.assertEqual({"autoPass": False}, self.store.table_settings(owner)["preferences"])
+        other, _ = self.store.create_guest(guest["display_name"])
+        with self.assertRaises(StoreNotFound):
+            self.store.saved_deck(other["guest_id"], saved["id"])
+
+    def test_state_proof_claim_and_expiry_are_bound_and_single_use(self):
+        from datetime import datetime, timedelta, timezone
+        from server.store_errors import StoreForbidden
+
+        tab = uuid4().hex
+        state, proof = self.store.create_account_attempt(
+            provider="email", tab_id=tab, link_credential=None, email=self.EMAIL,
+        )
+        self.assertNotEqual(state, proof)
+        self.assertGreaterEqual(len(state), 43)
+        self.assertEqual(tab, self.store.account_attempt_tab(state, provider="email"))
+        arguments = dict(provider="email", browser_proof=proof, tab_id=tab)
+        for changed in ({"provider": "apple"}, {"browser_proof": state}, {"tab_id": uuid4().hex}):
+            with self.assertRaises(StoreForbidden):
+                self.store.consume_account_attempt(state, **{**arguments, **changed})
+        claim = self.store.consume_account_attempt(state, **arguments)
+        self.assertIsNone(self.store.account_attempt_tab(state, provider="email"))
+        with self.assertRaises(StoreForbidden):
+            self.store.consume_account_attempt(state, **arguments)
+        with self.store._connection() as db:
+            row = db.execute("SELECT * FROM guest_account_attempts").fetchone()
+            for private in (state, proof, claim.claim, self.EMAIL):
+                self.assertNotIn(private, repr(tuple(row)))
+                self.assertNotIn(private, repr(claim))
+        with patch("server.account_identities._now", return_value=datetime.now(timezone.utc) + timedelta(minutes=11)):
+            with self.assertRaises(StoreForbidden):
+                self.store.account_guest(attempt=claim)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=claim)
+        tab = uuid4().hex
+        state, proof = self.store.create_account_attempt(
+            provider="google", tab_id=tab, link_credential=None, config_fingerprint="tenant-a",
+        )
+        with self.assertRaises(StoreForbidden):
+            self.store.consume_account_attempt(state, provider="google", tab_id=tab, browser_proof=proof,
+                                               config_fingerprint="tenant-b")
+        claim = self.store.consume_account_attempt(state, provider="google", tab_id=tab, browser_proof=proof,
+                                                   config_fingerprint="tenant-a")
+        fresh = self.store.account_guest(attempt=claim, issuer=self.GOOGLE, subject="42")
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=claim, issuer=self.GOOGLE, subject="42")
+        self.assertEqual(["google"], self.store.linked_methods(self.store.authenticate(fresh)["guest_id"]))
+
+    def test_link_rechecks_live_session_and_discord_tab_supersession(self):
+        from server.discord_auth import DiscordIdentity
+        from server.store_errors import StoreForbidden
+
+        guest, original = self.store.create_guest("Original")
+        tab = uuid4().hex
+        stale = self._claim("google", original, tab=tab)
+        state, _ = self.store.create_discord_attempt(tab_id=tab, link_credential=original)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=stale, issuer=self.GOOGLE, subject="42")
+        discord = self.store.consume_discord_attempt(state)
+        switched = self._claim("apple", original, tab=tab)
+        with self.assertRaises(StoreForbidden):
+            self.store.discord_guest(DiscordIdentity("88888", "Other"), attempt=discord)
+        self.store.create_guest("New tab player", discord_tab_id=tab)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=switched, issuer=self.APPLE, subject="42")
+        active = self._claim("email", original, email=self.EMAIL)
+        self.store.revoke_session(original)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=active)
+        self.assertEqual([], self.store.linked_methods(guest["guest_id"]))
+
+    def test_distinct_subjects_cannot_acquire_a_player_or_administration(self):
+        from server.permissions import effective_permissions
+        from server.store_errors import StoreConflict, StoreForbidden
+
+        guest, token = self.store.create_guest("Reserved name")
+        owner = guest["guest_id"]
+        self.store = ServerStore(self.path, admin_guest_id=owner)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=self._claim("google", token), issuer=self.APPLE, subject="42")
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=self._claim("email", token, email=self.EMAIL), subject="other")
+        linked = self.store.account_guest(attempt=self._claim("google", token), issuer=self.GOOGLE, subject="42")
+        foreign = self.store.account_guest(attempt=self._claim("apple"), issuer=self.APPLE, subject="42")
+        self.assertNotEqual(owner, self.store.authenticate(foreign)["guest_id"])
+        with self.assertRaises(StoreConflict):
+            self.store.account_guest(attempt=self._claim("google", linked), issuer=self.GOOGLE, subject="24")
+        duplicate = self.store.account_guest(attempt=self._claim("google", linked), issuer=self.GOOGLE, subject="42")
+        self.assertEqual(owner, self.store.authenticate(duplicate)["guest_id"])
+        self.assertEqual(["google"], self.store.linked_methods(owner))
+        with self.store._connection(write=True) as db:
+            self.assertEqual(set(), effective_permissions(db, self.store, owner))
+            # A restored legacy primary cannot bypass the newly linked identity.
+            db.execute("UPDATE guest_sessions SET token_hash = ?, expires_at = ? WHERE guest_id = ?",
+                       (token_hash(token), guest["expires_at"], owner))
+        with self.assertRaises(StoreForbidden):
+            self.store.authenticate(token)
+
+    def test_racing_link_attempts_have_one_owner_and_keep_both_profiles(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from server.store_errors import StoreConflict, StoreForbidden
+
+        users = [self.store.create_guest("Same name") for _ in range(2)]
+        claims = [self._claim("email", token, email=self.EMAIL) for _, token in users]
+        stores = [ServerStore(self.path), ServerStore(self.path)]
+        barrier = Barrier(2)
+
+        def link(index):
+            barrier.wait(timeout=10)
+            try:
+                return stores[index].account_guest(attempt=claims[index])
+            except StoreConflict:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            issued = list(pool.map(link, range(2)))
+        index, = [i for i, token in enumerate(issued) if token]
+        winner = users[index][0]["guest_id"]
+        loser, original = users[1 - index]
+        self.assertEqual(winner, self.store.authenticate(issued[index])["guest_id"])
+        self.assertEqual(loser["guest_id"], self.store.authenticate(original)["guest_id"])
+        self.assertEqual([], self.store.linked_methods(loser["guest_id"]))
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=claims[1 - index])
+        with self.store._connection() as db:
+            self.assertEqual(2, db.execute("SELECT COUNT(*) FROM guest_sessions").fetchone()[0])
+            self.assertEqual(1, db.execute("SELECT COUNT(*) FROM guest_account_identities").fetchone()[0])
+
+    def test_email_budget_survives_restart_and_expires(self):
+        from datetime import datetime, timedelta, timezone
+        from server.account_identities import AccountRateLimited
+
+        def reserve(store):
+            store.reserve_account_attempt(action="start", client_ip="192.0.2.10", tab_id=uuid4().hex, email=self.EMAIL)
+
+        for _ in range(5):
+            reserve(self.store)
+        with self.assertRaises(AccountRateLimited):
+            reserve(ServerStore(self.path))
+        with patch("server.account_identities._now", return_value=datetime.now(timezone.utc) + timedelta(minutes=11)):
+            reserve(self.store)
+
+    def test_administrative_revocation_and_erasure_clear_inflight_recovery(self):
+        from server.game_recaps import initialize_game_recaps
+        from server.game_response_times import initialize_game_response_times
+        from server.replay_playlists import initialize_replay_playlists
+        from server.store_errors import StoreForbidden
+        from server.user_admin import _erase_account, _revoke_credentials
+
+        credential = self.store.account_guest(attempt=self._claim("email", email=self.EMAIL))
+        owner = self.store.authenticate(credential)["guest_id"]
+        recovery = self._claim("email", email=self.EMAIL)
+        linking = self._claim("apple", credential)
+        with self.store._connection(write=True) as db:
+            for setup in (initialize_profile_social, initialize_room_presence, initialize_game_recaps,
+                          initialize_replay_playlists, initialize_game_response_times):
+                setup(db)
+            _revoke_credentials(db, owner, utc_now())
+        with self.assertRaises(StoreForbidden):
+            self.store.authenticate(credential)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=recovery)
+        with self.assertRaises(StoreForbidden):
+            self.store.account_guest(attempt=linking, issuer=self.APPLE, subject="42")
+        self.assertEqual(["email"], self.store.linked_methods(owner))
+        with self.store._connection(write=True) as db:
+            _erase_account(db, owner, utc_now())
+            self.assertEqual(0, db.execute("SELECT COUNT(*) FROM guest_account_attempts").fetchone()[0])
+            self.assertEqual(0, db.execute("SELECT COUNT(*) FROM guest_extra_sessions").fetchone()[0])
+        self.assertEqual([], self.store.linked_methods(owner))
+        fresh = self.store.account_guest(attempt=self._claim("email", email=self.EMAIL))
+        self.assertNotEqual(owner, self.store.authenticate(fresh)["guest_id"])

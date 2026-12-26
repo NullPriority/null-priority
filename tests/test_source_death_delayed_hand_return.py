@@ -20,6 +20,7 @@ from quorune.delayed_object_model import (
 )
 from scripts.build_test_database import build_fixture_database
 from scripts.compact_ci_dependencies import read_card_fixture
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "The Scorpion God"
@@ -430,11 +431,7 @@ class MulticoloredDeathOwnerHandTests(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps({**base, 'cards':[*base['cards'][:2], *cards], 'rulings':[]}), encoding='utf-8')
         path = folder / 'original-multicolor-death.sqlite3'
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original multicolor death owner-hand delay',
-                                  [DeckEntry(commander,1,'commander'), DeckEntry('Generic Bound Plains',30)], [commander])
+        attach_fixture_db_deck(cls, path, 'Original multicolor death owner-hand delay')
 
     def _scope(self):
         from quorune.rules.source_death_delayed_hand_return import MULTICOLOR_DEATH_HAND_CAPABILITY

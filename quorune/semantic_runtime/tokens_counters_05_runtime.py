@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import (
     ContinuousEffect,
     ContinuousEffectDuration,
@@ -21,16 +20,16 @@ from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_dispatch_binder
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b2_29_runtime ===
@@ -112,10 +111,12 @@ def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[st
             frozenset(str(x).casefold() for x in supertypes),
         )
     data_fn = getattr(host, "_effective_card_data", None)
-    type_line = str((data_fn(card) or {}).get("type_line") or "") if callable(data_fn) else ""
-    primary, subtypes, supertypes = type_parts(type_line)
+    tl = str((data_fn(card) or {}).get("type_line") or "") if callable(data_fn) else ""
+    if not tl:
+        return frozenset(), frozenset(), frozenset()
+    types, subtypes, supertypes = type_parts(tl)
     return (
-        frozenset(str(x).casefold() for x in primary),
+        frozenset(str(x).casefold() for x in types),
         frozenset(str(x).casefold() for x in subtypes),
         frozenset(str(x).casefold() for x in supertypes),
     )
@@ -769,17 +770,12 @@ def execute_sorin_destroy_return_intent(
 # Stack binder & registries
 # ---------------------------------------------------------------------------
 
-def bind_p2_b2_29_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == TEZZERET_ANIMATE_OP:
-        return bind_tezzeret_animate_artifact(host, item, raw_effect)
-    if op == SORIN_ULTIMATE_OP:
-        return bind_sorin_destroy_return(host, item, raw_effect)
-    return None
+bind_p2_b2_29_effect = make_op_dispatch_binder(
+    {
+        TEZZERET_ANIMATE_OP: bind_tezzeret_animate_artifact,
+        SORIN_ULTIMATE_OP: bind_sorin_destroy_return,
+    }
+)
 
 
 P2_B2_29_HANDLERS: tuple[Any, ...] = (
@@ -951,68 +947,23 @@ def _create_token(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    if hasattr(sink, "draw_cards"):
-        try:
-            state = _resolve_state(sink)
-            pstate = (getattr(state, "players", None) or {}).get(seat)
-            before = list(pstate.zones.get("hand", [])) if pstate is not None else []
-            sink.draw_cards(seat, 1)
-            after = list(pstate.zones.get("hand", [])) if pstate is not None else []
-            new_oids = [oid for oid in after if oid not in before]
-            return str(new_oids[0]) if new_oids else None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return None
-    library = pstate.zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None
-    oid = library.pop(0)
-    hand = pstate.zones.setdefault("hand", [])
-    hand.append(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = seat
-    return str(oid)
+    return draw_one_card(sink, seat)
 
 
 def _move_card_to_owner_hand(sink: Any, card: Any, actor: str) -> None:
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or actor)
-    if callable(getattr(sink, "move_card", None)) and callable(getattr(sink, "active_seats", None)):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(oid, "hand", controller=owner)
-            return
-        except Exception:
-            pass
-    elif callable(getattr(sink, "move_card", None)):
-        try:
-            sink.move_card(oid, "hand", controller=owner)
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", ""))
-    old_controller = str(getattr(card, "controller", "") or owner)
-    players = getattr(state, "players", {}) or {}
-    for pseat in (old_controller, owner, actor):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = "hand"
-    card.controller = owner
-    card.tapped = False
-    owner_ps = players.get(owner)
-    if owner_ps is not None:
-        hand = owner_ps.zones.setdefault("hand", [])
-        if oid not in hand:
-            hand.append(oid)
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "hand",
+            controller=owner or None,
+        ),
+    )
 
 
 def _move_card_to_owner_library(
@@ -1086,20 +1037,14 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
     return tuple(sorted(set(seats)))
 
 
-def legal_controlled_battlefield_creatures(
-    host_or_query: Any,
-    controller: str,
-) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-        and str(getattr(card, "controller", "") or "") == controller
-    ]
-    return tuple(sorted(set(refs)))
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
+from .draw_replacements import draw_one_card
+
+
+def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
+    return _shared_legal_controlled_bf_creatures(
+        host_or_query, controller, is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_graveyard_cards(host_or_query: Any) -> tuple[str, ...]:

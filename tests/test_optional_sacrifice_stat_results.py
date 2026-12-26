@@ -424,10 +424,9 @@ class OptionalSacrificeStatNativeTests(InheritedNativeFixture, unittest.TestCase
 
     def test_genuinely_verified_stat_payment_sacrifice_and_token_withdrawals_block_original_and_preserve_old_origins(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.semantics import SemanticRegistry
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -439,9 +438,7 @@ class OptionalSacrificeStatNativeTests(InheritedNativeFixture, unittest.TestCase
                 'choice.affected_player.fixed_sacrifice', 'token.creation.fixed_definition'):
             changed = deepcopy(raw); next(c for c in changed['capabilities'] if c['id'] == missing).update(
                 status='blocked', blockers=['Resolution sacrifice stat owner withdrawn'])
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed, declaration_source=doc, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=doc, discovered_test_ids=known)
             controls = [('Feed the Pack', False), ('Grizzly Bears', True)]
             if missing == 'quantity_expression.resolution_paid_creature_stat':controls += [("Life's Legacy", True)]
             for name, expected in controls:

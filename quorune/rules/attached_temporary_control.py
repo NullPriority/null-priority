@@ -12,6 +12,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
 from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+from .rdup_5_common import controller_upkeep_condition
 
 
 ATTACHED_TEMPORARY_CONTROL_VERSION = "attached_temporary_control_version"
@@ -27,10 +28,7 @@ _ATTACHMENT = AttachmentReferenceSpec(AttachmentReferenceKind.ENCHANTED, "perman
 def attached_temporary_control_condition():
     return fixed_event_subscription_condition((
         FixedEventSubscription("permanent.enter", {"field": "card", "op": "eq", "value": "$source.ref"}),
-        FixedEventSubscription("step.begin", {"all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "upkeep"},
-        ]}),
+        FixedEventSubscription("step.begin", controller_upkeep_condition()),
     ))
 
 

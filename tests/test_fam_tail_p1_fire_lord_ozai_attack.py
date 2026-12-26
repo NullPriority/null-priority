@@ -3,47 +3,31 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
+from capability_registry_support import registry_downgrading
 
 
 class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-p1-fire-lord-ozai-attack.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-p1-fire-lord-ozai-attack.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-p1-fire-lord-ozai-attack fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 10), DeckEntry("Swamp", 10), DeckEntry("Mountain", 10)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-tail-p1-fire-lord-ozai-attack.json'],
+            db_filename='fam-tail-p1-fire-lord-ozai-attack.sqlite3',
+            deck_name='fam-tail-p1-fire-lord-ozai-attack fixture',
+            fillers=(('Plains', 10), ('Swamp', 10), ('Mountain', 10)),
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def _advance_to_combat_attackers(self, game):
         for _ in range(40):
@@ -106,7 +90,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
             "mana.production.player_attack_combat_retained",
             "choice.affected_player.fixed_sacrifice",
         ):
-            demoted = self._demoted_registry(cap)
+            demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
             self.assertNotEqual(
                 "exact",
                 compile_oracle_card(witness, capability_registry=demoted, capability_profile="commander_review").status,

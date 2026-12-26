@@ -3,7 +3,7 @@ import { rendererForPath, tableRendererMode } from "./tabletopRoute.ts";
 
 const key = "quorune:discord-return:v2";
 const legacyKey = "quorune:discord-return-route";
-const callbackErrors = new Set(["unavailable", "invalid", "expired", "canceled", "provider", "account"]);
+const callbackErrors = new Set(["unavailable", "invalid", "expired", "canceled", "provider", "account", "conflict"]);
 
 export function clearDiscordReturn() {
   try {
@@ -38,7 +38,8 @@ export function applyDiscordReturn(linked: boolean, tabletopEnabled: boolean) {
   clearDiscordReturn();
   const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   if (navigation?.type === "back_forward") return;
-  const error = new URLSearchParams(window.location.search).get("discord_error");
+  const query = new URLSearchParams(window.location.search);
+  const error = query.get("discord_error") ?? query.get("auth_error");
   const status = error && callbackErrors.has(error) ? "failure" : linked ? "linked" : "unverified";
   const now = Date.now();
   const pending = parseTableReturn(raw, now)

@@ -3,32 +3,19 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket } from "./support/playtest";
-import { startRoomGame } from "./support/startup";
+import { clickMove, projectedPacket } from "./support/playtest.ts";
+import { startRoomGame } from "./support/startup.ts";
+import { createRoomAndJoinSeatB, disableAutoPass, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
 async function signIn(page: Page, displayName: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(displayName);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-  await page.evaluate(async () => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    const { guest_id: guest } = await api.tableSettings();
-    await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-  });
+  await enterGuest(page, displayName);
+  await disableAutoPass(page);
 }
 
 async function submitDeck(page: Page, commander: string, land: string, name: string) {
-  await page.getByTestId("deck-paste-toggle").click();
-  await page.getByTestId("deck-name").fill(name);
-  await page.getByTestId("commander-name").fill(commander);
-  await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
-  await page.getByTestId("submit-deck").click();
-  await page.getByRole("button", { name: "Save as private", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
+  await submitPrivateDeck(page, name, commander, land);
 }
 
 test("@browser-lifecycle Room rules publish a Commander bracket and house rules and preserves exact duel replay", async ({ browser }, info) => {
@@ -38,13 +25,7 @@ test("@browser-lifecycle Room rules publish a Commander bracket and house rules 
     for (const context of contexts) await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     const [host, pilot] = await Promise.all(contexts.map((context) => context.newPage()));
     await Promise.all([signIn(host, "Rule Zero host"), signIn(pilot, "Rule Zero pilot")]);
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await pilot.getByTestId("invite-code").fill(invite!);
-    await pilot.getByTestId("seat-select").selectOption("B");
-    await pilot.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, pilot);
     await expect(pilot.getByTestId("seat-B")).toContainText("Rule Zero pilot");
 
     const hostChecklist = host.getByRole("region", { name: "Room rules", exact: true });

@@ -30,6 +30,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from ..rules.p2_common import non_empty_str
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -107,22 +108,25 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
 
 
 def _card_record(card_db: Any, card: Any) -> Any | None:
-    if card_db is None:
+    if card is None or card_db is None:
         return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "lookup_by_oracle_id"):
+    oracle_id = getattr(card, "oracle_id", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    for method_name, arg in (
+        ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+        ("lookup", str(name) if name else ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(card_db, method_name, None)
+        if not callable(fn):
+            continue
         try:
-            rec = card_db.lookup_by_oracle_id(str(oid))
+            rec = fn(arg)
             if rec is not None:
                 return rec
         except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and hasattr(card_db, "lookup"):
-        try:
-            return card_db.lookup(str(name))
-        except Exception:
-            return None
+            continue
     return None
 
 
@@ -236,16 +240,17 @@ def card_is_aura(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
 
 def card_mana_value(card: Any, card_db: Any = None) -> int:
     """Return the integer mana value of a card (0 if none/land)."""
+    if card is None:
+        return 0
     chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        mv = chars.get("mana_value")
-        if mv is not None:
-            return int(mv)
+    if isinstance(chars, Mapping) and chars.get("mana_value") is not None:
+        return int(chars["mana_value"])
     rec = _card_record(card_db, card)
     if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if mv is not None:
-            return int(mv)
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return int(raw)
     return 0
 
 
@@ -410,19 +415,21 @@ def _extract_target_ref(item: Any, *, field_label: str) -> str:
         raise ValueError(f"{field_label} requires a target")
     raw = targets[0]
     if isinstance(raw, Mapping):
-        val = str(raw.get("id") or raw.get("ref") or raw.get("player") or "").strip()
+        val = ""
+        for key in ("id", "ref", "player"):
+            cand = raw.get(key)
+            if cand:
+                val = str(cand).strip()
+                break
     else:
         val = str(raw).strip()
+    if not val:
+        raise ValueError(f"{field_label} must be a non-empty string")
     return non_empty_str(val, field=field_label)
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    if ref in state.cards:
-        return state.cards[ref]
-    for card in state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
+    return lookup_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True)
 
 
 def _default_opponent_for(state: Any, controller: str) -> str | None:

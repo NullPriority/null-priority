@@ -27,14 +27,23 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     HellishRebukeTriggerIntent,
     roll_two_d10,
 )
-from .model import prepare_choice_request
 from .model import (
+    DecisionMapChoice,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.context import SemanticNodeError
 from ..semantic_runtime.damage_removal_02_runtime import (
@@ -55,9 +64,6 @@ from ..semantic_runtime.damage_removal_02_runtime import (
     normalize_three_piles,
     resolve_whims_player_order,
 )
-from .model import (
-    DecisionMapChoice,
-)
 from ..semantic_runtime.damage_removal_09_runtime import (
     CLOSING_STATEMENT_CAPABILITY,
     CLOSING_STATEMENT_HANDLER_ID,
@@ -75,27 +81,13 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     _roll_contact_other_plane_d20,
     contact_other_plane_outcome_for_roll,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
-from .model import choice_source_binding
-from .model import require_choice_version
+from .response_extraction import shared_extract_mapping_optional_ref, shared_extract_optional_single_ref_from_field, shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 # === p2_b4_14_choices ===
 def _extract_selected_ref(response: Mapping[str, Any], field_name: str) -> str | None:
-    value = response.get(field_name)
-    if isinstance(value, str) and value:
-        return value
-    if isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], str) and value[0]:
-        return value[0]
-    return None
+    return shared_extract_mapping_optional_ref(response, field_name, require_nonempty_list_elem=True)
 
 
 def _graveyard_creatures(query: Any, actor: str) -> dict[str, str]:
@@ -177,11 +169,7 @@ class GraveEndeavorChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_134",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_14_version") != 1:
-            raise SemanticChoiceError("Grave Endeavor effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Grave Endeavor requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_14_version", "Grave Endeavor effect version is invalid", "Grave Endeavor requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -443,11 +431,7 @@ class HellishRebukeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_134",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_14_version") != 1:
-            raise SemanticChoiceError("Hellish Rebuke effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Hellish Rebuke requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_14_version", "Hellish Rebuke effect version is invalid", "Hellish Rebuke requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -672,11 +656,7 @@ class ReverseTheSandsChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Reverse the Sands')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Reverse the Sands', _current_turn_sequence)
 
         for key in ("assignments", "redistribution", "life_distribution"):
             if key in effect:
@@ -771,11 +751,7 @@ class ReverseTheSandsChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Reverse the Sands')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Reverse the Sands', _current_turn_sequence)
         raw_map = _extract_assignments_map(response)
         try:
             normalized = normalize_life_redistribution(context, raw_map)
@@ -830,10 +806,7 @@ class WhimsOfTheFatesChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Whims of the Fates')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Whims of the Fates')
         seed_hint = str(effect.get("_stack_id") or source_ref)
         turn_seq = _current_turn_sequence(context)
 
@@ -935,10 +908,7 @@ class WhimsOfTheFatesChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Whims of the Fates')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Whims of the Fates')
         seed_hint = str(effect.get("_stack_id") or source_ref)
         turn_seq = _current_turn_sequence(context)
 
@@ -1009,53 +979,26 @@ P2_B4_43_CHOICE_HANDLERS = (
 
 # === p2_b7_08_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:
-    if response is None or response == "" or response == [] or response == ():
-        return None
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        raise SemanticChoiceError(
-            f"Expected at most one ref for '{field_name}', got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        val = response.get(field_name)
-        if val is None or val == "" or val == [] or val == ():
-            return None
-        if isinstance(val, str):
-            return val
-        if isinstance(val, (list, tuple)):
-            if len(val) == 0:
-                return None
-            if len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-        raise SemanticChoiceError(
-            f"Expected at most one ref for '{field_name}', got {val!r}"
-        )
-    raise SemanticChoiceError(
-        f"Invalid optional ref response for '{field_name}': {type(response).__name__}"
+    return shared_extract_optional_single_ref_from_field(
+        response,
+        field_name,
+        require_mapping=False,
+        allow_empty_tokens=True,
+        non_mapping_error="Invalid optional ref response for '{field}': {type}",
+        bad_list_error="Expected at most one ref for '{field}', got {raw!r}",
+        top_bad_list_error="Expected at most one ref for '{field}', got {length}",
+        bad_type_error="Expected at most one ref for '{field}', got {raw!r}",
     )
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None or response == "" or response == [] or response == ():
-        return ()
-    raw: Any = response
-    if isinstance(response, Mapping):
-        raw = response.get(field_name, ())
-    if raw is None or raw == "" or raw == [] or raw == ():
-        return ()
-    if isinstance(raw, str):
-        return (raw,)
-    if isinstance(raw, (list, tuple)):
-        if not all(isinstance(r, str) for r in raw):
-            raise SemanticChoiceError(f"All refs in '{field_name}' must be strings")
-        return tuple(raw)
-    raise SemanticChoiceError(
-        f"Expected sequence of refs for '{field_name}', got {type(raw).__name__}"
+    return shared_extract_validated_ref_list(
+        response,
+        field_name,
+        source_mode="mapping_or_self",
+        seq_mode="all_str",
+        empty_tokens_as_empty=True,
+        bad_payload_error="Expected sequence of refs for '{field}', got {type}",
     )
 
 
@@ -1269,9 +1212,7 @@ class ContactOtherPlaneChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["roll_result"] = roll_result
         continuation["scry_count"] = scry_count
         continuation["draw_count"] = draw_count

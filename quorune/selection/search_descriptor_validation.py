@@ -41,6 +41,7 @@ from ..library_search_model import (
     validate_private_search_before_random_discard,
 )
 from ..named_search_model import (
+    BASIC_OR_NAMED_SELECTION_VERSION, NAMED_SELECTION_VERSIONS, decode_named_zone_selection,
     LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION,
     LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION,
     decode_literal_library_search,
@@ -69,6 +70,10 @@ def semantic_search_actor(
     item: Any, effect: Mapping[str, Any], *, decision_actor: str | None = None,
 ) -> str:
     actor = str(effect.get("searching_player") or item.controller)
+    if effect.get("schema_version") == BASIC_OR_NAMED_SELECTION_VERSION and (
+        actor != item.controller or decision_actor not in (None, item.controller)
+    ):
+        raise GameRuleError("Named search belongs to the original resolving controller")
     if effect.get("schema_version") == CAST_X_ZONE_SEARCH_VERSION and decision_actor not in (None, item.controller):
         raise GameRuleError("Announced-X search belongs to the resolving controller")
     if effect.get("schema_version") == TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION:
@@ -82,6 +87,12 @@ def semantic_search_actor(
 def validate_semantic_search_response(effect: Mapping[str, Any], response: Mapping[str, Any]) -> None:
     from ..rules.searched_library_pairs import is_searched_pair_search
 
+    if effect.get("schema_version") == BASIC_OR_NAMED_SELECTION_VERSION and (
+        set(response) - {"action", "action_id", "choice_schema", "search_cards"}
+        or not isinstance(response.get("search_cards"), (list, tuple))
+        or len(response["search_cards"]) > 1
+    ):
+        raise GameRuleError("Choose at most one card from the issued search")
     if effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION and (
         set(response) - {"action", "action_id", "choice_schema", "search_cards"}
         or not isinstance(response.get("search_cards", ()), (list, tuple))
@@ -274,6 +285,10 @@ def materialize_semantic_search_bound(host, item, effect, instruction_pointer, *
                 if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}} if moving else effect
     from ..library_search_model import is_colorless_nonland_exile_search
 
+    if effect.get("schema_version") in NAMED_SELECTION_VERSIONS:
+        from ..rules.named_searches import require_resolving_named_union
+
+        return require_resolving_named_union(host, item, retained, resuming=saved_options or moving)
     if is_colorless_nonland_exile_search(effect):
         from ..rules.qualified_library_search import require_resolving_colorless_exile_search
 
@@ -359,10 +374,12 @@ def _validate_search_zone_binding(effect: Mapping[str, Any]) -> None:
         except (ValueError, TypeError, KeyError) as exc:
             raise GameRuleError("Qualified library search instruction is malformed") from exc
         return
-    if effect.get('schema_version') == 6:
-        from ..named_search_model import decode_named_zone_selection
+    if effect.get("schema_version") in NAMED_SELECTION_VERSIONS:
         try:
-            decode_named_zone_selection({key:value for key,value in effect.items() if key != _SEARCH_COMPLETION_FIELD})
+            from ..rules.named_searches import named_selection_descriptor
+
+            retained = {key: value for key, value in effect.items() if key != _SEARCH_COMPLETION_FIELD}
+            decode_named_zone_selection(named_selection_descriptor(retained))
         except (ValueError, TypeError, KeyError) as exc:
             raise GameRuleError("Named zone search instruction is malformed") from exc
         return
@@ -385,6 +402,9 @@ def _validate_bound_target_library(effect):
 
 
 def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
+    if effect.get("schema_version") in NAMED_SELECTION_VERSIONS:
+        _validate_search_zone_binding(effect)
+        return
     if "land_surplus_opponent" in effect:
         from ..semantic_choices.land_surplus import validate
         validate(effect)
@@ -557,7 +577,7 @@ def _validate_versioned_search_result(effect: Mapping[str, Any]):
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         return
-    if effect.get("schema_version") in (6, 7, 8):
+    if effect.get("schema_version") in (7, 8):
         _validate_search_zone_binding(effect)
         return
     from ..library_search_model import is_colorless_nonland_exile_search, validate_colorless_nonland_exile_search

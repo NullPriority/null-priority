@@ -9,6 +9,7 @@ from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABIL
 from ..replacement.immutable import FrozenMap
 from .damage_snapshots import recipient_snapshot
 from .effect_shape_walkers import contains_nested_key
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 FIELD = "target_and_controlled_creatures_version"
 REQUIRED = (
@@ -46,9 +47,8 @@ def program_dependencies(program):
     if not contains_nested_key((program.effects, program.handlers), FIELD):
         return ()
     required = node_dependencies(program.effects, program.target_schema, program.coverage)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
+    if (not required or not is_unconditional_direct_spell_program(program)
+            or program.trigger_limit is not None):
         raise ValueError("Controlled creature damage requires the original single-target spell")
     return required
 

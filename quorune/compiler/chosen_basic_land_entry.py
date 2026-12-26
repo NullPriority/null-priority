@@ -10,6 +10,7 @@ from ..entry_designations import (
 from . import regex_working_set as re
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ir_model import append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 _ENTRY = re.compile(
@@ -29,19 +30,23 @@ def basic_land_entry_choice_handler(text):
     life = int(printed) if printed.isdigit() else fixed_number(printed)
     if life <= 0:
         return None
-    return ("intrinsic-entry-basic-land-type-and-life-v1", {
-        "handler_id": BASIC_LAND_ENTRY_HANDLER_ID, "schema_version": 1, "event": "zone.change",
-        "designation": "basic_land_type", "life": life, "requires_complete_card_program": True,
-    }, BASIC_LAND_ENTRY_CAPABILITIES)
+    return ("intrinsic-entry-basic-land-type-and-life-v1", descriptor_envelope(
+        BASIC_LAND_ENTRY_HANDLER_ID,
+        "zone.change",
+        designation="basic_land_type",
+        life=life,
+        requires_complete_card_program=True,
+    ), BASIC_LAND_ENTRY_CAPABILITIES)
 
 
 def chosen_basic_land_handler(text):
     if text.strip().casefold() != "this land is the chosen type.":
         return None
-    return ("static-chosen-basic-land-type-v1", {
-        "handler_id": CHOSEN_BASIC_LAND_HANDLER_ID, "schema_version": 1,
-        "event": "characteristics.evaluate", "requires_complete_card_program": True,
-    }, BASIC_LAND_ENTRY_CAPABILITIES)
+    return ("static-chosen-basic-land-type-v1", descriptor_envelope(
+        CHOSEN_BASIC_LAND_HANDLER_ID,
+        "characteristics.evaluate",
+        requires_complete_card_program=True,
+    ), BASIC_LAND_ENTRY_CAPABILITIES)
 
 
 def scope_basic_land_entry_pair(face):

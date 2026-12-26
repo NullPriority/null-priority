@@ -2,6 +2,7 @@
 from .ravenous_nodes import ravenous_keyword_nodes
 from .devour_nodes import devour_keyword_nodes
 from .amplify_nodes import amplify_keyword_nodes
+from .descriptor_template_common import descriptor_envelope
 from .impending_nodes import fixed_mana_impending_nodes
 from . import regex_working_set as re
 
@@ -29,8 +30,7 @@ def _counter_transfer_entry_nodes(*, record, node_id, line, material_line, span,
     from ..semantic_runtime.self_entry_counters import (
         CHOSEN_ENTRY_COUNTER_TRANSFER_HANDLER_ID, ENTRY_COUNTER_TRANSFER_DEPENDENCIES, ENTRY_COUNTER_TRANSFER_HANDLER_ID,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_static_node
 
     handler_id = ENTRY_COUNTER_TRANSFER_HANDLER_ID
     template_id = "entry-permanent-counter-transfer-v1"
@@ -45,17 +45,15 @@ def _counter_transfer_entry_nodes(*, record, node_id, line, material_line, span,
         handler_id = CHOSEN_ENTRY_COUNTER_TRANSFER_HANDLER_ID
         template_id = "chosen-public-entry-counter-transfer-v1"
 
-    gate = explicit_capabilities_gate(ENTRY_COUNTER_TRANSFER_DEPENDENCIES,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blockers = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Entry counter transfer requires canonical removal, entry, and counter quantity owners",)
-    closure = gate.closure
-    return (OracleNode(
-        node_id=node_id, kind="static_ability", text=line, span=span, active_zone="all", event="zone.change",
-        lowerable=True, exact=not blockers, template_id=template_id,
-        handlers=({"handler_id": handler_id, "schema_version": 1, "event": "zone.change"},),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blockers,
-        **gate.node_capabilities(),
+    return (build_gated_static_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=ENTRY_COUNTER_TRANSFER_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+        reason="Entry counter transfer requires canonical removal, entry, and counter quantity owners",
+        active_zone="all", event="zone.change", template_id=template_id,
+        handlers=(descriptor_envelope(handler_id, "zone.change"),),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
     ),)
 
 
@@ -89,7 +87,6 @@ def _tapped_entry_and_untap_prohibition(*, record, node_id, line, material_line,
             residuals, text=line, span=span,
             reason="Tapped entry and untap prohibition require their respective static owners",
         )
-        closure = gate.closure
         nodes.append(OracleNode(
             node_id=node_id+suffix, kind=kind, text=line, span=span, active_zone=active_zone,
             event=descriptor["event"], lowerable=True, exact=not blocked, template_id=template,

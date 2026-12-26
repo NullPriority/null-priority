@@ -25,8 +25,7 @@ from quorune.permanent_composition import MergePosition, PermanentComponent, Per
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.game_frame import GameFrame, Position
 from quorune.initiative_runtime import transfer_departing_initiative
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
-from quorune.morph import EFFECT_FACE_DOWN_ANNOTATION
+from quorune.model import CardInstance, GameState, StackItem, TurnEntry
 from quorune.permanent_transform import physical_entry_plan
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.casting.disturb_costs import disturb_back_cast_permission
@@ -34,6 +33,7 @@ from quorune.rules.composition_faces import prepare_composition_face_up
 from quorune.rules.face_characteristic_values import current_face_mana_value
 from quorune.turn_step_owner import TURN_STEPS, TurnStepOwner, _END_TURN_CLEANUP_PENDING
 from quorune.variant_setup import Profile, Seat, VariantSetup
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 def _make_record(
@@ -61,19 +61,16 @@ def _make_record(
 
 
 def _make_state(seats: tuple[str, ...] = ("A", "B", "C")) -> GameState:
-    players = {s: PlayerState(s, s) for s in seats}
-    return GameState(
+    state = _make_basic_state(
         "cr7w3",
-        GameConfig(seed=73100),
-        players,
-        {},
-        {s: s for s in seats},
-        {s: [] for s in seats},
-        list(seats),
-        None,
-        None,
-        revision=1,
+        seats=seats,
+        active_player=None,
+        seed=73100,
+        turn_sequence=None,
+        deck_names={s: s for s in seats},
     )
+    state.revision = 1
+    return state
 
 
 def _minimal_host(state: GameState, records: dict[str, CardRecord]):

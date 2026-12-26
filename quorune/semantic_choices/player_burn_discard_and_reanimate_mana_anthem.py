@@ -34,14 +34,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-    shared_extract_str_01e289f5 as _extract_str,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref, shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +62,115 @@ class BlightningChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (BLIGHTNING_CAPABILITY,)
 
+    def _prepare_target_choice(
+        self,
+        host_or_query: Any,
+        *,
+        controller: str,
+        source_ref: str,
+        prevented_damage: int,
+        redirected_to: str,
+    ) -> SemanticChoicePreparation:
+        targets = legal_blightning_targets(host_or_query, controller)
+        if not targets:
+            return automatic_preparation(
+                reason="blightning_no_legal_target",
+                intent=BlightningIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                ),
+            )
+        continuation = {
+            "op": BLIGHTNING_OP,
+            "phase": "choose_target",
+            "controller": controller,
+            "source_ref": source_ref,
+            "legal_targets": targets,
+            "prevented_damage": prevented_damage,
+            "redirected_to": redirected_to,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{BLIGHTNING_NAME}: Choose target player or planeswalker "
+                "to be dealt 3 damage."
+            ),
+            choice=ScalarChoice(
+                field_name="target_ref",
+                legal_values=targets,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "phase": "choose_target",
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_discard_choice(
+        self,
+        *,
+        controller: str,
+        source_ref: str,
+        target_ref: str,
+        target_kind: str,
+        discard_player: str,
+        hand_refs: tuple[str, ...],
+        required: int,
+        prevented_damage: int,
+        redirected_to: str,
+        had_target: bool,
+    ) -> SemanticChoicePreparation:
+        continuation = {
+            "op": BLIGHTNING_OP,
+            "phase": "choose_discard",
+            "controller": controller,
+            "source_ref": source_ref,
+            "target_ref": target_ref,
+            "target_kind": target_kind,
+            "discard_player": discard_player,
+            "legal_refs": hand_refs,
+            "required": required,
+            "prevented_damage": prevented_damage,
+            "redirected_to": redirected_to,
+            "had_target": had_target,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{BLIGHTNING_NAME}: {discard_player} chooses {required} cards "
+                "to discard."
+            ),
+            choice=ObjectChoice(
+                field_name="chosen_discard_refs",
+                legal_refs=hand_refs,
+                zones=("hand",),
+                minimum=required,
+                maximum=required,
+                visibility="actor_private",
+                owner_relation="self",
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "target_ref": target_ref,
+                    "discard_player": discard_player,
+                    "phase": "choose_discard",
+                    "required": required,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
     def prepare(
         self,
         host_or_query: Any,
@@ -79,47 +186,12 @@ class BlightningChoiceHandler:
 
         # Step 1: pick target player or planeswalker if not yet bound.
         if not target_ref:
-            targets = legal_blightning_targets(host_or_query, controller)
-            if not targets:
-                return automatic_preparation(
-                    reason="blightning_no_legal_target",
-                    intent=BlightningIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                    ),
-                )
-            continuation = {
-                "op": BLIGHTNING_OP,
-                "phase": "choose_target",
-                "controller": controller,
-                "source_ref": source_ref,
-                "legal_targets": targets,
-                "prevented_damage": prevented_damage,
-                "redirected_to": redirected_to,
-            }
-            request = SemanticChoiceRequest(
-                prompt=(
-                    f"{BLIGHTNING_NAME}: Choose target player or planeswalker "
-                    "to be dealt 3 damage."
-                ),
-                choice=ScalarChoice(
-                    field_name="target_ref",
-                    legal_values=targets,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "controller": controller,
-                        "phase": "choose_target",
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
+            return self._prepare_target_choice(
+                host_or_query,
+                controller=controller,
+                source_ref=source_ref,
+                prevented_damage=prevented_damage,
+                redirected_to=redirected_to,
             )
 
         # Target bound: validate legality on resolution (CR 608.2b).
@@ -194,47 +266,17 @@ class BlightningChoiceHandler:
             )
 
         # Step 2: affected player chooses 2 cards to discard.
-        continuation = {
-            "op": BLIGHTNING_OP,
-            "phase": "choose_discard",
-            "controller": controller,
-            "source_ref": source_ref,
-            "target_ref": target_ref,
-            "target_kind": target_kind,
-            "discard_player": discard_player,
-            "legal_refs": hand_refs,
-            "required": required,
-            "prevented_damage": prevented_damage,
-            "redirected_to": redirected_to,
-            "had_target": had_target,
-        }
-        request = SemanticChoiceRequest(
-            prompt=(
-                f"{BLIGHTNING_NAME}: {discard_player} chooses {required} cards "
-                "to discard."
-            ),
-            choice=ObjectChoice(
-                field_name="chosen_discard_refs",
-                legal_refs=hand_refs,
-                zones=("hand",),
-                minimum=required,
-                maximum=required,
-                visibility="actor_private",
-                owner_relation="self",
-            ),
-            public_context=FrozenMap(
-                {
-                    "controller": controller,
-                    "target_ref": target_ref,
-                    "discard_player": discard_player,
-                    "phase": "choose_discard",
-                    "required": required,
-                }
-            ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(continuation),
+        return self._prepare_discard_choice(
+            controller=controller,
+            source_ref=source_ref,
+            target_ref=target_ref,
+            target_kind=target_kind,
+            discard_player=discard_player,
+            hand_refs=hand_refs,
+            required=required,
+            prevented_damage=prevented_damage,
+            redirected_to=redirected_to,
+            had_target=had_target,
         )
 
     def complete(

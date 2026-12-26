@@ -1,21 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startRoomGame } from "./support/startup";
+import { startRoomGame } from "./support/startup.ts";
+import { createRoomAndJoinSeatB, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 async function enter(page: Page, name: string, route = "/") {
-  await page.goto(route);
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
+  await enterGuest(page, name, { route, exact: true });
 }
 
 async function deck(page: Page, commander: string, land: string) {
-  await page.getByTestId("deck-paste-toggle").click();
-  await page.getByTestId("deck-name").fill("Emote test deck");
-  await page.getByTestId("commander-name").fill(commander);
-  await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
-  await page.getByTestId("submit-deck").click();
-  await page.getByRole("button", { name: "Save as private", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
+  await submitPrivateDeck(page, "Emote test deck", commander, land);
 }
 
 function menu(page: Page) {
@@ -55,14 +47,7 @@ test("@browser-lifecycle table emotes keep mute preferences private and spectato
     for (const context of contexts) await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     const [host, pilot, observer] = await Promise.all(contexts.map((context) => context.newPage()));
     await Promise.all([enter(host, "Emote host"), enter(pilot, "Emote pilot")]);
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByLabel("Table visibility").selectOption("public");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await pilot.getByTestId("invite-code").fill(invite!);
-    await pilot.getByTestId("seat-select").selectOption("B");
-    await pilot.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, pilot, { publicTable: true });
     await Promise.all([deck(host, "Yargle and Multani", "Swamp"), deck(pilot, "Adeline, Resplendent Cathar", "Plains")]);
     await startRoomGame(host);
     await expect(host.getByTestId("connection-label")).toHaveText("Connected");

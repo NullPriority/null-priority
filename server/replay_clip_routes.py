@@ -14,7 +14,7 @@ from quorune.record_trust import RecordRulesMismatch
 from .decision_bookmarks import decision_bookmarks_for_game
 from .replay_chapters import replay_chapters
 from .replay_clips import ReplayClipConsent, ReplayClipRequest
-from .request_auth import RequestRuntime, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import NO_STORE, RequestRuntime, _bearer, _csrf, _guest, _runtime, _translate_store_error, no_store
 from .spectator_delay import may_read_released_spectator_result
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
@@ -38,14 +38,54 @@ def replay_chapter_access(store: ServerStore, game_id: str, guest_id: str) -> di
     return member
 
 
+def _register_clip_item_routes(app: FastAPI) -> None:
+    @app.get("/api/v1/replay-clips/{clip_id}")
+    async def read_replay_clip(
+        clip_id: str, response: Response,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: ReplayClipRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        no_store(response)
+        try:
+            return runtime.store.replay_clip(clip_id, guest["guest_id"])
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post("/api/v1/replay-clips/{clip_id}/consent", dependencies=[Depends(_csrf)])
+    async def consent_replay_clip(
+        clip_id: str, body: ReplayClipConsent, response: Response,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: ReplayClipRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        no_store(response)
+        try:
+            return runtime.store.replay_clip(clip_id, guest["guest_id"], consent=body.consent)
+        except (StoreForbidden, StoreNotFound) as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post("/api/v1/replay-clips/{clip_id}/dry-delivery", dependencies=[Depends(_csrf)])
+    async def dry_run_replay_delivery(
+        clip_id: str, response: Response,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: ReplayClipRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        no_store(response)
+        try:
+            return runtime.store.replay_clip(clip_id, guest["guest_id"], dry=True)
+        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
+            raise _translate_store_error(exc) from exc
+
+
 def register_replay_clip_routes(app: FastAPI) -> None:
+    _register_clip_item_routes(app)
+
     @app.get("/api/v1/games/{game_id}/replay-chapters")
     async def list_replay_chapters(
         game_id: str, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ReplayClipRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         guest_id = guest["guest_id"]
         try:
             member = replay_chapter_access(runtime.store, game_id, guest_id)
@@ -73,7 +113,7 @@ def register_replay_clip_routes(app: FastAPI) -> None:
         guest: dict[str, Any] = Depends(_guest),
         runtime: ReplayClipRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
+        no_store(response)
         guest_id = guest["guest_id"]
         try:
             member = runtime.store.game_summary(game_id, guest_id)
@@ -89,7 +129,7 @@ def register_replay_clip_routes(app: FastAPI) -> None:
             if lock.locked():
                 raise HTTPException(
                     503, "A replay preview is already rendering. Try again shortly.",
-                    headers={"Cache-Control": "no-store"},
+                    headers={"Cache-Control": NO_STORE},
                 )
             async with lock:
                 directory = runtime.records.game_directory(game_id)
@@ -114,39 +154,3 @@ def register_replay_clip_routes(app: FastAPI) -> None:
             raise _translate_store_error(exc) from exc
         except (ValueError, OSError) as exc:
             raise HTTPException(409, "The requested replay clip cannot be verified") from exc
-
-    @app.get("/api/v1/replay-clips/{clip_id}")
-    async def read_replay_clip(
-        clip_id: str, response: Response,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ReplayClipRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
-        try:
-            return runtime.store.replay_clip(clip_id, guest["guest_id"])
-        except StoreNotFound as exc:
-            raise _translate_store_error(exc) from exc
-
-    @app.post("/api/v1/replay-clips/{clip_id}/consent", dependencies=[Depends(_csrf)])
-    async def consent_replay_clip(
-        clip_id: str, body: ReplayClipConsent, response: Response,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ReplayClipRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
-        try:
-            return runtime.store.replay_clip(clip_id, guest["guest_id"], consent=body.consent)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-
-    @app.post("/api/v1/replay-clips/{clip_id}/dry-delivery", dependencies=[Depends(_csrf)])
-    async def dry_run_replay_delivery(
-        clip_id: str, response: Response,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ReplayClipRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store"
-        try:
-            return runtime.store.replay_clip(clip_id, guest["guest_id"], dry=True)
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc

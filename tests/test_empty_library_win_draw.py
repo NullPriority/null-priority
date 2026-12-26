@@ -4,29 +4,23 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.drawing.model import DrawError, DrawEventRequest, prepare_draw_event
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.replacement import ReplacementClass, ReplacementEffect
 from quorune.replacement.operations import WinInsteadOfEmptyDraw, operation_from_dict
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.draw_empty_library_win import (
     CAPABILITY, EmptyLibraryWinDrawReplacementHandler, empty_library_win_descriptor,
 )
-from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Laboratory Maniac"
@@ -257,9 +251,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         offered, = (action for action in actions
                     if action.get("source") == current.ref and action.get("ability") == ability.ability_id)
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_jace_exact_loyalty_result_rejects_reordered_and_changed_instructions(self):

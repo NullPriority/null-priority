@@ -200,6 +200,53 @@ def binding_aware_mandatory_source_counter_followup(binding, text: str, *, compi
             (*mechanics, FIXED_EFFECT_PAYMENT_MECHANIC, MANDATORY_SOURCE_COUNTER_FOLLOWUP_MECHANIC)), current
 
 
+def controller_upkeep_sacrifice_counter_impulse(binding, text, *, compile_result):
+    """The whole if-paid instruction has two ordered, independently bound results."""
+    from .trigger_result_binding_helpers import _is_upkeep
+
+    if not _is_upkeep(binding, text) or " ".join(text.casefold().split()) != (
+        "you may sacrifice another creature. if you do, put a +1/+1 counter on this creature "
+        "and exile the top card of your library. you may play that card this turn."
+    ):
+        return None
+    from ..rules.fixed_effect_payment_shapes import (
+        UPKEEP_COUNTER_IMPULSE, fixed_effect_payment_node_capabilities,
+        fixed_payment_result_capabilities, upkeep_counter_impulse_condition,
+    )
+    from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+    from .fixed_effect_payment_templates import fixed_effect_payment_spec
+    from .impulse_access_templates import fixed_impulse_access_effect_template
+    from .source_self_effect_templates import pin_source_result_incarnation
+
+    if binding.event_condition != upkeep_counter_impulse_condition():
+        return None
+    price = fixed_effect_payment_spec("sacrifice another creature")
+    counter, _ = compile_result("Put a +1/+1 counter on this creature.")
+    impulse = fixed_impulse_access_effect_template(
+        "Exile the top card of your library. You may play that card this turn."
+    )
+    if (price is None or price.schema_version != 6 or counter[0] is None or counter[2] is not None
+            or len(counter[1]) != 1 or impulse is None):
+        return None
+    counter = pin_source_result_incarnation(counter)
+    _, access, schema, access_mechanics = impulse.compiled()
+    if schema is not None or len(access) != 1:
+        return None
+    results = (*counter[1], *access)
+    mechanics = (FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *counter[3], *access_mechanics)
+    if not fixed_payment_result_capabilities(effects=results, target_schema=None, mechanic_ids=mechanics):
+        return None
+    wrapper = {
+        "op": OPTIONAL_MANA_PAYMENT_OPERATION, "schema_version": 2, "player": "$controller",
+        "payment": price.to_dict(), "effects": list(results),
+    }
+    mechanics = (FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC, *mechanics)
+    required = fixed_effect_payment_node_capabilities(effects=(wrapper,), target_schema=None, mechanic_ids=mechanics)
+    if UPKEEP_COUNTER_IMPULSE not in required:
+        return None
+    return ("upkeep-other-creature-counter-impulse-v1", (wrapper,), None, mechanics), True
+
+
 def binding_aware_optional_mana_payment_template(
     text: str,
     *,

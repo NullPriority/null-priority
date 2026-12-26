@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { downloadDeckArtworkArchive, request } from "./api";
+import { downloadDeckArtworkArchive, errorMessage, request } from "./api";
 
 type UnusedCandidate = {
   id: string; oracle: string; face: number; status: "ready" | "failed";
@@ -32,7 +32,7 @@ export function ArtworkStorage({ path, revision, disabled, label, onRemoved, onP
     void request<Storage>(endpoint, { cache: "no-store", signal: controller.signal }).then((result) => {
       if (!controller.signal.aborted) setStorage(result);
     }).catch((error) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Could not read artwork storage.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Could not read artwork storage."));
     });
     return () => controller.abort();
   }, [endpoint, expanded, revision]);
@@ -43,7 +43,7 @@ export function ArtworkStorage({ path, revision, disabled, label, onRemoved, onP
     setProblem("");
     setStatus("");
     try { await action(); }
-    catch (error) { setProblem(error instanceof Error ? error.message : "Could not change artwork storage."); }
+    catch (error) { setProblem(errorMessage(error, "Could not change artwork storage.")); }
     finally { setBusy(false); }
   }
 

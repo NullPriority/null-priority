@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.graveyard_named_copy_exile_and_soulbond_attack_block_gate import (
     FloweringLumberknotGateChoiceHandler,
@@ -33,6 +32,8 @@ from quorune.semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_blo
     surgical_extraction_mana_value,
     validate_phyrexian_payment_mode,
 )
+from stub_state_support import NameTypePartsLogHost, StubTurnState
+from engine_card_fixture_support import place_zone_card
 
 
 @dataclass
@@ -72,31 +73,17 @@ class _StubPlayerState:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayerState]
-    cards: dict[str, _StubCard]
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _StubState(StubTurnState):
     soulbond_pairs: list[Any] = field(default_factory=list)
 
 
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
+class _StubHost(NameTypePartsLogHost):
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
             "name": card.printed_name,
             "type_line": card.type_line,
             "keywords": list(card.keywords) + list(card.granted_keywords),
         }
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        t, s, sup = type_parts(type_line)
-        return frozenset(t), frozenset(s), frozenset(sup)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, details))
 
 
 def _make_card(
@@ -121,9 +108,7 @@ def _make_card(
         keywords=keywords,
         paired_with=paired_with,
     )
-    state.cards[oid] = card
-    state.players[owner].zones.setdefault(zone, []).append(oid)
-    return card
+    return place_zone_card(state, card, seat=owner)
 
 
 def _ctx(

@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, ROOT, keep_all, load_assets, make_session, pass_current
+from common import DB_PATH, ROOT, load_assets, pass_current
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
@@ -38,7 +38,7 @@ from quorune.mentor import (
     MentorTriggerOccurrence,
     derive_mentor_trigger_occurrences,
 )
-from quorune.model import CardInstance, CombatState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import (
@@ -67,6 +67,8 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from fixture_db_support import attach_fixture_db_deck
 
 
 def _mentor_card(text: str = "Mentor") -> CardRecord:
@@ -578,27 +580,11 @@ class MentorRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
+            combat_step="declare_attackers", combat_phase_index=5, include_combat_state=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def permanent(
@@ -871,8 +857,6 @@ class FirebenderAscensionNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -886,12 +870,7 @@ class FirebenderAscensionNativeTests(InheritedNativeFixture, unittest.TestCase):
         focused.write_text(json.dumps(source), encoding="utf-8")
         path = folder / "attack-copy.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", focused], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Attack-trigger ordering", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Attack-trigger ordering')
 
     def _act(self, game, actor, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

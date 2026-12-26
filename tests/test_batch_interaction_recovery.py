@@ -15,8 +15,7 @@ from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from high_risk_interaction_support import (
@@ -24,6 +23,7 @@ from high_risk_interaction_support import (
 )
 import test_paid_entry_copy as paid_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class BatchInteractionRecoveryTests(unittest.TestCase):
@@ -87,9 +87,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
         self.cast(session, 'A', source)
         self.resolve(session)
         self.assertEqual('semantic.target', session.state.pending_decision.kind)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A', {'action_id': 'choose', 'targets': [enemy.ref]}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', {'action_id': 'choose', 'targets': [enemy.ref]})
         session = self.replay(session, load=True)
         result = session.act('pilot:A', {'action_id': 'choose', 'targets': [first.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -127,9 +125,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                     if row.get('card') == aura.ref and row['id'].startswith('cast:'))
                 self.assertIn(vehicle.ref, row['target_schema']['legal_refs'])
                 self.assertNotIn(land.ref, row['target_schema']['legal_refs'])
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act('pilot:A', {'action_id': row['id'], 'targets': [land.ref], 'pay': 'auto'}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', {'action_id': row['id'], 'targets': [land.ref], 'pay': 'auto'})
                 self.cast(session, 'A', aura, [vehicle.ref])
                 for _ in range(64):
                     if session.state.cards[aura.object_id].zone == 'battlefield' and session.state.stack:
@@ -168,9 +164,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
             options = session.packet('pilot:A', full=True)['decision']['ctx']['options']
             selected = next((row['id'] for row in options if row['id'].endswith(':G')), options[0]['id'])
             command = {'action_id': 'choose', 'choices': {'replacement': selected}}
-            before = authoritative_state_hash(session.state)
-            self.assertFalse(session.act('pilot:B', command).ok)
-            self.assertEqual(before, authoritative_state_hash(session.state))
+            assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
             self.assertTrue(session.act('pilot:A', command).ok)
         current = session.state.cards[land.object_id]
         self.assertEqual(('battlefield', True, 'G'), (current.zone, current.tapped, current.annotations['chosen_color']))
@@ -178,9 +172,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
         row = next(row for row in session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
             if row.get('card') == enemy.ref and row['id'].startswith('cast:'))
         self.assertNotIn(land.ref, row['target_schema']['legal_refs'])
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', {'action_id': row['id'], 'targets': [land.ref], 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', {'action_id': row['id'], 'targets': [land.ref], 'pay': 'auto'})
         self.cast(session, 'A', own, [land.ref])
         self.resolve(session)
         self.assertFalse(session.state.cards[land.object_id].tapped)

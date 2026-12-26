@@ -20,7 +20,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import ContinuousEffectDuration
 from ..continuous_effect_state import (
     ResolutionEffectSource,
@@ -30,7 +29,12 @@ from ..declaration_fragments import DeclarationRequirementTemplate
 from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
-from .context import SemanticNodeError
+from ..characteristic_evaluation import type_parts
+from .context import SemanticNodeError, shared_require_version_flag
+from .card_type_queries import (
+    card_type_line_eff_ann_card_db as shared_card_type_line_80ceb73c,
+    is_creature_card_checked,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -72,68 +76,65 @@ P2_B3_50_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_80ceb73c(host_or_query, card)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in {t.lower() for t in types}
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return the nonnegative integer mana value of ``card``."""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping) and data.get("mana_value") is not None:
-            return max(0, int(data["mana_value"]))
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_value") is not None:
-        return max(0, int(ann["mana_value"]))
-    direct = getattr(card, "mana_value", None)
-    if direct is not None:
-        return max(0, int(direct))
-    db = getattr(host_or_query, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
+    if card is None:
+        return 0
+    def _num(val: Any) -> int | None:
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+        return None
+    if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
         try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "mana_value", None) is not None:
-                return max(0, int(rec.mana_value))
+            data = fn(card)
+            if isinstance(data, Mapping) and (n := _num(data.get("mana_value"))) is not None:
+                return n
         except Exception:
             pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (n := _num(ann.get("mana_value"))) is not None:
+        return n
+    if (n := _num(getattr(card, "mana_value", None))) is not None:
+        return n
+    db = getattr(host_or_query, "db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    row = lfn(str(arg))
+                    if row is not None:
+                        val = row.get("mana_value") if isinstance(row, Mapping) else getattr(row, "mana_value", None)
+                        if (n := _num(val)) is not None:
+                            return n
+                except Exception:
+                    pass
     return 0
 
 
@@ -168,18 +169,17 @@ def top_library_card(host_or_query: Any, player: str) -> Any | None:
 
 def legal_opponent_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures controlled by opponents."""
-    state = _resolve_state(host_or_query)
     opponents = set(protection_racket_opponents_in_turn_order(host_or_query, actor))
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
-    for card in state.cards.values():
-        if card.zone != "battlefield":
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield" or getattr(card, "phased_out", False):
             continue
-        if getattr(card, "phased_out", False):
-            continue
-        if card.controller not in opponents:
-            continue
-        if _is_creature(host_or_query, card):
-            refs.append(card.ref)
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl in opponents and _is_creature(host_or_query, card):
+            refs.append(ref)
     return tuple(sorted(refs))
 
 
@@ -202,7 +202,7 @@ def sizzling_soloist_resolution_count_this_turn(
     )
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
+from .event_logging import log_sink_event_no_copy as _log_event
 
 
 # ---------------------------------------------------------------------------
@@ -244,12 +244,9 @@ class SizzlingSoloistIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("SizzlingSoloistIntent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("SizzlingSoloistIntent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("SizzlingSoloistIntent requires a valid target_ref")
+        _validate_intent_actor_source_target(
+            self, "SizzlingSoloistIntent", error_cls=SemanticNodeError
+        )
 
 
 P2_B3_50_INTENT_TYPES = (
@@ -270,8 +267,7 @@ def bind_p2_b3_50_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_50_OPS:
         return None
-    if raw_effect.get("p2_b3_50_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b3_50_version for op={op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_50_version", op, op_label="op=", repr_op=True)
     controller = getattr(item, "controller", None) or raw_effect.get("_actor")
     if type(controller) is not str or not controller:
         raise SemanticNodeError(f"Missing controller when binding op={op!r}")

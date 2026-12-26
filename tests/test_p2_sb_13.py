@@ -24,14 +24,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -41,14 +38,12 @@ from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.rules.casting.escape_grants import (
     compiled_granted_escape_permission,
@@ -59,19 +54,15 @@ from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantic_runtime.draw_library_02_runtime import (
     CASE_VISAGE_COPY_CAPABILITY,
     CASE_VISAGE_COPY_OP,
-    CASE_VISAGE_COPY_RUNTIME_DEPS,
     CASE_VISAGE_COPY_TEMPLATE_ID,
     CASE_VISAGE_ORACLE_ID,
     CASE_VISAGE_SOLVED_ANNOTATION,
     CASE_VISAGE_SOLVE_CAPABILITY,
     CASE_VISAGE_SOLVE_OP,
-    CASE_VISAGE_SOLVE_RUNTIME_DEPS,
     CASE_VISAGE_SOLVE_TEMPLATE_ID,
     DISCOVERY_DISPERSAL_ORACLE_ID,
-
     DISPERSAL_CAPABILITY,
     DISPERSAL_OP,
-    DISPERSAL_RUNTIME_DEPS,
     DISPERSAL_TEMPLATE_ID,
     LOCKER_ESCAPE_EXILE_COUNT,
     LOCKER_ESCAPE_MANA_COST,
@@ -79,16 +70,18 @@ from quorune.semantic_runtime.draw_library_02_runtime import (
     LOCKER_ESCAPE_USE_FIELD,
     LOCKER_GRANT_ESCAPE_CAPABILITY,
     LOCKER_GRANT_ESCAPE_OP,
-    LOCKER_GRANT_ESCAPE_RUNTIME_DEPS,
     LOCKER_GRANT_ESCAPE_TEMPLATE_ID,
     LOCKER_ORACLE_ID,
-
     P2_B1_19_ORACLE_IDS,
     is_case_solved,
     validate_locker_escape_option,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
+from tests.session_fixture_support import build_predicate_promoted_session
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -97,51 +90,18 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_13.json"
 _TARGET_ORACLE_IDS = P2_B1_19_ORACLE_IDS
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB13 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 20), DeckEntry("Island", 20)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB13 Test",
+        fillers=(("Swamp", 20), ("Island", 20)),
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda _prog: True,
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            closure = dict(prog.capability_closure or {})
-            closure["trusted"] = True
-            closure["blockers"] = []
-            sem.put(
-                replace(
-                    prog,
-                    trust_level="trusted",
-                    requires_arbiter=False,
-                    capability_closure=closure,
-                )
-            )
-            target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
@@ -154,32 +114,17 @@ def _attach_card(
     ref: str | None = None,
     face_name: str | None = None,
 ) -> CardInstance:
-    seq = getattr(engine, "_p2_sb13_seq", 0) + 1
-    engine._p2_sb13_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb13-obj-{seq:06d}"
-    slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{slug}-{seq:06d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb13_seq",
+        id_format="sb13-obj-{seq:06d}",
+        require_zone=True,
+        ref=ref,
         active_face=face_name,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=(
-            max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None
-        ),
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_lands_and_mana(
@@ -826,9 +771,7 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
 
         # Real Escape cast option commit: pay {3}{B} + exile 4 other cards from graveyard.
         _add_lands_and_mana(engine, self.db, "A", {"GENERIC": 3, "B": 1})
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.pending_decision = None
         engine._grant_priority("A")
         engine._issue_priority("A")

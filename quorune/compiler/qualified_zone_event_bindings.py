@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..object_predicate import PermanentStatePredicateSpec
 from ..permanent_event_state_model import PERMANENT_EVENT_STATE_PREFIX

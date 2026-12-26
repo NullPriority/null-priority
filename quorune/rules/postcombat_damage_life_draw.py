@@ -1,8 +1,11 @@
 """Quote one optional life payment from distinct committed combat-damaged opponents."""
-from _quorune_rules_native import native_closed_turn_result, native_distinct_damaged_opponents
+from ..native_rules import native
+native_distinct_damaged_opponents = native.native_distinct_damaged_opponents
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..damage_turn_history import COMBAT_DAMAGE_HISTORY_MARKER
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='trigger.postcombat.damaged_opponents_life_draw'
 OPERATION='postcombat_damaged_opponents_life_draw'
 TEMPLATE='postcombat-distinct-damaged-opponents-life-draw-v1'
@@ -14,9 +17,11 @@ def condition():return {'all':[{'field':'player','op':'eq','value':'$source.cont
 def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 def runtime_dependencies(program):
     if not any(row.get('op')==OPERATION for row in program.effects):return ()
-    if not native_closed_turn_result(program, ('trigger:', 'step.begin', 'battlefield'),
-            ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None):
-        raise ValueError('Damaged-opponents life draw requires its exact own postcombat trigger')
+    require_native_closed_turn_result(
+        program, ('trigger:', 'step.begin', 'battlefield'),
+        ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None,
+        'Damaged-opponents life draw requires its exact own postcombat trigger',
+    )
     return DEPENDENCIES
 
 def bind(host,item,raw):
@@ -38,6 +43,4 @@ def bind(host,item,raw):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

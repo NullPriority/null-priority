@@ -15,6 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+if __package__:
+    from scripts.tooling_io import read_json, run_git
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, run_git  # type: ignore[no-redef]
+
 TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
 # Accept headings from existing pull requests during the template transition.
@@ -283,11 +291,12 @@ def validate_status_changes(
 
 
 def _git_json(root: Path, revision: str, relative: str) -> Mapping[str, Any] | None:
-    process = subprocess.run(
-        ["git", "show", f"{revision}:{relative}"],
-        cwd=root,
+    process = run_git(
+        root,
+        "show",
+        f"{revision}:{relative}",
         check=False,
-        capture_output=True,
+        return_result=True,
         text=True,
         encoding="utf-8",
     )
@@ -318,7 +327,7 @@ def validate_durable_status_sources(
         if before is None or not path.is_file():
             continue
         try:
-            after = json.loads(path.read_text(encoding="utf-8"))
+            after = read_json(path)
         except json.JSONDecodeError as exc:
             raise PullRequestPolicyError(f"{relative} is not valid JSON: {exc}") from exc
         if not isinstance(after, Mapping):
@@ -329,7 +338,7 @@ def validate_durable_status_sources(
 
 def _event(path: Path) -> Mapping[str, Any]:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise PullRequestPolicyError(f"unable to read pull-request event {path}: {exc}") from exc
     if not isinstance(value, Mapping):

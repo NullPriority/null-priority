@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
 import { api, request, type DeckPrinting, type DeckPrintingPage } from "./api";
+import { fetchPngFile } from "./fetchSameOriginBlob";
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { cardImageUrl } from "./CardSurface";
 import { selectedImage, type ArtworkCard, type ArtworkRevision } from "./deckArtworkWorkspace";
@@ -69,10 +70,11 @@ export function useStudioBaseSource({ path, oracle, face, card, selected, readPn
     if (appliedPath) return (await request<{ png: string }>(appliedPath)).png;
     const url = name && studioPrintingSource(name, oracle, face, printing, "png");
     if (!url) throw new Error("Choose a source image first.");
-    const response = await fetch(url, { credentials: "same-origin" });
-    if (!response.ok) throw new Error("Couldn’t load this source.");
-    const blob = await response.blob();
-    return readPng(new File([blob], "artwork-reference.png", { type: blob.type || "image/png" }));
+    return readPng(await fetchPngFile(url, "artwork-reference.png", {
+      credentials: "same-origin",
+      errorMessage: "Couldn’t load this source.",
+      useResponseType: true,
+    }));
   }
 
   const explicitPrinting = artworkInputPrinting(choice?.printing);

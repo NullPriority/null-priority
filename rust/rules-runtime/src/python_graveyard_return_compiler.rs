@@ -497,6 +497,22 @@ impl GraveyardReturnChoiceCompiler {
         }
         let returned = if let Some(result) = read_single(py, &returned)? {
             result
+        } else if normalized
+            == concat!(
+                "mill three cards, then return any number of artifact creature cards ",
+                "with total mana value 6 or less from your graveyard to the battlefield."
+            )
+        {
+            // The intersection belongs to the versioned query, never a types_any union.
+            let params = fields!(py,
+                "schema_version" => attr(py, RULES, "ARTIFACT_CREATURE_RETURN_VERSION")?,
+                "total_mana_value_max" => 6);
+            selection(
+                py,
+                "own-graveyard-artifact-creature-total-mana-value-v13",
+                type_terms(py, &[])?,
+                Some(&params),
+            )?
         } else if let Some(branch) = full(
             py,
             concat!(

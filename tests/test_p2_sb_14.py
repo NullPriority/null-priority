@@ -81,6 +81,12 @@ from quorune.token_creation import create_tokens
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from session_fixture_support import (
+    resolve_until_choice_or_clear as _resolve_until_choice_or_clear,
+    build_predicate_promoted_session,
+)
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -89,50 +95,22 @@ _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_14.json
 _TARGET_ORACLE_IDS = (LONIS_ORACLE_ID, SERENE_SLEUTH_ORACLE_ID)
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb14_program(prog) -> bool:
     return any(hasattr(e, "get") and e.get("op") in P2_B1_24_OPS for e in (prog.effects or ()))
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB14 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB14 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda _prog: True,
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            closure = dict(prog.capability_closure or {})
-            closure["trusted"] = True
-            closure["blockers"] = []
-            sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-            target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -146,41 +124,24 @@ def _attach_card(
     is_token: bool = False,
     entered_turn: int | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb14_seq"):
-        engine._p2_sb14_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb14_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb14obj{engine._p2_sb14_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    turn_entered = (
-        entered_turn
-        if entered_turn is not None
-        else (max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None)
-    )
-    acquired_turn_count = (
-        engine.state.players[seat].turns_begun
-        if (zone == "battlefield" and entered_turn == engine.state.turn_sequence)
-        else -1
-    )
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb14_seq",
+        id_format="sb14obj{seq:08d}",
+        ref_suffix_mode="full_id",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=turn_entered,
-        acquired_control_turn_count=acquired_turn_count,
+        entered_turn=entered_turn,
+        acquired_turn_count=(
+            engine.state.players[seat].turns_begun
+            if (zone == "battlefield" and entered_turn == engine.state.turn_sequence)
+            else -1
+        ),
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -236,34 +197,6 @@ def _goad_creature(engine: CommanderEngine, card: CardInstance, goader: str) -> 
             created_turn_sequence=engine.state.turn_sequence,
         )
     )
-
-
-def _resolve_until_choice_or_clear(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _resolve_test_method(dotted: str):

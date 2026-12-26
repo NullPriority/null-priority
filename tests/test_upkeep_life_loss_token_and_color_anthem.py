@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.upkeep_life_loss_token_and_color_anthem import (
     FirstResponseChoiceHandler,
@@ -40,34 +41,19 @@ from quorune.semantic_runtime.upkeep_life_loss_token_and_color_anthem import (
     player_lost_life_last_turn,
     record_player_life_loss_this_turn,
 )
+from stub_state_support import StubCard, StubFiveZonePlayer
+
+
+_FakePlayer = StubFiveZonePlayer
 
 
 @dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeCard:
-    ref: str
-    object_id: str
-    name: str
-    type_line: str
-    controller: str
-    owner: str
-    zone: str = "battlefield"
+class _FakeCard(StubCard):
     colors: tuple[str, ...] = ()
     power: int = 1
     toughness: int = 1
     power_bonus_eot: int = 0
     toughness_bonus_eot: int = 0
-    phased_out: bool = False
-    is_token: bool = False
-    tapped: bool = False
-    summoning_sick: bool = False
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -105,21 +91,16 @@ class _FakeState:
         return type_parts(type_line)
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append((actor, code, summary, dict(details)))
+        super().__init__(
+            state,
+            log_to_state_events=True,
+            delegate_card_data_to_state=True,
+        )
 
     def log_event(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
         self._log(actor, code, summary, details)
-
-    def _effective_card_data(self, card: Any) -> dict[str, Any]:
-        return self.state._effective_card_data(card)
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return self.state._type_parts(type_line)
 
 
 @dataclass

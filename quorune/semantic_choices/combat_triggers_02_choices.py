@@ -40,10 +40,17 @@ from ..semantic_runtime.combat_triggers_04_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_07_runtime import (
     ARAHBO_ATTACK_CAPABILITY,
@@ -67,22 +74,13 @@ from ..semantic_runtime.combat_triggers_07_runtime import (
     legal_cats_for_arahbo_eminence,
     legal_players_for_predict,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .response_extraction import shared_extract_bool_strict, shared_extract_nonempty_str_for_keys
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 # === p2_b3_47_choices ===
 def _extract_selected_refs(response: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = response.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if isinstance(v, str) and v)
-    raise SemanticChoiceError(f"Invalid selection payload for {field_name!r}: {raw!r}")
+    return shared_extract_validated_ref_list(response, field_name, seq_mode="str_only")
 
 
 # ---------------------------------------------------------------------------
@@ -111,11 +109,7 @@ class JailbreakChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_107",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_47_version") != 1:
-            raise SemanticChoiceError("Jailbreak effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Jailbreak requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_47_version", "Jailbreak effect version is invalid", "Jailbreak requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         query = getattr(context, "query", None) or context
         legal_refs = legal_opponent_graveyard_permanent_refs(query, actor)
@@ -173,9 +167,7 @@ class JailbreakChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         legal_refs = tuple(effect.get("_legal_refs") or ())
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:
@@ -350,9 +342,7 @@ class JailbreakReflexiveChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         entered_ref = effect.get("_entered_ref")
         max_mv = effect.get("_max_mana_value")
@@ -415,11 +405,7 @@ class KamizAttackChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_107",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_47_version") != 1:
-            raise SemanticChoiceError("Kamiz attack trigger effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Kamiz attack trigger requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_47_version", "Kamiz attack trigger effect version is invalid", "Kamiz attack trigger requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         explicit_attackers = effect.get("_attacking_refs")
         if "_announced_attacker" in effect:
@@ -495,9 +481,7 @@ class KamizAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         explicit_attackers = effect.get("_attacking_refs")
         legal_refs = tuple(effect.get("_legal_refs") or ())
@@ -632,9 +616,7 @@ class KamizConniveDiscardChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         connive_target_ref = effect.get("_connive_target_ref")
         legal_refs = tuple(effect.get("_legal_refs") or ())
@@ -784,9 +766,7 @@ class KamizDoubleStrikeChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         legal_refs = tuple(effect.get("_legal_refs") or ())
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:
@@ -825,39 +805,31 @@ P2_B3_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_37_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_target_first as _extract_optional_ref
 from .model import legal_refs_choice_context
 
 
 def _extract_chosen_name(response: Any) -> str:
-    if isinstance(response, str):
-        name = response.strip()
-        if not name:
-            raise SemanticChoiceError(f"{PREDICT_NAME} requires a nonempty card name")
-        return name
-    if isinstance(response, Mapping):
-        for key in ("chosen_name", "card_name", "name", "value"):
-            if key in response and response[key] is not None:
-                return _extract_chosen_name(response[key])
-    raise SemanticChoiceError(f"{PREDICT_NAME} requires a nonempty card name")
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        ("chosen_name", "card_name", "name", "value"),
+        strip=True,
+        recursive=True,
+        skip_none_in_mapping=True,
+        error_template=f"{PREDICT_NAME} requires a nonempty card name",
+    )
 
 
 def _extract_pay_bool(response: Any) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        low = response.strip().lower()
-        if low in ("pay", "yes", "true", "1"):
-            return True
-        if low in ("decline", "no", "false", "0", "skip"):
-            return False
-    if isinstance(response, Mapping):
-        for key in ("pay_mana", "pay", "value", "choice"):
-            if key in response:
-                return _extract_pay_bool(response[key])
-        if response.get("decline") is True or response.get("skip") is True:
-            return False
-    raise SemanticChoiceError(f"Unsupported payment response: {type(response).__name__}")
+    return shared_extract_bool_strict(
+        response,
+        ("pay_mana", "pay", "value", "choice"),
+        recursive=True,
+        true_tokens=("pay", "yes", "true", "1"),
+        false_tokens=("decline", "no", "false", "0", "skip"),
+        check_decline_flags=True,
+        error_template="Unsupported payment response: {type}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -909,9 +881,7 @@ class PredictChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b4_37_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b4_37_version for {PREDICT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_predict(context)
         target_player = str(effect.get("target_player") or "")
         if not target_player:
@@ -1051,9 +1021,7 @@ class ArahboEminenceChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_37_version for {ARAHBO_NAME} (Eminence)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if not arahbo_eminence_condition_met(context, source_ref):
             intent = ArahboEminenceIntent(

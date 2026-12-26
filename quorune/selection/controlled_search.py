@@ -15,9 +15,11 @@ def search_control_payload(host, item, searcher, zones, *, library_owner=None):
 
 def is_registered_library_search(effect):
     from ..semantic_choices.artifact_search_exchange import scoped_exchange_search
+    from ..rules.equipment_search_attachment import is_equipment_search
     from ..rules.qualified_library_cast import OPERATION
 
     return (scoped_exchange_search(effect)
+            or is_equipment_search(effect)
             or effect.get("op") == OPERATION and effect.get("phase") == "search"
             or effect.get("op") == "transmute_artifact" and effect.get("stage") in {"search", "search_v2", "search_v3"})
 

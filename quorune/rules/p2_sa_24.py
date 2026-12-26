@@ -21,6 +21,7 @@ from typing import Any
 
 from .p2_common import (
     non_empty_str as _non_empty_str,
+    normalize_tokens_ordered as _normalize_tokens,
     require_nonneg_int as _non_negative_int,
     state_replay_hash,
 )
@@ -42,22 +43,6 @@ FAMILY_CARDS: tuple[str, ...] = tuple(sorted(RESIDUAL_CARDS))
 
 KIMOYO_MODES: tuple[str, ...] = ("av_bead", "communication_bead", "prime_bead")
 LADY_LOKI_SPELL_TYPES: frozenset[str] = frozenset({"instant", "sorcery", "villain"})
-
-
-def _normalize_tokens(raw: Iterable[str]) -> tuple[str, ...]:
-    seen: list[str] = []
-    lower_seen: set[str] = set()
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        cleaned = item.strip()
-        if not cleaned:
-            continue
-        key = cleaned.casefold()
-        if key not in lower_seen:
-            lower_seen.add(key)
-            seen.append(cleaned)
-    return tuple(seen)
 
 
 # ---------------------------------------------------------------------------

@@ -1,8 +1,12 @@
 """Authorize a matching revealed library card through ordinary casting and land play."""
 
 from .option_pairs_common import fingerprinted_cast_option_pairs
-from .shared_type_library import materialize_shared_type_source, shared_type_library_payload_dependencies
-from .shared_type_library_model import SHARED_TYPE_PLAY_CAPABILITY, SHARED_TYPE_REVEAL_CAST_CAPABILITY
+from .shared_type_library import (
+    land_count_reveal_program_dependencies, materialize_shared_type_source, shared_type_library_payload_dependencies,
+)
+from .shared_type_library_model import (
+    SHARED_TYPE_PLAY_CAPABILITY, SHARED_TYPE_REVEAL_CAST_CAPABILITY, uses_land_count_reveal,
+)
 from .shared_type_library_play_model import (
     ResolvingSharedTypeLibraryPlayIntent, revealed_shared_type_card, unissued_shared_type_play,
 )
@@ -13,23 +17,30 @@ from ..shared_creature_type_model import canonical_creature_types
 
 
 def _revealed_card(host, item, actor, effect):
-    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+    by_land_count = uses_land_count_reveal(effect)
+    if (item is None or (item.kind != "triggered_ability" and not (
+            by_land_count and item.kind == "triggered_ability_copy")) or item.controller != actor
             or not item.context.get("currently_resolving") or actor not in host.active_seats):
         raise GameRuleError("Playing the revealed card requires its original resolving trigger")
     try:
         identity, comparison = revealed_shared_type_card(effect, actor=actor)
         program = host.semantics.get(item.semantic_key)
-        if (program is None or not host.semantic_program_is_current_trusted(program)
-                or not program.effects or SHARED_TYPE_PLAY_CAPABILITY not in program.capability_dependencies):
-            raise ValueError("The original Kinship play authority is unavailable")
+        if program is None or not host.semantic_program_is_current_trusted(program) or not program.effects:
+            raise ValueError("The original revealed-card authority is unavailable")
         original = program.effects[0]
         public_reveal = comparison is None
-        required = SHARED_TYPE_REVEAL_CAST_CAPABILITY if public_reveal else SHARED_TYPE_PLAY_CAPABILITY
-        if (required not in program.capability_dependencies
-                or required not in shared_type_library_payload_dependencies(original)
-                or thaw_value(original["result"]) != thaw_value(effect["result"])
-                or not public_reveal and materialize_shared_type_source(host, item) != comparison.source):
-            raise ValueError("The revealed card lost its original Kinship instruction")
+        if thaw_value(original["result"]) != thaw_value(effect["result"]):
+            raise ValueError("The revealed card lost its original instruction")
+        if by_land_count:
+            if not set(land_count_reveal_program_dependencies(program)) <= set(program.capability_dependencies):
+                raise ValueError("The revealed-top trigger lacks its casting or entry authority")
+        else:
+            required = SHARED_TYPE_REVEAL_CAST_CAPABILITY if public_reveal else SHARED_TYPE_PLAY_CAPABILITY
+            if (SHARED_TYPE_PLAY_CAPABILITY not in program.capability_dependencies
+                    or required not in program.capability_dependencies
+                    or required not in shared_type_library_payload_dependencies(original)
+                    or not public_reveal and materialize_shared_type_source(host, item) != comparison.source):
+                raise ValueError("The revealed card lost its original Kinship instruction")
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     card = host.state.cards.get(identity.object_id)
@@ -56,9 +67,36 @@ def _shares_controlled_creature_type(host, actor, card):
     )
 
 
+def controlled_land_name_count(host, actor):
+    from ..carddb_characteristics import public_object_rules_names
+    from .distinct_public_names import distinct_public_name_count
+
+    names = []
+    for card in host.state.cards.values():
+        if card.zone != "battlefield" or card.controller != actor or card.phased_out:
+            continue
+        current = host._effective_card_data(card)
+        if "land" in host._type_parts(str(current.get("type_line") or ""))[0]:
+            names.append(public_object_rules_names(card, current, host.card_record(card)))
+    return distinct_public_name_count(names)
+
+
 def _option_pairs(host, item, actor, effect):
     from .land_play_permissions import resolving_land_play_options
     card, public_reveal = _revealed_card(host, item, actor, effect)
+    if uses_land_count_reveal(effect):
+        from .ripple_casting import _qualifies_mana_value
+
+        record = host.card_record(card)
+        if record is None:
+            raise GameRuleError("The revealed card has no current catalog record")
+        maximum = controlled_land_name_count(host, actor)
+        return fingerprinted_cast_option_pairs(
+            host, actor, card, origin="library", id_prefix="revealed-top-cast",
+            method_filter=lambda method, _face: method is None,
+            offer_filter=lambda _method, face: _qualifies_mana_value(host, card, record, face, maximum),
+            include_card_ref_in_id=True,
+        )
     if public_reveal and not _shares_controlled_creature_type(host, actor, card):
         return ()
     pairs = []
@@ -123,7 +161,8 @@ def execute_shared_type_library_play(host, intent):
         response["face"] = option["face"]
     before = card.logical_object_id
     _, comparison = revealed_shared_type_card(intent.effect, actor=intent.actor)
-    authorization = "public-shared-creature" if comparison is None else "kinship"
+    authorization = ("revealed-land-count" if uses_land_count_reveal(intent.effect)
+                     else "public-shared-creature" if comparison is None else "kinship")
     commit_resolving_cast(host, actor=intent.actor, response=response, origin="library",
         payment_id=f"{intent.stack_ref}:{authorization}:{before}",
         replacement_selections=intent.replacement_selections)

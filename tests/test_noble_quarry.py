@@ -9,6 +9,7 @@ Covers:
 """
 
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
@@ -20,18 +21,16 @@ import unittest
 from common import ROOT
 import test_granted_static_characteristics as native
 import test_ring_native_actions as turns
-from quorune.carddb import CardDatabase
 from quorune.compiler.all_blocker_requirements import (
     CAPABILITY,
     static_all_blocker_requirement_handler,
 )
 from quorune.declaration_fragments import DeclarationRequirementTemplate
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class NobleQuarryTests(unittest.TestCase):
@@ -62,15 +61,7 @@ class NobleQuarryTests(unittest.TestCase):
             path,
         )
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Noble Quarry test",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Isamaru, Hound of Konda"],
-        )
+        attach_fixture_db_deck(cls, path, 'Noble Quarry test', commander='Isamaru, Hound of Konda', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

@@ -1,7 +1,7 @@
 import {Vector3} from "three";
 import {metal,shine,tau,type Paint,type Sculpt,type V} from "../characters/sculpt";
 import type {Pivot} from "./windTrain";
-import {hash} from "./motionMath";
+import {hash} from "./motionMath.ts";
 
 const {sin,cos,PI,abs}=Math;
 const brass=metal("#d28e51"), highlight=metal("#f9d192"), iron=metal("#302636"), oxide=metal("#367370");

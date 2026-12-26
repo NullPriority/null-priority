@@ -3,8 +3,7 @@ from __future__ import annotations
 """Closed current player-attachment characteristic and combat rule identities."""
 
 from dataclasses import dataclass
-from typing import Mapping
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 ENCHANTED_PLAYER_CHARACTERISTICS_CAPABILITY='continuous.characteristics.enchanted_player_query'

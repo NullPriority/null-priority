@@ -1,6 +1,8 @@
 """Controller-first public votes on single-face sorceries without planar decks."""
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 CAP = "choice.public.planar_vote"
 OP = "public_planar_vote"
@@ -84,19 +86,13 @@ def runtime(program):
             for e in nested_effects((program.effects, program.handlers, program.target_schema))):
         return ()
     deps = dependencies(program.effects, program.target_schema)
-    if (not deps or program.handlers or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if not deps or not is_unconditional_direct_spell_program(program):
         raise ValueError("Invalid public planar vote spell")
     return deps
 
 
 def closed(program):
-    try:
-        deps = runtime(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(deps) and set(deps) <= set(program.capability_dependencies)
+    return is_closed_typed_program(runtime, program)
 
 
 def join_rows(rows, mana):

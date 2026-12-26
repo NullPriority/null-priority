@@ -12,7 +12,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_block_gate import (
     FLOWERING_LUMBERKNOT_CAPABILITY,
     FLOWERING_LUMBERKNOT_HANDLER_ID,
-    FLOWERING_LUMBERKNOT_NAME,
     FLOWERING_LUMBERKNOT_OP,
     FloweringLumberknotGateIntent,
     SURGICAL_EXTRACTION_CAPABILITY,
@@ -30,12 +29,8 @@ from ..semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_block_gat
     matching_copy_refs_in_owner_zones,
     validate_phyrexian_payment_mode,
 )
-from ..semantic_runtime.semantic_runtime_helpers_01 import (
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.state_access import resolve_state as _resolve_state
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -44,20 +39,17 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 def _extract_refs_list(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get(field_name)
-    else:
-        raw = getattr(response, field_name, None)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(x) for x in raw if str(x))
-    raise SemanticChoiceError(f"Invalid ref list for {field_name!r}: {raw!r}")
+    return shared_extract_validated_ref_list(
+        response,
+        field_name,
+        source_mode="mapping_or_attr",
+        seq_mode="str_truthy",
+        bad_payload_error="Invalid ref list for {field!r}: {raw!r}",
+    )
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:

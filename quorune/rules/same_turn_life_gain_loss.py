@@ -2,6 +2,7 @@
 
 from ..life_gain_watcher_model import EVENT, FIELD, LABEL, validate_watcher
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "trigger.delayed.same_turn_life_gain_opponent_loss"
@@ -46,23 +47,18 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(runtime_dependencies, program)
 
 
 def schedule_life_gain_loss(host, resolved, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..trigger_processing import schedule_delayed_trigger
 
     if (type(resolved.get(FIELD)) is not int
             or FrozenMap({key: value for key, value in resolved.items() if key != "_runtime_source"})
             != FrozenMap(effect(actor))):
         raise ValueError("Life-gain watch lost its exact resolved duration")
-    source = ResolutionEffectSource.from_effect(resolved)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, resolved)
     if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
             or item.controller != actor or item.context.get("currently_resolving") is not True):
         raise ValueError("Life-gain watch requires the current resolving activation")

@@ -1,6 +1,7 @@
 """One opponent upkeep loss with an optional creature of that player."""
 
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import opponent_step_condition
 
 
 CAPABILITY = "trigger.result.upkeep_player_loss_optional_counter"
@@ -12,10 +13,7 @@ _REQUIREMENTS = (
 
 
 def upkeep_player_loss_condition():
-    return {"all": [
-        {"field": "step", "op": "eq", "value": "upkeep"},
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-    ]}
+    return opponent_step_condition("upkeep")
 
 
 def upkeep_player_loss_targets():

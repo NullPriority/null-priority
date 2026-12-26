@@ -3,11 +3,11 @@
 - Mosswood Dreadknight // Dread Whispers (P2 sibling)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
@@ -28,83 +28,49 @@ from quorune.semantic_runtime.graveyard_adventure import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from session_fixture_support import load_card_fixture
+from tests.engine_card_fixture_support import bind_witness_methods
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    entry = {
-        "id": GRAVEYARD_ADVENTURE_CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "dependencies": ["casting.lifecycle.adventure"],
-        "official_rules": ["400.7", "601.3", "608.2b", "715.3d"],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "implementation_components": [
-            "quorune.semantic_runtime.graveyard_adventure.GrantGraveyardAdventureHandler",
-            "quorune.semantic_runtime.graveyard_adventure.execute_grant_graveyard_adventure",
-            "quorune.semantic_runtime.graveyard_adventure.graveyard_adventure_cast_permission",
-            "quorune.semantic_runtime.graveyard_adventure.expire_graveyard_adventure_permissions",
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                GRAVEYARD_ADVENTURE_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    "version": 1,
+                    "status": "trusted",
+                    "blockers": [],
+                    "dependencies": ["casting.lifecycle.adventure"],
+                    "official_rules": ["400.7", "601.3", "608.2b", "715.3d"],
+                    "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                    "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.graveyard_adventure.GrantGraveyardAdventureHandler",
+                        "quorune.semantic_runtime.graveyard_adventure.execute_grant_graveyard_adventure",
+                        "quorune.semantic_runtime.graveyard_adventure.graveyard_adventure_cast_permission",
+                        "quorune.semantic_runtime.graveyard_adventure.expire_graveyard_adventure_permissions",
+                    ],
+                },
+            ),
         ],
-    }
-    for key, value in template.items():
-        entry.setdefault(key, value)
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != GRAVEYARD_ADVENTURE_CAPABILITY]
-    raw["capabilities"].append(entry)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:
-    con = sqlite3.connect(PINNED_DB)
-    con.row_factory = sqlite3.Row
-    row = con.execute("SELECT * FROM cards WHERE name = ? LIMIT 1", (name,)).fetchone()
-    con.close()
-    cols = set(row.keys())
-    card = dict(json.loads(row["raw_json"]))
-    for key in ("oracle_id", "name", "mana_cost", "type_line", "oracle_text", "layout", "mana_value", "cmc", "power", "toughness", "loyalty"):
-        if key in cols and row[key] is not None:
-            card.setdefault(key, row[key])
-    card.setdefault("cmc", float(row["mana_value"]) if "mana_value" in cols and row["mana_value"] is not None else 0.0)
-    for key in ("colors", "color_identity", "keywords"):
-        if key in cols and row[key] is not None:
-            val = row[key]
-            card.setdefault(key, json.loads(val) if isinstance(val, str) else list(val))
-    card.setdefault("produced_mana", [])
-    card.setdefault("legalities", {"commander": "legal"})
-    return card
+    return load_card_fixture(PINNED_DB, name)
 
 
 def _advance(test_case, session, predicate):
-    for _ in range(400):
-        session.engine.pump()
-        if predicate(session) and session.state.pending_decision is not None:
-            return
-        decision = session.state.pending_decision
-        test_case.assertIsNotNone(decision)
-        principal = session.pending_principals()[0]
-        if decision.kind == "priority":
-            command = {"action_id": "pass"}
-        elif decision.kind == "combat.attackers":
-            command = {"action_id": "attack", "attacks": {}}
-        elif decision.kind == "combat.blockers":
-            command = {"action_id": "block", "blocks": {}}
-        elif decision.kind == "trigger.order":
-            command = {"action_id": "order", "triggers": [item.ref for item in session.state.pending_trigger_batches[0].items]}
-        elif decision.kind == "cleanup.discard":
-            ctx = session.packet(principal, full=True)["decision"]["ctx"]
-            command = {"a": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]}
-        else:
-            test_case.fail("Unexpected journey decision " + decision.kind)
-        result = session.act(principal, command)
-        test_case.assertTrue(result.ok, result.summary)
-    test_case.fail("Journey did not reach expected state")
+    from runtime_assertion_support import advance_journey_until
+
+    advance_journey_until(test_case, session, predicate, max_steps=400)
 
 
 class HildibrandMosswoodCompilerTests(unittest.TestCase):
@@ -176,16 +142,9 @@ class HildibrandMosswoodCompilerTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class HildibrandMosswoodRuntimeReplayTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:

@@ -1,11 +1,12 @@
 """First spell on each turn, random opponent then an untargeted recipient (CR 608.2d)."""
-from _quorune_rules_native import native_closed_turn_result
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..fixed_damage_set import snapshot_fixed_damage_set
 from ..fixed_damage_set_model import FixedDamageSetSpec, PermanentControllerRelation, PermanentDamageGroup
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .random_selection import sample_identity_rows
+from .rdup_5_common import is_closed_native_program
 
 TEMPLATE = "first-cast-random-opponent-or-walker-v1"
 OPERATION = "first_cast_random_opponent_damage"
@@ -31,18 +32,16 @@ def runtime_dependencies(program):
     if program.provenance.get("template_id") != TEMPLATE and not any(
             e.get("op") == OPERATION for e in program.effects):
         return ()
-    if not native_closed_turn_result(program, ("trigger:", "spell.cast", "battlefield"),
-            (effects(), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None):
-        raise ValueError("Random cast damage requires the original first-spell occurrence")
+    require_native_closed_turn_result(
+        program, ("trigger:", "spell.cast", "battlefield"),
+        (effects(), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None,
+        "Random cast damage requires the original first-spell occurrence",
+    )
     return DEPENDENCIES
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def bind(host, item, raw):

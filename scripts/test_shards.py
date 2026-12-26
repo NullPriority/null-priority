@@ -25,6 +25,8 @@ for path in (str(ROOT), str(TESTS)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
+from scripts.tooling_io import read_json as _read_json, write_json as _write_json
+
 
 class TestShardError(ValueError):
     pass
@@ -39,7 +41,7 @@ BALANCED_FUNCTIONAL_SHARD_PREFIX = "functional-"
 
 
 def load_manifest(path: Path = MANIFEST) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = _read_json(path)
     if not isinstance(value, dict) or set(value) != {
         "schema_version",
         "execution_order",
@@ -122,6 +124,7 @@ class _TestModuleFacts:
     missing_ability_id_lines: tuple[int, ...]
     test_case_classes: frozenset[str]
     imported_names: tuple[tuple[str, str, str, int], ...]
+    standalone_tests: tuple[tuple[str, int], ...]
 
 
 def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
@@ -158,7 +161,11 @@ def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
         for node in tree.body if isinstance(node, ImportFrom) and node.module
         for alias in node.names
     )
-    return Facts(checked, tuple(missing), test_classes, imports)
+    standalone = tuple(
+        (node.name, node.lineno) for node in tree.body
+        if isinstance(node, (FunctionDef, AsyncFunctionDef)) and node.name.startswith("test_")
+    )
+    return Facts(checked, tuple(missing), test_classes, imports, standalone)
 
 
 # Retain a full current test inventory and room for edited or isolated cases.
@@ -263,6 +270,15 @@ def validate_partition(
             )
         )
     modules = _test_module_inventory(paths)
+    # Parallel shards reconcile pytest items against stable unittest identities.
+    standalone = [
+        f"{module}.py:{line} {name}" for module, facts in modules.items()
+        for name, line in facts.standalone_tests
+    ]
+    if standalone:
+        raise TestShardError(
+            "Standalone tests lack unittest.TestCase identities: " + ", ".join(standalone)
+        )
     _validate_semantic_program_fixture_identities(modules)
     _validate_imported_test_case_aliases(modules)
     return {
@@ -290,13 +306,17 @@ def primary_matrix(manifest: Mapping) -> dict:
     }
 
 
-def functional_shards(manifest: Mapping) -> tuple[str, ...]:
-    validate_partition(manifest)
+def _functional_shard_names(manifest: Mapping) -> tuple[str, ...]:
     return tuple(
         name
         for name in manifest["execution_order"]
         if name != GENERATED_VALIDATION_SHARD
     )
+
+
+def functional_shards(manifest: Mapping) -> tuple[str, ...]:
+    validate_partition(manifest)
+    return _functional_shard_names(manifest)
 
 
 def load_observed_module_timings(root: Path) -> dict[str, float]:
@@ -308,7 +328,7 @@ def load_observed_module_timings(root: Path) -> dict[str, float]:
     timings: dict[str, float] = {}
     for path in sorted(root.rglob("*.json")):
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = _read_json(path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise TestShardError(
                 f"Observed timing artifact is unreadable: {path}"
@@ -396,6 +416,41 @@ def _predicted_worker_loads(
     return tuple(sorted(loads, reverse=True))
 
 
+def _pack_functional_shards(
+    modules: Iterable[str],
+    timings: Mapping[str, float],
+    shard_count: int,
+) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[float, ...]]]:
+    """Return assignments in shard-number order and loads in slow-first order."""
+    shard_names = tuple(
+        f"{BALANCED_FUNCTIONAL_SHARD_PREFIX}{index:02d}"
+        for index in range(1, shard_count + 1)
+    )
+    buckets: dict[str, list[str]] = {name: [] for name in shard_names}
+    for module in sorted(modules, key=lambda item: (-timings[item], item)):
+        selected = min(
+            shard_names,
+            key=lambda name: (
+                max(_predicted_worker_loads((*buckets[name], module), timings)),
+                sum(timings[item] for item in buckets[name]),
+                len(buckets[name]),
+                name,
+            ),
+        )
+        buckets[selected].append(module)
+
+    predicted = {
+        name: _predicted_worker_loads(buckets[name], timings)
+        for name in shard_names
+    }
+    assignments = {name: tuple(sorted(modules)) for name, modules in buckets.items()}
+    ordered_loads = dict(sorted(
+        predicted.items(),
+        key=lambda shard: (-max(shard[1]), -sum(shard[1]), shard[0]),
+    ))
+    return assignments, ordered_loads
+
+
 def rebalance_primary_shards(
     manifest: Mapping,
     observed_timings: Mapping[str, float],
@@ -405,7 +460,7 @@ def rebalance_primary_shards(
     """Build neutral primary shards while preserving semantic impact suites."""
 
     validate_partition(manifest)
-    original_functional = functional_shards(manifest)
+    original_functional = _functional_shard_names(manifest)
     primary = manifest["primary_shards"]
     generated_modules = tuple(primary[GENERATED_VALIDATION_SHARD])
     functional_modules = tuple(
@@ -439,27 +494,9 @@ def rebalance_primary_shards(
             + json.dumps({"missing": missing, "unknown": unknown}, sort_keys=True)
         )
 
-    shard_names = tuple(
-        f"{BALANCED_FUNCTIONAL_SHARD_PREFIX}{index:02d}"
-        for index in range(1, len(original_functional) + 1)
+    assignments, ordered_loads = _pack_functional_shards(
+        functional_modules, timings, len(original_functional)
     )
-    buckets: dict[str, list[str]] = {name: [] for name in shard_names}
-    for module in sorted(functional_modules, key=lambda item: (-timings[item], item)):
-        selected = min(
-            shard_names,
-            key=lambda name: (
-                max(
-                    _predicted_worker_loads(
-                        (*buckets[name], module),
-                        timings,
-                    )
-                ),
-                sum(timings[item] for item in buckets[name]),
-                len(buckets[name]),
-                name,
-            ),
-        )
-        buckets[selected].append(module)
 
     overlays = {
         str(name): list(modules)
@@ -476,26 +513,13 @@ def rebalance_primary_shards(
                 )
             overlays[name] = list(primary[name])
 
-    predicted = {
-        name: _predicted_worker_loads(buckets[name], timings)
-        for name in shard_names
-    }
-    execution_order = sorted(
-        shard_names,
-        key=lambda name: (
-            -max(predicted[name]),
-            -sum(predicted[name]),
-            name,
-        ),
-    )
-    execution_order.insert(0, GENERATED_VALIDATION_SHARD)
     balanced = {
         "schema_version": manifest["schema_version"],
-        "execution_order": execution_order,
+        "execution_order": [GENERATED_VALIDATION_SHARD, *ordered_loads],
         "primary_shards": {
             **{
-                name: sorted(buckets[name])
-                for name in shard_names
+                name: list(modules)
+                for name, modules in assignments.items()
             },
             GENERATED_VALIDATION_SHARD: list(generated_modules),
         },
@@ -506,17 +530,16 @@ def rebalance_primary_shards(
     }
     validate_partition(balanced)
     summary = {
-        "functional_shards": len(shard_names),
+        "functional_shards": len(assignments),
         "functional_modules": len(functional_modules),
         "estimated_timings": sorted(estimates),
         "predicted_shards": {
             name: {
-                "modules": len(buckets[name]),
-                "worker_seconds": round(sum(predicted[name]), 3),
-                "makespan_seconds": round(max(predicted[name]), 3),
+                "modules": len(assignments[name]),
+                "worker_seconds": round(sum(loads), 3),
+                "makespan_seconds": round(max(loads), 3),
             }
-            for name in execution_order
-            if name != GENERATED_VALIDATION_SHARD
+            for name, loads in ordered_loads.items()
         },
     }
     return balanced, summary
@@ -721,11 +744,12 @@ def run_modules(
             "collection_parity": "authoritative",
             "module_timings": module_timings,
         }
-        result_json.parent.mkdir(parents=True, exist_ok=True)
-        result_json.write_text(
-            json.dumps(document, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        _write_json(
+            result_json,
+            document,
+            indent=2,
+            sort_keys=True,
+            trailing_newline=True,
         )
     return successful
 
@@ -759,10 +783,13 @@ def run_modules_pytest_xdist(
     started = perf_counter()
     with TemporaryDirectory(prefix="quorune-pytest-collection-") as raw:
         collection_path = Path(raw) / "expected.json"
-        collection_path.write_text(
-            json.dumps(list(identifiers), indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        _write_json(
+            collection_path,
+            list(identifiers),
+            indent=2,
+            sort_keys=False,
+            trailing_newline=True,
+            mkdir=False,
         )
         os.environ[EXPECTED_COLLECTION_ENV] = str(
             collection_path.resolve()
@@ -834,11 +861,12 @@ def run_modules_pytest_xdist(
             "collection_parity": "enforced",
             "module_timings": recorder.module_timings(),
         }
-        result_json.parent.mkdir(parents=True, exist_ok=True)
-        result_json.write_text(
-            json.dumps(document, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        _write_json(
+            result_json,
+            document,
+            indent=2,
+            sort_keys=True,
+            trailing_newline=True,
         )
     return successful
 
@@ -884,8 +912,9 @@ def main() -> int:
 
     try:
         manifest = load_manifest()
-        validate_impact_references(manifest, json.loads(
-            (ROOT / 'platform/change-impact-policy.json').read_text(encoding='utf-8')))
+        validate_impact_references(
+            manifest, _read_json(ROOT / "platform/change-impact-policy.json")
+        )
         summary = validate_partition(manifest)
         if args.operation == "validate":
             print(json.dumps({"ok": True, **summary}, sort_keys=True))
@@ -917,10 +946,13 @@ def main() -> int:
                 estimated_timings=estimates,
             )
             if args.write:
-                MANIFEST.write_text(
-                    json.dumps(balanced, indent=2) + "\n",
-                    encoding="utf-8",
-                    newline="\n",
+                _write_json(
+                    MANIFEST,
+                    balanced,
+                    indent=2,
+                    sort_keys=False,
+                    trailing_newline=True,
+                    mkdir=False,
                 )
             print(
                 json.dumps(

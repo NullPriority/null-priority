@@ -9,9 +9,8 @@ from ..rules.upkeep_game_win import (
     exact_controller_quantity_win_condition, treasure_count_win_condition, upkeep_game_win_capabilities,
     upkeep_game_win_condition, upkeep_game_win_effect,
 )
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .fixed_numbers import fixed_number
-from .ir_model import OracleNode, append_residual
 from .oracle_source_text import without_ability_word_label
 from .public_state_queries import fixed_public_state_condition
 
@@ -59,21 +58,12 @@ def upkeep_game_win_node(*, node_id, line, material_line, span, card_name,
         return None
     source_counter = condition.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST
     source_coverage = SOURCE_COUNTER_UPKEEP_WIN_COVERAGES if source_counter else ()
-    gate = explicit_capabilities_gate(
-        upkeep_game_win_capabilities(condition),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-                                        reason="The upkeep win requires its live intervening condition and outcome owner.",
-                                        blockers=gate.blockers),)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="step.begin", lowerable=True, exact=not gate.blockers,
-        template_id=UPKEEP_GAME_WIN_TEMPLATE, event_condition=upkeep_game_win_condition(condition),
-        effects=(upkeep_game_win_effect(),),
-        runtime_coverage=("intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, *source_coverage),
-        residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=upkeep_game_win_capabilities(condition),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='step.begin', reason='The upkeep win requires its live intervening condition and outcome owner.',
+        template_id=UPKEEP_GAME_WIN_TEMPLATE, effects=(upkeep_game_win_effect(),),
+        event_condition=upkeep_game_win_condition(condition),
+        runtime_coverage=('intervening_condition', FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, *source_coverage),
+        closure_is_not_none=True,
     )

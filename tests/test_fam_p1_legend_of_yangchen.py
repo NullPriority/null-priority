@@ -1,10 +1,9 @@
 """P1 unlock owner tests for The Legend of Yangchen // Avatar Yangchen."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import mock
 import unittest
 
@@ -12,9 +11,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.airbend import airbend_cast_option
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -31,78 +28,49 @@ from quorune.rules.legend_of_yangchen import (
     yangchen_ch2_effect,
     yangchen_ch2_target_schema,
 )
-from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_e = next(c for c in raw["capabilities"] if c["id"] == "permanent.exile.effect")
-    tpl_d = next(c for c in raw["capabilities"] if c["id"] == "zone.draw.library_to_hand")
-    tpl_a = next(c for c in raw["capabilities"] if c["id"] == "keyword_action.airbend_creature_set")
-    y_ids = {YANGCHEN_CH1_CAPABILITY, YANGCHEN_CH2_CAPABILITY, AIRBEND_OTHER_NONLAND_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in y_ids]
-    raw["capabilities"].extend([
-        {
-            **tpl_e,
-            "id": YANGCHEN_CH1_CAPABILITY,
-            "status": "implemented" if demote == YANGCHEN_CH1_CAPABILITY else "trusted",
-            "applicability": {
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (YANGCHEN_CH1_CAPABILITY, "permanent.exile.effect", {'applicability': {
                 "summary": "Starting with controller, each player chooses up to one MV>=3 permanent controlled by controller's opponents; exile them.",
                 "inputs": ["APNAP player order", "battlefield permanents with MV>=3 controlled by opponents"],
                 "outputs": ["simultaneous exile of chosen permanents", "exact replay"],
                 "exclusions": ["controller's own permanents", "MV<3 permanents"],
-            },
-        },
-        {
-            **tpl_d,
-            "id": YANGCHEN_CH2_CAPABILITY,
-            "status": "implemented" if demote == YANGCHEN_CH2_CAPABILITY else "trusted",
-            "applicability": {
+            }}),
+            (YANGCHEN_CH2_CAPABILITY, "zone.draw.library_to_hand", {'applicability': {
                 "summary": "Optionally have target opponent draw three cards; if you do, draw three cards.",
                 "inputs": ["single target opponent", "optional controller choice"],
                 "outputs": ["paired 3-card private draws", "exact replay"],
                 "exclusions": ["self-targeted opponent slot", "partial draw"],
-            },
-        },
-        {
-            **tpl_a,
-            "id": AIRBEND_OTHER_NONLAND_CAPABILITY,
-            "status": "implemented" if demote == AIRBEND_OTHER_NONLAND_CAPABILITY else "trusted",
-            "applicability": {
+            }}),
+            (AIRBEND_OTHER_NONLAND_CAPABILITY, "keyword_action.airbend_creature_set", {'applicability': {
                 "summary": "On controller's second spell each turn, airbend up to one other target nonland permanent.",
                 "inputs": ["second spell cast trigger", "up to one other nonland permanent target"],
                 "outputs": ["airbend exile with {2} cast permission", "exact replay"],
                 "exclusions": ["lands", "self-targeting", "first or third spell"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+            }}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1LegendOfYangchenTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-legend-of-yangchen.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-legend-of-yangchen.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 The Legend of Yangchen fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-legend-of-yangchen.json'],
+            db_filename='fam-p1-legend-of-yangchen.sqlite3',
+            deck_name='FAM P1 The Legend of Yangchen fixture',
+            fillers=(('Plains', 30),),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import type { GameLifecycle, Room } from "../src/api";
-import { openGameMenu } from "./support/startup";
+import type { GameLifecycle, Room } from "../src/api.ts";
+import { openGameMenu } from "./support/startup.ts";
 
 const roomId = "9".repeat(32);
 const gameId = "8".repeat(32);

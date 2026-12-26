@@ -14,7 +14,7 @@ from quorune.continuous_effect_model import (
     Layer,
 )
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, GameState, StackItem
+from quorune.model import GameState, StackItem
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.rules.object_continuation import (
     STATIC_ABILITY_CONTINUATION_FIELD,
@@ -24,6 +24,7 @@ from quorune.rules.object_continuation import (
     StaticGrantedAbility,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 
 def _vanilla_creature_record(engine):
@@ -64,22 +65,17 @@ def _enchantment_record(engine):
 def _add_card(engine, record, *, owner="A", controller=None, zone="battlefield", ref=None, counter=1):
     ctrl = owner if controller is None else controller
     oid = f"b2w5-{record.oracle_id[:8]}-{len(engine.state.cards) + 1}"
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
-        ref=ref or f"B2W5-{len(engine.state.cards) + 1}",
+        ref=ref or f'B2W5-{len(engine.state.cards) + 1}',
         oracle_id=record.oracle_id,
         printed_name=record.name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
         zone_change_counter=counter,
     )
-    engine.state.cards[oid] = card
-    if zone in engine.state.players[owner].zones and zone != "battlefield":
-        engine.state.players[owner].zones[zone].append(oid)
-    elif zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 def _put_stack_spell(engine, card, *, item_ref="S-B2W5"):

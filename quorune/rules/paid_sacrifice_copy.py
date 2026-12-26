@@ -8,6 +8,8 @@ from ..model import StackItem
 from ..replacement.immutable import thaw_value
 from ..zone_trigger_events import ZoneTransitionKind
 from .casting.optional_creature_payments import controlled_creature_payment, expand_counted_creature_payment_options
+from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "stack.copy.cast_paid_creature_count"
@@ -64,20 +66,15 @@ def paid_sacrifice_copy_runtime_dependencies(program):
     )
     if required is None:
         return ()
-    if (not required or program.event != "resolve" or program.active_zone != "stack"
-            or not program.ability_id.startswith("spell:") or program.destination != "graveyard"
-            or program.handlers or program.event_condition is not None
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
+            or program.destination != "graveyard"
             or program.provenance.get("template_id") != f"{TEMPLATE}+{_BODY_TEMPLATE}"):
         raise ValueError("A paid cast-copy result needs its whole ordinary spell and exact body")
     return required
 
 
 def is_closed_paid_sacrifice_copy_program(program):
-    try:
-        required = paid_sacrifice_copy_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paid_sacrifice_copy_runtime_dependencies, program)
 
 
 def fixed_creature_copy_price(count):

@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
+from .event_logging import emit_log_event
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -54,88 +55,94 @@ P2_B6_50_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
+from .card_type_queries import card_types_oid_hasattr as _card_types
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> tuple[str, ...]:
     tl = _card_type_line(host_or_query, card)
-    result: list[str] = []
+    ordered: list[str] = []
+    seen: set[str] = set()
     if tl:
-        _, subtypes, _ = type_parts(tl)
-        for st in subtypes:
-            if st and st not in result:
-                result.append(st)
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val and val not in seen:
+                seen.add(val)
+                ordered.append(val)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        for extra in ann.get("added_subtypes") or ():
-            val = str(extra).lower()
-            if val and val not in result:
-                result.append(val)
-    return tuple(result)
+        raw = ann.get("added_subtypes")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for st in raw:
+                val = str(st).strip().lower()
+                if val and val not in seen:
+                    seen.add(val)
+                    ordered.append(val)
+    return tuple(ordered)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    colors: list[str] = []
+    if card is None:
+        return ()
+    found: list[str] = []
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s and s not in seen:
+            seen.add(s)
+            found.append(s)
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if rec_colors:
-            for c in rec_colors:
-                val = str(c).upper()
-                if val and val not in colors:
-                    colors.append(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for base in ann.get("colors") or ():
-            val = str(base).upper()
-            if val and val not in colors:
-                colors.append(val)
-        for extra in ann.get("added_colors") or ():
-            val = str(extra).upper()
-            if val and val not in colors:
-                colors.append(val)
-    return tuple(colors)
+        raw = getattr(rec, "colors", None)
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+        for c in anns.get("added_colors") or ():
+            _add(c)
+    return tuple(found)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if str(getattr(card, "zone", "")) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats) if isinstance(stats, Mapping) else {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, copy_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _move_cards_to_owners_hand(sink: Any, cards: list[Any]) -> list[str]:
@@ -204,67 +211,36 @@ def _move_card_to_battlefield(
     card: Any,
     controller: str,
 ) -> None:
-    oid = str(getattr(card, "object_id", ""))
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
     if not oid:
         return
-    if callable(getattr(sink, "active_seats", None)) and hasattr(sink, "move_card"):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                "battlefield",
-                controller=controller,
-                tapped=False,
-            )
-            return
-        except Exception:
-            pass
-    if hasattr(sink, "move_card"):
-        try:
-            sink.move_card(oid, "battlefield", controller=controller, tapped=False)
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", ""))
-    old_owner = str(getattr(card, "owner", "") or controller)
-    old_controller = str(getattr(card, "controller", "") or old_owner)
-    players = getattr(state, "players", None) or {}
-    for pseat in (old_controller, old_owner, controller):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    if hasattr(card, "tapped"):
-        card.tapped = False
-    ctrl_ps = players.get(controller)
-    if ctrl_ps is not None:
-        bf_zone = ctrl_ps.zones.setdefault("battlefield", [])
-        if oid not in bf_zone:
-            bf_zone.append(oid)
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+            tapped=False,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
 # Public legality & tracking helpers
 # ---------------------------------------------------------------------------
 
-def legal_controlled_battlefield_creatures(
-    host_or_query: Any,
-    controller: str,
-) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-        and str(getattr(card, "controller", "") or "") == controller
-    ]
-    return tuple(sorted(set(refs)))
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..object_query import is_battlefield_creature
+
+
+def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
+    return _shared_legal_controlled_bf_creatures(
+        host_or_query, controller, is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def record_dread_slaver_damage(
@@ -562,9 +538,7 @@ def bind_p2_b6_50_effect(
         or getattr(item, "source_object_id", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     if source_object_id:
         bound["source_object_id"] = source_object_id
     return bound

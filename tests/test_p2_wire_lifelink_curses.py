@@ -34,6 +34,7 @@ from quorune.rules.p2_lifelink_curses import (
     should_trigger_mog_dance,
 )
 from common import resolve_pinned_card_db
+from capability_registry_support import promote_fragment_entries_registry
 
 CATALOG_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_lifelink_curses_capabilities.json")
@@ -48,60 +49,34 @@ def _load_fragment() -> dict:
 def _build_registry_with_caps(*, exclude: str | None = None) -> tuple[CapabilityRegistry, tempfile.TemporaryDirectory]:
     tmp = tempfile.TemporaryDirectory()
     base = read_capability_registry_document(REPO_REGISTRY)
-    fragment = _load_fragment()
     caps_list = base["capabilities"]
     by_id = {entry["id"]: entry for entry in caps_list} if isinstance(caps_list, list) else caps_list
-
     template_entry = by_id["life.change.effect"]
-    for frag_cap in fragment["capabilities"]:
-        cid = frag_cap["id"]
-        if cid == exclude:
-            if isinstance(caps_list, list):
-                caps_list = [e for e in caps_list if e["id"] != cid]
-            else:
-                caps_list.pop(cid, None)
-            continue
+
+    def _entry(frag_cap: dict) -> dict:
         tests = list(frag_cap.get("tests", []))
         deps = list(frag_cap.get("dependencies", []))
-        trusted_entry = dict(template_entry)
-        trusted_entry.update(
-            {
-                "id": cid,
-                "version": frag_cap.get("version", 1),
-                "status": "trusted",
-                "official_rules": frag_cap.get("official_rules", []),
-                "supported_profiles": frag_cap.get(
-                    "supported_profiles", ["traditional", "commander_duel", "commander_review"]
-                ),
-                "dependencies": deps,
-                "dependency_fail_closed_status": "passed" if deps else "not_applicable",
-                "dependency_fail_closed_rationale": (
-                    "Verified fail-closed gating when required dependency capabilities are missing or untrusted."
-                ),
-                "implementation_components": frag_cap.get("implementation_components", []),
-                "positive_tests": tests,
-                "negative_tests": tests,
-                "interaction_tests": tests,
-                "multiplayer_tests": tests,
-                "privacy_tests": tests,
-                "replay_tests": tests,
-                "blockers": [],
-            }
-        )
-        if isinstance(caps_list, list):
-            if cid in by_id:
-                caps_list = [trusted_entry if e["id"] == cid else e for e in caps_list]
-            else:
-                caps_list.append(trusted_entry)
-        else:
-            caps_list[cid] = trusted_entry
+        return {
+            **template_entry,
+            "id": frag_cap["id"],
+            "version": frag_cap.get("version", 1),
+            "status": "trusted",
+            "official_rules": frag_cap.get("official_rules", []),
+            "supported_profiles": frag_cap.get("supported_profiles", ["traditional", "commander_duel", "commander_review"]),
+            "dependencies": deps,
+            "dependency_fail_closed_status": "passed" if deps else "not_applicable",
+            "dependency_fail_closed_rationale": "Verified fail-closed gating when required dependency capabilities are missing or untrusted.",
+            "implementation_components": frag_cap.get("implementation_components", []),
+            "positive_tests": tests,
+            "negative_tests": tests,
+            "interaction_tests": tests,
+            "multiplayer_tests": tests,
+            "privacy_tests": tests,
+            "replay_tests": tests,
+            "blockers": [],
+        }
 
-    base["capabilities"] = caps_list
-    registry = CapabilityRegistry(base)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint is not None:
-        registry.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return registry, tmp
+    return promote_fragment_entries_registry(FRAGMENT_PATH, _entry, registry_path=REPO_REGISTRY, exclude=exclude), tmp
 
 
 def _load_cards() -> dict:

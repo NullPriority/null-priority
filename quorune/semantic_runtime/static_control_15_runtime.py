@@ -8,19 +8,19 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
+from .context import SemanticNodeError, shared_resolve_state_cards
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_oid as _card_by_oid
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .direct_target_fields import extract_target_ref as _extract_target_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 
 # === p2_b7_14_runtime ===
@@ -78,16 +78,20 @@ P2_B7_14_OPS: frozenset[str] = frozenset(
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
     if card is None:
         return None
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        mv = ann.get("mana_value")
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return int(mv)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return int(mv)
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
     return None
 
 
@@ -183,8 +187,7 @@ def controlled_equipment_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all Equipment permanents controlled by ``controller`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -427,34 +430,30 @@ def execute_p2_b7_14_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_14_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_14_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+from .op_guarded_effect_binder import (
+    OpBindRule,
+    from_fields_binder,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == PRISMARI_APPRENTICE_OP:
-            for key in (
+bind_p2_b7_14_effect = make_declarative_op_effect_binder(
+    P2_B7_14_OPS,
+    from_fields_binder(_bind_source_fields),
+    {
+        PRISMARI_APPRENTICE_OP: OpBindRule(
+            copy_context_keys=(
                 "spell_ref",
                 "spell_controller",
                 "spell_types",
                 "spell_mana_value",
                 "is_copy",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == RESOLUTE_STRIKE_OP:
-            for key in ("target_ref", "targets", "equipment_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+            )
+        ),
+        RESOLUTE_STRIKE_OP: OpBindRule(
+            copy_context_keys=("target_ref", "targets", "equipment_ref")
+        ),
+    },
+)
 
 
 # === p2_b7_17_runtime ===
@@ -508,17 +507,15 @@ P2_B7_17_OPS: frozenset[str] = frozenset(
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
-    types_found: set[str] = set()
     tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        types_found.update(t.lower() for t in types)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(str(t).strip().lower() for t in added_types if str(t).strip())
-    return "creature" in types_found
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 
@@ -533,23 +530,23 @@ def _apply_eot_pt_mod(
     source_ref: str,
     turn_sequence: int,
 ) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        setattr(card, "annotations", ann)
-    mods = ann.get(ROOKIE_MISTAKE_PT_MODS_KEY)
+    anns = getattr(card, "annotations", None)
+    if not isinstance(anns, dict):
+        anns = dict(anns) if isinstance(anns, Mapping) else {}
+        setattr(card, "annotations", anns)
+    mods = anns.get(ROOKIE_MISTAKE_PT_MODS_KEY)
     if not isinstance(mods, list):
         mods = []
-        ann[ROOKIE_MISTAKE_PT_MODS_KEY] = mods
-    mod_entry = {
+        anns[ROOKIE_MISTAKE_PT_MODS_KEY] = mods
+    entry: dict[str, Any] = {
         "power_delta": int(power_delta),
         "toughness_delta": int(toughness_delta),
         "duration": "until_end_of_turn",
         "source_ref": source_ref,
         "turn_sequence": int(turn_sequence),
     }
-    mods.append(mod_entry)
-    return mod_entry
+    mods.append(entry)
+    return entry
 
 
 # ---------------------------------------------------------------------------
@@ -558,8 +555,7 @@ def _apply_eot_pt_mod(
 
 def rookie_mistake_legal_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -836,24 +832,15 @@ def execute_p2_b7_17_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_17_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_17_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == ROOKIE_MISTAKE_OP:
-            for key in ("boost_target_ref", "shrink_target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == IRONSCALE_HYDRA_OP:
-            for key in (
+bind_p2_b7_17_effect = make_declarative_op_effect_binder(
+    P2_B7_17_OPS,
+    from_fields_binder(_bind_source_fields),
+    {
+        ROOKIE_MISTAKE_OP: OpBindRule(
+            copy_context_keys=("boost_target_ref", "shrink_target_ref")
+        ),
+        IRONSCALE_HYDRA_OP: OpBindRule(
+            copy_context_keys=(
                 "damage_source_ref",
                 "recipient_ref",
                 "damage_amount",
@@ -861,11 +848,10 @@ def bind_p2_b7_17_effect(
                 "can_be_prevented",
                 "source_is_creature",
                 "source_types",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+            )
+        ),
+    },
+)
 
 
 # === p2_b7_31_runtime ===
@@ -916,13 +902,13 @@ P2_B7_31_OPS: frozenset[str] = frozenset(
 def _card_name(card: Any) -> str:
     if card is None:
         return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        override = ann.get("name_override") or ann.get("copied_name")
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        override = anns.get("name_override") or anns.get("copied_name")
         if isinstance(override, str) and override:
             return override
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    return str(name) if name else ""
+    val = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    return str(val) if val else ""
 
 
 
@@ -1010,8 +996,7 @@ def is_land_controlled_by(
 
 def legal_controlled_land_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of all lands on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()

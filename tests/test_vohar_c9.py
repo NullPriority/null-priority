@@ -1,23 +1,19 @@
 """Loot follows an actual discarded spell; paid graveyard casting keeps its rider."""
-import json,tempfile,unittest
-from pathlib import Path
+import json,unittest
 from unittest.mock import patch
-from common import ROOT
+from fixture_db_support import setup_bound_fixture_class
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class VoharC9Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Loot and cast',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Loot and cast",
+        )
 
     def test_c280_original_and_both_native_mutations(self):
         record=self.db.lookup('Vohar, Vodalian Desecrator',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

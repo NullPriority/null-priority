@@ -17,8 +17,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .card_type_queries import card_record_for as shared_card_record_for
+from ..target_predicates import battlefield_creature_refs_from_cards
+from ..characteristic_evaluation import effective_type_line, type_parts
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -56,69 +59,52 @@ _TOXIC_TEXT_RE = re.compile(r"\btoxic(?:\s+\d+)?\b", re.IGNORECASE)
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    if hasattr(card_db, "lookup"):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            return None
-    return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="hasattr", lookup_mode="hasattr")
+
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    tl = effective_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
+            return True
+        raw = ann.get("types")
+        if isinstance(raw, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in raw):
+            return True
+    rec = _card_record_for(host_or_query, card)
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw_types = ann.get("types")
-        if isinstance(raw_types, (list, tuple, set, frozenset)):
-            if any(str(t).lower() == "creature" for t in raw_types):
-                return True
-        if ann.get("is_creature"):
-            return True
-    rec = _card_record_for(host_or_query, card)
-    type_line = getattr(rec, "type_line", None) if rec is not None else None
-    if isinstance(type_line, str) and type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        return "creature" in types
-    return False
+    return is_battlefield_creature(
+        host_or_query,
+        card,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if _is_battlefield_creature(host_or_query, card) and getattr(card, "ref", None)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query, is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def _keyword_collection_has_toxic(keywords: Any) -> bool:
@@ -200,7 +186,8 @@ def noncombat_damage_triggers_pyreling(
     return True
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
+from .event_logging import log_event_with_id
 
 
 def _log_event(
@@ -210,29 +197,18 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    from ..entity_models import Event
-
-    next_id = len(events) + 1
-    events.append(
-        Event(
-            event_id=f"{code}-{next_id}",
-            revision=next_id,
-            turn_sequence=_current_turn_sequence(sink),
-            active_player=str(getattr(state, "active_player", None) or actor),
-            phase=str(getattr(state, "phase", None) or "main"),
-            step=str(getattr(state, "step", None) or "main"),
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
+    log_event_with_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="code_dash",
+        revision_mode="next_id",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="sink",
+        default_phase="main",
+        default_step="main",
     )
 
 

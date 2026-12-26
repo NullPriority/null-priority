@@ -6,8 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from declaration_support import compiled_declaration_fragments
 from quorune.declaration_restrictions import (
     parse_declaration_restriction_line,
@@ -22,6 +21,8 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import set_phase_step
 
 
 class MonarchRuleTests(unittest.TestCase):
@@ -32,16 +33,9 @@ class MonarchRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def creature(
@@ -214,9 +208,7 @@ class MonarchRuleTests(unittest.TestCase):
         engine = session.engine
         attacker = self.creature(engine, "A", "Monarch attacker")
         engine.become_monarch("B", reason="test designation")
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         engine.state.combat = CombatState(
             attackers={attacker.object_id: "B"},
             attackers_declared=True,
@@ -242,9 +234,7 @@ class MonarchRuleTests(unittest.TestCase):
         engine = session.engine
         attacker = self.creature(engine, "A", "Nonqualifying attacker")
         engine.become_monarch("B", reason="test designation")
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         engine.state.combat = CombatState(
             attackers={attacker.object_id: "C"},
             attackers_declared=True,

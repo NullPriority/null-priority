@@ -6,6 +6,8 @@ from tests.test_discover_rules import (
     unittest,
 )
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class DiscoverNativeTests(unittest.TestCase):
@@ -16,9 +18,6 @@ class DiscoverNativeTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'discover.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
@@ -26,9 +25,7 @@ class DiscoverNativeTests(unittest.TestCase):
             ROOT/'tests/fixtures/state-based-destination-cards.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json',
             ROOT/'tests/fixtures/qualified-spell-ordinal-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Discover',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Discover')
 
     tearDownClass = native_database_teardown()
 
@@ -79,9 +76,6 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -94,10 +88,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             "draw-rules-cards.json", "fixed-top-order-cards.json", "paid-sacrifice-creature-stat-cards.json",
             "bargain-cards.json", "external-entry-tapped-cards.json", "revealed-entry-followup-cards.json",
             "counter-doubling-cards.json", "counter-placement-event-cards.json", "fixed-extra-turn-cards.json")], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed top exile witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Fixed top exile witness')
 
     def options(self, session):
         self.assertEqual("semantic.choice", session.state.pending_decision.kind)
@@ -144,10 +135,9 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
 
+@bind_witness_methods(FixedTopExileTests, "options", "cast_result")
 class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase):
-    options = FixedTopExileTests.options
 
-    cast_result = FixedTopExileTests.cast_result
 
     @classmethod
     def setUpClass(cls):
@@ -155,9 +145,6 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -182,11 +169,13 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
             paths.append(path)
         database = folder / "etali-typed-witness.sqlite3"
         build_fixture_database(paths, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Etali linked resolution", [DeckEntry(commander, 1, "commander"),
-                                                              DeckEntry("Plains", 30)], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Etali linked resolution',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def libraries(self, game, windows):
         for seat in "ABCD":

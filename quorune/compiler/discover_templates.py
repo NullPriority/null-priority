@@ -22,6 +22,23 @@ from .declared_effect_amounts import declared_effect_amount_template
 from .scalar_effect_amounts import scalar_effect_amount_template
 
 
+def distinct_land_prefix_activation(ability, text, *, public_timing):
+    body = (
+        "Target opponent exiles the top X cards of their library, where X is the number of differently "
+        "named lands you control. You may cast an instant or sorcery spell from among them without "
+        "paying its mana cost. Then that player puts the rest on the bottom of their library in a random order."
+    )
+    if public_timing is not None or " ".join(text.split()).casefold() != body.casefold():
+        return None
+    from ..fixed_top_exile import DISTINCT_LANDS_MECHANIC, distinct_lands_prefix
+    from ..rules.discover_capability_shapes import distinct_land_activation_price
+
+    if not distinct_land_activation_price(ability):
+        return None
+    return ("opponent-distinct-land-prefix-one-spell-v1", (distinct_lands_prefix(),),
+            thaw_value(QUALIFIED_SCAN_TARGET), (DISTINCT_LANDS_MECHANIC, "cr-115-targets"))
+
+
 _DISCOVER_TREASURE_DIFFERENCE = re.compile(
     r"Discover (?P<amount>[1-9][0-9]*)\. If the discovered card['’]s mana value is less than "
     r"(?P=amount), create a number of tapped Treasure tokens equal to the difference\.?", re.I,

@@ -12,14 +12,12 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import MAIN_PHASE_CAST_CONTEXT, MAIN_PHASE_CAST_REPLACEMENT_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 class FixedMainPhaseCastResultTests(InheritedNativeFixture, unittest.TestCase):
@@ -368,7 +366,6 @@ class MainPhaseOptionalExileTests(InheritedNativeFixture, unittest.TestCase):
             ).status)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 
 
 class OriginalFirstCombatOutcomesTests(InheritedNativeFixture, unittest.TestCase):
@@ -378,9 +375,6 @@ class OriginalFirstCombatOutcomesTests(InheritedNativeFixture, unittest.TestCase
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -407,12 +401,7 @@ class OriginalFirstCombatOutcomesTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "original-first-combat-outcomes.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("First actual combat", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'First actual combat')
 
     def _first_attack(self):
         game = self.session(125300)

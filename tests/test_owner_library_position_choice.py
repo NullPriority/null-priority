@@ -24,6 +24,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase):
@@ -261,9 +262,7 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
                 rows = packet["decision"]["ctx"]["options"]
                 selected = next(row for row in rows if bool(row.get("decline")) is decline)
                 command = {"action_id": "choose", "replacement": selected["id"]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 game = self.replay(game, load=True)
                 result = scenario.accepted_action(self, game.act, "pilot:C", command)
                 self.assertIsNone(self.resolve(game))
@@ -322,8 +321,6 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
             _ = extended.single_result
 
     def test_run_ashore_modal_library_position_and_bounce_replay(self):
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.card_programs.binding import bind_card_program_runtime
 
         cards = [
             {
@@ -398,9 +395,7 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
                             self.assertEqual("semantic.choice", pending.kind)
                             self.assertEqual(["B"], pending.actors)
                             # Wrong seat rejected.
-                            before = authoritative_state_hash(s.state)
-                            self.assertFalse(s.act("pilot:A", {"action_id": "choose", "choice": position}).ok)
-                            self.assertEqual(before, authoritative_state_hash(s.state))
+                            assert_rejected_action_preserves_state_hash(self, s, "pilot:A", {"action_id": "choose", "choice": position})
                             s = self.replay(s, load=True)
                             res = s.act("pilot:B", {"action_id": "choose", "choice": position})
                             self.assertTrue(res.ok, res.summary)

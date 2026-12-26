@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..errors import GameRuleError
 from ..graveyard_exile_token_model import (
+    ANNOUNCED_COPY_SET_CAPABILITY,
     COMMITTED_COMBAT_COPY_VERSION, GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES,
     GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY, GRAVEYARD_EXILE_COPY_TOKEN_FIELD,
     GRAVEYARD_EXILE_TOKEN_OPERATION,
@@ -22,9 +23,17 @@ def _is_graveyard_exile_token(effect) -> bool:
 def graveyard_exile_token_payload_dependencies(effect) -> tuple[str, ...]:
     if not _is_graveyard_exile_token(effect):
         return ()
+    spec = graveyard_exile_token_result(effect.get("result"))
+    if isinstance(spec, GraveyardExileCopyTokenSpec) and spec.announced_set:
+        from ..target_cardinality import ANNOUNCED_TARGET_SET_CAPABILITY
+
+        if thaw_value(effect) != spec.effect():
+            raise ValueError("Graveyard copy set requires the entire announced target set")
+        return (*GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES, ANNOUNCED_COPY_SET_CAPABILITY,
+                ANNOUNCED_TARGET_SET_CAPABILITY, "zone.change.destination_replacement",
+                "token.creation.fixed_copy", "token.creation.quantity_replacement")
     if set(effect) != {'op', 'card', 'result'} or effect['card'] != '$target.0':
         raise ValueError('Graveyard exile token requires exactly one direct card target')
-    spec = graveyard_exile_token_result(effect["result"])
     if isinstance(spec, GraveyardExileCopyTokenSpec):
         dependencies = (*GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES,
                         GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY, "token.creation.fixed_copy")
@@ -43,6 +52,13 @@ def graveyard_exile_token_node_capabilities(*, effects, target_schema, **kwargs)
         dependencies = graveyard_exile_token_payload_dependencies(effects[0])
         spec = graveyard_exile_token_result(effects[0]["result"])
         if isinstance(spec, GraveyardExileCopyTokenSpec):
+            if spec.announced_set:
+                from ..target_cardinality import AnnouncedTargetCardinality
+
+                count = AnnouncedTargetCardinality.from_dict(target_schema.get("count_parameter"))
+                if count != AnnouncedTargetCardinality() or thaw_value(target_schema) != graveyard_exile_copy_token_target_schema(spec):
+                    return ()
+                return dependencies
             schemas = (graveyard_exile_copy_token_target_schema(spec),)
         else:
             schemas = (
@@ -59,12 +75,20 @@ def graveyard_exile_token_node_capabilities(*, effects, target_schema, **kwargs)
 
 
 def graveyard_exile_token_runtime_dependencies(program) -> tuple[str, ...]:
+    declared_set = ANNOUNCED_COPY_SET_CAPABILITY in getattr(program, "capability_dependencies", ())
     if GRAVEYARD_EXILE_TOKEN_OPERATION not in nested_effect_operations((program.effects, program.handlers)):
+        if declared_set:
+            raise ValueError("Graveyard copy set capability requires its committed exile instruction")
         return ()
     dependencies = graveyard_exile_token_node_capabilities(effects=program.effects, target_schema=program.target_schema)
     if not dependencies or GRAVEYARD_EXILE_TOKEN_OPERATION in nested_effect_operations(program.handlers):
         raise ValueError('Graveyard exile token needs its one direct instruction and exact target schema')
-    if GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY in dependencies:
+    if declared_set and ANNOUNCED_COPY_SET_CAPABILITY not in dependencies:
+        raise ValueError("Graveyard copy set capability cannot authorize a different token recipe")
+    if ANNOUNCED_COPY_SET_CAPABILITY in dependencies:
+        if not is_closed_announced_graveyard_copy_spell(program):
+            raise ValueError("Graveyard copy set requires its complete announced resolving spell")
+    elif GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY in dependencies:
         spec = graveyard_exile_token_result(program.effects[0]["result"])
         if spec.requires_committed_exile:
             if not is_closed_committed_combat_copy(program):
@@ -74,11 +98,24 @@ def graveyard_exile_token_runtime_dependencies(program) -> tuple[str, ...]:
     return dependencies
 
 
+def is_closed_announced_graveyard_copy_spell(program) -> bool:
+    from ..compiler.announced_target_sets import ANNOUNCED_TARGET_SET_MECHANIC
+    from .spell_closure_common import is_unconditional_direct_spell_program
+
+    if (len(program.effects) != 1 or not _is_graveyard_exile_token(program.effects[0])
+            or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None
+            or ANNOUNCED_TARGET_SET_MECHANIC not in program.coverage):
+        return False
+    dependencies = graveyard_exile_token_node_capabilities(effects=program.effects, target_schema=program.target_schema)
+    return ANNOUNCED_COPY_SET_CAPABILITY in dependencies and set(dependencies) <= set(program.capability_dependencies)
+
+
 def is_closed_graveyard_exile_token_activation(program) -> bool:
     if program.event != 'activate' or len(program.handlers) != 1:
         return False
     dependencies = graveyard_exile_token_node_capabilities(effects=program.effects, target_schema=program.target_schema)
-    if not dependencies or not set(dependencies) <= set(program.capability_dependencies):
+    if (not dependencies or ANNOUNCED_COPY_SET_CAPABILITY in dependencies
+            or not set(dependencies) <= set(program.capability_dependencies)):
         return False
     from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
 
@@ -115,6 +152,8 @@ def commit_graveyard_exile_token(host, intent) -> CommittedQuantityFollowup:
         raise GameRuleError('Graveyard exile token requires a typed intent')
     recipe = intent.result
     if isinstance(recipe, GraveyardExileCopyTokenSpec):
+        if recipe.announced_set:
+            return _commit_announced_copy_set(host, intent, recipe)
         return _commit_graveyard_exile_copy_token(host, intent, recipe)
     facts = commit_classified_graveyard_exile(host, intent, requires_committed_exile=recipe.requires_committed_exile)
     creates = recipe.should_create(exile_committed=facts.committed, creature_card=facts.creature_card)
@@ -127,10 +166,120 @@ _COPY_REFERENCE = "graveyard_exile_token_copy_reference"
 def graveyard_exile_copy_token_target_schema(spec=GraveyardExileCopyTokenSpec()):
     from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
 
+    if spec.announced_set:
+        from ..target_cardinality import AnnouncedTargetCardinality
+        from .graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec
+
+        schema = OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.CREATURE_CARD).to_target_schema()
+        del schema["count"]
+        schema["count_parameter"] = AnnouncedTargetCardinality().to_dict()
+        return schema
     schema = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CREATURE_CARD, owner_relation="any").to_target_schema()
     if spec.requires_committed_exile:
         schema["up_to"] = schema.pop("count")
     return schema
+
+
+_COPY_SET_RECEIPT = "committed_graveyard_copy_set"
+
+
+def _commit_announced_copy_set(host, intent, recipe):
+    """Keep exile and creation as separate resumable instructions (CR 608.2c)."""
+    from ..token_creation import token_copy_snapshot
+    from ..zone_transitions import ZoneTransitionOwner
+
+    item = host.state.stack[-1] if host.state.stack else None
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (item is None or item.ref != intent.stack_ref or item.controller != intent.actor
+            or item.kind not in {"spell", "spell_copy"} or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True
+            or (item.x_value is not None and type(item.x_value) is not int)
+            or (item.x_value or 0) != len(item.targets)
+            or tuple(ref for ref in item.targets if ref is not None) != intent.announced_refs
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_announced_graveyard_copy_spell(program) or thaw_value(program.effects[0]) != recipe.effect()):
+        raise GameRuleError("Graveyard copy set lost its resolving spell or revalidated target slots")
+    if intent.create_from_receipt:
+        _create_committed_copies(host, item, intent, recipe)
+        del item.context[_COPY_SET_RECEIPT]
+        return CommittedQuantityFollowup(())
+    if _COPY_SET_RECEIPT in item.context:
+        raise GameRuleError("Graveyard copy set has already committed its exile instruction")
+    selected = {}
+    for ref in intent.announced_refs:
+        original = item.context.get("target_snapshots", {}).get(ref)
+        card = host._resolve_object(intent.actor, ref, zones={"graveyard"})
+        if (not isinstance(original, Mapping) or original.get("zone") != "graveyard"
+                or original.get("object_id") != card.object_id or card.object_id in selected
+                or type(original.get("zone_change_counter")) is not int
+                or original["zone_change_counter"] != card.zone_change_counter or card.owner != intent.actor
+                or not card.is_card_object or card.face_down or "creature" not in host._public_object_query_result(card).types):
+            raise GameRuleError("Graveyard copy set requires distinct announced creature card incarnations")
+        selected[card.object_id] = (ref, card.zone_change_counter)
+    if not selected:
+        return CommittedQuantityFollowup(())
+    moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+        tuple((oid, "exile") for oid in selected), reason=intent.reason, log=True,
+        exiling_controllers=dict.fromkeys(selected, intent.actor), replacement_selections=intent.replacement_selections,
+    )
+    # Only face-up new objects from this movement count. A later visit to exile
+    # cannot supply a model, even when it has the same card ref (CR 400.7j).
+    receipt = []
+    for card in moved:
+        if card.object_id not in selected or card.zone != "exile":
+            continue
+        ref, prior = selected[card.object_id]
+        if card.face_down or card.zone_change_counter != prior + 1:
+            continue
+        receipt.append({"ref": ref, "object_id": card.object_id, "arrival": card.logical_object_id,
+                        "snapshot": token_copy_snapshot(host, card)})
+    if not receipt:
+        return CommittedQuantityFollowup(())
+    item.context[_COPY_SET_RECEIPT] = receipt
+    return CommittedQuantityFollowup((FrozenMap(recipe.followup_effect()),))
+
+
+def _create_committed_copies(host, item, intent, recipe):
+    """Apply one exception per public snapshot, then replace and enter the entire batch."""
+    from ..copied_token_aura_entry import copied_aura_token_selections, clear_copied_aura_token_selections
+    from ..token_copy_runtime import _recipe_snapshot
+    from ..token_creation import _create_token_specs, _token_specification_inputs
+
+    receipt = item.context.get(_COPY_SET_RECEIPT)
+    if not isinstance(receipt, (list, tuple)) or not receipt:
+        raise GameRuleError("Graveyard copy set has no committed exiles")
+    tokens, sources = [], {}
+    seen, types, subtypes = set(), set(), set()
+    exception = recipe.recipe().exception
+    for entry in receipt:
+        ref = entry["ref"]
+        original = item.context["target_snapshots"].get(ref)
+        if (ref not in intent.announced_refs or ref in seen or not isinstance(original, Mapping)
+                or original.get("object_id") != entry["object_id"] or original.get("zone") != "graveyard"
+                or entry["arrival"] != f"{entry['object_id']}@{original['zone_change_counter'] + 1}"
+                or entry["snapshot"]["annotations"]["copied_from"] != entry["object_id"]):
+            raise GameRuleError("Graveyard copy receipt has a missing or repeated incarnation")
+        seen.add(ref)
+        snapshot = _recipe_snapshot(host, entry["snapshot"], exception)
+        if snapshot is None:
+            continue
+        specs, model_types, model_subtypes, model_sources = _token_specification_inputs(
+            host, intent.actor, name="", quantity=1, tapped=False, attacking=None, attacking_groups=(),
+            battle_protector=None, copy_of=ref, copy_source_zone="exile", copy_snapshot=snapshot,
+            characteristics=None, temporary_keywords=(), aura_target_ref=None,
+        )
+        if specs:
+            tokens.extend(specs)
+            types.update(model_types)
+            subtypes.update(model_subtypes)
+            sources.update((source.object_id, source) for source in model_sources)
+    if tokens:
+        _create_token_specs(
+            host, intent.actor, token_specs=tuple(tokens), created_types=types, created_subtypes=subtypes,
+            replacement_sources=tuple(sources.values()), base_name="", base_quantity=len(tokens), reason=intent.reason,
+            replacement_selections=intent.replacement_selections, copied_aura_selections=copied_aura_token_selections(item),
+        )
+        clear_copied_aura_token_selections(item)
 
 
 def _copy_token_target_snapshot(host, item, actor, ref, recipe):
@@ -179,6 +328,8 @@ def graveyard_exile_token_copy_reference(host, item, effect, *, actor, bound_ref
         recipe = GraveyardExileCopyTokenSpec(effect[GRAVEYARD_EXILE_COPY_TOKEN_FIELD])
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
+    if recipe.announced_set:
+        raise GameRuleError("Set-based graveyard copying cannot use a single-card receipt")
     expected = {**recipe.followup_effect(), "controller": actor}
     payload = {key: value for key, value in effect.items() if key not in {"_runtime_source", "_replacement_selections", "reason"}}
     if (bound_reference is not None or type(payload.get("quantity")) is not int or thaw_value(payload) != expected):

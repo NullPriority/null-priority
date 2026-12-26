@@ -24,6 +24,7 @@ from quorune.target_forms import (
 from quorune.targets import target_plan
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ROLE = "Role Reversal"
@@ -99,9 +100,7 @@ class SharedPermanentTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, *, actor="A"):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _accept(self, game, command, *, actor="A"):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
@@ -236,20 +235,15 @@ class SharedPermanentTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(program["strict_capability_ready"], program)
 
     def test_genuine_type_pair_withdrawal_retains_the_existing_unqualified_exchange(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped exact shared-type target pair withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

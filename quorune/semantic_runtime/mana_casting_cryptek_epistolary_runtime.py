@@ -19,10 +19,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import DelayedTrigger, Event
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
+from .event_logging import build_and_append_event
+from ..characteristic_evaluation import effective_type_line, type_parts
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -90,26 +92,16 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     visibility: str = "public",
 ) -> Event:
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    event = Event(
-        event_id=state.event_sequence,
-        revision=int(getattr(state, "revision", 0)),
-        turn_sequence=int(getattr(state, "turn_sequence", 0)),
-        active_player=getattr(state, "active_player", None),
-        phase=str(getattr(state, "phase", "")),
-        step=str(getattr(state, "step", "")),
-        actor=actor,
-        code=code,
-        summary=summary,
-        details=dict(details),
-        changed_objects=list(changed_objects),
-        changed_players=list(changed_players),
+    return build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
         visibility=visibility,
     )
-    if hasattr(state, "events") and isinstance(state.events, list):
-        state.events.append(event)
-    return event
 
 
 def _find_card_by_object_id(state: Any, object_id: str | None) -> Any | None:
@@ -125,84 +117,61 @@ def _find_card_by_object_id(state: Any, object_id: str | None) -> Any | None:
 
 
 def _find_card_by_ref(state: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    card = state.cards.get(ref)
-    if card is not None and getattr(card, "ref", None) == ref:
-        return card
-    for c in state.cards.values():
-        if getattr(c, "ref", None) == ref:
-            return c
-    return None
+    return lookup_card_by_ref(state, ref, direct_lookup=True, verify_direct_ref=True)
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    annotations = getattr(card, "annotations", None) or {}
-    type_line = str(annotations.get("type_line") or "")
-    if not type_line and hasattr(host, "card_db") and host.card_db is not None:
-        record = None
-        if hasattr(host.card_db, "lookup_oracle_id") and getattr(card, "oracle_id", None):
-            try:
-                record = host.card_db.lookup_oracle_id(card.oracle_id)
-            except Exception:
-                record = None
-        if record is None and hasattr(host.card_db, "lookup") and getattr(card, "printed_name", None):
-            try:
-                record = host.card_db.lookup(card.printed_name)
-            except Exception:
-                record = None
-        if record is not None:
-            type_line = str(getattr(record, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(type_line)
+    tl = effective_type_line(host, card)
+    if not tl:
+        return set(), set(), set()
+    types, subtypes, supertypes = type_parts(tl)
     return (
-        {str(t).lower() for t in types},
-        {str(s).lower() for s in subtypes},
-        {str(s).lower() for s in supertypes},
+        {str(x).casefold() for x in types},
+        {str(x).casefold() for x in subtypes},
+        {str(x).casefold() for x in supertypes},
     )
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
     if card is None or getattr(card, "zone", None) != "battlefield":
         return False
-    controller = getattr(card, "controller", None)
-    if not controller or controller not in state.players:
+    ctrl = getattr(card, "controller", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
         return False
-    bf = state.players[controller].zones.get("battlefield", ())
-    return card.object_id in bf or card.ref in bf
+    bf = player.zones.get("battlefield", ())
+    return getattr(card, "object_id", None) in bf or getattr(card, "ref", None) in bf
 
 
 def card_mana_value(host: Any, card: Any) -> int:
-    annotations = getattr(card, "annotations", None) or {}
-    if "mana_value" in annotations and annotations["mana_value"] is not None:
-        try:
-            return int(annotations["mana_value"])
-        except (TypeError, ValueError):
-            pass
-    mana_cost = str(annotations.get("mana_cost") or "")
-    if mana_cost:
-        return int(mana_value_from_cost(mana_cost))
-    if hasattr(host, "card_db") and host.card_db is not None:
-        record = None
-        if hasattr(host.card_db, "lookup_oracle_id") and getattr(card, "oracle_id", None):
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        val = get("mana_value")
+        if not isinstance(val, bool) and val is not None:
+            if isinstance(val, (int, float)):
+                return int(val)
             try:
-                record = host.card_db.lookup_oracle_id(card.oracle_id)
-            except Exception:
-                record = None
-        if record is None and hasattr(host.card_db, "lookup") and getattr(card, "printed_name", None):
-            try:
-                record = host.card_db.lookup(card.printed_name)
-            except Exception:
-                record = None
-        if record is not None:
-            mv = getattr(record, "mana_value", None)
-            if mv is not None:
+                return int(float(val))
+            except (TypeError, ValueError):
+                pass
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return int(mana_value_from_cost(mc))
+        return None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
+    db = getattr(host, "card_db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
                 try:
-                    return int(mv)
-                except (TypeError, ValueError):
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
                     pass
-            mc = str(getattr(record, "mana_cost", "") or "")
-            if mc:
-                return int(mana_value_from_cost(mc))
     return 0
 
 

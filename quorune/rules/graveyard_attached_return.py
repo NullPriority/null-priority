@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import GraveyardAttachedReturn
+from ..native_rules import native
+GraveyardAttachedReturn = native.GraveyardAttachedReturn
 
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent
 

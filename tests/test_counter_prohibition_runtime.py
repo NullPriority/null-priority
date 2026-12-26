@@ -14,7 +14,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_permission import COUNTER_PROHIBITION_CAPABILITY as CAP
 from quorune.counter_state import player_counter_snapshot
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database

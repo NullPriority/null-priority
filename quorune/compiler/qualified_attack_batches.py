@@ -6,7 +6,7 @@ from dataclasses import replace
 from ..attack_batch_model import (QualifiedAttackBatchSpec,QUALIFIED_ATTACK_BATCH_CAPABILITY,
     QUALIFIED_ATTACK_BATCH_VARIANT,ATTACK_BATCH_CONDITION,
     ANY_PLAYER_ATTACK_BATCH_VARIANT, OPTIONAL_ATTACK_BATCH_STRIKE_CAPABILITY)
-from ..object_predicate import ObjectQuerySpec,PermanentStatePredicateSpec
+from ..object_predicate import PermanentStatePredicateSpec
 from ..target_numeric import TargetNumericCharacteristicSpec,TargetNumericCharacteristic,TargetNumericComparison
 from .fixed_numbers import fixed_number,FIXED_COUNT_PATTERN
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
@@ -120,10 +120,8 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     equipped = ordinary is not None and ordinary.casefold() == "equipped creature"
     subject = ordinary or native.legendary_coattacker_draw_subject(normalized)
     if equipped or subject and (subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject)):
-        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
         from ..rules import source_attack_legendary_coattacker
-        from .dependency_gate import explicit_capabilities_gate
-        from .ir_model import OracleNode, append_residual
+        from .gated_node import build_gated_triggered_node
 
         result = source_attack_legendary_coattacker
         if equipped:
@@ -132,20 +130,13 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
             dependencies, condition, template = result.SOURCE_DEPENDENCIES, result.condition(result.SOURCE_FIELD), result.SOURCE_TEMPLATE
         else:
             dependencies, condition, template = result.DEPENDENCIES, result.condition(), result.TEMPLATE
-        gate = explicit_capabilities_gate(dependencies,
-            capability_registry=capability_registry, capability_profile=capability_profile)
-        blocked = gate.blocked_residuals(residuals, text=line, span=span,
-            reason="The draw requires its exact declaring attacker and a qualifying coattacker",)
-        closure = gate.closure
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event=result.EVENT, event_condition=condition, effects=(result.effect(),),
-            lowerable=True, exact=not blocked, template_id=template,
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=dependencies,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event=result.EVENT,
+            reason="The draw requires its exact declaring attacker and a qualifying coattacker",
+            template_id=template, effects=(result.effect(),), event_condition=condition,
             mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
-            capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
         )
     match = re.fullmatch(
         r"Whenever you attack with (?P<source>.+?) and/or your commander, (?P<body>.+)",
@@ -161,8 +152,7 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     from ..rules.source_commander_attack import (
         EVENT, TEMPLATE, source_commander_attack_condition, source_commander_attack_dependencies,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
     from .token_templates import fixed_token_creation_effect_template
 
     token = fixed_token_creation_effect_template(match["body"])
@@ -172,24 +162,14 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     required = source_commander_attack_dependencies(effects, token.target_schema)
     if not required:
         return None
-    gate = explicit_capabilities_gate(
-        required, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=EVENT,
         reason="A source-or-commander declaration needs its sealed attack and opponent token authority",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=EVENT, event_condition=source_commander_attack_condition(), lowerable=True, exact=not blocked,
-        template_id=TEMPLATE, effects=effects,
+        template_id=TEMPLATE, effects=effects, event_condition=source_commander_attack_condition(),
         mechanics=("cr-603-handling-triggered-abilities", *token.mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", "fixed_typed_event_effect_trigger"),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
     )
 
 

@@ -2,7 +2,7 @@ import { type RefObject, useImperativeHandle, lazy, Suspense, useEffect, useLayo
 import { createPortal } from "react-dom";
 import "./tabletop/figure-studio.css";
 const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
-import { ApiError, request } from "./api";
+import { ApiError, errorMessage, request } from "./api";
 import { useVisibleRoomPoll } from "./RoomSocial";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./table-emotes.css";
@@ -80,7 +80,7 @@ function TableTalk({ gameId }: { gameId: string }) {
     } catch (error) {
       if (!signal.aborted) {
         setFeed(null);
-        setStatus(error instanceof Error ? error.message : "Table talk is unavailable.");
+        setStatus(errorMessage(error, "Table talk is unavailable."));
       }
     }
   });
@@ -97,7 +97,7 @@ function TableTalk({ gameId }: { gameId: string }) {
       setStatus(`Message queued for Seat ${recipient}.`);
       refresh();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "The message could not be sent.");
+      setStatus(errorMessage(error, "The message could not be sent."));
     } finally {
       setSending(false);
     }

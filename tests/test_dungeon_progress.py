@@ -20,6 +20,7 @@ from quorune.dungeon_progress import (
     complete_finished_dungeon,
     prepare_venture,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DungeonProgressTests(unittest.TestCase):
@@ -518,9 +519,6 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -530,10 +528,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                  "fixed-extra-turn-cards.json", "dungeon-status-cards.json", "venture-followup-cards.json",
                  "dungeon-observer-cards.json")
         build_fixture_database([ROOT / "tests/fixtures" / name for name in names], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Venture witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                                        DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Venture witness')
 
     def _choose(self, session, **response):
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **response})

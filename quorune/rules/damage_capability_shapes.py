@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed capability shapes for fixed positive damage instructions."""
 
 from typing import Any, Iterable, Mapping, Sequence
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..announced_damage import (
     ANNOUNCED_DAMAGE_CAPABILITY,
@@ -20,6 +21,7 @@ from ..damage_prevention_permission import (
     validate_temporary_damage_prevention_prohibition,
 )
 from ..life_gain_permission import LIFE_GAIN_PROHIBITION_CAPABILITY, validate_temporary_life_gain_effect
+from ..object_predicate import NEGATIVE_COLOR_QUERY_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..damage_death_exile_model import (
     DAMAGE_DEATH_EXILE_CAPABILITY, DAMAGE_DEATH_EXILE_FIELD, DAMAGE_DEATH_EXILE_MECHANIC,
@@ -37,6 +39,7 @@ from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed,
     direct_target_predicate_capabilities,
 )
+from .rdup_5_common import controller_upkeep_condition
 
 
 NONCOMBAT_PREVENTION_LIFE_GAIN_CAPABILITY = "damage.prevention.static_noncombat_life_gain"
@@ -246,14 +249,18 @@ def optional_creature_or_planeswalker_damage_schema():
             "types_any": ["creature", "planeswalker"], "up_to": 1}
 
 
-_FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
-    "opponent_or_their_creature_or_planeswalker": opponent_damage_target_schema(),
-    "any_target": {
+def damageable_target_schema() -> dict[str, Any]:
+    return {
         "zones": ["player", "battlefield"],
         "categories": ["player", "permanent"],
         "predicate": "damageable",
         "count": 1,
-    },
+    }
+
+
+_FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
+    "opponent_or_their_creature_or_planeswalker": opponent_damage_target_schema(),
+    "any_target": damageable_target_schema(),
     "creature": {
         "zones": ["battlefield"],
         "categories": ["permanent"],
@@ -391,6 +398,11 @@ def _fixed_set_damage_capabilities(
     )
     if permanent_groups:
         dependencies.add("damage.result.multitype_permanent")
+    if any(group.query.colors_none for group in permanent_groups):
+        # The model admits only the standalone, all-controller nonwhite creature set.
+        if effect["amount"] != 3 or target_schema is not None:
+            return ()
+        dependencies.update(("damage.batch.nonwhite_creatures", NEGATIVE_COLOR_QUERY_CAPABILITY))
     if targeted:
         dependencies.add("target.revalidate_resolution")
     if any(_uses_characteristic_predicate(group) for group in permanent_groups):
@@ -409,6 +421,7 @@ def _uses_characteristic_predicate(group: PermanentDamageGroup) -> bool:
         or query.supertypes_all
         or query.colors_all
         or query.colors_any
+        or query.colors_none
         or query.colorless is not None
         or query.minimum_color_count is not None
         or query.keywords_all
@@ -603,8 +616,7 @@ def dealt_damage_life_gain_runtime_dependencies(program):
         return ()
     if len(program.effects) == 1 and program.effects[0].get(DEALT_LIFE_GAIN_FIELD) == TARGETED_DEALT_LIFE_GAIN_VERSION:
         return _targeted_dealt_life_gain_runtime_dependencies(program)
-    own_upkeep = {"all": [{"field": "player", "op": "eq", "value": "$source.controller"},
-                          {"field": "step", "op": "eq", "value": "upkeep"}]}
+    own_upkeep = controller_upkeep_condition()
     carrier = (program.event, program.active_zone)
     if (len(program.effects) != 1 or program.cost_schema is not None or program.handlers
             or carrier != ("resolve", "stack")
@@ -945,9 +957,7 @@ def turn_damage_recovery_runtime_dependencies(program):
         return ()
     effects, target = turn_damage_recovery_shape()
     if (
-        (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:")
-        or program.event_condition is not None or program.cost_schema is not None or program.handlers
+        not is_unconditional_direct_spell_program(program)
         or type(program.target_schema.get("count") if program.target_schema else None) is not int
         or thaw_value(program.target_schema) != target
         or tuple(thaw_value(effect) for effect in program.effects) != effects

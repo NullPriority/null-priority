@@ -18,6 +18,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
+from ..target_predicates import battlefield_creature_refs_from_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,16 +77,16 @@ P2_B5_41_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -111,12 +112,10 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
                 "colors": list(getattr(rec, "colors", ()) or ()),
             }
     annotations = getattr(card, "annotations", None)
-    ann_type_line = ""
-    if isinstance(annotations, Mapping):
-        ann_type_line = str(annotations.get("type_line") or "")
+    ann_tl = str((annotations if isinstance(annotations, Mapping) else {}).get("type_line") or "")
     return {
         "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ann_type_line or ""),
+        "type_line": str(getattr(card, "type_line", "") or ann_tl or ""),
         "power": getattr(card, "printed_power", None),
         "toughness": getattr(card, "printed_toughness", None),
         "keywords": list(getattr(card, "keywords", ()) or ()),
@@ -127,21 +126,15 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in types
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    return _card_is_creature(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=_card_is_creature)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
 
 
 def _ensure_counters_dict(card: Any) -> dict[str, int]:
@@ -152,7 +145,8 @@ def _ensure_counters_dict(card: Any) -> dict[str, int]:
     return counters
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
+from ..object_query import is_battlefield_creature
 
 
 def _next_token_id_and_ref(state: Any) -> tuple[str, str]:
@@ -249,15 +243,9 @@ def legal_players_in_game(
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -308,12 +296,9 @@ def bind_p2_b5_41_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_41_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op in (SPLINTER_LEO_OP, SPLINTER_LEO_TOKEN_OP, SPLINTER_LEO_COUNTERS_OP):
         excluded = tuple(str(s) for s in (raw_effect.get("excluded_players") or ()) if s)

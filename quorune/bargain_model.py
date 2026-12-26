@@ -1,7 +1,7 @@
 """A printed Bargain instance and its typed sacrifice declaration."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .declared_cast_cost_model import DeclaredCastCostChoice, DeclaredCastCostFacts, DeclaredCastCostKind
 from .sacrifice_union_model import SacrificePredicateUnion, controlled_permanent_predicate

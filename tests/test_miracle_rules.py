@@ -9,14 +9,12 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.carddb import CardRecord
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.miracle_nodes import miracle_keyword_nodes
 from quorune.drawing.miracle_model import MIRACLE_CAPABILITY_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.record import authoritative_state_hash
 from quorune.choice_forms import build_action_form
 from quorune.drawing.miracle_triggers import miracle_reveal_active, revealed_hand_for_trigger
 from quorune.errors import GameRuleError

@@ -25,9 +25,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -36,13 +35,10 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
 from quorune.semantic_runtime.mana_casting_08_runtime import (
-    NIKO_CHAPTER_1_CAPABILITY,
     NIKO_CHAPTER_1_EVENT,
     NIKO_CHAPTER_1_OP,
-    NIKO_CHAPTER_2_CAPABILITY,
     NIKO_CHAPTER_2_EVENT,
     NIKO_CHAPTER_2_OP,
-    NIKO_CHAPTER_3_CAPABILITY,
     NIKO_CHAPTER_3_EVENT,
     NIKO_CHAPTER_3_OP,
     NIKO_DEFIES_DESTINY_NAME,
@@ -50,7 +46,6 @@ from quorune.semantic_runtime.mana_casting_08_runtime import (
     NIKO_RESTRICTED_MANA_STATS_KEY,
     P2_B4_24_INTENT_TYPES,
     P2_B4_24_OPS,
-    ZAFFAI_CAPABILITY,
     ZAFFAI_EVENT,
     ZAFFAI_NAME,
     ZAFFAI_OP,
@@ -66,42 +61,22 @@ from quorune.semantic_runtime.mana_casting_08_runtime import (
     niko_restricted_mana_entries,
     select_zaffai_random_opponent,
 )
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_engine(seed: int = 24) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Deck A",
-        entries=(
-            DeckEntry("Island", 40, "mainboard"),
-            DeckEntry("Plains", 30, "mainboard"),
-            DeckEntry("Mountain", 28, "mainboard"),
-            DeckEntry(NIKO_DEFIES_DESTINY_NAME, 1, "mainboard"),
-            DeckEntry(ZAFFAI_NAME, 1, "commander"),
-        ),
-        commanders=(ZAFFAI_NAME,),
-    )
-    deck_b = DeckDefinition(
-        name="Deck B",
-        entries=(
-            DeckEntry("Forest", 99, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    deck_c = DeckDefinition(
-        name="Deck C",
-        entries=(
-            DeckEntry("Swamp", 99, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b, "p3": deck_c},
+        [
+            ("p1", "Deck A", ZAFFAI_NAME, (("Island", 40), ("Plains", 30), ("Mountain", 28), (NIKO_DEFIES_DESTINY_NAME, 1))),
+            ("p2", "Deck B", "Isamaru, Hound of Konda", (("Forest", 99),)),
+            ("p3", "Deck C", "Isamaru, Hound of Konda", (("Swamp", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
 
 
@@ -116,19 +91,17 @@ def _add_card(
     oracle_id: str,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
+        zone=zone,
         owner=owner,
         controller=owner,
-        zone=zone,
         annotations=dict(annotations or {}),
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

@@ -20,7 +20,7 @@ from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_eff
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
 from .target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION, FixedTargetLandTypeSpec
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

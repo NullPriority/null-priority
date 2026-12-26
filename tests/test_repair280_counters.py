@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import test_repair275_integrated_opening as opening
-from quorune.effect_runtime.player_life_exchange import resolve_life_redistribution
+from quorune.effect_runtime.life_effects import resolve_life_redistribution
 from quorune.life_gain_permission import temporary_controller_life_total_prohibition_effect
 from quorune.life_state import (
     LifeStateError, available_life_for_payment, commit_life_payments,

@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for bounded combat runtime metadata."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 from ..ability_fragments import ability_fragment_to_dict
@@ -36,13 +37,12 @@ def static_goad_prohibition_handler(
         return None
     return (
         "controller-creature-goad-prohibition-v1",
-        {
-            "handler_id": GOAD_PROHIBITION_HANDLER_ID,
-            "schema_version": 1,
-            "event": GOAD_PROHIBITION_EVENT,
-            "affected_controller": "source_controller",
-            "affected_card_type": "creature",
-        },
+        descriptor_envelope(
+            GOAD_PROHIBITION_HANDLER_ID,
+            GOAD_PROHIBITION_EVENT,
+            affected_controller="source_controller",
+            affected_card_type="creature",
+        ),
         "combat.goad.prohibition.controller_creatures",
     )
 
@@ -60,12 +60,11 @@ def attached_goad_handler(text: str, *, source_name: str):
     if match is None:
         return None
     subtype = "aura" if match["relation"].casefold() == "enchanted" else "equipment"
-    rule = {
-        "handler_id": ATTACHED_GOAD_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(AttachedGoadSpec(subtype)),
-    }
+    rule = descriptor_envelope(
+        ATTACHED_GOAD_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(AttachedGoadSpec(subtype)),
+    )
     if match["prefix"] is None:
         return "static-attached-goad-v1", rule, (ATTACHED_GOAD_CAPABILITY,)
 

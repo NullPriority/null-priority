@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..phasing_model import (
     PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
@@ -88,8 +88,7 @@ def activated_battlefield_phase_hold_runtime_dependencies(program):
 
 
 def admitted_phase_hold_source(host, effect, *, actor, allowed_kinds=("triggered_ability",)):
-    origin = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == origin.stack_ref), None)
+    origin, item = resolving_stack_item(host, effect)
     if (item is None or item.kind not in allowed_kinds or item.controller != actor
             or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
             or item.source_object_id != origin.object_id

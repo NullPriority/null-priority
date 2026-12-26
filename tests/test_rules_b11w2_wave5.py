@@ -1,6 +1,5 @@
 """Focused Wave 5 conformance tests for worker B11-w2 (CR 100-123 slice)."""
 
-from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 

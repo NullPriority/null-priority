@@ -26,10 +26,15 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap, thaw_value
-from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from ..replacement.immutable import immutable_fingerprint, thaw_value
+from .context import (
+    card_has_semantic_capability,
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+)
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants
@@ -49,8 +54,8 @@ GIRL_CH1_RUNTIME_DEPS: tuple[str, ...] = (
     "trigger.placement.apnap",
 )
 GIRL_NOBLE_TOKEN_ORACLE_ID = "custom-token:p2-b2-18:girl-human-noble"
-GIRL_NOBLE_UPKEEP_KEY = "p2_b2_18:girl_human_noble_vanishing_upkeep:v1"
-GIRL_NOBLE_SACRIFICE_KEY = "p2_b2_18:girl_human_noble_vanishing_sacrifice:v1"
+GIRL_NOBLE_UPKEEP_KEY = f"{GIRL_ORACLE_ID}:trigger:front:n2:granted:token:1"
+GIRL_NOBLE_SACRIFICE_KEY = f"{GIRL_ORACLE_ID}:trigger:front:n2:granted:token:2"
 GIRL_NOBLE_TEXT = 'Vanishing 3. Prevent all damage that would be dealt to this token.'
 
 GIRL_CH2_TEMPLATE_ID = "p2-b2-18-girl-chapter-2-horse-horsemanship-v1"
@@ -60,10 +65,11 @@ GIRL_CH2_HANDLER_ID = "p2.b2_18.girl-chapter-2.v1"
 GIRL_CH2_RUNTIME_DEPS: tuple[str, ...] = (
     "token.creation.fixed_definition",
     "continuous.ability.fixed_query_keyword_grant",
+    "combat.block.horsemanship",
     "counter.producer.saga_lore",
     "trigger.placement.apnap",
 )
-GIRL_HORSE_STATIC_KEY = "p2_b2_18:girl_horse_doctors_horsemanship:v1"
+GIRL_HORSE_STATIC_KEY = f"{GIRL_ORACLE_ID}:static:front:n3:token:1"
 GIRL_HORSE_TEXT = "Doctors you control have horsemanship."
 
 GIRL_CH3_TEMPLATE_ID = "p2-b2-18-girl-chapter-3-time-travel-v1"
@@ -71,6 +77,8 @@ GIRL_CH3_CAPABILITY = "trigger.saga.chapter_3_delayed_combat_damage_time_travel"
 GIRL_CH3_OP = "p2_b2_18_girl_chapter_3"
 GIRL_CH3_HANDLER_ID = "p2.b2_18.girl-chapter-3.v1"
 GIRL_CH3_RUNTIME_DEPS: tuple[str, ...] = (
+    "counter.placement.quantity_replacement",
+    "casting.lifecycle.fixed_zone_cast",
     "keyword_action.time_travel",
     "counter.producer.time_travel",
     "counter.producer.saga_lore",
@@ -205,119 +213,144 @@ def _sha256_text(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def ensure_girl_noble_vanishing_programs(semantics: Any) -> tuple[str, str]:
-    """Idempotently register the Human Noble token's two Vanishing triggers."""
+@dataclass(frozen=True, slots=True)
+class _ChapterTokenDefinition:
+    event: str
+    template: str
+    capability: str
+    operation: str
+    name: str
+    vanishing: int | None = None
+
+    def instruction(self):
+        return {
+            "op": self.operation, "p2_b2_18_version": 1, "quantity": 1, "name": self.name,
+            **({"vanishing": self.vanishing} if self.vanishing is not None else {}),
+        }
+
+    def require_instruction(self, effect, actor):
+        raw = dict(effect)
+        if (raw.pop("_controller", actor) != actor
+                or immutable_fingerprint(raw) != immutable_fingerprint(self.instruction())):
+            raise SemanticNodeError("Unexpected chapter token instruction")
+
+    def require_supplier(self, parent):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (parent is None or parent.event != self.event or parent.active_zone != "battlefield"
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in parent.coverage
+                or parent.provenance.get("template_id") != self.template
+                or parent.provenance.get("granted_only") or self.capability not in parent.capability_dependencies
+                or parent.handlers or parent.trigger_limit is not None or parent.target_schema is not None
+                or parent.cost_schema is not None or not parent.oracle_id
+                or parent.key != f"{parent.oracle_id}:{parent.ability_id}"
+                or parent.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+                or immutable_fingerprint(parent.effects) != immutable_fingerprint([self.instruction()])):
+            raise SemanticNodeError("Missing or changed chapter token definition")
+        span = parent.provenance.get("source_span")
+        face = parent.provenance.get("face_id")
+        if (not isinstance(span, Mapping) or not isinstance(face, str) or not face
+                or any(type(span.get(k)) is not int for k in ("line", "start", "end"))
+                or parent.ability_id != f"trigger:{face}:n{span['line']}"):
+            raise SemanticNodeError("Missing chapter token source span")
+        return parent
+
+    def resolving_supplier(self, sink, item, intent):
+        parent = self.require_supplier(sink.semantics.get(item.semantic_key))
+        if (item.kind != "triggered_ability" or item.context.get("event") != self.event
+                or item.semantic_key != parent.key or not sink.semantic_program_is_current_trusted(parent)
+                or intent.name != self.name or intent.quantity != 1
+                or getattr(intent, "vanishing", None) != self.vanishing):
+            raise SemanticNodeError("Token instruction does not match its resolving chapter")
+        return parent
+
+
+_NOBLE = _ChapterTokenDefinition("saga.chapter.1", GIRL_CH1_TEMPLATE_ID, GIRL_CH1_CAPABILITY,
+                                 GIRL_CH1_OP, "Human Noble Token", 3)
+_HORSE = _ChapterTokenDefinition("saga.chapter.2", GIRL_CH2_TEMPLATE_ID, GIRL_CH2_CAPABILITY,
+                                 GIRL_CH2_OP, "Horse Token")
+
+
+def _token_program(semantics, parent, ability_id, event, template):
+    """Match the real generated child to its supplier, including the quoted source span."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    key = f"{parent.oracle_id}:{ability_id}"
+    program = semantics.get(key)
+    if (program is None or program.key != key or program.oracle_id != parent.oracle_id
+            or program.ability_id != ability_id or program.provenance.get("granted_only") is not True
+            or program.active_zone != "battlefield" or program.event != event
+            or program.provenance.get("template_id") != template
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise SemanticNodeError("Missing or changed source-pinned chapter token ability")
+    for field in ("source_oracle_hash", "source_rulings_hash", "semantic_hash", "face_id"):
+        if not parent.provenance.get(field) or program.provenance.get(field) != parent.provenance[field]:
+            raise SemanticNodeError("Chapter token and supplier disagree on source provenance")
+    outer = parent.provenance["source_span"]
+    quote = program.provenance.get("source_span")
+    if (not isinstance(quote, Mapping) or any(type(quote.get(k)) is not int for k in ("line", "start", "end"))
+            or quote["line"] != outer["line"]
+            or not outer["start"] <= quote["start"] < quote["end"] <= outer["end"]):
+        raise SemanticNodeError("Token grant must belong to the resolving chapter")
+    return program
+
+
+def ensure_girl_noble_vanishing_programs(semantics: Any, parent) -> tuple[str, str]:
+    """Check both compiler-generated children before the token can be created."""
     from ..continuous_conditions import (
         FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
-        FixedPublicStateConditionKind,
-        FixedPublicStateConditionSpec,
+        FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
     )
-    from ..rules.capabilities import load_default_capability_registry
-    from ..semantics import SemanticProgram
 
-    registry = load_default_capability_registry()
-    oracle_hash = _sha256_text(GIRL_NOBLE_TEXT)
-    rulings_hash = _sha256_text("CR 702.63 Vanishing 3; CR 615 Prevent all damage.")
-
-    if semantics.get(GIRL_NOBLE_UPKEEP_KEY) is None:
-        caps = ("counter.placement.quantity_replacement",)
-        closure = registry.closure(caps, profile="commander_review").to_dict()
-        cond = FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
-            amount=1,
-            counter_name="time",
-        )
-        semantics.put(
-            SemanticProgram(
-                key=GIRL_NOBLE_UPKEEP_KEY,
-                label="Vanishing 3 — remove a time counter",
-                effects=(
-                    {
-                        "op": "fixed_self_counter_keyword_action",
-                        "action": "vanishing_upkeep",
-                        "amount": 1,
-                        "source": "$source",
-                    },
-                ),
-                destination=None,
-                requires_arbiter=False,
-                oracle_id=GIRL_NOBLE_TOKEN_ORACLE_ID,
-                ability_id="trigger:vanishing-upkeep",
-                active_zone="battlefield",
-                event="step.begin",
-                event_condition={
-                    "all": [
-                        {"field": "player", "op": "eq", "value": "$source.controller"},
-                        {"field": "step", "op": "eq", "value": "upkeep"},
-                        {
-                            "field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
-                            "op": "truthy",
-                            "value": True,
-                            "condition": cond.to_dict(),
-                        },
-                    ]
-                },
-                provenance={
-                    "source_oracle_hash": oracle_hash,
-                    "source_rulings_hash": rulings_hash,
-                    "authored_by": "p2-b2-18",
-                    "review_status": "tested",
-                },
-                tests=("tests.test_p2_sb_33",),
-                coverage=("p2-b2-18", "vanishing", "cr-702-63"),
-                capability_dependencies=caps,
-                capability_closure=closure,
-                trust_level="trusted",
-            )
-        )
-
-    if semantics.get(GIRL_NOBLE_SACRIFICE_KEY) is None:
-        caps = ("counter.placement.quantity_replacement",)
-        closure = registry.closure(caps, profile="commander_review").to_dict()
-        semantics.put(
-            SemanticProgram(
-                key=GIRL_NOBLE_SACRIFICE_KEY,
-                label="Vanishing 3 — sacrifice when last time counter is removed",
-                effects=(
-                    {
-                        "op": "fixed_self_counter_keyword_action",
-                        "action": "vanishing_sacrifice",
-                        "amount": 1,
-                        "source": "$source",
-                    },
-                ),
-                destination=None,
-                requires_arbiter=False,
-                oracle_id=GIRL_NOBLE_TOKEN_ORACLE_ID,
-                ability_id="trigger:vanishing-sacrifice",
-                active_zone="battlefield",
-                event="counter.removed",
-                event_condition={
-                    "all": [
-                        {"field": "card", "op": "eq", "value": "$source.ref"},
-                        {"field": "counter", "op": "eq", "value": "time"},
-                        {"field": "counter_before", "op": "gt", "value": 0},
-                        {"field": "counter_after", "op": "eq", "value": 0},
-                    ]
-                },
-                provenance={
-                    "source_oracle_hash": oracle_hash,
-                    "source_rulings_hash": rulings_hash,
-                    "authored_by": "p2-b2-18",
-                    "review_status": "tested",
-                },
-                tests=("tests.test_p2_sb_33",),
-                coverage=("p2-b2-18", "vanishing", "cr-702-63"),
-                capability_dependencies=caps,
-                capability_closure=closure,
-                trust_level="trusted",
-            )
-        )
-    return (GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY)
+    _NOBLE.require_supplier(parent)
+    has_time = FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST, amount=1, counter_name="time",
+    )
+    upkeep = {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+        {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy",
+         "value": True, "condition": has_time.to_dict()},
+    ]}
+    last = {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "counter", "op": "eq", "value": "time"},
+        {"field": "counter_before", "op": "gt", "value": 0},
+        {"field": "counter_after", "op": "eq", "value": 0},
+    ]}
+    keys = []
+    for slot, event, action in (
+        (1, "step.begin", "vanishing_upkeep"),
+        (2, "counter.removed", "vanishing_sacrifice"),
+    ):
+        program = _token_program(semantics, parent, f"{parent.ability_id}:granted:token:{slot}",
+                                 event, action.replace("_", "-") + "-v1")
+        expected = {"op": "fixed_self_counter_keyword_action", "action": action,
+                    "amount": 1, "source": "$source"}
+        if (program.handlers or "counter.lifecycle.vanishing" not in program.capability_dependencies
+                or "granted_triggered_ability" not in program.coverage
+                or ("intervening_condition" in program.coverage) != (slot == 1)
+                or immutable_fingerprint(program.event_condition) != immutable_fingerprint(upkeep if slot == 1 else last)
+                or immutable_fingerprint(program.effects) != immutable_fingerprint([expected])):
+            raise SemanticNodeError("Invalid Vanishing lifecycle")
+        keys.append(program.key)
+    return keys[0], keys[1]
 
 
-def _girl_noble_token_characteristics() -> dict[str, Any]:
+def _girl_noble_token_characteristics(sink, parent) -> dict[str, Any]:
+    from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_to_dict
+
+    fragments = []
+    for key in ensure_girl_noble_vanishing_programs(sink.semantics, parent):
+        child = sink.semantics.get(key)
+        if not sink.semantic_program_is_current_trusted(child):
+            raise SemanticNodeError("Vanishing requires both current token abilities")
+        fragments.append(ability_fragment_to_dict(GrantedTriggeredAbilitySpec(
+            ability_id=child.ability_id, semantic_key=child.key, event=child.event, label="Vanishing 3",
+        )))
     return {
+        "ability_fragments": fragments,
         "type_line": "Token Creature — Human Noble",
         "colors": ["W"],
         "power": "1",
@@ -325,8 +358,6 @@ def _girl_noble_token_characteristics() -> dict[str, Any]:
         "keywords": ["Vanishing"],
         "oracle_text": GIRL_NOBLE_TEXT,
     }
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,9 +391,10 @@ class GirlChapter1TokenHandler:
         if context.source is None or not context.source.stack_ref:
             raise SemanticNodeError("Girl Chapter I requires a resolving Saga chapter trigger")
         actor = context.query.require_active_seat(context.actor)
-        quantity = effect.get("quantity", 1)
-        vanishing = effect.get("vanishing", 3)
-        name = str(effect.get("name") or "Human Noble Token")
+        _NOBLE.require_instruction(effect, actor)
+        quantity = effect["quantity"]
+        vanishing = effect["vanishing"]
+        name = effect["name"]
         intent = GirlChapter1TokenIntent(
             actor=actor,
             stack_ref=context.source.stack_ref,
@@ -391,14 +423,13 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
         sink, intent, 'Girl Chapter I requires its current resolving stack trigger'
     )
 
-    ensure_girl_noble_vanishing_programs(sink.semantics)
     created_refs = create_tokens(
         sink,
         intent.actor,
         name=intent.name,
         quantity=intent.quantity,
         tapped=False,
-        characteristics=_girl_noble_token_characteristics(),
+        characteristics=_girl_noble_token_characteristics(sink, _NOBLE.resolving_supplier(sink, item, intent)),
         effect_entry_counters=(
             EffectEntryCounter("time", intent.vanishing, intent.actor, intent.stack_ref, "702.63a"),
         ),
@@ -408,7 +439,6 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
         tok = next((c for c in sink.state.cards.values() if c.ref == ref), None)
         if tok is None or tok.zone != "battlefield":
             continue
-        tok.oracle_id = GIRL_NOBLE_TOKEN_ORACLE_ID
         shield_id = f"prevention.shield:p2-b2-18:girl-noble:{tok.logical_object_id}"
         if any(s.shield_id == shield_id for s in sink.state.damage_prevention_shields):
             continue
@@ -442,16 +472,11 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
 # ---------------------------------------------------------------------------
 
 
-def girl_horse_static_program() -> Any:
-    """Build the trusted Layer 6 static CardProgram for the Horse token."""
+def girl_horse_static_descriptor():
     from ..object_predicate import ObjectQuerySpec
-    from ..rules.capabilities import load_default_capability_registry
-    from ..semantic_runtime.continuous_components import _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID
-    from ..semantics import SemanticProgram
+    from .continuous_components import _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID
 
-    caps = ("continuous.ability.fixed_query_keyword_grant",)
-    closure = load_default_capability_registry().closure(caps, profile="commander_review").to_dict()
-    handler = {
+    return {
         "handler_id": _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID,
         "schema_version": 1,
         "event": "characteristics.evaluate",
@@ -467,39 +492,22 @@ def girl_horse_static_program() -> Any:
             "add_abilities": ["Horsemanship"],
         },
     }
-    return SemanticProgram(
-        key=GIRL_HORSE_STATIC_KEY,
-        label="Doctors you control have horsemanship",
-        effects=(),
-        destination=None,
-        requires_arbiter=False,
-        oracle_id="custom-token:p2-b2-18:girl-horse",
-        ability_id="static:girl-horse-horsemanship",
-        active_zone="battlefield",
-        event="characteristics.evaluate",
-        handlers=(handler,),
-        provenance={
-            "source_oracle_hash": _sha256_text(GIRL_HORSE_TEXT),
-            "source_rulings_hash": _sha256_text("CR 702.31 Horsemanship; CR 613.1f Layer 6."),
-            "authored_by": "p2-b2-18",
-            "review_status": "tested",
-        },
-        tests=("tests.test_p2_sb_33",),
-        coverage=("p2-b2-18", "cr-613-layer-6", "horsemanship", "ability_fragments_v1"),
-        capability_dependencies=caps,
-        capability_closure=closure,
-        trust_level="trusted",
-    )
 
 
-def ensure_girl_horse_static_program(semantics: Any) -> str:
-    """Idempotently register the Horse token static CardProgram."""
-    if semantics.get(GIRL_HORSE_STATIC_KEY) is None:
-        semantics.put(girl_horse_static_program())
-    return GIRL_HORSE_STATIC_KEY
+def ensure_girl_horse_static_program(semantics: Any, parent) -> str:
+    _HORSE.require_supplier(parent)
+    ability = parent.ability_id.removeprefix("trigger:")
+    child = _token_program(semantics, parent, f"static:{ability}:token:1",
+                           "characteristics.evaluate", _HORSE.template + "-token-static")
+    if (child.effects or child.event_condition is not None
+            or not {"continuous.ability.fixed_query_keyword_grant", "combat.block.horsemanship"}.issubset(
+                child.capability_dependencies)
+            or immutable_fingerprint(child.handlers) != immutable_fingerprint([girl_horse_static_descriptor()])):
+        raise SemanticNodeError("Invalid Horse token static component")
+    return child.key
 
 
-def _girl_horse_token_characteristics() -> dict[str, Any]:
+def _girl_horse_token_characteristics(key) -> dict[str, Any]:
     from ..ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 
     return {
@@ -510,7 +518,7 @@ def _girl_horse_token_characteristics() -> dict[str, Any]:
         "keywords": [],
         "oracle_text": GIRL_HORSE_TEXT,
         "ability_fragments": [
-            ability_fragment_to_dict(StaticComponentSpec(GIRL_HORSE_STATIC_KEY))
+            ability_fragment_to_dict(StaticComponentSpec(key))
         ],
     }
 
@@ -543,8 +551,9 @@ class GirlChapter2TokenHandler:
         if context.source is None or not context.source.stack_ref:
             raise SemanticNodeError("Girl Chapter II requires a resolving Saga chapter trigger")
         actor = context.query.require_active_seat(context.actor)
-        quantity = effect.get("quantity", 1)
-        name = str(effect.get("name") or "Horse Token")
+        _HORSE.require_instruction(effect, actor)
+        quantity = effect["quantity"]
+        name = effect["name"]
         intent = GirlChapter2TokenIntent(
             actor=actor,
             stack_ref=context.source.stack_ref,
@@ -563,14 +572,17 @@ def execute_girl_chapter_2_intent(sink: Any, intent: GirlChapter2TokenIntent) ->
         sink, intent, 'Girl Chapter II requires its current resolving stack trigger'
     )
 
-    ensure_girl_horse_static_program(sink.semantics)
+    parent = _HORSE.resolving_supplier(sink, item, intent)
+    key = ensure_girl_horse_static_program(sink.semantics, parent)
+    if not sink.semantic_program_is_current_trusted(sink.semantics.get(key)):
+        raise SemanticNodeError("Missing current Doctor horsemanship component")
     created_refs = create_tokens(
         sink,
         intent.actor,
         name=intent.name,
         quantity=intent.quantity,
         tapped=False,
-        characteristics=_girl_horse_token_characteristics(),
+        characteristics=_girl_horse_token_characteristics(key),
         reason=intent.reason,
     )
     return tuple(created_refs)
@@ -603,11 +615,12 @@ class GirlChapter3DelayHandler:
     handler_id: str = GIRL_CH3_HANDLER_ID
     schema_version: int = 1
     family: str = "trigger.delayed"
-    rule_references: tuple[str, ...] = ("603.7", "701.56", "714.3")
+    rule_references: tuple[str, ...] = ("603.7", "701.56", "715.3")
     capability_dependencies: tuple[str, ...] = GIRL_CH3_RUNTIME_DEPS
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
-        del effect
+        if effect.get("op") != GIRL_CH3_OP or type(effect.get("p2_b2_18_version")) is not int or effect["p2_b2_18_version"] != 1:
+            raise SemanticNodeError("Malformed delayed combat watch")
         if context.source is None or not context.source.stack_ref:
             raise SemanticNodeError("Girl Chapter III requires a resolving Saga chapter trigger")
         actor = context.query.require_active_seat(context.actor)
@@ -663,7 +676,8 @@ def collect_girl_in_fireplace_combat_damage_triggers(
     """Emit delayed Chapter III time-travel triggers for controlled creatures dealing combat damage to a player."""
     if not getattr(host.state, "delayed_triggers", None):
         return
-    if not context.get("combat") or context.get("target_kind") != "player":
+    if (context.get("combat") is not True or context.get("target_kind") != "player"
+            or type(context.get("amount")) is not int or context["amount"] <= 0):
         return
     source_controller = context.get("source_controller")
     source_types = {str(t).casefold() for t in (context.get("source_types") or ())}
@@ -675,10 +689,14 @@ def collect_girl_in_fireplace_combat_damage_triggers(
     for trigger in owner._active_delays():
         if GIRL_CH3_DELAY_FIELD not in trigger.condition:
             continue
-        if (
-            trigger.expires_turn_sequence is not None
-            and trigger.expires_turn_sequence < host.state.turn_sequence
-        ):
+        if (trigger.condition != {GIRL_CH3_DELAY_FIELD: 1, "combat": True, "target_kind": "player",
+                                  "source_controller": trigger.controller}
+                or type(trigger.condition[GIRL_CH3_DELAY_FIELD]) is not int
+                or trigger.event_kind != "damage.dealt" or trigger.once is not False
+                or trigger.expires_turn_sequence != trigger.created_turn_sequence
+                or trigger.stack_template.get("context") != {"dynamic_effects": [{"op": "time_travel"}]}):
+            raise SemanticNodeError("Malformed combat damage time-travel watch")
+        if trigger.expires_turn_sequence != host.state.turn_sequence:
             continue
         if trigger.controller != source_controller:
             continue
@@ -876,10 +894,7 @@ class MasterGallifreyExileIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Make Them Pay exile intent requires nonempty identities")
 
 
@@ -892,10 +907,7 @@ class MasterGallifreyTokenCopyIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Make Them Pay token copy intent requires nonempty identities")
 
 
@@ -977,9 +989,7 @@ def bind_p2_b2_18_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         raise ValueError(f"{op} requires a resolving triggered ability")
 
     if op in (GIRL_CH1_OP, GIRL_CH2_OP, GIRL_CH3_OP):
-        bound = dict(raw_effect)
-        bound["_controller"] = item.controller
-        return bound
+        return shared_bind_item_controller(raw_effect, item)
 
     if op == BODY_THIEF_OP:
         return {
@@ -1115,5 +1125,5 @@ __all__ = [
     "execute_girl_chapter_2_intent",
     "execute_girl_chapter_3_intent",
     "execute_p2_b2_18_intent",
-    "girl_horse_static_program",
+    "girl_horse_static_descriptor",
 ]

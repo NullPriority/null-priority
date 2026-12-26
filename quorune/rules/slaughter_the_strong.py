@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .spell_closure_common import is_unconditional_direct_spell_program
+
 
 
 CAPABILITY = "sacrifice.mass.each_player_keep_total_power_limit"
@@ -29,10 +31,8 @@ def effect_spec(*, power_limit: int = 4) -> dict[str, object]:
 
 def is_closed_keep_total_power_program(program) -> bool:
     if (len(program.effects) != 1 or program.effects[0].get("op") != OPERATION
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.target_schema is not None or program.event_condition is not None
-            or program.cost_schema is not None or MECHANIC not in program.coverage
+            or not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None or MECHANIC not in program.coverage
             or not set(DEPENDENCIES).issubset(program.capability_dependencies)):
         return False
     effect = program.effects[0]

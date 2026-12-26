@@ -13,8 +13,8 @@ from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_bound_attack_model import COUNTER_BOUND_ATTACK_CAPABILITY, ResolvedCounterBoundAttackRestriction
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.counter_marked_keep import KEEP_COUNTER_CAPABILITY, KEEP_COUNTER_FIELD
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Promise of Loyalty"
@@ -77,9 +77,7 @@ class CounterMarkedKeepTests(InheritedNativeFixture, unittest.TestCase):
         return self.resolve(game)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose(self, game, seat, reference):
         result = game.act("pilot:" + seat, {"action_id": "choose", "cards": [reference]})

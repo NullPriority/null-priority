@@ -13,17 +13,18 @@ from typing import Any
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_access import card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .revealed_library_top import shared_top_library_refs
+
+
+def _card_ref_token(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -141,17 +142,14 @@ def _card_id_token(card: Any) -> str:
     return str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
 
 
-def _card_ref_token(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-
-
 def _zone_list(pstate: Any, zone_name: str) -> list[str]:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
+    if pstate is None:
         return []
-    raw = zones.get(zone_name)
-    if isinstance(raw, list):
-        return raw
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, dict):
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
     return []
 
 
@@ -242,24 +240,13 @@ def top_library_refs(
     """Return refs for up to ``count`` cards from the top of ``seat``'s library
     (index ``-1`` is the top of the library). Order returned is top-first.
     """
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    pstate = _player_state(state, seat)
-    if pstate is None:
-        return ()
-    lib = _zone_list(pstate, "library")
-    if not lib:
-        return ()
-    refs: list[str] = []
-    for oid in reversed(lib[-count:]):
-        card = _card_by_oid_or_ref(state, str(oid))
-        if card is None:
-            continue
-        ref = _card_ref_token(card)
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_top_library_refs(
+        _resolve_state(host_or_query),
+        seat,
+        count,
+        card_lookup=_card_by_oid_or_ref,
+        ref_getter=_card_ref_token,
+    )
 
 
 def _move_card_to_zone(
@@ -270,14 +257,16 @@ def _move_card_to_zone(
     *,
     at_bottom: bool = False,
 ) -> None:
+    if state is None or card is None:
+        return
     oid = _card_id_token(card)
     if not oid:
         return
     _remove_from_all_zones(state, oid)
     owner = _card_owner(card) or destination_seat
-    target_pstate = _player_state(state, owner)
-    if target_pstate is not None:
-        _append_to_zone(target_pstate, zone_name, oid, at_bottom=at_bottom)
+    owner_pstate = _player_state(state, owner)
+    if owner_pstate is not None:
+        _append_to_zone(owner_pstate, zone_name, oid, at_bottom=at_bottom)
     card.zone = zone_name
 
 

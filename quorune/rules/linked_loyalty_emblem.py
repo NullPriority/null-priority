@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "zone.exile.linked_loyalty_emblem"
@@ -118,8 +119,4 @@ def linked_loyalty_emblem_program_dependencies(program):
 
 
 def is_closed_linked_loyalty_emblem_program(program):
-    try:
-        required = linked_loyalty_emblem_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(linked_loyalty_emblem_program_dependencies, program)

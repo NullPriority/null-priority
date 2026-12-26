@@ -24,62 +24,33 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
+from .response_extraction import (
+    shared_extract_nonempty_str_for_keys,
+    shared_extract_target_ref_from_item_and_effect,
+    shared_optional_int as _optional_int,
+)
 
 
 def _extract_target_creature_ref(item: Any, effect: Mapping[str, Any]) -> str:
-    for key in ("target_creature_ref", "target_ref", "target", "attach_to"):
-        val = effect.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-        if isinstance(val, Mapping):
-            ref = val.get("ref") or val.get("object_id")
-            if ref:
-                return str(ref).strip()
-    targets = getattr(item, "targets", ()) or ()
-    for target in targets:
-        if isinstance(target, str) and target.strip():
-            return target.strip()
-        if isinstance(target, Mapping):
-            ref = target.get("ref") or target.get("object_id")
-            if ref:
-                return str(ref).strip()
-        ref = getattr(target, "ref", None) or getattr(target, "object_id", None)
-        if ref:
-            return str(ref).strip()
-    return ""
+    return shared_extract_target_ref_from_item_and_effect(
+        item, effect, ("target_creature_ref", "target_ref", "target", "attach_to"), ("ref", "object_id")
+    )
 
 
 def _extract_color_value(response: Any) -> str:
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, Mapping):
-        for key in ("chosen_color", "color", "value", "choice", "selected"):
-            val = response.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-            if (
-                isinstance(val, (list, tuple))
-                and len(val) == 1
-                and isinstance(val[0], str)
-            ):
-                return val[0].strip()
-    val = getattr(response, "value", None)
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    values = getattr(response, "values", None)
-    if isinstance(values, Mapping):
-        inner = values.get("chosen_color")
-        if isinstance(inner, str) and inner.strip():
-            return inner.strip()
-    raise SemanticChoiceError("Missing scalar choice value for field 'chosen_color'.")
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        ("chosen_color", "color", "value", "choice", "selected"),
+        strip=True,
+        return_empty_top_str=True,
+        allow_single_seq=True,
+        allow_attr_values=True,
+        attr_field_name="chosen_color",
+        error_template="Missing scalar choice value for field 'chosen_color'.",
+    )
 
 
 @dataclass(frozen=True)

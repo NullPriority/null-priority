@@ -11,14 +11,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 NAME = "Field-Tested Frying Pan"
@@ -39,11 +37,12 @@ class LifeGainAmountGrantedSelfStatsTests(InheritedNativeFixture, unittest.TestC
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "life-gain-source-growth.sqlite3"
         build_fixture_database([basic, FIXTURES / "life-gain-amount-granted-self-stats-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Life-gain granted source growth", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Life-gain granted source growth',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def program(self):
         original = self.db.lookup(NAME, fuzzy=False)

@@ -1,7 +1,6 @@
 """CR601.2a source placement and additive historical checkpoint provenance."""
 import scenario_protocol_fixture as scenario
-import tempfile,unittest
-from pathlib import Path
+import unittest
 import state_trigger_fixture as fixtures
 from quorune.cast_source_placement_model import (
     CAST_SOURCE_PLACEMENT_VERSION_FIELD, TARGET_ANNOUNCEMENT_TIMING_VERSION_FIELD,

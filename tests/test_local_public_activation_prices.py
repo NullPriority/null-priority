@@ -17,14 +17,11 @@ from quorune.activation_cost_modifiers import (
     AbilityLocalPublicManaAdjustment, ConditionalActivationReduction,
     FixedActivationCostModifierSpec, ability_local_mana_reduction_from_dict,
 )
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
-from quorune.compiler.activated_ability_catalog import compile_activated_ability_catalog
 from quorune.compiler.activated_costs import parse_compiled_activation_line
 from quorune.continuous_conditions import FixedPublicStateConditionKind as Kind, FixedPublicStateConditionSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap
@@ -33,6 +30,7 @@ from quorune.rules.activation.pricing import _ordinary_prices
 from quorune.semantics import SemanticRegistry
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import compact_ci_fixture_paths, build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 NAMES = ("Loreseeker's Stone", 'Arm-Mounted Anchor', 'Kami of Jealous Thirst')
 CAPABILITY = 'activation.mana_cost.ability_local_public_value'
@@ -112,9 +110,7 @@ class LocalPublicActivationNativeTests(InheritedNativeFixture, unittest.TestCase
         document.update(cards=list(cards.values()), rulings=[])
         fixture = folder/'prices.json'; fixture.write_text(json.dumps(document), encoding='utf-8')
         path = folder/'prices.sqlite3'; build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public activation prices', [DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Public activation prices', commander='Sliver Hivelord')
 
     def scene(self, name, *, mana, hand=(), before=None):
         s = self.session(2021033 + len(name))

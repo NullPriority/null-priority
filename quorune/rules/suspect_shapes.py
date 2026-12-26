@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_harness_price_kind
+from ..native_rules import native
+native_harness_price_kind = native.native_harness_price_kind
 
 from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..suspect_model import SUSPECT_CAPABILITY, SUSPECT_MECHANIC, SUSPECT_OPERATION
@@ -13,6 +14,7 @@ from ..permanent_designations import (
 from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE
 from ..replacement.immutable import thaw_value
 from ..util import stable_json
+from .rdup_5_common import is_closed_node_capabilities_program
 from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities,
 )
@@ -77,10 +79,7 @@ def suspect_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def is_closed_suspect_program(program):
-    required = suspect_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(suspect_node_capabilities, program)
 
 
 def harness_activation_capabilities(effects, target_schema, active_zone, cost_schema):

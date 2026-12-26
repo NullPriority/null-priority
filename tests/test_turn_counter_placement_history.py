@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -18,7 +17,7 @@ from quorune.public_history_query_model import (
     current_plus_one_counter_placement_query,
     matching_public_history_events,
 )
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 BEAST = "Beast, Erudite Aerialist"
@@ -124,9 +123,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
         self.assertIn(untouched.ref, cast["target_schema"]["legal_refs"])
         self.assertNotIn(beast.ref, cast["target_schema"]["legal_refs"])
         command = {"action_id": cast["id"], "targets": [beast.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:B", {**command, "targets": [untouched.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", self.live(game, untouched).zone)

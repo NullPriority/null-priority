@@ -14,15 +14,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.controller_damage_redirection import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from damage_replacement_support import DamageReplacementPipelineBase
-from inherited_composition_fixture import InheritedNativeFixture
 from quorune.damage import (
     commit_prepared_damage_batch,
     prepare_damage_batch,
@@ -35,12 +32,14 @@ from quorune.damage_prevention import (
 )
 from quorune.model import StackItem
 from quorune.oracle_ir import register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DamageRedirectionTests(DamageReplacementPipelineBase):
@@ -349,8 +348,6 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -708,17 +705,16 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controller damage redirection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Controller damage redirection',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose(self, game, seat, permanent):
         command = {"action_id": "choose", "objects": [permanent.ref]}
@@ -921,9 +917,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def assert_rejected(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose_trigger(self, game, targets):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": targets})

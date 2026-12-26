@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..counter_snapshot import permanent_counter_snapshot
+from .dependency_validators import require_exact_trigger_effects
 from .effect_shape_walkers import contains_nested_key
 
 TEMPLATE = "source-death-minus-counter-owner-draw-drain-v1"
@@ -60,18 +60,13 @@ def runtime_dependencies(program) -> tuple[str, ...]:
         and not contains_nested_key((program.effects, program.handlers), FIELD)
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != ("creature.dies.self", "battlefield")
-        or not program.ability_id.startswith("trigger:")
-        or program.target_schema is not None
-        or FrozenMap(program.event_condition or {}) != FrozenMap(CONDITION)
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or tuple(FrozenMap(e) for e in program.effects) != tuple(FrozenMap(e) for e in effects())
-    ):
-        raise ValueError("Minus-counter death trigger requires its exact LKI condition and owner/other-player effects")
+    require_exact_trigger_effects(
+        program,
+        "creature.dies.self",
+        CONDITION,
+        effects(),
+        "Minus-counter death trigger requires its exact LKI condition and owner/other-player effects",
+    )
     return DEPENDENCIES
 
 

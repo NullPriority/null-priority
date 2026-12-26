@@ -1,7 +1,6 @@
 """CR701.9/121 and original rulings: any hand subset, then its draw plus zero/one."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -22,7 +21,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discard_result_shapes import discard_result_node_capabilities
 from quorune.semantic_choices.library_and_hand import DiscardDrawChoiceHandler
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.day_night import set_day_night_designation
 from quorune.day_night_model import validate_day_night_designation
 from quorune.compiler.day_night_nodes import fixed_day_night_designation_template
@@ -81,13 +79,10 @@ class VariableSubsetDiscardDrawCompilerTests(unittest.TestCase):
         self.assertEqual((),discard_result_node_capabilities(effects=({**effect,'draw_offset':True},),target_schema=None,mechanic_ids=('variable-subset-discard-draw',)))
 
     def test_verified_variable_owner_withdrawal_retains_fixed_subset_and_plain_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['variable owner withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,expected in (('Discard any number of cards, then draw that many cards plus one.',False),('Discard up to two cards, then draw that many cards.',True),('Draw a card.',True)):
             self.assertEqual(expected,compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry).status=='exact')
 

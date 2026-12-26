@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-import os
 from pathlib import Path
 import sqlite3
 import unittest

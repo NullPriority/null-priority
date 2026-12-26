@@ -20,8 +20,10 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .context import SemanticNodeError, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
+import re
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -74,33 +76,29 @@ P2_B7_40_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
+from .card_lookup import card_by_oid as _card_by_oid
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+from .card_type_queries import card_type_line_ann_db_oid as _card_type_line
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
     tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return set()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return set(types)
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -118,37 +116,46 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase mana color symbols (e.g. 'B', 'G') for a card."""
     if card is None:
         return frozenset()
-    result: set[str] = set()
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_colors = annotations.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)):
-            for c in ann_colors:
-                if isinstance(c, str) and c.strip():
-                    result.add(c.strip().upper())
-            if result or "colors" in annotations:
-                return frozenset(result)
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                if entry is not None:
-                    entry_colors = getattr(entry, "colors", None)
-                    if isinstance(entry_colors, (list, tuple, set, frozenset)):
-                        for c in entry_colors:
-                            if isinstance(c, str) and c.strip():
-                                result.add(c.strip().upper())
-                    mana_cost = str(getattr(entry, "mana_cost", "") or "")
-                    if not result and mana_cost:
-                        for sym in ("W", "U", "B", "R", "G"):
-                            if sym in mana_cost:
-                                result.add(sym)
-            except Exception:
-                pass
-    return frozenset(result)
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+            if "colors" in anns:
+                return frozenset(seen)
+        if not seen:
+            _from_mc(anns.get("mana_cost"))
+    if not seen:
+        rec = None
+        if card is not None:
+            db = getattr(host_or_query, "card_db", None)
+            oracle_id = getattr(card, "oracle_id", None)
+            fn = getattr(db, "by_oracle_id", None) if db is not None and oracle_id else None
+            if callable(fn):
+                try:
+                    rec = fn(oracle_id)
+                except Exception:
+                    rec = None
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    return frozenset(seen)
 
 
 def _card_has_color(
@@ -167,7 +174,8 @@ def _card_has_color(
     return want in _card_colors(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _resolve_invoke_mode(effect: Mapping[str, Any], item: Any) -> str | None:
@@ -207,32 +215,11 @@ def _resolve_invoke_mode(effect: Mapping[str, Any], item: Any) -> str | None:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target", "target_player", "target_seat"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "seat", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target", "target_player", "target_seat"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-    return ""
+    return shared_resolve_target_ref_from_effect_or_item(
+        effect, item,
+        top_keys=("target_ref", "target", "target_player", "target_seat"),
+        target_map_keys=("ref", "target_ref", "seat", "object_id"),
+    )
 
 
 def _legal_any_targets(host_or_query: Any) -> tuple[str, ...]:
@@ -253,9 +240,7 @@ def _legal_any_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None or not getattr(pstate, "in_game", True):
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -305,44 +290,28 @@ def _other_players_apnap(host_or_query: Any, controller: str) -> tuple[str, ...]
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, *, owner_seat: str) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner_seat)
+    if not oid:
         return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, dest_zone, controller=owner_seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", "") or owner_seat)
-    old_owner = str(getattr(card, "owner", "") or owner_seat)
-    for seat_key in (old_controller, old_owner):
-        old_pstate = players.get(seat_key)
-        if old_pstate is not None and old_zone:
-            old_list = (getattr(old_pstate, "zones", None) or {}).get(old_zone)
-            if isinstance(old_list, list) and oid in old_list:
-                old_list.remove(oid)
-    dest_pstate = players.get(owner_seat)
-    if dest_pstate is not None:
-        dest_zones = getattr(dest_pstate, "zones", None)
-        if isinstance(dest_zones, dict):
-            dest_list = dest_zones.setdefault(dest_zone, [])
-            if oid not in dest_list:
-                dest_list.append(oid)
-    card.zone = dest_zone
-    card.controller = owner_seat
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=owner_seat or None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
+    )
 
 
 def _draw_x_cards(sink: Any, seat: str, count: int) -> tuple[list[str], int]:
     """Draw ``count`` cards for ``seat``. Returns (drawn_refs, empty_draw_attempts)."""
     if count <= 0:
         return [], 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{seat}'")
 
@@ -483,9 +452,7 @@ def _execute_invoke_the_firemind_draw(
     sink: Any,
     intent: InvokeTheFiremindDrawIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -607,9 +574,7 @@ def _execute_savra_black_sacrifice(
     sink: Any,
     intent: SavraBlackSacrificeIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -666,9 +631,7 @@ def _execute_savra_green_sacrifice(
     sink: Any,
     intent: SavraGreenSacrificeIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

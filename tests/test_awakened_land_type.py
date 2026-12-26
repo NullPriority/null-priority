@@ -3,7 +3,6 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from quorune.preflight import _has_intrinsic_siege_creature_cast
-from quorune.record import authoritative_state_hash
 from quorune.rules.invasion_of_gobakhan import gobakhan_exile_play_permission
 import unittest
 from unittest.mock import patch
@@ -13,6 +12,7 @@ from native_database_fixture import native_database_setup
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import semantic_preflight
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 BATTLE = "Invasion of Zendikar"
@@ -125,9 +125,7 @@ class SiegeHandExileTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_only_supported_permanent_backs_use_intrinsic_siege_coverage(self):
         record = self.db.lookup(GOBAKHAN_NAME)

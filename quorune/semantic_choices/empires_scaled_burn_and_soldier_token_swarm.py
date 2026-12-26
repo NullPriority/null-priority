@@ -31,14 +31,9 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
 )
-from .model import automatic_preparation
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
+from .response_extraction import shared_optional_int as _optional_int
 
 
 @dataclass(frozen=True)

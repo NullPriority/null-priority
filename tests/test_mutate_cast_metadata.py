@@ -1,6 +1,5 @@
 """Fixed Mutate metadata is not casting or complete-card admission."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from dataclasses import replace

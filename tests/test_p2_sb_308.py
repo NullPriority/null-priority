@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -29,6 +29,10 @@ from quorune.semantic_runtime.damage_removal_09_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import TupleLogHost
 
 CLOSING_STATEMENT_OID = "79ac7b6a-1c25-45f6-84b4-5c4a78d6fd6e"
 CONTACT_OTHER_PLANE_OID = "a352cc67-eae8-4fa5-abba-507821c4cf47"
@@ -43,33 +47,11 @@ FOREST_OID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 MOUNTAIN_OID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
 
 
-class _FakeHost:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeHost = TupleLogHost
 
 
 def _make_state(seed: int = 42, current_turn=None) -> GameState:
-    config = GameConfig(seed=seed)
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    return GameState(
-        game_id="test-p2-sb-308",
-        config=config,
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=current_turn,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-308', active_player=None, seed=seed, turn_sequence=None, deck_names={'p1': 'd1', 'p2': 'd2'}, current_turn=current_turn)
 
 
 def _add_card(
@@ -85,22 +67,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
     )
-    state.cards[oid] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, [])
-    if oid not in zone_list:
-        zone_list.append(oid)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), dedup=True)
 
 
 def _make_stack_item(
@@ -112,14 +89,13 @@ def _make_stack_item(
     source_object_id: str,
     effects: list[dict],
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": effects},
+        effects=effects,
     )
 
 

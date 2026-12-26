@@ -1,6 +1,7 @@
 """Already-owned scalar result quantities remain scoped before delayed cleanup."""
 import unittest
 from quorune.oracle_ir import _reviewed_effect_template
+from fixture_db_support import attach_fixture_db_deck
 
 
 class QuantityTokenCleanupCompilerTests(unittest.TestCase):
@@ -75,9 +76,6 @@ import json,tempfile
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 
@@ -87,9 +85,13 @@ class QuantityTokenCleanupNativeTests(InheritedNativeFixture,unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'quantity-token-cleanup.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/quantity-token-cleanup-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Quantity token cleanup',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Quantity token cleanup',
+            commander='Isamaru, Hound of Konda',
+            land_count=20,
+        )
 
     def trim_hand(self,s):
         for oid in list(s.state.players['A'].zones['hand']):s.engine.move_card(oid,'library',log=False)

@@ -40,18 +40,14 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
+from .response_extraction import shared_extract_int_answer, shared_extract_normalized_scalar_from_mapping_or_attr
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return str(response[field_name] or "").strip().casefold()
-        if "value" in response:
-            return str(response["value"] or "").strip().casefold()
-    val = getattr(response, field_name, None)
-    if val is not None:
-        return str(val).strip().casefold()
-    return ""
+    return shared_extract_normalized_scalar_from_mapping_or_attr(
+        response, field_name, casefold=True, falsy_as_empty=True, return_on_mapping_miss=False,
+    )
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -71,17 +67,13 @@ def _extract_single_ref(response: Any, field_name: str) -> str:
 
 
 def _extract_refs_list(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get(field_name)
-    else:
-        raw = getattr(response, field_name, None)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(x) for x in raw if str(x))
-    raise SemanticChoiceError(f"Invalid ref list for {field_name}: {raw!r}")
+    return shared_extract_validated_ref_list(
+        response,
+        field_name,
+        source_mode="mapping_or_attr",
+        seq_mode="str_truthy",
+        bad_payload_error="Invalid ref list for {field}: {raw!r}",
+    )
 
 
 def _parse_bool_choice(response: Any, field_name: str, label: str) -> bool:
@@ -98,31 +90,22 @@ def _parse_bool_choice(response: Any, field_name: str, label: str) -> bool:
 
 
 def _extract_int_field(source: Any, key: str, default: int = 0) -> int:
-    if isinstance(source, Mapping):
-        raw = source.get(key, default)
-    else:
-        raw = getattr(source, key, default)
-    if isinstance(raw, bool):
-        raise SemanticChoiceError(f"Expected integer for {key!r}, got bool")
-    if raw is None:
-        return default
-    if not isinstance(raw, int):
-        raise SemanticChoiceError(f"Expected integer for {key!r}, got {type(raw).__name__}")
-    return raw
+    return shared_extract_int_answer(
+        source, key, allow_attr=True, default_on_none=default,
+        bool_error="Expected integer for {field!r}, got bool",
+        type_error="Expected integer for {field!r}, got {type}",
+    )
 
 
 def _extract_str_tuple(source: Any, key: str) -> tuple[str, ...]:
-    if isinstance(source, Mapping):
-        raw = source.get(key)
-    else:
-        raw = getattr(source, key, None)
-    if not raw:
-        return ()
-    if isinstance(raw, str):
-        return (raw,)
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(x) for x in raw if str(x))
-    return ()
+    return shared_extract_validated_ref_list(
+        source,
+        key,
+        source_mode="mapping_or_attr",
+        seq_mode="str_truthy",
+        falsy_raw_as_empty=True,
+        return_empty_on_bad_type=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -447,80 +430,19 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 )
         return chosen_targets
 
-    def prepare(
+    def _prepare_target_selection(
         self,
         host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
+        controller: str,
+        source_ref: str,
+        req_type: str,
+        max_mv: int,
+        legal_new_targets: tuple[str, ...],
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        req_type = str(effect.get("required_spell_type") or "instant").casefold()
-        if req_type not in IZZET_GUILDMAGE_ALLOWED_TYPES:
-            raise SemanticChoiceError(
-                f"{IZZET_GUILDMAGE_NAME}: invalid required_spell_type {req_type!r}"
-            )
-        max_mv = _extract_int_field(effect, "max_mana_value", IZZET_GUILDMAGE_MAX_MANA_VALUE)
-        stage = str(effect.get("stage") or "target")
-        explicit_target = str(effect.get("target_stack_ref") or "")
-        legal_new_targets = _extract_str_tuple(effect, "legal_new_targets")
-
-        if stage == "target" and not explicit_target:
-            legal_refs = legal_copy_target_stack_refs(
-                host_or_query, controller, req_type, max_mv
-            )
-            if not legal_refs:
-                continuation = {
-                    "op": IZZET_GUILDMAGE_OP,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                    "required_spell_type": req_type,
-                    "max_mana_value": max_mv,
-                    "stage": "done",
-                    "target_stack_ref": "",
-                    "had_target": False,
-                }
-                return automatic_preparation(
-                    reason="no_legal_copy_target",
-                    continuation_effect=FrozenMap(continuation),
-                )
-            continuation = {
-                "op": IZZET_GUILDMAGE_OP,
-                "controller": controller,
-                "source_ref": source_ref,
-                "required_spell_type": req_type,
-                "max_mana_value": max_mv,
-                "stage": "target",
-                "legal_refs": legal_refs,
-                "legal_new_targets": legal_new_targets,
-            }
-            request = SemanticChoiceRequest(
-                prompt=f"{IZZET_GUILDMAGE_NAME}: Choose target {req_type} spell you control with mana value {max_mv} or less to copy.",
-                public_context=FrozenMap(
-                    {
-                        "card": IZZET_GUILDMAGE_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "required_spell_type": req_type,
-                        "max_mana_value": max_mv,
-                        "stage": "target",
-                    }
-                ),
-                choice=ObjectChoice(
-                    field_name="target_stack_ref",
-                    legal_refs=legal_refs,
-                    zones=("stack",),
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
-            )
-
-        # Target already supplied: validate or fizzle on resolution if gone.
-        target_item = find_stack_item_by_ref(host_or_query, explicit_target)
-        if target_item is None or not is_legal_copy_target_spell(
-            host_or_query, target_item, controller, req_type, max_mv
-        ):
+        legal_refs = legal_copy_target_stack_refs(
+            host_or_query, controller, req_type, max_mv
+        )
+        if not legal_refs:
             continuation = {
                 "op": IZZET_GUILDMAGE_OP,
                 "controller": controller,
@@ -528,15 +450,57 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 "required_spell_type": req_type,
                 "max_mana_value": max_mv,
                 "stage": "done",
-                "target_stack_ref": explicit_target,
-                "had_target": bool(explicit_target),
+                "target_stack_ref": "",
+                "had_target": False,
             }
             return automatic_preparation(
-                reason="copy_target_illegal_on_resolution",
+                reason="no_legal_copy_target",
                 continuation_effect=FrozenMap(continuation),
             )
+        continuation = {
+            "op": IZZET_GUILDMAGE_OP,
+            "controller": controller,
+            "source_ref": source_ref,
+            "required_spell_type": req_type,
+            "max_mana_value": max_mv,
+            "stage": "target",
+            "legal_refs": legal_refs,
+            "legal_new_targets": legal_new_targets,
+        }
+        request = SemanticChoiceRequest(
+            prompt=f"{IZZET_GUILDMAGE_NAME}: Choose target {req_type} spell you control with mana value {max_mv} or less to copy.",
+            public_context=FrozenMap(
+                {
+                    "card": IZZET_GUILDMAGE_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "required_spell_type": req_type,
+                    "max_mana_value": max_mv,
+                    "stage": "target",
+                }
+            ),
+            choice=ObjectChoice(
+                field_name="target_stack_ref",
+                legal_refs=legal_refs,
+                zones=("stack",),
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
 
-        orig_targets = tuple(str(t) for t in (getattr(target_item, "targets", None) or ()))
+    def _prepare_new_targets(
+        self,
+        controller: str,
+        source_ref: str,
+        req_type: str,
+        max_mv: int,
+        explicit_target: str,
+        orig_targets: tuple[str, ...],
+        legal_new_targets: tuple[str, ...],
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
         if not orig_targets:
             # Ruling 2024-01-12: targetless instant/sorcery spells can be copied.
             continuation = {
@@ -609,6 +573,54 @@ class IzzetGuildmageCopySpellChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(continuation),
+        )
+
+    def prepare(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
+        controller, source_ref = choice_source_binding(effect, item)
+        req_type = str(effect.get("required_spell_type") or "instant").casefold()
+        if req_type not in IZZET_GUILDMAGE_ALLOWED_TYPES:
+            raise SemanticChoiceError(
+                f"{IZZET_GUILDMAGE_NAME}: invalid required_spell_type {req_type!r}"
+            )
+        max_mv = _extract_int_field(effect, "max_mana_value", IZZET_GUILDMAGE_MAX_MANA_VALUE)
+        stage = str(effect.get("stage") or "target")
+        explicit_target = str(effect.get("target_stack_ref") or "")
+        legal_new_targets = _extract_str_tuple(effect, "legal_new_targets")
+
+        if stage == "target" and not explicit_target:
+            return self._prepare_target_selection(
+                host_or_query, controller, source_ref, req_type, max_mv, legal_new_targets
+            )
+
+        # Target already supplied: validate or fizzle on resolution if gone.
+        target_item = find_stack_item_by_ref(host_or_query, explicit_target)
+        if target_item is None or not is_legal_copy_target_spell(
+            host_or_query, target_item, controller, req_type, max_mv
+        ):
+            continuation = {
+                "op": IZZET_GUILDMAGE_OP,
+                "controller": controller,
+                "source_ref": source_ref,
+                "required_spell_type": req_type,
+                "max_mana_value": max_mv,
+                "stage": "done",
+                "target_stack_ref": explicit_target,
+                "had_target": bool(explicit_target),
+            }
+            return automatic_preparation(
+                reason="copy_target_illegal_on_resolution",
+                continuation_effect=FrozenMap(continuation),
+            )
+
+        orig_targets = tuple(str(t) for t in (getattr(target_item, "targets", None) or ()))
+        return self._prepare_new_targets(
+            controller, source_ref, req_type, max_mv,
+            explicit_target, orig_targets, legal_new_targets, effect,
         )
 
     def complete(

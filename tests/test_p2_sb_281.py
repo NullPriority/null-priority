@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -30,6 +29,9 @@ from quorune.semantic_runtime.draw_library_anoint_compleat_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from stub_state_support import DrawCardsHost as _Host
+from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card, seat_for_zone
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_41.json"
@@ -42,23 +44,15 @@ def _make_state(
     card_db: CardDatabase,
     *,
     p2_poison: int = 0,
-) -> tuple[SimpleNamespace, GameState]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True, poison=p2_poison)
-    players = {"p1": p1, "p2": p2}
-    state = GameState(
-        game_id="test_p2_sb_281",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=("p1", "p2"),
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+) -> tuple[_Host, GameState]:
+    state = make_gamestate(
+        game_id="test-p2-sb-281",
+        seats=("p1", "p2"),
+        player_poison={"p2": p2_poison},
+        seed=42,
+        turn_order_as_tuple=True,
     )
-    host = SimpleNamespace(state=state, card_db=card_db)
-    return host, state
+    return _Host(state, card_db), state
 
 
 def _add_card(
@@ -73,34 +67,28 @@ def _add_card(
     controller: str,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    zone_list = state.players[controller if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    )
-    zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
         kind="instant",
         controller=controller,
         source_object_id=f"src_{ref}",
-        context={"effects": [{"op": op}]},
+        op=op,
     )
 
 

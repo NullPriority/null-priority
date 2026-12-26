@@ -37,8 +37,8 @@ from quorune.semantic_runtime.zone_replacements import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.zone_object_state import mark_library_card_exiled_face_down
-from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
+from engine_advance_support import keep_all_and_clear_pending
 
 
 def _roundtrip_engine(db: CardDatabase, engine: CommanderEngine) -> CommanderEngine:
@@ -129,10 +129,7 @@ class RulesB8w11Tail6Tests(unittest.TestCase):
         session = make_session(
             self.db, self.mishra, self.zimone, players=2, seed=81101, auto_pass_empty=False
         )
-        keep_all(session)
-        e1 = session.engine
-        e1.permissions.invalidate_current()
-        e1.state.pending_decision = None
+        e1 = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         land1 = _move_land_to_exile(e1, "A")
         mark_library_card_exiled_face_down(land1, viewer="A")
         e2 = _roundtrip_engine(self.db, e1)
@@ -177,10 +174,7 @@ class RulesB8w11Tail6Tests(unittest.TestCase):
         session = make_session(
             self.db, self.mishra, self.zimone, players=4, seed=81102, auto_pass_empty=False
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         land = _move_land_to_exile(engine, "A")
         mark_library_card_exiled_face_down(land, viewer="A")
 

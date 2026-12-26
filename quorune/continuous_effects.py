@@ -38,6 +38,7 @@ from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .intrinsic_land_abilities import intrinsic_land_mana_abilities
 from .basic_land_types import LAND_SUBTYPES
 from .continuous_stat_operations import PowerToughness, advance_stat_baseline, is_expiring_resolution
+from .linked_exile_characteristic_model import MODIFIER_OPERATION as LINKED_STAT_MODIFIER
 
 
 _SUBLAYER_ORDER = {
@@ -885,6 +886,15 @@ def _apply_operation(
         state.abilities=[]
         state.ability_fragments=[]
         state.activated_abilities=[]
+        return
+    if op == LINKED_STAT_MODIFIER:
+        from .continuous_stat_operations import apply_stat_operation
+
+        resolver = context.get("linked_exile_characteristics")
+        if not callable(resolver):
+            raise ContinuousEffectError("A linked adjustment requires the current exile reader")
+        delta = resolver(value, statistics=True)
+        apply_stat_operation(state, ContinuousOperation("modify_power_toughness", delta), context)
         return
     if op in {"set_linked_exile_creature_subtypes", "set_linked_exile_creature_stats"}:
         resolver = context.get("linked_exile_characteristics")

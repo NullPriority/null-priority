@@ -1,7 +1,7 @@
 """Public counted reveal using existing owned zone and random-bottom intents."""
 from dataclasses import dataclass
 from collections.abc import Mapping
-from _quorune_rules_native import native_counted_reveal_state, native_reveal_until_count
+from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_matches_query
 from ..replacement.immutable import FrozenMap
@@ -9,8 +9,10 @@ from ..rules.cast_x_reveal_creatures import OPERATION, DEPENDENCIES, ORDER_FIELD
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import RevealLibraryCardsIntent, LibrarySelectionIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedRemainderMoveIntent
-from .model import (AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    OrderingChoice,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .intent_replacement import serialized_replacement_selections
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
@@ -19,8 +21,7 @@ _BASE = {'op', 'schema_version', 'player', 'stop_count'}
 _QUERY = ObjectQuerySpec(zones=('library',), types_any=('creature',))
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import library_selection_identity as _identity
 
 
 def _snapshot(query, actor):
@@ -33,7 +34,7 @@ def _snapshot(query, actor):
 
 
 def _state(effect, actor):
-    decoded = native_counted_reveal_state(effect, actor)
+    decoded = native.native_counted_reveal_state(effect, actor)
     if decoded is None:
         raise SemanticChoiceError('Counted reveal lost its controller, count or sealed partition')
     phase, selected = decoded
@@ -72,7 +73,7 @@ class CastXCreatureRevealHandler:
                 return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Zero cards are revealed.')
             rows = _snapshot(context.query, actor)
             flags = [object_matches_query(row, _QUERY) for row in rows]
-            matching, rest = native_reveal_until_count(flags, effect['stop_count'])
+            matching, rest = native.native_reveal_until_count(flags, effect['stop_count'])
             indices = sorted((*matching, *rest))
             prefix = tuple(rows[index] for index in indices)
             if not prefix:

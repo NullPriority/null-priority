@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -16,6 +15,7 @@ from quorune.semantic_runtime.conditional_continuous import FixedPublicStateChar
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.player_target_protection import ControllerTurnPlayerHexproofHandler
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Gruul Spellbreaker"
@@ -89,9 +89,7 @@ class ControllerTurnPlayerAndSourceHexproofTests(InheritedNativeFixture, unittes
         option, = [entry["id"] for entry in options if entry["id"].startswith("decline:") == haste]
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
         command = {"action_id": "choose", "choices": {"replacement": option}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         current = game.state.cards[source.object_id]

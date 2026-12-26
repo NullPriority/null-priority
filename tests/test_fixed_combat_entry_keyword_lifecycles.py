@@ -69,9 +69,15 @@ from quorune.trigger_processing import (
     schedule_delayed_trigger,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE_PATH = (
@@ -106,17 +112,7 @@ def token_multiplier_record(oracle_text: str, suffix: int) -> CardRecord:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-combat-entry-keyword-lifecycles.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "fixed-typed-event-trigger-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-combat-entry-keyword-lifecycles.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-typed-event-trigger-cards.json', FIXTURE_PATH))
 
 
 class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):
@@ -311,9 +307,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -327,10 +321,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         session.commands.clear()
@@ -402,9 +393,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def declare_attack(self, session, source: CardInstance, target: str = "B"):
@@ -422,10 +411,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_main(session, seat: str = "A") -> None:
         engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -650,9 +636,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         return session, lord, ninja, attacker, farmland, shock
 
     def _silver_fur_offer_ids(self, session):
@@ -965,10 +949,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             ref="encore-source",
             zone="graveyard",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["B"] = 1
         engine.state.players["A"].mana_pool["C"] = 2
         engine.permissions.invalidate_current()
@@ -1261,9 +1242,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 for card in engine.state.cards.values()
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         option = engine.state.pending_decision.payload_by_actor["A"][
             "options"
         ][0]["id"]
@@ -1323,9 +1302,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         )
         self.begin_end_step(engine)
         self.assertEqual(1, len(engine.state.stack))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", stolen.zone)
         self.assertEqual("B", stolen.controller)
@@ -1555,9 +1532,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.begin_end_step(engine)
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(8):
             decision = engine.state.pending_decision
             if decision is not None and decision.kind == "replacement.order":
@@ -1684,10 +1659,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual(walker_ref, copy.attacking)
         self.assertEqual(1, len(engine.state.delayed_triggers))
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = "combat"
         engine.state.step = "end_combat"
         engine.state.phase_index = 8
@@ -1829,10 +1801,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         # CR 702.116a-b, 603.7e: one delayed trigger exiles the whole Myriad batch.
         self.assertEqual(1, len(engine.state.delayed_triggers))
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = "combat"
         engine.state.step = "end_combat"
         engine.state.phase_index = 8
@@ -1903,9 +1872,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             )
         )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         option = engine.state.pending_decision.payload_by_actor["A"]["options"][0][
             "id"
         ]
@@ -2612,9 +2579,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         def known(seat):
             player = session.packet(f"pilot:{seat}", full=True)["state"]["players"]["A"]
@@ -2785,9 +2750,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",

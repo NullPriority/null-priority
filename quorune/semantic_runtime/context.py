@@ -1,6 +1,7 @@
 from __future__ import annotations
 from ..value_codec import record_to_dict as _value_record_to_dict
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 from ..source_continuity import SourceContinuitySnapshot
@@ -61,41 +62,11 @@ def card_has_rules_name(card: Any, expected_name: str) -> bool:
     return str(name or "") == expected_name
 
 
-_SPEC_CAPABILITIES_BY_NAME: dict[str, frozenset[str]] | None = None
-
-
 def _spec_capabilities_for_name(name: str) -> frozenset[str]:
-    """Lazy declarative capability index loaded from ``p2_wire_specs/*.json``."""
-    global _SPEC_CAPABILITIES_BY_NAME
-    if _SPEC_CAPABILITIES_BY_NAME is None:
-        import json
-        from pathlib import Path
+    """Return declared spec capability dependencies via the shared face-handler registry."""
+    from ..compiler.p2_face_registry import lookup_spec_capabilities
 
-        specs_dir = Path(__file__).resolve().parent.parent / "compiler" / "p2_wire_specs"
-        index: dict[str, set[str]] = {}
-        if specs_dir.is_dir():
-            for jp in specs_dir.glob("*.json"):
-                try:
-                    doc = json.loads(jp.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    continue
-                for handler in doc.get("handlers") or () if isinstance(doc, dict) else ():
-                    if not isinstance(handler, dict):
-                        continue
-                    card_name = handler.get("card_name")
-                    if not isinstance(card_name, str) or not card_name:
-                        continue
-                    for node in handler.get("nodes") or ():
-                        if not isinstance(node, dict):
-                            continue
-                        deps = node.get("capability_deps")
-                        if isinstance(deps, list):
-                            bucket = index.setdefault(card_name, set())
-                            for dep in deps:
-                                if isinstance(dep, str) and dep:
-                                    bucket.add(dep)
-        _SPEC_CAPABILITIES_BY_NAME = {k: frozenset(v) for k, v in index.items()}
-    return _SPEC_CAPABILITIES_BY_NAME.get(name, frozenset())
+    return lookup_spec_capabilities(name)
 
 
 def card_has_semantic_capability(
@@ -251,3 +222,130 @@ class ReadOnlyHandlerContext:
             raise SemanticNodeError(
                 "Semantic handler source context must be typed"
             )
+
+
+def shared_resolve_state_cards(
+    host_or_query: Any,
+    resolve_state_fn: Callable[[Any], Any],
+) -> tuple[Any, Any]:
+    """Resolve runtime state and return ``(state, cards)``."""
+    state = resolve_state_fn(host_or_query)
+    return state, getattr(state, "cards", None) or {}
+
+
+def shared_resolve_state_player(
+    host_or_query: Any,
+    player_id: Any,
+    resolve_state_fn: Callable[[Any], Any],
+) -> tuple[Any, Any]:
+    """Resolve runtime state and return ``(state, pstate)`` for ``player_id``."""
+    state = resolve_state_fn(host_or_query)
+    players = getattr(state, "players", None) or {}
+    return state, players.get(player_id)
+
+
+def shared_require_version_flag(
+    raw_effect: Mapping[str, Any],
+    version_key: str,
+    op: str,
+    *,
+    prefix: str = "Unsupported",
+    op_label: str = "",
+    repr_op: bool = False,
+    expected_version: Any = 1,
+    version_label: str | None = None,
+) -> None:
+    """Validate ``raw_effect.get(version_key) == expected_version``."""
+    if raw_effect.get(version_key) != expected_version:
+        op_text = repr(op) if repr_op else op
+        label = version_key if version_label is None else version_label
+        raise SemanticNodeError(f"{prefix} {label} for {op_label}{op_text}")
+
+
+def shared_bind_versioned_actor_source(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+    *,
+    version_key: str,
+    op: str,
+    bind_fn: Callable[[Any, Any, Mapping[str, Any]], tuple[Any, Any, Any]],
+    expected_version: Any = 1,
+) -> tuple[Any, Any, Any]:
+    """Validate ``version_key`` on ``raw_effect`` and bind actor/source fields."""
+    if raw_effect.get(version_key) != expected_version:
+        raise SemanticNodeError(f"Unsupported {version_key} for {op}")
+    return bind_fn(host, item, raw_effect)
+
+
+def shared_validate_descriptor_fields(
+    descriptor: Mapping[str, Any],
+    *,
+    handler_id: Any,
+    handler_id_msg: str,
+    schema_version: Any = None,
+    schema_version_msg: str | None = None,
+    event: Any = None,
+    event_msg: str | None = None,
+    complete_card_field: str | None = None,
+    complete_card_msg: str | None = None,
+) -> None:
+    """Validate descriptor identity, version, event, and admission fields."""
+    if descriptor["handler_id"] != handler_id:
+        raise SemanticNodeError(handler_id_msg)
+    if schema_version_msg is not None and descriptor["schema_version"] != schema_version:
+        raise SemanticNodeError(schema_version_msg)
+    if event_msg is not None and descriptor["event"] != event:
+        raise SemanticNodeError(event_msg)
+    if complete_card_field is not None and descriptor[complete_card_field] is not True:
+        raise SemanticNodeError(complete_card_msg or "")
+
+
+def shared_player_stats(pstate: Any) -> Mapping[str, Any] | None:
+    """Return ``pstate.stats`` if ``pstate`` is present and stats is a mapping."""
+    if pstate is None:
+        return None
+    stats = getattr(pstate, "stats", None)
+    return stats if isinstance(stats, Mapping) else None
+
+
+def shared_bind_controller_source(
+    raw_effect: Mapping[str, Any],
+    controller: Any,
+    source_ref: Any,
+) -> dict[str, Any]:
+    """Return a shallow copy of ``raw_effect`` bound with ``controller`` and ``source_ref``."""
+    bound = dict(raw_effect)
+    bound["controller"] = controller
+    bound["source_ref"] = source_ref
+    return bound
+
+
+def shared_bind_actor_source(
+    raw_effect: Mapping[str, Any],
+    actor: Any,
+    source_ref: Any,
+) -> dict[str, Any]:
+    """Return a shallow copy of ``raw_effect`` bound with ``_actor`` and ``_source_ref``."""
+    bound = dict(raw_effect)
+    bound["_actor"] = actor
+    bound["_source_ref"] = source_ref
+    return bound
+
+
+def shared_bind_item_controller(
+    raw_effect: Mapping[str, Any],
+    item: Any,
+) -> dict[str, Any]:
+    """Return a shallow copy of ``raw_effect`` bound with ``_controller = item.controller``."""
+    bound = dict(raw_effect)
+    bound["_controller"] = item.controller
+    return bound
+
+
+def shared_plus_minus_counter_delta(card: Any) -> int:
+    """Return net ``+1/+1`` minus ``-1/-1`` counter delta on ``card``."""
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    return plus - minus

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
-import tempfile
+from stack_item_support import make_semantic_choice_continuation
+
 from types import SimpleNamespace
 import unittest
 
@@ -19,7 +17,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.descendants_fury import (
     CAPABILITY as FURY_CAP,
-    MARKER_FIELD as FURY_MARKER,
     SACRIFICE_OPERATION as FURY_SAC_OP,
     effect_spec as fury_effect_spec,
     execute_descendants_fury_sacrifice_and_reveal,
@@ -29,41 +26,30 @@ from quorune.rules.descendants_fury import (
 )
 from quorune.rules.kinetic_ooze import (
     CAPABILITY as OOZE_CAP,
-    MARKER_FIELD as OOZE_MARKER,
     effect_spec as ooze_effect_spec,
     execute_kinetic_ooze_etb,
-    resolve_x_value,
 )
 from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.descendants_fury import DescendantsFurySacrificeChoiceHandler
 from quorune.semantic_choices.model import (
-    SemanticChoiceContinuation,
     SemanticChoiceError,
-    SemanticChoiceFrame,
 )
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
 def _make_continuation(handler, eff):
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler.handler_id,
-        handler_version=1,
         stack_ref="S:P17",
         effect=eff,
-        remaining=(),
-        destination=None,
+        semantic_program_id="prog:p17",
+        controller="A",
         note="P1-7",
-        semantic_frame=SemanticChoiceFrame(
-            semantic_program_id="prog:p17",
-            semantic_program_version=1,
-            stack_object="S:P17",
-            instruction_pointer=0,
-            controller="A",
-        ),
     )
 
 
@@ -107,9 +93,7 @@ class P1W2FuryOozeTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
             revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
         )
-        engine.state.cards[oid] = card
-        engine.state.players[seat].zones[zone].append(oid)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     # --- Compilation & Registry ---
 

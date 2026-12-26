@@ -3,16 +3,14 @@ and dual-type spell regrowth with discard and self-exile (Shreds of Sanity).
 """
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.mass_sacrifice_and_spell_regrowth import (
     EmrakulsEvangelChoiceHandler,
     ShredsOfSanityChoiceHandler,
@@ -21,13 +19,10 @@ from quorune.semantic_choices.mass_sacrifice_and_spell_regrowth import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth import (
-    EMRAKULS_EVANGEL_CAPABILITY,
     EMRAKULS_EVANGEL_EVENT,
     EMRAKULS_EVANGEL_OP,
     EMRAKULS_EVANGEL_ORACLE_ID,
     EMRAKULS_EVANGEL_STATS_KEY,
-    EmrakulsEvangelSacrificeTokensIntent,
-    SHREDS_OF_SANITY_CAPABILITY,
     SHREDS_OF_SANITY_EVENT,
     SHREDS_OF_SANITY_OP,
     SHREDS_OF_SANITY_ORACLE_ID,
@@ -38,6 +33,11 @@ from quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth import (
     legal_other_non_eldrazi_creature_refs,
 )
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
+from fake_runtime_support import FallbackStateEventSink
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -47,15 +47,7 @@ FRAGMENT_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(
@@ -63,21 +55,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 7,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-mass-sac-regrow",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-mass-sac-regrow", seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(
@@ -93,19 +71,17 @@ def _add_card(
     oracle_id: str = "",
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
-        oracle_id=oracle_id or f"oid-{object_id}",
+        oracle_id=oracle_id or f'oid-{object_id}',
         printed_name=printed_name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations={'type_line': type_line},
     )
-    state.cards[object_id] = card
-    return card
+    return place_card_only(state, card)
 
 
 def _make_stack_item(
@@ -115,7 +91,7 @@ def _make_stack_item(
     ref: str,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=item_id,
         ref=ref,
         kind="ability",
@@ -126,35 +102,7 @@ def _make_stack_item(
 
 
 def _clone_registry_with_fragment():
-    from quorune.rules.capabilities import CapabilityRegistry
-
-    base = load_default_capability_registry()
-    reg_meta = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quorune"
-            / "rules"
-            / "capability-registry.json"
-        ).read_text(encoding="utf-8")
-    )
-    raw = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = list(base.capabilities())
-    existing = {c["id"] for c in caps}
-    for c in raw["capabilities"]:
-        if c["id"] not in existing:
-            caps.append(c)
-            existing.add(c["id"])
-    return CapabilityRegistry(
-        {
-            "schema_version": reg_meta["schema_version"],
-            "registry_version": reg_meta["registry_version"],
-            "effective_date": reg_meta["effective_date"],
-            "source_sha256": reg_meta["source_sha256"],
-            "profiles": reg_meta["profiles"],
-            "aggregates": reg_meta["aggregates"],
-            "capabilities": caps,
-        }
-    )
+    return registry_appending_fragment(FRAGMENT_PATH, verify_evidence=False)
 
 
 class MassSacrificeAndSpellRegrowthTests(unittest.TestCase):

@@ -21,7 +21,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -42,22 +41,15 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.modal_spells_road_runic_runtime import (
     P2_B4_34_INTENT_TYPES,
     P2_B4_34_OPS,
-    ROAD_OF_RETURN_CAPABILITY,
     ROAD_OF_RETURN_EVENT,
-    ROAD_OF_RETURN_HANDLER_ID,
     ROAD_OF_RETURN_MODE_BOTH,
     ROAD_OF_RETURN_MODE_COMMANDER,
     ROAD_OF_RETURN_MODE_GRAVEYARD,
     ROAD_OF_RETURN_NAME,
     ROAD_OF_RETURN_OP,
-    ROAD_OF_RETURN_ORACLE_ID,
-    RUNIC_REPETITION_CAPABILITY,
     RUNIC_REPETITION_EVENT,
-    RUNIC_REPETITION_HANDLER_ID,
     RUNIC_REPETITION_NAME,
     RUNIC_REPETITION_OP,
-    RUNIC_REPETITION_ORACLE_ID,
-    RoadOfReturnIntent,
     RunicRepetitionIntent,
     bind_p2_b4_34_effect,
     execute_p2_b4_34_intent,
@@ -65,6 +57,7 @@ from quorune.semantic_runtime.modal_spells_road_runic_runtime import (
     legal_exiled_flashback_cards,
     legal_graveyard_permanent_cards,
 )
+from session_fixture_support import make_deck as _make_deck
 
 # Real DB oracle_ids for fixture cards
 AZUSA_ORACLE_ID = "6c2c8bf3-9bf8-4a86-89d3-3bb36260dc51"
@@ -73,13 +66,6 @@ SOL_RING_ORACLE_ID = "6ad8011d-3471-4369-9d68-b264cc027487"
 LIGHTNING_BOLT_ORACLE_ID = "4457ed35-7c10-48c8-9776-456485fdf070"
 THINK_TWICE_ORACLE_ID = "fa85c5a2-8e83-4624-a35a-a0bbf17ecbb4"
 FAITHLESS_LOOTING_ORACLE_ID = "3d6fa57a-aa53-4b5c-b8af-a7612c823117"
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
 
 
 class TestP2Sb154(unittest.TestCase):
@@ -179,7 +165,7 @@ class TestP2Sb154(unittest.TestCase):
         data = json.loads(spec_path.read_text(encoding="utf-8"))
         self.assertEqual(data["schema_version"], 1)
         names = {h["card_name"] for h in data["handlers"]}
-        self.assertEqual(names, {ROAD_OF_RETURN_NAME, RUNIC_REPETITION_NAME})
+        self.assertEqual(names, {ROAD_OF_RETURN_NAME})
         for handler in data["handlers"]:
             self.assertNotIn("oracle_id", handler)
             self.assertNotIn("oracle_text_hash", handler)
@@ -189,7 +175,7 @@ class TestP2Sb154(unittest.TestCase):
         for handler in loaded:
             loaded_names.update(handler.face_names)
         self.assertIn(ROAD_OF_RETURN_NAME, loaded_names)
-        self.assertIn(RUNIC_REPETITION_NAME, loaded_names)
+        self.assertNotIn(RUNIC_REPETITION_NAME, loaded_names)
 
         registry = default_semantic_choice_registry()
         for op in P2_B4_34_OPS:

@@ -66,6 +66,11 @@ from quorune.record import (
     replay_record,
 )
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class DeclarationRestrictionWireEmitTests(unittest.TestCase):
@@ -272,10 +277,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase_index = 5
         engine.state.phase = "combat"
         engine.state.step = "declare_attackers"
@@ -933,9 +935,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 blockers = [self.creature(engine, "B", f"Blocker {index}") for index in range(2)]
                 self.set_block_step(engine, [(attacker, "B")])
                 engine._issue_next_blocker()
-                session.initial_checkpoint = checkpoint_envelope(session.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
                 if expected < 2:
                     before = authoritative_state_hash(session.state)
@@ -1536,9 +1536,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 self.assertEqual(third_leads, attacker.ref in domain)
                 self.assertIn(ordinary.ref, domain)
                 engine._issue_next_blocker()
-                session.initial_checkpoint = checkpoint_envelope(session.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
                 if not third_leads:
                     before = authoritative_state_hash(session.state)
                     rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {
@@ -2994,9 +2992,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 ("unavailable", "current_ability_fragment_prohibition"),
                 engine._ability_availability("C", top, top_ability),
             )
-            engine.state.active_player = "C"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'C')
             engine.state.priority_player = "C"
             before = authoritative_state_hash(engine.state)
             with self.assertRaisesRegex(

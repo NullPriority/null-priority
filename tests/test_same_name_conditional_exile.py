@@ -21,7 +21,6 @@ from quorune.linked_exile_return_model import (
     LinkedExileReturnSpec,
     SameNameConditionalExileScope as Scope,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -253,20 +252,15 @@ class SameNameConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_verified_same_name_withdrawal_keeps_ordinary_banishing_light(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Same-name source-departure exile authority withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn(f"status:{CAPABILITY}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

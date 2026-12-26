@@ -13,7 +13,8 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from _quorune_rules_native import ActivationPriceCompiler
+from .native_rules import native
+ActivationPriceCompiler = native.ActivationPriceCompiler
 
 from .activation_mana_cost import fixed_complex_activation_mana_options
 from .fixed_mana_abilities import MANA_COST_KEYS

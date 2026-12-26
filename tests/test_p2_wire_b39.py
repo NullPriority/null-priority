@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -9,11 +8,10 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive, build_wired_capability_registry
 # Constants migrated from retired quorune.compiler.p2_wire_b39 handlers to p2_wire_specs/sb_2.json.
 OONA_CAPABILITY = 'activation.x_hybrid.choose_color_exile_top_faerie_tokens'
 OONA_CAPS = ('activation.mana_cost.announced_x', 'activation.x_hybrid.choose_color_exile_top_faerie_tokens', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
-OROS_CAPABILITY = 'trigger.combat_damage.optional_pay_nonwhite_creature_sweep'
-OROS_CAPS = ('trigger.combat_damage.optional_pay_nonwhite_creature_sweep', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 PARAPET_THRASHER_CAPABILITY = 'trigger.combat_damage.dragon_modal_once_per_turn_three_modes'
 PARAPET_THRASHER_CAPS = ('permanent.destroy.effect', 'trigger.combat_damage.dragon_modal_once_per_turn_three_modes', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 PARTING_THOUGHTS_CAPABILITY = 'spell.destroy_creature.draw_and_lose_life_per_counter'
@@ -45,7 +43,6 @@ from quorune.rules.p2_b39 import (
     validate_oona_activation,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -59,11 +56,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Oona, Queen of the Fae",
         OONA_CAPABILITY,
         tuple(c for c in OONA_CAPS if c != OONA_CAPABILITY),
-    ),
-    (
-        "Oros, the Avenger",
-        OROS_CAPABILITY,
-        tuple(c for c in OROS_CAPS if c != OROS_CAPABILITY),
     ),
     (
         "Parapet Thrasher",
@@ -89,52 +81,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b39",
-                    "quorune.rules.p2_b39",
-                ],
-                summary=f"Dedicated p2-b39 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b39 clause"],
-                positive_tests=["test_p2_wire_b39_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b39_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b39_preserves_exact_nodes_and_marks_wired_non_lowerable"],
-                multiplayer_tests=["test_p2_wire_b39_ruling_parapet_thrasher_three_modes_and_timing"],
-                privacy_tests=["test_p2_wire_b39_ruling_predators_hour_privacy_and_timing"],
-                replay_tests=["test_p2_wire_b39_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b39.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2'],
+        implementation_components=['quorune.compiler.p2_wire_b39', 'quorune.rules.p2_b39'],
+        summary_template='Dedicated p2-b39 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b39 clause'],
+        positive_tests=['test_p2_wire_b39_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b39_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b39_preserves_exact_nodes_and_marks_wired_non_lowerable'],
+        multiplayer_tests=['test_p2_wire_b39_ruling_parapet_thrasher_three_modes_and_timing'],
+        privacy_tests=['test_p2_wire_b39_ruling_predators_hour_privacy_and_timing'],
+        replay_tests=['test_p2_wire_b39_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b39.',
+    )
 
 
 class DragonCombatModesTests(InheritedNativeFixture, unittest.TestCase):
@@ -284,7 +245,6 @@ class P2WireB39CompilerTests(unittest.TestCase):
             claimed,
             {
                 "Oona, Queen of the Fae",
-                "Oros, the Avenger",
                 "Parapet Thrasher",
                 "Parting Thoughts",
                 "Praetor's Counsel",
@@ -341,7 +301,7 @@ class P2WireB39CompilerTests(unittest.TestCase):
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="without_cap"):
-                reg_without = _registry_without_cap(cap_id)
+                reg_without = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_without,

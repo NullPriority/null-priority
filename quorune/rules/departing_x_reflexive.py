@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from ..errors import GameRuleError
 from ..reflexive_trigger_model import DEPARTURE_X_PAYMENT_OPERATION
 from ..replacement.immutable import FrozenMap
+from .damage_capability_shapes import damageable_target_schema
 
 OPERATION = DEPARTURE_X_PAYMENT_OPERATION
 MECHANIC = "departure-x-payment-reflexive-player-damage"
@@ -42,7 +43,8 @@ def payment_symbol(version):
 def mana_price(version, x):
     if version != COUNTER_VERSION:
         return x
-    from _quorune_rules_native import native_paid_counter_price
+    from ..native_rules import native
+    native_paid_counter_price = native.native_paid_counter_price
 
     if type(x) is not int or not 0 <= x <= 0x7fffffff:
         raise ValueError("The repeated X cost exceeds its supported range")
@@ -156,8 +158,7 @@ def queue_paid_damage(host, intent):
         return queue_paid_counter_child(host, item, intent.amount)
     schema = {"zones": ["player"], "categories": ["player"], "count": 1}
     if version == RED_DEATH_VERSION:
-        schema = {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-                  "predicate": "damageable", "count": 1}
+        schema = damageable_target_schema()
     consequence = ReflexiveTriggerProgram(
         ({"op":"damage","source":"$source","target":"$target.0","amount":intent.amount},),
         schema, ("cr-120-damage","cr-115-targets"),

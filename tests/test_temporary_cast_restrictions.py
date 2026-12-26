@@ -13,14 +13,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_self_exile_return_spells as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class TemporaryCastRestrictionTests(unittest.TestCase):
@@ -220,16 +217,12 @@ class TemporaryCastRestrictionTests(unittest.TestCase):
         self.assertEqual(37,session.state.players['A'].life);self.private_replay(session,private)
 
     def test_canonically_verified_restriction_owner_withdrawal_keeps_all_six_originals_residual(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         cap='casting.prohibition.resolution_until_end_of_turn'
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn temporary casting restriction owner'])
-        registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in ('Silence','Cease-Fire','Permission Denied',"Calamity's Wake","Orim's Chant",'Ranger-Captain of Eos'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name)
@@ -319,8 +312,8 @@ AVATAR_WRATH = "Avatar's Wrath"
 APPA = "Appa, Steadfast Guardian"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

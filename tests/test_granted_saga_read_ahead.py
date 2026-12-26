@@ -8,11 +8,12 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.errors import GameRuleError
 from quorune.keyword_abilities import normalized_effective_keywords
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.saga_progression import dispatch_saga_chapters
 import test_saga_counter_progression as saga_witness
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class GrantedSagaReadAheadTests(unittest.TestCase):
@@ -61,9 +62,7 @@ class GrantedSagaReadAheadTests(unittest.TestCase):
             self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
         _decision, options = witness.replacement_options(session, "C")
         self.assertEqual({"1", "2", "3"}, {label.rsplit(":", 1)[-1] for label in options})
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         prior = authoritative_state_hash(session.state)
         rejected = session.act("pilot:C", {"action_id": "choose", "choices": {"replacement": "forged"}})
         self.assertFalse(rejected.ok)

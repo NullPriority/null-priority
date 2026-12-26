@@ -24,6 +24,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import assert_card_exact_closed_bound
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -48,30 +49,17 @@ class FamTriggerEffectWave7TamiyosCompleationTests(InheritedNativeFixture, unitt
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_fam_te7_tamiyo_compiles_exact_and_binds_strictly(self):
-        record = self.pinned_db.lookup("Tamiyo's Compleation", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        _, ir, _ = assert_card_exact_closed_bound(
+            self, self.pinned_db, self.registry, self.pinned_db.lookup("Tamiyo's Compleation", fuzzy=False),
+            compile_card_fn=compile_oracle_card,
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
+            assert_empty_residuals=True,
         )
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        self.assertEqual((), ir.material_residuals)
-
         node = next(n for n in ir.faces[0].nodes if n.event == rules.EVENT)
         self.assertEqual(rules.TEMPLATE, node.template_id)
         self.assertEqual((rules.instruction(),), node.effects)
         self.assertTrue(set(rules.DEPENDENCIES).issubset(node.capability_dependencies))
-
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
     def test_fam_te7_tamiyo_dependencies_fail_closed(self):
         from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE

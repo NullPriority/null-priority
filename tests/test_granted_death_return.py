@@ -92,10 +92,9 @@ class GrantedDeathReturnCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=registry).status)
 
     def test_keyword_and_grant_authorities_fail_closed_independently(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
@@ -105,9 +104,7 @@ class GrantedDeathReturnCompilerTests(unittest.TestCase):
             value = deepcopy(raw)
             next(row for row in value['capabilities'] if row['id'] == omitted).update(
                 status='blocked', blockers=['tested keyword or grant authority withdrawal'])
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             for keyword in ('persist', 'undying'):
                 with self.subTest(omitted=omitted, keyword=keyword):
                     ir = compile_oracle_card(query_record('Creatures you control have ' + keyword + '.'),

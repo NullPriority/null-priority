@@ -9,21 +9,35 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from ..replacement.immutable import FrozenMap, thaw_value
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
+from .op_guarded_effect_binder import make_op_dispatch_binder
+def _program_has_op(program: Any, op: str) -> bool:
+    if program is None:
+        return False
+    effects = getattr(program, "effects", ()) or ()
+    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .card_type_queries import (
+    card_type_line_ordered as shared_card_type_line_ordered,
+    is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag,
+)
+from .draw_replacements import draw_one_card
+from .event_logging import log_event_with_id
 
 
 # === p2_b2_20_runtime ===
@@ -671,17 +685,6 @@ def bind_ian_saga_replicate_effect(host: Any, item: Any, raw_effect: Mapping[str
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b2_20_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == BILL_POTTS_OP:
-        return bind_bill_potts_copy_effect(host, item, raw_effect)
-    if op == CLARA_OSWALD_OP:
-        return bind_clara_pregame_color_effect(host, item, raw_effect)
-    if op == IAN_CHESTERTON_OP:
-        return bind_ian_saga_replicate_effect(host, item, raw_effect)
-    return None
-
-
 P2_B2_20_INTENT_TYPES: tuple[type, ...] = (BillPottsCopyIntent,)
 
 
@@ -797,70 +800,36 @@ P2_B5_56_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-        copied = annotations.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            ctl = copied.get("type_line")
-            if isinstance(ctl, str) and ctl:
-                return ctl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "ann_copied", "rec"), record_for_fn=_lookup_card_record, require_strip=False)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
     tl = _card_type_line(host_or_query, card)
     if tl and "creature" in type_parts(tl)[0]:
         return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "artifact" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_artifact") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "artifact", "is_artifact", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    if hasattr(sink, "log_event"):
-        sink.log_event(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=f"evt_{len(events) + 1}",
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "main") or "main"),
-                step=str(getattr(state, "step", "main") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="evt_underscore",
+        check_log_event=True,
+        turn_sequence_fn=_current_turn_sequence,
+        default_phase="main",
+        default_step="main",
+    )
 
 
 def legal_waterbend_tap_candidates(
@@ -868,8 +837,7 @@ def legal_waterbend_tap_candidates(
     actor: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of untapped artifacts and creatures ``actor`` controls."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -894,9 +862,7 @@ def ruinous_waterbending_additional_cost_was_paid(
     """Read whether Ruinous Waterbending's optional waterbend {4} cost was paid."""
     if not source_ref:
         return False
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None)
@@ -912,38 +878,14 @@ def _draw_one_card(sink: Any, actor: str) -> tuple[str | None, bool]:
     state = _resolve_state(sink)
     players = getattr(state, "players", None) or {}
     pstate = players.get(actor)
-    if pstate is None:
-        return None, True
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None, True
-    library = zones.get("library")
+    zones = getattr(pstate, "zones", None) if pstate is not None else None
+    library = zones.get("library") if isinstance(zones, Mapping) else None
     if not isinstance(library, list) or not library:
-        return None, True
-
-    top_id = library[-1]
-    card = _card_by_object_id_or_ref(state, str(top_id))
-    object_id = str(getattr(card, "object_id", top_id)) if card is not None else str(top_id)
-    card_ref = str(getattr(card, "ref", object_id)) if card is not None else object_id
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=actor)
-        return card_ref, False
-    except Exception:
-        pass
-
-    library.pop()
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and object_id not in hand:
-        hand.append(object_id)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = actor
-        card.tapped = False
-    return card_ref, False
+        return (None, True)
+    drawn_ref = draw_one_card(sink, actor)
+    if drawn_ref is None:
+        return (None, True)
+    return (str(drawn_ref), False)
 
 
 # ---------------------------------------------------------------------------
@@ -1389,3 +1331,12 @@ __all__ = [
     "legal_retarget_candidates_for_snapshot",
     "parse_ordinary_mana_cost_requirements",
 ]
+
+
+bind_p2_b2_20_effect = make_op_dispatch_binder(
+    {
+        BILL_POTTS_OP: bind_bill_potts_copy_effect,
+        CLARA_OSWALD_OP: bind_clara_pregame_color_effect,
+        IAN_CHESTERTON_OP: bind_ian_saga_replicate_effect,
+    }
+)

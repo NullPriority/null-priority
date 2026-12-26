@@ -8,8 +8,10 @@ from ..mutate_model import MUTATE_CAPABILITY
 from ..semantic_runtime.mutate_intent import SelectMutateMergeIntent
 from ..permanent_composition import MergePosition
 from ..replacement.immutable import FrozenMap
-from .model import (ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,
-    SemanticChoiceCompletion,SemanticChoiceError)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceError,
+)
 from .model import intent_completion, requested_preparation
 
 

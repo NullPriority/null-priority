@@ -20,9 +20,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_player_stats,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -85,50 +91,52 @@ P2_B5_21_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
+)
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
+from .state_access import in_exile as _in_exile
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
+from .card_type_queries import is_creature_or_token_flag as _is_creature
 
 
-from .semantic_runtime_helpers_03 import shared_is_artifact_312bca10 as _is_artifact
+from .card_type_queries import is_artifact_or_token_flag as _is_artifact
 
 
 def _is_noncreature_artifact(host_or_query: Any, card: Any) -> bool:
     return _is_artifact(host_or_query, card) and not _is_creature(host_or_query, card)
 
 
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .card_type_queries import card_keywords as _card_keywords
 
 
 def _is_targetable_by_hulk_smash(
@@ -137,108 +145,124 @@ def _is_targetable_by_hulk_smash(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from red/instants."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if (
-        "protection from red" in kws
-        or "protection from instants" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"red", "r", "instant", "instants", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from red", "protection from instants", "protection from everything"),
+        blocked_protection_tokens=("red", "r", "instant", "instants", "everything"),
+    )
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    kws = _card_keywords(host_or_query, card)
-    if "indestructible" in kws:
+    if "indestructible" in _card_keywords(host_or_query, card):
         return True
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("indestructible") is True:
-        return True
-    return False
+    return isinstance(ann, Mapping) and ann.get("indestructible") is True
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power using Layer 7c when available."""
-    oid = str(getattr(card, "object_id", "") or "")
-    host = getattr(host_or_query, "host", host_or_query)
-    if oid and hasattr(host, "effective_power"):
-        try:
-            val = host.effective_power(oid, _maximum_layer=None)
-            if isinstance(val, int) and not isinstance(val, bool):
-                return val
-        except TypeError:
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    hosts = (host_or_query, getattr(host_or_query, "host", None))
+    if oid:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "effective_power", None)):
+                continue
             try:
-                val = host.effective_power(oid)
-                if isinstance(val, int) and not isinstance(val, bool):
-                    return val
+                try:
+                    v = _parse_int(fn(str(oid), _maximum_layer=None))
+                except TypeError:
+                    v = _parse_int(fn(str(oid)))
+                if v is not None:
+                    return v
             except Exception:
-                pass
-        except Exception:
-            pass
-    if oid and hasattr(host, "_numeric_stat"):
-        try:
-            val = host._numeric_stat(oid, "power")
-            if isinstance(val, int) and not isinstance(val, bool):
-                return val
-        except Exception:
-            pass
-    base_power = 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("power") is not None:
-        try:
-            base_power = int(ann["power"])
-        except (TypeError, ValueError):
-            base_power = 0
-    else:
-        rec = _lookup_card_record(host_or_query, card)
-        raw_power = getattr(rec, "power", None) if rec is not None else getattr(card, "power", None)
-        if raw_power is not None:
+                continue
+    if oid is not None:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "_numeric_stat", None)):
+                continue
             try:
-                base_power = int(raw_power)
-            except (TypeError, ValueError):
-                base_power = 0
-    mod = 0
+                if (v := _parse_int(fn(oid, "power"))) is not None:
+                    return v
+            except Exception:
+                continue
+    ann = getattr(card, "annotations", None)
+    base = _parse_int(ann.get("power")) if isinstance(ann, Mapping) else None
+    if base is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    if base is None:
+        base = _parse_int(getattr(card, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
     if isinstance(ann, Mapping):
-        try:
-            mod += int(ann.get("power_mod", 0) or 0)
-        except (TypeError, ValueError):
-            pass
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        mod += int(counters.get("+1/+1", 0) or 0)
-        mod -= int(counters.get("-1/-1", 0) or 0)
-    return base_power + mod
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
+from .event_logging import log_event_sink_turn_main as _log_event
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_safely_ac5233ae as _move_card_safely
+def _move_card_safely(
+    sink: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str = "",
+) -> bool:
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    request = ZoneMoveRequest(
+        object_id,
+        dest_l,
+        controller=controller or None,
+        exiling_controller=exiling_controller or None,
+        reason=reason or "",
+    )
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    sink_has_zto = sink_zto is not None and callable(getattr(sink_zto, "move_card", None))
+    engine = getattr(sink, "engine", None)
+    target = sink
+    if (
+        engine is not None
+        and not sink_has_zto
+        and not _is_zone_transition_host(sink)
+        and not callable(getattr(sink, "move_card", None))
+        and (
+            _is_zone_transition_host(engine)
+            or callable(getattr(engine, "move_card", None))
+            or callable(getattr(getattr(engine, "zone_transition_owner", None), "move_card", None))
+        )
+    ):
+        target = engine
+    return dispatch_zone_move(target, card, request).moved
 
 
 def _normalize_hulk_smash_mode(raw: Any) -> str:
@@ -274,27 +298,13 @@ def build_teamwork_declaration(
     threshold: int = HULK_SMASH_TEAMWORK_THRESHOLD,
 ) -> TeamworkDeclaration:
     """Build a ``TeamworkDeclaration`` from battlefield creature refs."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if declared is False or (declared is None and not creature_refs):
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    for ref in creature_refs:
-        card = _card_by_object_id_or_ref(host_or_query, str(ref))
-        if card is None:
-            raise ValueError(f"Unknown creature for teamwork: {ref}")
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=str(card.object_id),
-                object_ref=str(card.ref),
-                logical_object_id=str(getattr(card, "logical_object_id", card.object_id)),
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        creature_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=ValueError,
+        error_message="Unknown creature for teamwork: {ref}",
     )
 
 
@@ -335,21 +345,13 @@ def legal_hulk_smash_artifact_targets(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of noncreature artifacts on the battlefield targetable by HULK SMASH!"""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if not _is_noncreature_artifact(host_or_query, card):
-            continue
-        if not _is_targetable_by_hulk_smash(host_or_query, card, actor):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_sorted_oid_battlefield_target_refs(
+        host_or_query,
+        actor,
+        on_battlefield_fn=_on_battlefield,
+        kind_fn=_is_noncreature_artifact,
+        targetable_fn=_is_targetable_by_hulk_smash,
+    )
 
 
 def legal_hulk_smash_source_creatures(
@@ -357,8 +359,7 @@ def legal_hulk_smash_source_creatures(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures controlled by ``actor`` targetable by HULK SMASH!"""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -381,8 +382,7 @@ def legal_hulk_smash_opponent_creatures(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures controlled by opponents targetable by HULK SMASH!"""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -445,8 +445,7 @@ def bind_p2_b5_21_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_21_OPS:
         return None
-    if raw_effect.get("p2_b5_21_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_21_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_21_version", op)
 
     bound = dict(raw_effect)
     controller = str(
@@ -787,13 +786,9 @@ def jessica_jones_play_permissions(
     seat: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return active, unexpired, unconsumed CR 400.7 play-this-turn permissions."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return ()
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return ()
     riders = stats.get(JESSICA_JONES_PLAY_STATS_KEY)
     if not isinstance(riders, list):
@@ -821,13 +816,9 @@ def consume_jessica_jones_play_permission(
     object_id_or_ref: str,
 ) -> bool:
     """Consume an active play-this-turn permission for ``object_id_or_ref``."""
-    state = _resolve_state(host)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host, seat, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(JESSICA_JONES_PLAY_STATS_KEY)
     if not isinstance(riders, list):

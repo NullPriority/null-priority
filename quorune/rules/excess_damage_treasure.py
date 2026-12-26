@@ -8,6 +8,8 @@ from ..errors import GameRuleError
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import thaw_value
 from .committed_quantity_followups import fixed_followup_capabilities, fixed_quantity_effect, quantity_followup_from_count
+from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import require_single_direct_spell_program
 
 
 EXCESS_TREASURE_FIELD = "excess_damage_treasure"
@@ -56,9 +58,7 @@ def excess_treasure_runtime_dependencies(program):
 
     if not any(EXCESS_TREASURE_FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
-            or len(program.effects) != 1 or program.handlers or program.cost_schema is not None):
-        raise ValueError("Excess damage Treasure requires its original spell")
+    require_single_direct_spell_program(program, "Excess damage Treasure requires its original spell")
     effect, = program.effects
     if thaw_value(effect.get("amount")) != CastXAmountSpec().to_dict():
         raise ValueError("Excess damage Treasure requires the original announced X")
@@ -72,11 +72,7 @@ def excess_treasure_runtime_dependencies(program):
 
 
 def is_closed_excess_treasure_program(program):
-    try:
-        required = excess_treasure_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(excess_treasure_runtime_dependencies, program)
 
 
 def require_excess_creature(host, proposal):

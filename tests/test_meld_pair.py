@@ -11,15 +11,13 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
 from quorune.composition_characteristics import copiable_source_trigger_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.meld_model import MeldPairSpec, meld_pair_effects
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.meld_pair_shapes import DEPENDENCIES
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Hanweir Battlements"
@@ -504,9 +502,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                 self.assertEqual(2, len(options))
                 command = {"action_id": "choose", "replacement": options[index]["id"]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
                 pending = game.state.pending_decision
                 self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
@@ -514,9 +510,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotIn(partner.object_id, game.state.cards)
                 game = self.replay(game, load=True)
                 order = {"action_id": "choose", "cards": [partner.ref, source.ref]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", order).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", order)
                 chosen = scenario.accepted_action(self, game.act, "pilot:B", order)
                 first, second = (game.state.cards[card.object_id] for card in (partner, source))
                 self.assertEqual(("exile", "exile"), (first.zone, second.zone))
@@ -718,9 +712,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("composition_departure_order", choice["operation"])
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": [partner.ref, source.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[partner.object_id].zone)
@@ -757,9 +749,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
         game = self.replay(game, load=True)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "objects": [source.ref]}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "objects": [source.ref]})
         chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [token_ref]})
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertIsNone(game.state.cards[source.object_id].permanent_composition)

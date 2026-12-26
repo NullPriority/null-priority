@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import copy
 from dataclasses import replace
 import json
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import DB_PATH, keep_all, load_assets, make_session
+from common import DB_PATH, load_assets
 from damage_replacement_support import DamageReplacementPipelineBase
 from quorune.carddb import CardDatabase
 from quorune.compiler.damage_templates import (
@@ -20,22 +18,19 @@ from quorune.fixed_damage_set import (
 )
 from quorune import fixed_damage_set as fixed_damage_set_module
 from quorune.fixed_damage_set_model import (
-    FixedDamageSetError,
     FixedDamageSetSpec,
     PermanentControllerRelation,
     PermanentDamageGroup,
     PlayerDamageGroup,
     PlayerDamageRelation,
 )
-from quorune.model import StackItem
-from quorune.object_query import ObjectQueryResult
+from stack_item_support import stage_spell as _stage_spell
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
@@ -51,6 +46,8 @@ from quorune.semantic_runtime.fixed_damage_set_handlers import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import make_object_query_row
+from stack_item_support import make_rules_fixture_session
 
 
 class _SnapshotQuery:
@@ -79,14 +76,10 @@ def _row(
     token=False,
     phased_out=False,
 ):
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
-        printed_name=ref,
+    return make_object_query_row(
+        ref,
         owner=controller,
         controller=controller,
-        zone="battlefield",
         types=types,
         colors=colors,
         keywords=keywords,
@@ -459,53 +452,20 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name, *, players, seed):
-        deck = copy.deepcopy(self.mishra)
-        next(entry for entry in deck.entries if entry.board == "mainboard").name = (
-            card_name
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            reset_mode="base", card_override=card_name,
         )
-        session = make_session(
-            self.db,
-            deck,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):
-        engine = session.engine
-        engine._remove_from_zone(source)
-        engine._reset_zone_change(source, "stack")
-        source.zone = "stack"
-        source.controller = "A"
-        engine.state.stack.append(
-            StackItem(
-                stack_id=f"stack:{source.ref}",
-                ref=f"S-{source.ref}",
-                kind="spell",
-                controller="A",
-                label=source.printed_name,
-                card_object_id=source.object_id,
-                source_object_id=source.object_id,
-                semantic_key=program.key,
-                targets=list(targets),
-                default_destination="graveyard",
-                visibility=list(engine.seats),
-                context={"targets_chosen_at_creation": True},
-            )
+        _stage_spell(
+            session,
+            source,
+            program,
+            targets=targets,
+            checkpoint_fn=checkpoint_envelope,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
 
     @staticmethod
     def pass_stack(session):

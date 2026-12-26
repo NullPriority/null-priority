@@ -3,11 +3,9 @@ import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AnotherSacrificeNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -16,9 +14,13 @@ class AnotherSacrificeNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'another-sacrifice.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/another-sacrifice-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Another sacrifice',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Another sacrifice',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def test_actual_ogre_excludes_itself_and_foreign_control_then_pays_to_owner_graveyard_and_replays(self):
         s=self.session(118701210);source=self.add(s.engine,'Brawl-Bash Ogre',ref='actual-another-sacrifice-ogre')

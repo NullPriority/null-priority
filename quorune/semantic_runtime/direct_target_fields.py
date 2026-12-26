@@ -183,4 +183,27 @@ def validate_direct_target_effect(
     )
 
 
-__all__ = ["DirectTargetFields", "validate_direct_target_effect"]
+def extract_target_ref(item: Any, effect: Mapping[str, Any]) -> str:
+    for key in ("target_ref", "selected_target_ref"):
+        val = effect.get(key)
+        if isinstance(val, str) and val:
+            return val
+    item_ctx = getattr(item, "context", None)
+    if isinstance(item_ctx, Mapping):
+        for key in ("target_ref", "selected_target_ref"):
+            val = item_ctx.get(key)
+            if isinstance(val, str) and val:
+                return val
+        targets = item_ctx.get("targets")
+        if isinstance(targets, (list, tuple)) and targets:
+            first = targets[0]
+            if isinstance(first, str) and first:
+                return first
+            if isinstance(first, Mapping):
+                ref = first.get("ref") or first.get("target_ref")
+                if isinstance(ref, str) and ref:
+                    return ref
+    return ""
+
+
+__all__ = ["DirectTargetFields", "extract_target_ref", "validate_direct_target_effect"]

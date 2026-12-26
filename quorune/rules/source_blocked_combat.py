@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..extra_combat_model import ExtraCombatUntap, extra_combat_effect, extra_combat_effect_capabilities
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 
 
 BLOCKED_EXTRA_COMBAT_TEMPLATE = "source-blocked-controlled-untap-extra-combat-v1"
@@ -79,8 +80,4 @@ def source_blocked_combat_runtime_dependencies(program):
 
 
 def is_closed_source_blocked_combat_program(program):
-    try:
-        required = source_blocked_combat_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(source_blocked_combat_runtime_dependencies, program)

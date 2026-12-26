@@ -10,6 +10,7 @@ from ..zone_trigger_events import ZoneTransitionKind
 from ..zone_transition_model import PUBLIC_ZONES
 from .casting_additional_costs import fixed_zone_change_additional_cost
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 PAID_NONLAND_DAMAGE_FIELD = "paid_nonland_discard_damage"
@@ -76,11 +77,7 @@ def paid_nonland_damage_program_dependencies(program):
 
 
 def is_closed_paid_nonland_damage_program(program):
-    try:
-        required = paid_nonland_damage_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(paid_nonland_damage_program_dependencies, program)
 
 
 def paid_discard_cast_context(host, program, costs):

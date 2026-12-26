@@ -22,9 +22,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -49,7 +48,6 @@ from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     P2_B4_21_OPS,
     PyromancersGogglesCopyIntent,
     PyromancersGogglesManaIntent,
-    ReconstructHistoryIntent,
     bind_p2_b4_21_effect,
     clear_pyromancers_goggles_mana,
     is_red_instant_or_sorcery,
@@ -57,6 +55,8 @@ from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     pyromancers_goggles_mana_riders,
     spend_pyromancers_goggles_mana,
 )
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_21.json"
@@ -65,31 +65,19 @@ FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_141.json"
 
 def _make_engine(seed: int = 141) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    p1_deck = DeckDefinition(
-        name="p1",
-        entries=[
-            DeckEntry("Mountain", 12, "mainboard"),
-            DeckEntry("Plains", 12, "mainboard"),
-            DeckEntry("Pyromancer's Goggles", 1, "mainboard"),
-            DeckEntry("Reconstruct History", 1, "mainboard"),
-            DeckEntry("Lightning Bolt", 4, "mainboard"),
-            DeckEntry("Sol Ring", 1, "mainboard"),
-        ],
-        commanders=[],
-    )
-    p2_deck = DeckDefinition(
-        name="p2",
-        entries=[
-            DeckEntry("Forest", 24, "mainboard"),
-            DeckEntry("Grizzly Bears", 4, "mainboard"),
-        ],
-        commanders=[],
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": p1_deck, "p2": p2_deck},
+        [
+            (
+                "p1",
+                "p1",
+                None,
+                (("Mountain", 12), ("Plains", 12), ("Pyromancer's Goggles", 1), ("Reconstruct History", 1), ("Lightning Bolt", 4), ("Sol Ring", 1)),
+            ),
+            ("p2", "p2", None, (("Forest", 24), ("Grizzly Bears", 4))),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 
@@ -106,20 +94,18 @@ def _add_card(
     type_line: str,
     tapped: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
+        zone=zone,
         owner=owner,
         controller=controller,
-        zone=zone,
+        annotations={'type_line': type_line},
         tapped=tapped,
-        annotations={"type_line": type_line},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner)
 
 
 class P2Sb141RegistrationTests(unittest.TestCase):

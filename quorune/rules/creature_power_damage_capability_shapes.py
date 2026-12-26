@@ -3,7 +3,9 @@ from __future__ import annotations
 """Strict capability shape for Fight and fixed creature-power damage."""
 
 from collections.abc import Iterable, Mapping, Sequence
+from importlib import import_module
 from typing import Any
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..creature_power_damage_model import (
     CREATURE_POWER_DAMAGE_CAPABILITY,
@@ -37,6 +39,50 @@ _FIXED_POWER_DAMAGE_DEPENDENCIES = (
     "damage.result.multitype_permanent",
     "target.revalidate_resolution",
 )
+
+ENTRY_FIGHT_DRAW = "entry-optional-fight-watched-death-draw-v1"
+ENTRY_FIGHT_DRAW_CAPABILITY = "trigger.etb.optional_fight_delayed_die_draw"
+
+
+def entry_fight_draw_node_capabilities(effects, target_schema, mechanics):
+    """The delayed result belongs only to this complete entry and optional fight."""
+    if ENTRY_FIGHT_DRAW not in mechanics or len(effects) != 1 or not isinstance(target_schema, Mapping):
+        return ()
+    from ..compiler.creature_power_damage_templates import entry_fight_draw_template
+    from ..replacement.immutable import FrozenMap, thaw_value
+
+    body = entry_fight_draw_template()
+    schema = thaw_value(FrozenMap(target_schema))
+    if (schema != body.target_schema or schema.get("globally_distinct") is not True
+            or any(type(group["count"]) is not int for group in schema["groups"])
+            or schema["groups"][0]["source_exclusion"] is not True
+            or (offered := thaw_value(FrozenMap(effects[0]))) != body.effects[0]):
+        return ()
+    # Mapping equality accepts 1 for True. Type-check the submitted fight itself.
+    required = fixed_creature_power_damage_node_capabilities(
+        effects=offered["effects"], target_schema=schema, mechanic_ids=body.mechanics,
+    )
+    if not required:
+        return ()
+    return (ENTRY_FIGHT_DRAW_CAPABILITY, "effect.choice.optional_fixed", "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+            "zone.draw.library_to_hand", *required)
+
+
+def entry_fight_draw_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    template = (getattr(program, "provenance", None) or {}).get("template_id")
+    if (template != ENTRY_FIGHT_DRAW and ENTRY_FIGHT_DRAW not in program.coverage
+            and ENTRY_FIGHT_DRAW_CAPABILITY not in program.capability_dependencies):
+        return ()
+    required = entry_fight_draw_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or template != ENTRY_FIGHT_DRAW or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.handlers or program.trigger_limit is not None
+            or program.cost_schema is not None):
+        raise ValueError("The death draw requires a complete optional self-entry fight with both original roles")
+    return required
 
 
 OPPONENT_CAST_POWER_DAMAGE_TEMPLATE = "opponent-noncreature-cast-source-power-damage-v1"
@@ -92,6 +138,8 @@ _ATTACHED_CREATURE = {
 
 
 def _creature_group(group: object, *, group_id: str, allow_subtype_only: bool = False) -> bool:
+    from ..targets import OPPOSING_CONTROLLER_RELATION
+
     if not isinstance(group, Mapping):
         return False
     value = dict(group)
@@ -105,6 +153,8 @@ def _creature_group(group: object, *, group_id: str, allow_subtype_only: bool = 
     if types != ["creature"] and (types is not None or not allow_subtype_only):
         return False
     relation = value.pop("controller_relation", None)
+    if relation == OPPOSING_CONTROLLER_RELATION:
+        return group_id == "opponent" and types == ["creature"] and value == {"count": 1} and type(value["count"]) is int
     if relation not in {
         "any",
         "opponent",
@@ -277,7 +327,11 @@ def _occurrence_power_damage_capabilities(effect, target_schema, mechanics):
 
 
 def occurrence_power_damage_runtime_dependencies(program):
+    from .turned_face_up_fight import runtime_requirements
+
     leaves = tuple(occurrence_power_damage_in(program.effects))
+    if owners := runtime_requirements(program, leaves):
+        return owners
     if not leaves:
         return ()
     target_schema = program.target_schema
@@ -404,15 +458,15 @@ def trample_bite_program_dependencies(program):
         return ()
     required = _trample_bite_node_capabilities(program.effects, program.target_schema, set(program.coverage))
     if (len(marked) != 1 or not required
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
+            or not is_unconditional_direct_spell_program(program)
+            or program.trigger_limit is not None):
         raise ValueError("Creature-power excess damage requires the two original mandatory spell targets")
     return required
 
 
 def _flying_bite_capabilities(effects, schema):
-    from _quorune_rules_native import native_turn_result_fields
+    from ..native_rules import native
+    native_turn_result_fields = native.native_turn_result_fields
     from ..compiler.creature_power_damage_templates import flying_bite_template
     from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
@@ -443,6 +497,66 @@ def _power_damage_recipient_is_closed(kind, target_group, direct, schema, mechan
     return True
 
 
+_CORE_POWER_DAMAGE_MECHANICS = frozenset({CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"})
+_CORE_POWER_DAMAGE_FIELDS = frozenset({"op", "kind", "source", "target", "target_must_be_creature", "source_lki"})
+
+
+def _fight_excess_red_route(effects, target_schema, mechanics):
+    try:
+        return import_module(".turn_retained_resolution_mana", __package__).fight_excess_red_node_dependencies(effects, target_schema, mechanics)
+    except (TypeError, ValueError, KeyError):
+        return ()
+
+
+def _mod(name: str):
+    return import_module(name, __package__)
+
+
+_SPECIAL_POWER_DAMAGE_ROUTES = (
+    (lambda e, _m: any(_mod("..excess_damage").BITE_EXCESS_ELF_FIELD in x for x in e), lambda e, ts, m: _mod("..excess_damage").bite_excess_elf_capabilities(e, ts, m)),
+    (lambda e, _m: any(_mod("..creature_power_damage_model").uses_trample_bite(x) for x in e), _trample_bite_node_capabilities),
+    (lambda e, _m: _mod(".turn_retained_resolution_mana").uses_fight_excess_red(e), _fight_excess_red_route),
+    (lambda e, _m: any(uses_target_power_damage_cohort(x) for x in e), lambda e, ts, _m: target_power_damage_cohort_node_capabilities(e, ts)),
+    (lambda e, _m: any(_mod(".source_power_opponent_damage").uses_source_power_opponent_damage(x) for x in e), lambda e, ts, m: _mod(".source_power_opponent_damage").source_power_opponent_damage_node_capabilities(e, ts, m)),
+    (lambda e, _m: len(e) == 1 and _mod("..creature_power_damage_model").is_occurrence_power_opponent_damage(e[0]), lambda e, ts, m: _occurrence_power_damage_capabilities(e[0], ts, m)),
+    (lambda e, _m: any(is_creature_self_damage_set(x) or is_creature_controller_damage_set(x) for x in e), _creature_self_damage_set_capabilities),
+    (lambda _e, m: _mod("..reciprocal_power_damage").RECIPROCAL_POWER_MECHANIC in m, lambda e, ts, m: _mod("..reciprocal_power_damage").reciprocal_power_damage_capabilities(effects=e, target_schema=ts, mechanic_ids=m)),
+)
+
+
+def _power_damage_prep_dependencies(prep, *, kind, target_schema, mechanics) -> tuple[str, ...] | None:
+    keys = set(prep)
+    if keys == {"op", "card", "power", "toughness"} and (
+        prep.get("op") == "modify_stats_until_end_of_turn" and prep.get("card") == "$target.0"
+        and type(prep.get("power")) is int and type(prep.get("toughness")) is int
+        and (prep.get("power"), prep.get("toughness")) != (0, 0)
+        and "cr-611-continuous-effects" in mechanics
+    ):
+        return ("continuous.resolution.fixed_characteristics_until_end_of_turn",)
+    if keys == {"op", "card", "counter", "amount", "source"} and (
+        prep.get("op") == "place_counters" and prep.get("card") == "$target.0"
+        and prep.get("counter") == "+1/+1" and type(prep.get("amount")) is int
+        and prep.get("amount", 0) > 0 and prep.get("source") == "$source"
+        and "cr-122-counters" in mechanics
+    ):
+        return ("counter.producer.fixed_effect",)
+    if (kind == "fight" and is_fixed_stat_multiplier(prep) and prep.get("card") == "$target.0"
+            and {STAT_MULTIPLIER_MECHANIC, "cr-611-continuous-effects"} <= mechanics):
+        try:
+            return fixed_stat_multiplier_runtime_dependencies(prep, target_schema=target_schema)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _power_damage_subjects_are_closed(*, source, target, lki, kind, groups, direct) -> bool:
+    if direct:
+        return (lki is None and target == "$target.1" and len(groups) == 2
+                and _creature_group(groups[0], group_id="fighter", allow_subtype_only=kind == "bite"))
+    expected_lki = "$context." + CREATURE_POWER_DAMAGE_LKI_CONTEXT if source == "$source" else None
+    return _source_is_closed(source) and target == "$target.0" and len(groups) == 1 and lki == expected_lki
+
+
 def fixed_creature_power_damage_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -452,39 +566,10 @@ def fixed_creature_power_damage_node_capabilities(
     """Recognize the compiler-owned Fight, bite, and self-damage set shapes."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
-    from ..creature_power_damage_model import uses_trample_bite
-    from ..excess_damage import BITE_EXCESS_ELF_FIELD, bite_excess_elf_capabilities
-
-    if any(BITE_EXCESS_ELF_FIELD in effect for effect in effects):
-        return bite_excess_elf_capabilities(effects, target_schema, mechanics)
-    if any(uses_trample_bite(effect) for effect in effects):
-        return _trample_bite_node_capabilities(effects, target_schema, mechanics)
-    from .turn_retained_resolution_mana import fight_excess_red_node_dependencies, uses_fight_excess_red
-    if uses_fight_excess_red(effects):
-        try:
-            return fight_excess_red_node_dependencies(effects, target_schema, mechanics)
-        except (TypeError, ValueError, KeyError):
-            return ()
-    from .source_power_opponent_damage import (
-        uses_source_power_opponent_damage, source_power_opponent_damage_node_capabilities,
-    )
-    if any(uses_target_power_damage_cohort(effect) for effect in effects):
-        return target_power_damage_cohort_node_capabilities(effects, target_schema)
-    if any(uses_source_power_opponent_damage(effect) for effect in effects):
-        return source_power_opponent_damage_node_capabilities(effects, target_schema, mechanics)
-    from ..creature_power_damage_model import is_occurrence_power_opponent_damage
-    if len(effects) == 1 and is_occurrence_power_opponent_damage(effects[0]):
-        return _occurrence_power_damage_capabilities(effects[0], target_schema, mechanics)
-    if any(is_creature_self_damage_set(effect) or is_creature_controller_damage_set(effect) for effect in effects):
-        return _creature_self_damage_set_capabilities(effects, target_schema, mechanics)
-    from ..reciprocal_power_damage import RECIPROCAL_POWER_MECHANIC, reciprocal_power_damage_capabilities
-    if RECIPROCAL_POWER_MECHANIC in mechanics:
-        return reciprocal_power_damage_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if not {
-        CREATURE_POWER_DAMAGE_MECHANIC,
-        "cr-115-targets",
-        "cr-120-damage",
-    }.issubset(mechanics) or len(effects) not in {1, 2}:
+    for matches, handler in _SPECIAL_POWER_DAMAGE_ROUTES:
+        if matches(effects, mechanics):
+            return handler(effects, target_schema, mechanics)
+    if not _CORE_POWER_DAMAGE_MECHANICS.issubset(mechanics) or len(effects) not in {1, 2}:
         return ()
     effect = effects[-1]
     if effect.get("source") == effect.get("target") == "$target.0":
@@ -495,94 +580,42 @@ def fixed_creature_power_damage_node_capabilities(
         multiplier = creature_power_damage_multiplier(effect)
     except (TypeError, ValueError):
         return ()
-    fields = {
-        "op",
-        "kind",
-        "source",
-        "target",
-        "target_must_be_creature",
-        "source_lki",
-    }
-    if multiplier == 2:
-        fields.update({'schema_version', 'power_multiplier'})
-        if effect.get('source') != '$target.0':
-            return ()
-    if set(effect) != fields or effect.get("op") != CREATURE_POWER_DAMAGE_OPERATION:
+    fields = _CORE_POWER_DAMAGE_FIELDS | ({"schema_version", "power_multiplier"} if multiplier == 2 else frozenset())
+    if multiplier == 2 and effect.get("source") != "$target.0":
         return ()
-    kind = effect.get("kind")
-    must_be_creature = effect.get("target_must_be_creature")
-    if kind not in {"bite", "fight"} or type(must_be_creature) is not bool:
-        return ()
-    if kind == "fight" and must_be_creature is not True:
+    kind, must_be_creature = effect.get("kind"), effect.get("target_must_be_creature")
+    if (set(effect) != fields or effect.get("op") != CREATURE_POWER_DAMAGE_OPERATION
+            or kind not in {"bite", "fight"} or type(must_be_creature) is not bool
+            or (kind == "fight" and must_be_creature is not True)):
         return ()
     schema = dict(target_schema or {})
-    if set(schema) - {"groups", "globally_distinct"}:
-        return ()
     groups = schema.get("groups")
-    if not isinstance(groups, (list, tuple)):
+    if (set(schema) - {"groups", "globally_distinct"}) or not isinstance(groups, (list, tuple)):
         return ()
-    source = effect.get("source")
-    target = effect.get("target")
-    lki = effect.get("source_lki")
-    direct = source == "$target.0"
+    source, direct = effect.get("source"), effect.get("source") == "$target.0"
     prep_dependencies: tuple[str, ...] = ()
     if len(effects) == 2:
-        prep = effects[0]
-        if not direct:
+        resolved_prep = _power_damage_prep_dependencies(
+            effects[0], kind=kind, target_schema=target_schema, mechanics=mechanics,
+        ) if direct else None
+        if resolved_prep is None:
             return ()
-        if set(prep) == {"op", "card", "power", "toughness"} and (
-            prep.get("op") == "modify_stats_until_end_of_turn"
-            and prep.get("card") == "$target.0"
-            and type(prep.get("power")) is int
-            and type(prep.get("toughness")) is int
-            and (prep.get("power"), prep.get("toughness")) != (0, 0)
-            and "cr-611-continuous-effects" in mechanics
-        ):
-            prep_dependencies = ("continuous.resolution.fixed_characteristics_until_end_of_turn",)
-        elif set(prep) == {"op", "card", "counter", "amount", "source"} and (
-            prep.get("op") == "place_counters"
-            and prep.get("card") == "$target.0"
-            and prep.get("counter") == "+1/+1"
-            and type(prep.get("amount")) is int
-            and prep.get("amount", 0) > 0
-            and prep.get("source") == "$source"
-            and "cr-122-counters" in mechanics
-        ):
-            prep_dependencies = ("counter.producer.fixed_effect",)
-        elif (kind == "fight" and is_fixed_stat_multiplier(prep) and prep.get("card") == "$target.0"
-                and {STAT_MULTIPLIER_MECHANIC, "cr-611-continuous-effects"} <= mechanics):
-            try:
-                prep_dependencies = fixed_stat_multiplier_runtime_dependencies(prep, target_schema=target_schema)
-            except (TypeError, ValueError):
-                return ()
-        else:
-            return ()
-    if direct:
-        if lki is not None or target != "$target.1" or len(groups) != 2:
-            return ()
-        if not _creature_group(groups[0], group_id="fighter", allow_subtype_only=kind == "bite"):
-            return ()
-    else:
-        if not _source_is_closed(source) or target != "$target.0" or len(groups) != 1:
-            return ()
-        expected_lki = (
-            "$context." + CREATURE_POWER_DAMAGE_LKI_CONTEXT
-            if source == "$source"
-            else None
-        )
-        if lki != expected_lki:
-            return ()
+        prep_dependencies = resolved_prep
+    if not _power_damage_subjects_are_closed(
+        source=source, target=effect.get("target"), lki=effect.get("source_lki"),
+        kind=kind, groups=groups, direct=direct,
+    ):
+        return ()
     target_group = groups[-1]
     if isinstance(target_group, Mapping) and "keywords_all" in target_group:
         return _flying_bite_capabilities(effects, schema)
     if not _power_damage_recipient_is_closed(kind, target_group, direct, schema, mechanics):
         return ()
-    dependencies = set(_FIXED_POWER_DAMAGE_DEPENDENCIES)
-    dependencies.update(prep_dependencies)
+    dependencies = {*_FIXED_POWER_DAMAGE_DEPENDENCIES, *prep_dependencies}
     if multiplier == 2:
         dependencies.add(CREATURE_POWER_DAMAGE_MULTIPLE_CAPABILITY)
     if kind == "bite" and isinstance(target_group, Mapping) and (
-        target_group.get("predicate") == "damageable" or target_group.get('zones') == ['player']
+        target_group.get("predicate") == "damageable" or target_group.get("zones") == ["player"]
     ):
         dependencies.add("damage.result.player_life")
     return tuple(sorted(dependencies))

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..replacement.immutable import thaw_value
+from .condition_schema_common import opponent_player_target_schema
 
 
 CAPABILITY = "effect.unless.target_opponent_sacrifice_or_pay_life"
@@ -23,12 +24,7 @@ DEPENDENCIES = (
 
 
 def target_schema() -> dict[str, object]:
-    return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "player_relation": "opponent",
-        "count": 1,
-    }
+    return opponent_player_target_schema()
 
 
 def effect_spec(*, life_amount: int = 3, draw_count: int = 1) -> dict[str, object]:

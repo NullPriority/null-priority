@@ -23,12 +23,13 @@ Note on type-line parsing:
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
-from ..util import stable_json_bytes
+from ..util import pay_mana_from_pool, stable_json_bytes
 
 PERMANENT_TYPES: frozenset[str] = PERMANENT_CARD_TYPES
 STANDARD_CARD_TYPES: frozenset[str] = frozenset(
@@ -62,6 +63,8 @@ __all__ = [
     "WUBRG_COLORS",
     "WUBRG_SET",
     "apnap_order",
+    "apnap_order_active",
+    "can_pay_mana_spec",
     "card_subtypes",
     "card_types",
     "count_wubrg_colors",
@@ -77,11 +80,17 @@ __all__ = [
     "mana_value_from_symbols",
     "non_empty_str",
     "normalize_tokens",
+    "normalize_tokens_ordered",
     "normalize_types",
     "primary_types",
+    "require_bool",
+    "require_closed_mapping",
     "require_nonneg_int",
+    "require_schema_version",
     "split_type_line",
     "state_replay_hash",
+    "token_characteristics",
+    "token_spec",
 ]
 
 
@@ -102,6 +111,27 @@ def normalize_tokens(raw: Iterable[str] | None) -> frozenset[str]:
         for token in raw
         if isinstance(token, str) and token.strip()
     )
+
+
+def normalize_tokens_ordered(raw: Iterable[str]) -> tuple[str, ...]:
+    """Return stripped non-empty string tokens preserving original case and order.
+
+    Deduplicates case-insensitively (via ``casefold()``), keeping the first
+    seen casing. Non-string elements and whitespace-only strings are ignored.
+    """
+    seen: list[str] = []
+    lower_seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key not in lower_seen:
+            lower_seen.add(key)
+            seen.append(cleaned)
+    return tuple(seen)
 
 
 def split_type_line(type_line: str | None) -> tuple[frozenset[str], frozenset[str]]:
@@ -259,26 +289,75 @@ def is_instant_or_sorcery(obj: Any) -> bool:
     return bool(card_types(obj) & _INSTANT_OR_SORCERY)
 
 
-def non_empty_str(value: Any, field: str = "value", *, strip: bool = True) -> str:
+def can_pay_mana_spec(host: Any, actor: str, spec: Any) -> bool:
+    """Return ``True`` when ``actor``'s current mana pool can pay ``spec.mana_requirements``."""
+    player = host.state.players.get(actor)
+    if player is None:
+        return False
+    try:
+        pay_mana_from_pool(player.mana_pool, spec.mana_requirements)
+    except ValueError:
+        return False
+    return True
+
+
+def non_empty_str(
+    value: Any,
+    field: str = "value",
+    *,
+    strip: bool = True,
+    error_type: type[Exception] = ValueError,
+) -> str:
     """Validate that ``value`` is a non-empty ``str`` and return it unchanged.
 
     Uses ``type(value) is not str`` to reject ``str`` subclasses. When
     ``strip=True`` (default), whitespace-only strings are also rejected.
     """
     if type(value) is not str or not (value.strip() if strip else value):
-        raise ValueError(f"{field} must be a non-empty string")
+        raise error_type(f"{field} must be a non-empty string")
     return value
 
 
-def require_nonneg_int(value: Any, label: str = "value") -> int:
+def require_bool(
+    value: Any,
+    label: str = "value",
+    *,
+    error_cls: type[Exception] = ValueError,
+) -> bool:
+    """Validate that ``value`` is an exact ``bool``."""
+    if type(value) is not bool:
+        raise error_cls(f"{label} must be a bool")
+    return value
+
+
+def require_nonneg_int(
+    value: Any,
+    label: str = "value",
+    *,
+    error_cls: type[Exception] = ValueError,
+    noun: str = "a non-negative integer",
+) -> int:
     """Validate that ``value`` is a non-negative exact ``int`` (rejects ``bool``)."""
     if type(value) is not int or value < 0:
-        raise ValueError(f"{label} must be a non-negative integer")
+        raise error_cls(f"{label} must be {noun}")
     return value
 
 
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest using ``stable_json_bytes``."""
+def state_replay_hash(payload: Any, *, ensure_ascii: bool = False) -> str:
+    """Return a deterministic SHA-256 hex digest using canonical JSON.
+
+    By default (``ensure_ascii=False``), delegates to ``stable_json_bytes``.
+    Pass ``ensure_ascii=True`` for callers whose replay digests match
+    ``json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=True)``.
+    """
+    if ensure_ascii:
+        encoded = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
     return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
@@ -290,6 +369,26 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
         raise ValueError(f"active_seat {active_seat!r} is not in seats")
     idx = seats.index(active_seat)
     return tuple(seats[idx:]) + tuple(seats[:idx])
+
+
+def apnap_order_active(
+    active_seats: Sequence[str],
+    active_player: str,
+    eliminated: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """Return active non-eliminated seats starting at ``active_player`` in turn order.
+
+    Filters out ``eliminated`` seats, returns ``()`` when no active seats
+    remain, and returns the remaining seats in their original order when
+    ``active_player`` is absent or eliminated.
+    """
+    eliminated_set = set(eliminated)
+    seats = [seat for seat in active_seats if seat not in eliminated_set]
+    if not seats:
+        return ()
+    if active_player not in seats:
+        return tuple(seats)
+    return apnap_order(seats, active_player)
 
 
 def count_wubrg_colors(colors: Iterable[str]) -> int:
@@ -313,8 +412,24 @@ def mana_value_from_symbols(
     *,
     variable_symbols: frozenset[str] = VARIABLE_MANA_SYMBOLS,
     hybrid_max: bool = True,
+    hybrid_mode: Literal["max", "first_numeric", "skip_phyrexian_and_vars", "one"] | None = None,
 ) -> int:
-    """Compute mana value from bare mana symbols (CR 202.3 / 202.3e / 202.3f)."""
+    """Compute mana value from bare mana symbols (CR 202.3 / 202.3e / 202.3f).
+
+    When ``hybrid_mode`` is ``None``, it defaults to ``"max"`` if ``hybrid_max``
+    is true and ``"one"`` otherwise. Explicit modes preserve legacy caller
+    semantics without silently conflating them:
+
+    - ``"max"``: take the maximum numeric component of a hybrid symbol (or ``1``).
+    - ``"first_numeric"``: order-dependent first numeric component (or ``1``).
+    - ``"skip_phyrexian_and_vars"``: ignore ``X``/``Y``/``Z``/``P`` parts inside
+      hybrid symbols and take the maximum of remaining numeric parts or ``1``
+      per non-variable colored part (``0`` if none remain).
+    - ``"one"``: always count hybrid symbols as ``1``.
+    """
+    mode = hybrid_mode if hybrid_mode is not None else ("max" if hybrid_max else "one")
+    if mode not in ("max", "first_numeric", "skip_phyrexian_and_vars", "one"):
+        raise ValueError(f"Unsupported hybrid_mode: {mode!r}")
     total = 0
     for raw in symbols:
         token = raw.strip().upper()
@@ -323,10 +438,25 @@ def mana_value_from_symbols(
         if token.isdigit():
             total += int(token)
             continue
-        if hybrid_max and "/" in token:
-            numeric = [int(p) for p in (part.strip() for part in token.split("/")) if p.isdigit()]
-            total += max(numeric) if numeric else 1
-            continue
+        if "/" in token:
+            parts = [part.strip() for part in token.split("/") if part.strip()]
+            if mode == "max":
+                numeric = [int(p) for p in parts if p.isdigit()]
+                total += max(numeric) if numeric else 1
+                continue
+            if mode == "first_numeric":
+                first_num = next((int(p) for p in parts if p.isdigit()), None)
+                total += first_num if first_num is not None else 1
+                continue
+            if mode == "skip_phyrexian_and_vars":
+                best = 0
+                for part in parts:
+                    if part.isdigit():
+                        best = max(best, int(part))
+                    elif part not in ("X", "Y", "Z", "P"):
+                        best = max(best, 1)
+                total += best
+                continue
         total += 1
     return total
 
@@ -336,6 +466,7 @@ def mana_value_from_cost(
     *,
     variable_symbols: frozenset[str] = VARIABLE_MANA_SYMBOLS,
     hybrid_max: bool = True,
+    hybrid_mode: Literal["max", "first_numeric", "skip_phyrexian_and_vars", "one"] | None = None,
 ) -> int:
     """Compute mana value from a braced mana cost string, treating ``variable_symbols`` as 0."""
     if not mana_cost or not mana_cost.strip():
@@ -344,6 +475,7 @@ def mana_value_from_cost(
         extract_mana_symbols(mana_cost),
         variable_symbols=variable_symbols,
         hybrid_max=hybrid_max,
+        hybrid_mode=hybrid_mode,
     )
 
 
@@ -361,3 +493,80 @@ def is_permanent_type_line(type_line: str) -> bool:
 def is_artifact_or_enchantment_type_line(type_line: str) -> bool:
     """Return ``True`` iff ``type_line`` includes ``artifact`` or ``enchantment``."""
     return bool(primary_types(type_line) & _ARTIFACT_OR_ENCHANTMENT)
+
+
+def token_characteristics(
+    type_line: str,
+    power: str,
+    toughness: str,
+    colors: Iterable[str] = (),
+    keywords: Iterable[str] = (),
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a mutable token ``characteristics`` dict preserving canonical key order."""
+    chars: dict[str, Any] = {
+        "type_line": type_line,
+        "power": power,
+        "toughness": toughness,
+        "colors": list(colors),
+        "keywords": list(keywords),
+    }
+    if extra:
+        chars.update(extra)
+    return chars
+
+
+def token_spec(
+    name: str,
+    type_line: str,
+    power: str,
+    toughness: str,
+    colors: Iterable[str] = (),
+    keywords: Iterable[str] = (),
+    *,
+    extra_characteristics: Mapping[str, Any] | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a mutable token definition dict with exact ``('name', 'characteristics')`` key order."""
+    chars = token_characteristics(
+        type_line,
+        power,
+        toughness,
+        colors,
+        keywords,
+        **(extra_characteristics or {}),
+    )
+    spec: dict[str, Any] = {"name": name, "characteristics": chars}
+    if extra:
+        spec.update(extra)
+    return spec
+
+
+def require_schema_version(
+    value: Any,
+    expected: int = 1,
+    *,
+    label: str = "schema_version",
+    error_cls: type[Exception] = ValueError,
+    message: str | None = None,
+) -> int:
+    """Validate that ``value`` is an exact ``int`` (rejecting ``bool``) equal to ``expected``."""
+    if type(value) is not int or value != expected:
+        raise error_cls(message if message is not None else f"Unsupported {label}: {value!r}")
+    return value
+
+
+def require_closed_mapping(
+    value: Any,
+    expected_keys: Iterable[str],
+    *,
+    error_msg: str | None = None,
+    error_cls: type[Exception] = ValueError,
+) -> Mapping[str, Any]:
+    """Validate that ``value`` is a ``Mapping`` whose key set equals ``expected_keys``."""
+    expected = frozenset(expected_keys)
+    if not isinstance(value, Mapping) or set(value) != expected:
+        raise error_cls(
+            error_msg if error_msg is not None else f"Expected mapping with keys {sorted(expected)!r}"
+        )
+    return value

@@ -14,7 +14,7 @@ from quorune.keyword_counters import (
     keyword_counter_abilities,
     keyword_counter_mechanic,
 )
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import GameConfig, StackItem
 from quorune.record import authoritative_state_hash, replay_record
 from native_database_fixture import native_database_teardown
 

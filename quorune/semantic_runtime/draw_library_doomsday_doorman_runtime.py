@@ -15,10 +15,12 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from ..target_predicates import battlefield_creature_refs_from_zone
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -62,47 +64,52 @@ P2_B5_27_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
+from .card_type_queries import effective_card_data as _effective_card_data
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    if card is None:
-        return set(), set(), set()
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(type_line)
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""), require_card=True, container="set", normalize="none")
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return "creature" in _card_type_parts(host_or_query, card)[0]
 
 
-from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .card_type_queries import effective_card_data as _shared_effective_card_data_0d486ff2
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
+from .card_value_helpers import numeric_power_from_effective_data as _shared_numeric_power_from_effective_data
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
+def _numeric_power(host_or_query: Any, card: Any) -> int:
+    return _shared_numeric_power_from_effective_data(
+        host_or_query,
+        card,
+        effective_card_data_fn=_shared_effective_card_data_0d486ff2,
+    )
+from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
+
+
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+
+
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_to_exile(sink: Any, owner_seat: str, card: Any, actor: str) -> None:
@@ -155,15 +162,9 @@ def legal_doomsday_pool(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def half_life_rounded_up(life: int) -> int:
@@ -260,12 +261,9 @@ def bind_p2_b5_27_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_27_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     bound: dict[str, Any] = {
         **dict(raw_effect),

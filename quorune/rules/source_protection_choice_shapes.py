@@ -5,66 +5,106 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..ability_fragments import ProtectionSpec, ability_fragment_from_dict
-from ..compiler.source_protection_choices import CAPABILITY, COLORS, MECHANIC
+from ..compiler.source_protection_choices import CAPABILITY, COLORS, MECHANIC, TOKEN_PROTECTION_TEMPLATE
 from ..object_predicate import ObjectQuerySpec, object_query_capabilities
-from ..replacement.immutable import FrozenMap
+from ..replacement.immutable import immutable_fingerprint, thaw_value
 from .effect_shape_walkers import contains_nested_key
 from .temporary_ability_grant import decode_temporary_ability_grant
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 WHITE_CREATURE_PROTECTION_CAPABILITY = "continuous.resolution.white_creature_protection_choice"
 WHITE_CREATURE_PROTECTION_FIELD = "white_creature_protection_color"
 CONTROLLED_CREATURE_PROTECTION_FIELD = "controlled_creature_protection_color"
+ARTIFACT_CREATURE_PROTECTION_FIELD = "artifact_creature_protection_color"
+TOKEN_PROTECTION_CAPABILITY = "spell.tokens_and_artifact_creature_protection_choice"
+PROTECTION_COLOR_FIELDS = (
+    WHITE_CREATURE_PROTECTION_FIELD, CONTROLLED_CREATURE_PROTECTION_FIELD, ARTIFACT_CREATURE_PROTECTION_FIELD,
+)
 
 
-def _white_creature_protection_query(controller, *, white_only=True):
+def _creature_protection_query(controller, field):
+    if field not in PROTECTION_COLOR_FIELDS:
+        raise ValueError("Unknown creature protection scope")
     return ObjectQuerySpec(
-        zones=("battlefield",), types_all=("creature",), controller=controller,
-        colors_all=("W",) if white_only else (),
+        zones=("battlefield",), controller=controller,
+        types_all=("artifact", "creature") if field == ARTIFACT_CREATURE_PROTECTION_FIELD else ("creature",),
+        colors_all=("W",) if field == WHITE_CREATURE_PROTECTION_FIELD else (),
     )
+
+
+def _creature_protection_result(field, color, controller):
+    return {"op": "modify_all_matching_permanents_until_end_of_turn",
+            "predicate": _creature_protection_query(controller, field).to_dict(),
+            "power": 0, "toughness": 0, "keywords": [], field: color}
+
+
+def creature_protection_choice(field):
+    return {"op": "choose_option", "player": "$controller", "prompt": "Choose a protection color.",
+            "options": [{"id": color, "label": label} for color, label in COLORS],
+            "then_by_choice": {color: [_creature_protection_result(field, color, "$controller")] for color, _ in COLORS}}
 
 
 def white_creature_protection_result(color, controller="$controller", *, white_only=True):
     field = WHITE_CREATURE_PROTECTION_FIELD if white_only else CONTROLLED_CREATURE_PROTECTION_FIELD
-    return {"op": "modify_all_matching_permanents_until_end_of_turn",
-            "predicate": _white_creature_protection_query(controller, white_only=white_only).to_dict(),
-            "power": 0, "toughness": 0, "keywords": [], field: color}
+    return _creature_protection_result(field, color, controller)
 
 
 def white_creature_protection_choice(*, white_only=True):
-    return {"op": "choose_option", "player": "$controller", "prompt": "Choose a protection color.",
-            "options": [{"id": color, "label": label} for color, label in COLORS],
-            "then_by_choice": {color: [white_creature_protection_result(color, white_only=white_only)] for color, _ in COLORS}}
+    return creature_protection_choice(WHITE_CREATURE_PROTECTION_FIELD if white_only else CONTROLLED_CREATURE_PROTECTION_FIELD)
 
 
-def _white_creature_protection_dependencies(*, white_only=True):
-    return (WHITE_CREATURE_PROTECTION_CAPABILITY, "protection.typed.debt",
+def _creature_protection_dependencies(field):
+    owner = TOKEN_PROTECTION_CAPABILITY if field == ARTIFACT_CREATURE_PROTECTION_FIELD else WHITE_CREATURE_PROTECTION_CAPABILITY
+    return (owner, "protection.typed.debt",
             "continuous.resolution.fixed_characteristics_until_end_of_turn",
-            *object_query_capabilities(_white_creature_protection_query("$controller", white_only=white_only).to_dict()))
+            *object_query_capabilities(_creature_protection_query("$controller", field).to_dict()))
 
 
 def validate_white_creature_protection_result(effect, actor, *, white_only=True):
     field = WHITE_CREATURE_PROTECTION_FIELD if white_only else CONTROLLED_CREATURE_PROTECTION_FIELD
+    return validate_creature_protection_result(effect, actor, field)
+
+
+def validate_creature_protection_result(effect, actor, field):
     color = effect.get(field)
     fields = {key: value for key, value in effect.items() if key != "_runtime_source"}
     if (type(color) is not str or color not in dict(COLORS)
-            or FrozenMap(fields) != FrozenMap(white_creature_protection_result(color, actor, white_only=white_only))
-            or any(type(fields.get(key)) is not int for key in ("power", "toughness"))):
+            or immutable_fingerprint(fields) != immutable_fingerprint(_creature_protection_result(field, color, actor))):
         raise ValueError("Chosen protection requires the exact current controlled creature set")
     return color
 
 
+def _fixed_borg_creation_dependencies(effect, mechanics):
+    from ..fixed_token_production import fixed_creature_token_characteristics, fixed_ordinary_token_name
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+    expected = {
+        "op": "create_token", "controller": "$controller", "name": fixed_ordinary_token_name("Borg"),
+        "quantity": 2, "characteristics": fixed_creature_token_characteristics(
+            ("Artifact", "Creature"), "Borg", [], "1", "1",
+        ),
+    }
+    if "cr-111-tokens" not in mechanics or immutable_fingerprint(effect) != immutable_fingerprint(expected):
+        return ()
+    return fixed_token_creation_node_capabilities(
+        effects=(thaw_value(effect),), target_schema=None, mechanic_ids={"cr-111-tokens"},
+    )
+
+
 def source_protection_choice_capabilities(*, effects, target_schema, mechanic_ids):
-    for field, white_only in ((WHITE_CREATURE_PROTECTION_FIELD, True), (CONTROLLED_CREATURE_PROTECTION_FIELD, False)):
+    for field in PROTECTION_COLOR_FIELDS:
         if contains_nested_key(effects, field):
-            if (target_schema is not None or len(effects) != 1
+            with_tokens = field == ARTIFACT_CREATURE_PROTECTION_FIELD
+            if (target_schema is not None or len(effects) != (2 if with_tokens else 1)
                     or not {"protection", "cr-611-continuous-effects"} <= set(mechanic_ids)
-                    or FrozenMap(effects[0]) != FrozenMap(white_creature_protection_choice(white_only=white_only))):
+                    or immutable_fingerprint(effects[-1]) != immutable_fingerprint(creature_protection_choice(field))):
                 return ()
-            branches = effects[0]["then_by_choice"]
-            if any(any(type(branch[0].get(key)) is not int for key in ("power", "toughness")) for branch in branches.values()):
-                return ()
-            return _white_creature_protection_dependencies(white_only=white_only)
+            required = _creature_protection_dependencies(field)
+            if not with_tokens:
+                return required
+            token = _fixed_borg_creation_dependencies(effects[0], mechanic_ids)
+            return (*required, *token) if token else ()
     if target_schema is not None or not {MECHANIC, "protection", "cr-611-continuous-effects"} <= set(mechanic_ids) or len(effects) != 1:
         return ()
     choice = effects[0]
@@ -97,15 +137,25 @@ def source_protection_choice_capabilities(*, effects, target_schema, mechanic_id
 
 
 def source_protection_choice_runtime_dependencies(program):
+    marked = TOKEN_PROTECTION_CAPABILITY in getattr(program, "capability_dependencies", ())
+    template = getattr(program, "provenance", {}).get("template_id")
+    if (marked or template == TOKEN_PROTECTION_TEMPLATE
+            or contains_nested_key((program.effects, program.handlers), ARTIFACT_CREATURE_PROTECTION_FIELD)):
+        required = source_protection_choice_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (TOKEN_PROTECTION_CAPABILITY not in required or template != TOKEN_PROTECTION_TEMPLATE
+                or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None):
+            raise ValueError("Artifact creature protection requires the complete ordered token spell")
+        return required
     if (WHITE_CREATURE_PROTECTION_CAPABILITY in getattr(program, "capability_dependencies", ())
             or contains_nested_key((program.effects, program.handlers), WHITE_CREATURE_PROTECTION_FIELD)
             or contains_nested_key((program.effects, program.handlers), CONTROLLED_CREATURE_PROTECTION_FIELD)):
         required = source_protection_choice_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )
-        if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None):
+        if (not required or not is_unconditional_direct_spell_program(program)
+                or program.trigger_limit is not None):
             raise ValueError("White creature protection requires its original untargeted resolving color choice")
         return required
     marked = MECHANIC in program.coverage
@@ -130,6 +180,13 @@ def source_protection_choice_runtime_dependencies(program):
 
 
 def is_closed_source_protection_choice_program(program):
+    if (TOKEN_PROTECTION_CAPABILITY in program.capability_dependencies
+            or contains_nested_key(program.effects, ARTIFACT_CREATURE_PROTECTION_FIELD)):
+        try:
+            required = source_protection_choice_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     required = set(source_protection_choice_capabilities(effects=program.effects,
         target_schema=program.target_schema, mechanic_ids=program.coverage))
     return bool(required) and required <= set(program.capability_dependencies)

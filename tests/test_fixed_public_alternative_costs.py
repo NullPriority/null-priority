@@ -56,15 +56,18 @@ from quorune.record import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import prepare_session_main_priority
+from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def card_record(
@@ -614,8 +617,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
             known_to=[seat] if zone == "hand" else list(engine.seats),
             revealed_to=[] if zone == "hand" else list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,
@@ -629,18 +631,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(session, seat: str = "A") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_session_main_priority(session, seat)
 
     @staticmethod
     def cast_action(engine, card: CardInstance, seat: str = "A"):
@@ -843,9 +834,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                     packet = json.dumps(session.packet(f"pilot:{opponent}", full=True))
                     self.assertNotIn(spell.ref, packet)
                     self.assertNotIn(option, packet)
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 accepted = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": action["id"], "cost_option": option,
                     "pay": "manual", "payment": {color: 1},
@@ -1026,9 +1015,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         self.assertIn(second.ref, acting)
         self.assertNotIn(first.ref, opponent)
         self.assertNotIn(second.ref, opponent)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -1131,9 +1118,7 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
                 **({"exile_cards": [self._current(game, blue).ref]} if alternate else {})}
 
     def _reject(self, game, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:A", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
 
     def _submit(self, game, force, command, *, expected_mana):
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
@@ -1293,9 +1278,7 @@ class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
         return response, option
 
     def _reject(self, game, response):
-        before = authoritative_state_hash(game.state)
-        rejected = scenario.rejected_action(self, game.act, "pilot:A", response)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", response)
 
     def _cast_result(self, game, source, response, *, origin, mana, taps):
         result = scenario.accepted_action(self, game.act, "pilot:A", response)

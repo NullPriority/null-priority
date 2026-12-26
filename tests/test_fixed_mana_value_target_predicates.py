@@ -23,7 +23,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantics import SemanticProgram
@@ -36,6 +35,10 @@ from quorune.target_numeric import (
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    keep_all_and_reset_priority,
+)
 
 
 TARGET_CAPABILITY = "target.permanent.characteristic_predicate"
@@ -468,11 +471,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
             players=2,
             seed=20200302,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
 
         def creature(name: str, power: str, toughness: str):
@@ -633,14 +632,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         )
         engine.state.stack.append(item)
         high.annotations["copy_overrides"] = {"power": "2"}
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         for seat in engine.seats:
             result = session.act(f"pilot:{seat}", {"action_id": "pass"})
             self.assertTrue(result.ok, result.summary)

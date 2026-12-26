@@ -16,8 +16,6 @@ from quorune.oracle_ir import _reviewed_effect_template
 from quorune.resolution_conditions import RESOLUTION_CONDITION_CAPABILITY
 from quorune.rules.capabilities import capability_dependencies_for_node
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database

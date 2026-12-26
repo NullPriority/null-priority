@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class EventCardReturnCompilerTests(unittest.TestCase):
@@ -626,10 +627,9 @@ class EventCardReturnActionTests(unittest.TestCase):
 
     def test_nim_paid_return_requires_attachment_authority_and_exact_compiler_result(self):
         import json
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         record = self.db.lookup("Nim Deathmantle")
         profiles = ("traditional", "commander_duel", "commander_review")
@@ -654,10 +654,7 @@ class EventCardReturnActionTests(unittest.TestCase):
                 changed = deepcopy(raw)
                 row = next(item for item in changed["capabilities"] if item["id"] == capability)
                 row.update(status="blocked", blockers=["Independently withdrawn Equipment return authority"])
-                registry = CapabilityRegistry(changed)
-                index = build_index(registry_value=changed, declaration_source=declarations,
-                                    discovered_test_ids=discovered)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=discovered)
                 for profile in profiles:
                     declined = compile_oracle_card(record, capability_registry=registry, capability_profile=profile)
                     self.assertNotEqual("exact", declined.status)
@@ -777,11 +774,7 @@ class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def submit(self, game, seat, response, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        outcome = game.act("pilot:" + seat, response)
-        self.assertEqual(accepted, outcome.ok, outcome.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, response, expected_ok=accepted)
 
     def rites(self, game, spell, paid, *, seat="B"):
         self.priority(game, seat)

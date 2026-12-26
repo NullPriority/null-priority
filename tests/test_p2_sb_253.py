@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
@@ -33,56 +33,31 @@ from quorune.semantic_runtime.tokens_counters_blood_burn_runtime import (
     DevilTokenDiesIntent,
     bind_p2_b6_13_effect,
 )
-from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_13.json"
 
 
-class _MockSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=actor,
-            phase="main",
-            step="main1",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+class _MockSink(ConfigurableEventSink):
+    _active_player_mode = "actor"
+    _phase = "main"
+    _step = "main1"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    for player in players.values():
-        player.zones.setdefault("battlefield", [])
-        player.zones.setdefault("graveyard", [])
-        player.zones.setdefault("hand", [])
-        player.zones.setdefault("library", [])
-        player.zones.setdefault("exile", [])
-        player.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test_p2_sb_253",
-        config=GameConfig(seed=253),
-        players=players,
-        turn_order=list(seats),
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_253",
+        seats=seats,
+        active_player=None,
+        seed=253,
+        turn_sequence=None,
+        zones=("battlefield", "graveyard", "hand", "library", "exile", "stack"),
         deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 
@@ -102,11 +77,7 @@ def _add_card(
     indestructible: bool = False,
     loyalty: int | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    ann: dict[str, Any] = {
-        "type_line": type_line,
-        "mana_value": mana_value,
-    }
+    ann: dict[str, Any] = {"type_line": type_line, "mana_value": mana_value}
     if power is not None:
         ann["power"] = power
     if toughness is not None:
@@ -114,23 +85,19 @@ def _add_card(
     if indestructible:
         ann["indestructible"] = True
         ann["keywords"] = ["indestructible"]
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"obj:{object_id}",
+        ref=f'obj:{object_id}',
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
     if loyalty is not None:
-        card.counters["loyalty"] = loyalty
-    state.cards[object_id] = card
-    zseat = ctrl if zone == "battlefield" else owner
-    state.players[zseat].zones.setdefault(zone, []).append(object_id)
-    return card
+        card.counters = {'loyalty': loyalty}
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(
@@ -142,17 +109,10 @@ def _make_stack_item(
     op: str,
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": [{"op": op, "p2_b6_13_version": 1, "player": "$controller"}]}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=f"stk:{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stk:{stack_id}", stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b6_13_version": 1, "player": "$controller"}, extra_context=context_extra,
     )
 
 

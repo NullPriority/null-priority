@@ -8,20 +8,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .card_type_queries import (
+    card_record_for_oid_hasattr as _card_record_for,
+    card_type_line_card_ann_rec_oid_hasattr as _card_type_line,
+    card_type_parts_resolved as _card_type_parts_resolved,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..characteristic_evaluation import type_parts
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -100,13 +102,13 @@ UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES: tuple[type[Any],
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state
+from .state_access import player_state as _player_state
 
 
 def _is_active_player(pstate: Any) -> bool:
@@ -148,91 +150,66 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    return frozenset(), frozenset(), frozenset()
+    return _card_type_parts_resolved(
+        host_or_query,
+        card,
+        steps=("type_line_fn", "rec", "ann"),
+        type_parts_fn=type_parts,
+        type_line_fn=_card_type_line,
+        record_for_fn=_card_record_for,
+        require_card=True,
+        ann_parts_fallback=False,
+        container="frozenset",
+        normalize="casefold",
+        ann_mapping_cls=Mapping,
+    )
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     """Return True iff ``card`` is currently on the battlefield, not phased
     out, and has the creature card type.
     """
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    zone = str(getattr(card, "zone", "") or "").casefold()
-    if zone != "battlefield":
-        return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    if "creature" in types:
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        extra = ann.get("added_types")
-        if isinstance(extra, (list, tuple, set, frozenset)):
-            if any(str(t).casefold() == "creature" for t in extra):
-                return True
-    return False
+    return is_battlefield_creature(
+        host_or_query,
+        card,
+        check_phased_out=True,
+        casefold_zone=True,
+        type_parts_fn=_card_type_parts,
+        ann_added_types_fallback=True,
+    )
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
     needle = keyword.casefold()
-    kws = getattr(card, "keywords", None)
-    if isinstance(kws, (list, tuple, set, frozenset)):
-        if any(str(k).casefold() == needle for k in kws):
-            return True
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
     if bool(getattr(card, needle, False)):
         return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get(needle, False)):
-            return True
-        ann_kws = ann.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            if any(str(k).casefold() == needle for k in ann_kws):
-                return True
-    return False
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    return isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords")))
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     if card is None:
         return 0
-    raw_power = getattr(card, "power", None)
-    if raw_power is None:
-        rec = _card_record_for(host_or_query, card)
-        raw_power = getattr(rec, "power", 0) if rec is not None else 0
-    try:
-        base = int(raw_power)
-    except (TypeError, ValueError):
-        base = 0
-    bonus = getattr(card, "power_bonus_eot", 0)
-    if isinstance(bonus, int) and not isinstance(bonus, bool):
-        base += bonus
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        plus = counters.get("+1/+1", 0)
-        minus = counters.get("-1/-1", 0)
-        if isinstance(plus, int) and not isinstance(plus, bool):
-            base += plus
-        if isinstance(minus, int) and not isinstance(minus, bool):
-            base -= minus
-    return base
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    total += _parse_int(getattr(card, "power_bonus_eot", 0)) or 0
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -366,7 +343,8 @@ def legal_opponent_creature_refs(
     for idx, card in enumerate(_iter_state_cards(host_or_query)):
         if is_legal_opponent_creature_target(host_or_query, controller, card):
             refs.append(_card_ref_of(card, idx))
-    return tuple(sorted(refs))
+    refs.sort()
+    return tuple(refs)
 
 
 def _record_noncombat_damage_to_creature(

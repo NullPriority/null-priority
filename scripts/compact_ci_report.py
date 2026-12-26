@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 import gzip
 import hashlib
-from io import BytesIO
 import json
+import logging
 from pathlib import Path
 import tempfile
 from typing import Mapping
@@ -13,6 +13,7 @@ import zlib
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckLoader
 from quorune.util import stable_json
+from scripts.canonical_gzip import canonical_gzip
 from scripts.compact_ci_dependencies import (
     DynamicSite,
     Provenance,
@@ -29,8 +30,11 @@ from scripts.generated_owner_cache import (
     OwnerInputIdentity,
     build_owner_receipt,
     owner_cache_directory,
+    owner_cache_lease,
     owner_input_identity,
+    legacy_owner_cache_root,
     read_owner_receipt,
+    repository_owner_cache_root,
     store_owner_artifact,
 )
 from scripts.source_tree_fingerprint import (
@@ -78,30 +82,12 @@ def _shard_modules(shards: Mapping[str, object]) -> dict[str, tuple[str, ...]]:
     }
 
 
-def build_dependency_report(
+def _collect_module_requirements(
+    compact_modules: tuple[str, ...],
     *,
     root: Path,
-    manifest_path: Path | None = None,
-    shard_path: Path | None = None,
-    source_fingerprint: str | None = None,
-) -> dict[str, object]:
-    root = root.resolve()
-    manifest_path = manifest_path or root / "tests/fixtures/compact-ci-fixtures.json"
-    shard_path = shard_path or root / "platform/test-shards.json"
-    manifest = load_dependency_manifest(manifest_path, root=root)
-    paths = tuple(root / relative for relative in manifest["fixtures"])
-    fixture_index = index_fixture_ownership(paths, root=root)
-    shards = load_test_shards(shard_path)
-    shard_modules = _shard_modules(shards)
-    compact_modules = tuple(
-        sorted({module for modules in shard_modules.values() for module in modules})
-    )
-    excluded = {
-        str(row["module"]): str(row["reason"])
-        for row in manifest["full_database_only"]
-    }
-    assigned_exclusions = sorted(set(compact_modules).intersection(excluded))
-
+    manifest: Mapping[str, object],
+) -> tuple[tuple[Requirement, ...], list[DynamicSite], list[str], list[str]]:
     declarations = {
         (str(row["source"]), str(row["symbol"])): row
         for row in manifest["dynamic_requirements"]
@@ -133,7 +119,6 @@ def build_dependency_report(
         f"{source}::{symbol}"
         for source, symbol in set(declarations).difference(used_declarations)
     )
-
     all_requirements = tuple(
         sorted(
             {
@@ -143,111 +128,116 @@ def build_dependency_report(
             }
         )
     )
+    return all_requirements, unresolved, discovery_errors, stale_declarations
+
+
+def _resolve_requirements(
+    all_requirements: tuple[Requirement, ...],
+    *,
+    root: Path,
+    paths: tuple[Path, ...],
+    fixture_set: set[str],
+    owners_by_oracle: Mapping[str, list[str]],
+) -> tuple[
+    dict[tuple[str, str], dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+]:
+    from scripts.build_test_database import build_fixture_database
+
     missing_cards: list[dict[str, object]] = []
     missing_decks: list[dict[str, object]] = []
     missing_fixtures: list[dict[str, object]] = []
     resolutions: dict[tuple[str, str], dict[str, object]] = {}
     attempted: set[tuple[str, str]] = set()
-    fixture_set = set(manifest["fixtures"])
-    if not fixture_index["conflicts"]:
-        from scripts.build_test_database import build_fixture_database
-
-        with tempfile.TemporaryDirectory() as temporary:
-            database_path = Path(temporary) / "compact-ci.sqlite3"
-            build_fixture_database(list(paths), database_path)
-            with CardDatabase(database_path) as database:
-                loader = DeckLoader(database)
-                for requirement in all_requirements:
-                    identity = (requirement.kind, requirement.value)
-                    if identity in attempted:
-                        continue
-                    attempted.add(identity)
-                    if requirement.kind == "card_name":
-                        try:
-                            card = database.lookup(requirement.value, fuzzy=False)
-                        except KeyError as exc:
-                            missing_cards.append(
-                                {
-                                    "kind": requirement.kind,
-                                    "value": requirement.value,
-                                    "error": str(exc),
-                                }
-                            )
-                        else:
-                            resolutions[identity] = {
-                                "canonical_name": card.name,
-                                "oracle_id": card.oracle_id,
-                                "fixture_owners": fixture_index[
-                                    "owners_by_oracle"
-                                ].get(card.oracle_id, []),
+    with tempfile.TemporaryDirectory() as temporary:
+        database_path = Path(temporary) / "compact-ci.sqlite3"
+        build_fixture_database(list(paths), database_path)
+        with CardDatabase(database_path) as database:
+            loader = DeckLoader(database)
+            for requirement in all_requirements:
+                identity = (requirement.kind, requirement.value)
+                if identity in attempted:
+                    continue
+                attempted.add(identity)
+                if requirement.kind in ("card_name", "oracle_id"):
+                    try:
+                        card = (
+                            database.lookup(requirement.value, fuzzy=False)
+                            if requirement.kind == "card_name"
+                            else database.by_oracle_id(requirement.value)
+                        )
+                    except KeyError as exc:
+                        missing_cards.append(
+                            {
+                                "kind": requirement.kind,
+                                "value": requirement.value,
+                                "error": str(exc),
                             }
-                    elif requirement.kind == "oracle_id":
-                        try:
-                            card = database.by_oracle_id(requirement.value)
-                        except KeyError as exc:
-                            missing_cards.append(
-                                {
-                                    "kind": requirement.kind,
-                                    "value": requirement.value,
-                                    "error": str(exc),
-                                }
-                            )
-                        else:
-                            resolutions[identity] = {
-                                "canonical_name": card.name,
-                                "oracle_id": card.oracle_id,
-                                "fixture_owners": fixture_index[
-                                    "owners_by_oracle"
-                                ].get(card.oracle_id, []),
-                            }
-                    elif requirement.kind == "deck_file":
-                        deck_path = root / requirement.value
-                        if not deck_path.is_file():
-                            missing_decks.append(
-                                {
-                                    "deck_file": requirement.value,
-                                    "error": "deck file does not exist",
-                                }
-                            )
-                            continue
-                        try:
-                            deck = loader.load(deck_path)
-                        except (KeyError, ValueError) as exc:
-                            missing_decks.append(
-                                {
-                                    "deck_file": requirement.value,
-                                    "error": str(exc),
-                                }
-                            )
-                        else:
-                            resolutions[identity] = {
+                        )
+                    else:
+                        resolutions[identity] = {
+                            "canonical_name": card.name,
+                            "oracle_id": card.oracle_id,
+                            "fixture_owners": owners_by_oracle.get(card.oracle_id, []),
+                        }
+                elif requirement.kind == "deck_file":
+                    deck_path = root / requirement.value
+                    if not deck_path.is_file():
+                        missing_decks.append(
+                            {
                                 "deck_file": requirement.value,
-                                "entries": len(deck.entries),
+                                "error": "deck file does not exist",
                             }
-                    elif requirement.kind == "local_fixture_file":
-                        if not (root / requirement.value).is_file():
-                            missing_fixtures.append({
+                        )
+                        continue
+                    try:
+                        deck = loader.load(deck_path)
+                    except (KeyError, ValueError) as exc:
+                        missing_decks.append(
+                            {
+                                "deck_file": requirement.value,
+                                "error": str(exc),
+                            }
+                        )
+                    else:
+                        resolutions[identity] = {
+                            "deck_file": requirement.value,
+                            "entries": len(deck.entries),
+                        }
+                elif requirement.kind == "local_fixture_file":
+                    if not (root / requirement.value).is_file():
+                        missing_fixtures.append(
+                            {
                                 "fixture_file": requirement.value,
                                 "error": "required local builder fixture is missing",
-                            })
-                        else:
-                            resolutions[identity] = {"fixture_file": requirement.value}
-                    elif requirement.kind == "fixture_file":
-                        if requirement.value not in fixture_set:
-                            missing_fixtures.append(
-                                {
-                                    "fixture_file": requirement.value,
-                                    "error": (
-                                        "required fixture is omitted from the "
-                                        "canonical manifest"
-                                    ),
-                                }
-                            )
-                        else:
-                            resolutions[identity] = {
-                                "fixture_file": requirement.value
                             }
+                        )
+                    else:
+                        resolutions[identity] = {"fixture_file": requirement.value}
+                elif requirement.kind == "fixture_file":
+                    if requirement.value not in fixture_set:
+                        missing_fixtures.append(
+                            {
+                                "fixture_file": requirement.value,
+                                "error": (
+                                    "required fixture is omitted from the "
+                                    "canonical manifest"
+                                ),
+                            }
+                        )
+                    else:
+                        resolutions[identity] = {"fixture_file": requirement.value}
+    return resolutions, missing_cards, missing_decks, missing_fixtures
 
+
+def _build_shard_closure(
+    all_requirements: tuple[Requirement, ...],
+    resolutions: Mapping[tuple[str, str], dict[str, object]],
+    unresolved: list[DynamicSite],
+    shard_modules: Mapping[str, tuple[str, ...]],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     requirement_rows = []
     for requirement in all_requirements:
         row = requirement.to_dict()
@@ -267,6 +257,54 @@ def build_dependency_report(
         }
         for shard, modules in sorted(shard_modules.items())
     ]
+    return requirement_rows, closure_by_shard
+
+
+def build_dependency_report(
+    *,
+    root: Path,
+    manifest_path: Path | None = None,
+    shard_path: Path | None = None,
+    source_fingerprint: str | None = None,
+) -> dict[str, object]:
+    root = root.resolve()
+    manifest_path = manifest_path or root / "tests/fixtures/compact-ci-fixtures.json"
+    shard_path = shard_path or root / "platform/test-shards.json"
+    manifest = load_dependency_manifest(manifest_path, root=root)
+    paths = tuple(root / relative for relative in manifest["fixtures"])
+    fixture_index = index_fixture_ownership(paths, root=root)
+    shards = load_test_shards(shard_path)
+    shard_modules = _shard_modules(shards)
+    compact_modules = tuple(
+        sorted({module for modules in shard_modules.values() for module in modules})
+    )
+    excluded = {
+        str(row["module"]): str(row["reason"])
+        for row in manifest["full_database_only"]
+    }
+    assigned_exclusions = sorted(set(compact_modules).intersection(excluded))
+    all_requirements, unresolved, discovery_errors, stale_declarations = (
+        _collect_module_requirements(compact_modules, root=root, manifest=manifest)
+    )
+    if not fixture_index["conflicts"]:
+        resolutions, missing_cards, missing_decks, missing_fixtures = (
+            _resolve_requirements(
+                all_requirements,
+                root=root,
+                paths=paths,
+                fixture_set=set(manifest["fixtures"]),
+                owners_by_oracle=fixture_index["owners_by_oracle"],
+            )
+        )
+    else:
+        resolutions = {}
+        missing_cards = []
+        missing_decks = []
+        missing_fixtures = []
+
+    requirement_rows, closure_by_shard = _build_shard_closure(
+        all_requirements, resolutions, unresolved, shard_modules
+    )
     closed = not any(
         (
             fixture_index["conflicts"],
@@ -354,10 +392,7 @@ def dependency_report_json(report: Mapping[str, object]) -> str:
 
 def dependency_report_bytes(report: Mapping[str, object]) -> bytes:
     """Store the complete packed report as a gzip stream with a fixed header."""
-    buffer = BytesIO()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, mtime=0) as stream:
-        stream.write(dependency_report_json(report).encode("utf-8"))
-    return buffer.getvalue()
+    return canonical_gzip(dependency_report_json(report).encode("utf-8"))
 
 
 def load_dependency_report(path: Path) -> dict[str, object]:
@@ -433,44 +468,45 @@ def store_dependency_artifact(
     """Publish the full audit using the existing generated-owner receipt."""
     _require_canonical_dependency_report(report, root=root)
     owner, identity = _dependency_artifact_owner(root)
-    store_owner_artifact(owner, identity, artifact_dir=artifact_dir, root=root)
+    with owner_cache_lease(artifact_dir):
+        store_owner_artifact(owner, identity, artifact_dir=artifact_dir, root=root)
 
 
 def remember_bundled_dependency_artifact(*, root: Path, input_fingerprint: str) -> None:
     """Store the compact report from an already verified cloud bundle."""
-    cache_root = root.resolve() / "local/generated-owner-cache"
     try:
+        cache_root = repository_owner_cache_root(root=root)
         owner, identity = _dependency_artifact_owner(root)
         if identity.fingerprint != input_fingerprint:
             return
         artifact_dir = owner_cache_directory(cache_root, identity)
-        if not artifact_dir.resolve().is_relative_to(cache_root) or artifact_dir.exists():
-            return
         report = load_dependency_report(root / COMPACT_CI_REPORT_PATH)
         _require_canonical_dependency_report(report, root=root)
-        artifact_dir.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=artifact_dir.parent) as directory:
-            staged = Path(directory) / "artifact"
-            store_owner_artifact(owner, identity, artifact_dir=staged, root=root)
-            staged.rename(artifact_dir)
-    except (OSError, ValueError, GeneratedOwnerCacheError):
-        # Cache storage is optional. Pre-push will perform the complete audit.
+        with owner_cache_lease(artifact_dir):
+            store_owner_artifact(owner, identity, artifact_dir=artifact_dir, root=root)
+    except (OSError, ValueError, GeneratedOwnerCacheError) as exc:
+        # The downloaded bundle remains verified even if optional cache storage fails.
+        logging.getLogger(__name__).warning("Compact cache was not stored: %s", exc)
         return
 
 
 def reuse_local_dependency_artifact(*, root: Path) -> dict[str, object] | None:
-    cache_root = root / "local/generated-owner-cache"
-    if not (cache_root / "compact-ci-card-dependencies").is_dir():
-        return None
     try:
+        cache_roots = (repository_owner_cache_root(root=root), legacy_owner_cache_root(root=root))
+        if not any((cache / "compact-ci-card-dependencies").is_dir() for cache in cache_roots):
+            return None
         report = load_dependency_report(root / COMPACT_CI_REPORT_PATH)
         _require_current_dependency_report(report, root=root)
         owner, identity = _dependency_artifact_owner(root)
-        artifact_dir = owner_cache_directory(cache_root, identity)
         current = build_owner_receipt(owner, identity, root=root)
-        return _verify_dependency_artifact(artifact_dir=artifact_dir, root=root, current=current)
-    except (OSError, ValueError, GeneratedOwnerCacheError):
+        for cache in cache_roots:
+            artifact_dir = owner_cache_directory(cache, identity)
+            if artifact_dir.exists() or artifact_dir.is_symlink():
+                return _verify_dependency_artifact(artifact_dir=artifact_dir, root=root, current=current)
+    except (OSError, ValueError, GeneratedOwnerCacheError) as exc:
+        logging.getLogger(__name__).warning("Compact cache cannot be reused; complete audit required: %s", exc)
         return None
+    return None
 
 
 def verify_dependency_artifact(

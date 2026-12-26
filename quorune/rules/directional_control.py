@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """One untargeted directional control batch over the live seated players."""
 
@@ -68,11 +69,7 @@ def directional_control_runtime_dependencies(program):
 
 
 def is_closed_directional_control_program(program):
-    try:
-        required = directional_control_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(directional_control_runtime_dependencies, program)
 
 
 def execute_directional_control(host, intent):

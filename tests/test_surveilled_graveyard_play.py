@@ -9,13 +9,13 @@ from types import SimpleNamespace
 import unittest
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.surveilled_graveyard_play import (
     SURVEILLED_GRAVEYARD_PLAY_CAPABILITY,
@@ -31,6 +31,8 @@ from quorune.semantic_runtime.surveilled_graveyard_play import (
     surveilled_graveyard_state_hash,
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
+from capability_registry_support import registry_appending_fragment
+from stub_state_support import StubPlayer, StubTurnState
 
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "eye_of_duskmantle.json"
 
@@ -52,39 +54,24 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    life: int = 20
-    in_game: bool = True
+class _StubPlayer(StubPlayer):
     land_plays_remaining: int = 1
     zones: dict[str, list[str]] = field(default_factory=lambda: {"battlefield": [], "graveyard": [], "library": []})
-    stats: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
-class _StubState:
-    turn_sequence: int = 1
-    players: dict[str, _StubPlayer] = field(default_factory=dict)
-    cards: dict[str, _StubCard] = field(default_factory=dict)
+class _StubState(StubTurnState):
+    players: dict[str, Any] = field(default_factory=dict)
+    cards: dict[str, Any] = field(default_factory=dict)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState, semantics: dict[str, Any] | None = None) -> None:
-        self.state = state
+        super().__init__(state, log_mode="kind_dict")
         self.semantics = semantics or {}
-        self.logs: list[dict[str, Any]] = []
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {
-            "name": card.name,
-            "type_line": card.type_line,
-            "mana_cost": card.mana_cost,
-        }
 
     def semantic_program_is_current_trusted(self, program: Any) -> bool:
         return bool(getattr(program, "trusted", True))
-
-    def _log(self, actor: str, kind: str, message: str, payload: dict[str, Any], **kwargs: Any) -> None:
-        self.logs.append({"actor": actor, "kind": kind, "message": message, "payload": dict(payload)})
 
 
 def _make_surveil_result(card: _StubCard, destination: str | None = None, dest_logical: str | None = None) -> Any:
@@ -138,16 +125,7 @@ def _build_host(
 
 
 def _load_registry_with_fragment() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    cap = fragment["capabilities"][0]
-    raw_caps = [c for c in doc["capabilities"] if c["id"] != cap["id"]]
-    raw_caps.append(cap)
-    doc["capabilities"] = raw_caps
-    reg = CapabilityRegistry(doc)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=DEFAULT_CAPABILITY_REGISTRY, replace_existing=True, mark_verified=True)
 
 
 class SurveilledGraveyardPlayTests(unittest.TestCase):

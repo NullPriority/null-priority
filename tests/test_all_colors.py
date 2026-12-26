@@ -169,16 +169,14 @@ class AllColorsTests(unittest.TestCase):
         import json
         from dataclasses import replace
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.all_colors import ALL_COLORS_CAPABILITY
         p=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(p)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known);return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Transguild Courier'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         raw=read_capability_registry_document(p);next(r for r in raw['capabilities'] if r['id']==ALL_COLORS_CAPABILITY).update(status='blocked',blockers=['withdrawn all-colors definition authority'])
         ir=compile_oracle_card(self.db.lookup('Transguild Courier'),capability_registry=verified(raw),capability_profile='commander_review')
@@ -208,10 +206,8 @@ class AllColorsTests(unittest.TestCase):
         self.assertFalse(session.state.stack);self.replay(session,load=True)
 
     def test_current_control_and_timestamps_preserve_live_nonland_scope(self):
-        from quorune.continuous_effect_model import ContinuousEffect,ContinuousOperation,Layer,ContinuousObjectIdentity,ContinuousEffectRelation
+        from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
         from quorune.characteristic_evaluation import evaluate_card_characteristics
-        from quorune.all_colors import AllColorsCharacteristicDefinitionSpec
-        from quorune.ability_fragments import ability_fragment_to_dict
         from quorune.model import CardInstance
         session=self.session(752141);source=self.add(session.engine,'Leyline of the Guildpact')
         own=self.add(session.engine,'Grizzly Bears');foreign=self.add(session.engine,'Grizzly Bears',seat='B',ref='control-all-colors-bear')

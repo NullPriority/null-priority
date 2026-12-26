@@ -97,12 +97,10 @@ def _stock_frozen_copy_fields(model):
 
 
 _FROZEN_COPY_PROTOCOL = (_stock_frozen_copy_fields, object.__new__)
-_FROZEN_COPY_AVAILABLE = getattr(_native, "FROZEN_SLOT_SNAPSHOT_ABI", None) == 1
 
 
 def frozen_snapshot_protocol(copier):
-    if (_FROZEN_COPY_AVAILABLE and copier is _STANDARD_DEEPCOPY
-            and copier.__code__ is _STANDARD_DEEPCOPY_CODE):
+    if copier is _STANDARD_DEEPCOPY and copier.__code__ is _STANDARD_DEEPCOPY_CODE:
         return _FROZEN_COPY_PROTOCOL
     return None
 
@@ -144,8 +142,7 @@ def copy_transaction_state(
     journal_types: tuple[Any, ...] | None = None,
 ) -> _TransactionState:
     options = {}
-    if (deepcopy is _STANDARD_DEEPCOPY and deepcopy.__code__ is _STANDARD_DEEPCOPY_CODE
-            and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1):
+    if deepcopy is _STANDARD_DEEPCOPY and deepcopy.__code__ is _STANDARD_DEEPCOPY_CODE:
         options["empty_card_fields"] = _EMPTY_CONTAINER_COPIERS
     if (protocol := frozen_snapshot_protocol(deepcopy)) is not None:
         options["frozen_slots"] = protocol

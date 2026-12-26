@@ -19,29 +19,22 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.mana_provenance import ManaProvenanceLot, mana_origin_lots
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.mana_provenance import ManaProvenanceLot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.die_roll_occurrence import (
     FixedDieRollOccurrence,
@@ -53,22 +46,21 @@ from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_11_runtime import (
     CAMP_ORACLE_ID,
     MR_HOUSE_ACTIVATE_CAPABILITY,
-    MR_HOUSE_ACTIVATE_DEPS,
     MR_HOUSE_ACTIVATE_OP,
     MR_HOUSE_ORACLE_ID,
     MR_HOUSE_TREASURE_MANA_CONTEXT,
     MR_HOUSE_TRIGGER_CAPABILITY,
-    MR_HOUSE_TRIGGER_DEPS,
     MR_HOUSE_TRIGGER_OP,
     TAGGERDY_BATTALION_OP,
     TAGGERDY_CAPABILITY,
     TAGGERDY_LKI_POWER_CONTEXT,
     TAGGERDY_ORACLE_ID,
-    TAGGERDY_RUNTIME_DEPS,
     count_consumed_treasure_mana,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_predicate_promoted_session
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,12 +68,6 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_16.json"
 
 _TARGET_ORACLE_IDS = (MR_HOUSE_ORACLE_ID, TAGGERDY_ORACLE_ID)
 _TARGET_OPS = frozenset({MR_HOUSE_TRIGGER_OP, MR_HOUSE_ACTIVATE_OP, TAGGERDY_BATTALION_OP})
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb16_program(prog) -> bool:
@@ -92,41 +78,17 @@ def _is_sb16_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB16 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB16 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb16_program,
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb16_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -139,30 +101,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb16_seq"):
-        engine._p2_sb16_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb16_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb16obj{engine._p2_sb16_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb16_seq",
+        id_format="sb16obj{seq:08d}",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(

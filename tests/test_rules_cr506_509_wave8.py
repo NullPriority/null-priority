@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from types import SimpleNamespace
 import unittest
 
@@ -44,6 +43,8 @@ from quorune.rules.attacking_card_entry import (
     AttackingEntryRecipient,
     commit_attacking_entry,
 )
+from tests.engine_card_fixture_support import make_combat_card_ns
+from tests.fake_query_host_support import build_combat_host
 
 
 def _card(
@@ -57,14 +58,12 @@ def _card(
     blocking: str | None = None,
     phased_out: bool = False,
 ):
-    return SimpleNamespace(
-        object_id=object_id,
-        object_kind="card",
-        controller=controller,
-        owner=controller,
+    return make_combat_card_ns(
+        object_id,
+        controller,
         zone=zone,
-        ref=ref or f"C:{object_id}",
-        logical_object_id=logical_object_id or f"{object_id}@1",
+        ref=ref,
+        logical_object_id=logical_object_id,
         attacking=attacking,
         blocking=blocking,
         phased_out=phased_out,
@@ -74,64 +73,17 @@ def _card(
 def _host(cards: dict[str, object], combat: CombatState, *, phase: str = "combat", step: str = "declare_blockers",
           active_player: str = "A", seats: tuple[str, ...] = ("A", "B", "C"), types_by_id=None,
           attack_targets=None):
-    types_by_id = types_by_id or {}
-    attack_targets = attack_targets or {}
-    events: list[tuple[str, dict]] = []
-
-    def _type_parts(card_or_line):
-        if isinstance(card_or_line, str):
-            line = card_or_line.lower()
-            parts = set()
-            for t in ("creature", "planeswalker", "battle", "artifact", "enchantment"):
-                if t in line:
-                    parts.add(t)
-            return parts, set(), set()
-        return set(types_by_id.get(card_or_line.object_id, ("creature",))), set(), set()
-
-    def _effective_card_data(card):
-        card_types = types_by_id.get(card.object_id, ("creature",))
-        return {"type_line": " ".join(t.title() for t in card_types), "ability_fragments": ()}
-
-    def _attack_target_details(_actor, target_ref):
-        return attack_targets.get(target_ref)
-
-    def _defending_player_for_attacker(_oid, target):
-        if target in seats:
-            return target
-        return attack_targets.get(target, {}).get("defending_player")
-
-    def _combat_damage_target_exists(target, attacker_id=None):
-        return target in seats or any(c.ref == target and c.zone == "battlefield" for c in cards.values())
-
-    state = SimpleNamespace(
+    host = build_combat_host(
+        cards,
+        combat,
         phase=phase,
         step=step,
         active_player=active_player,
-        turn_sequence=1,
-        priority_epoch=1,
-        turn_order=list(seats),
-        players={seat: SimpleNamespace(in_game=True, team=None, zones={"battlefield": [], "command": []}) for seat in seats},
-        cards=cards,
-        combat=combat,
-        teams=None,
-    )
-
-    host = SimpleNamespace(
-        state=state,
-        active_seats=seats,
         seats=seats,
-        _type_parts=_type_parts,
-        _effective_type_parts=_type_parts,
-        _effective_card_data=_effective_card_data,
-        _attack_target_details=_attack_target_details,
-        _defending_player_for_attacker=_defending_player_for_attacker,
-        _combat_damage_target_exists=_combat_damage_target_exists,
-        _semantic_event_sources=lambda zones=None: (),
-        _dispatch_semantic_event=lambda name, ctx, **kw: (events.append((name, ctx)) or []),
-        _next_ref=lambda prefix: f"{prefix}:1",
-        _stable_runtime_id=lambda kind, ref: f"{kind}:{ref}",
-        _recorded_events=events,
-        transaction=lambda: nullcontext(),
+        types_by_id=types_by_id,
+        known_types=("creature", "planeswalker", "battle", "artifact", "enchantment"),
+        attack_targets=attack_targets,
+        include_battlefield_zone=False,
     )
     host._remove_object_from_combat = lambda card, reason: (
         (lambda removal: (

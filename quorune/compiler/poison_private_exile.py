@@ -1,5 +1,6 @@
 """Original end-step poison-qualified private exile ingress."""
-from _quorune_rules_native import native_poison_private_exile_body
+from ..native_rules import native
+native_poison_private_exile_body = native.native_poison_private_exile_body
 from ..controller_creature_keyword_absence import is_controller_end_step_schedule
 from ..rules.poison_private_exile import MECHANIC, effect
 

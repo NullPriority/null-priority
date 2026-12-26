@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """CR608.2b/c/n: a printed self-exile instruction happens only on resolution."""
 
@@ -13,8 +14,6 @@ import unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
@@ -559,11 +558,7 @@ class TerminalMoveCompositionNativeTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "terminal-composition.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original terminal spell composition", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original terminal spell composition')
 
     tearDownClass = native_database_teardown()
 

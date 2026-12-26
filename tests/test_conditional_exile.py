@@ -1,5 +1,7 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """Pinned CR 610.3 contracts, typed admission, and actual conditional exile actions."""
 
@@ -159,7 +161,6 @@ class ConditionalExileCompilerRecognitionTests(unittest.TestCase):
             self.assertEqual(2,ir.faces[0].nodes[0].effects[0]['spec']['schema_version'])
 
     def test_conditional_exile_dependency_and_producer_mutations_fail_closed(self):
-        from pathlib import Path
         from common import ROOT
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -814,17 +815,14 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
         import tempfile
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
         if not load_default_capability_registry().closure((CONDITIONAL_EXILE_CAPABILITY,),profile='commander_review').trusted:
             raise unittest.SkipTest('Conditional gameplay admission waits for complete parent-continuation evidence')
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'original-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic original conditional deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Generic original conditional deck', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

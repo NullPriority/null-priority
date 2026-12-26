@@ -11,9 +11,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
 KIMOYO_BEADS_CAPABILITY = "trigger.end_step.kimoyo_beads_modal_unchosen_blink_reset"
@@ -38,66 +38,19 @@ _KIMOYO_PRIME = (
 )
 
 
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    target = normalize_line(expected_text)
-    return normalize_line(material_line_for(node.text)) == target or normalize_line(node.text) == target
+_KIMOYO_LINES: tuple[str, ...] = (
+    _KIMOYO_HEADER,
+    _KIMOYO_AV,
+    _KIMOYO_COMM,
+    _KIMOYO_PRIME,
+)
 
 
-def _wired_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    event: str | None,
-    active_zone: str,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-    span_override: SourceSpan | None = None,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = span_override or SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason=reason,
-        )
-    )
-    effect_payload: dict[str, Any] = {"op": operation, _MARKER_FIELD: 1}
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        # Dedicated sa-24 runtime hook; op is not a generic SemanticProgram op.
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        cost=node.cost,
-        effects=(effect_payload,),
-        target_schema=node.target_schema,
-        event_condition=node.event_condition,
-        mechanics=mechanics,
-        residual_ids=blocked,
-        **gate.node_capabilities(),
-    )
-
-
+@register_face_handler(
+    frozenset({"Kimoyo Beads"}),
+    source="p2_wire_sa_24",
+    required_capabilities=KIMOYO_BEADS_CAPS,
+)
 def compile_kimoyo_beads_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -106,15 +59,17 @@ def compile_kimoyo_beads_faces(
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
     """Collapse Kimoyo Beads' 4 modal lines into one gated triggered_ability node."""
+    expected_norms = tuple(normalize_line(line) for line in _KIMOYO_LINES)
     updated: list[OracleFaceIR] = []
     for face in faces:
         if (
             face.face_name != "Kimoyo Beads"
             or len(face.nodes) != 4
-            or not _node_matches(face.nodes[0], _KIMOYO_HEADER, material_line_for)
-            or not _node_matches(face.nodes[1], _KIMOYO_AV, material_line_for)
-            or not _node_matches(face.nodes[2], _KIMOYO_COMM, material_line_for)
-            or not _node_matches(face.nodes[3], _KIMOYO_PRIME, material_line_for)
+            or any(
+                normalize_line(material_line_for(node.text)) != target
+                and normalize_line(node.text) != target
+                for node, target in zip(face.nodes, expected_norms)
+            )
         ):
             updated.append(face)
             continue
@@ -124,28 +79,32 @@ def compile_kimoyo_beads_faces(
             face.nodes[3].span.end,
             face.nodes[0].span.line,
         )
-        wired = _wired_node(
-            face=face,
-            node=face.nodes[0],
+        wired = build_gated_triggered_node(
+            node_id=face.nodes[0].node_id,
+            line=face.oracle_text[full_span.start : full_span.end],
+            span=full_span,
+            dependencies=KIMOYO_BEADS_CAPS,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
             residuals=residuals,
-            kind="triggered_ability",
-            event="step.begin",
             active_zone="battlefield",
+            event="step.begin",
+            event_condition=face.nodes[0].event_condition,
+            target_schema=face.nodes[0].target_schema,
+            # Dedicated sa-24 runtime hook; op is not a generic SemanticProgram op.
+            lowerable=False,
+            reason=(
+                "Kimoyo Beads requires an end-step modal trigger choosing an unchosen mode "
+                "per incarnation with Prime Bead blinking it to reset chosen modes."
+            ),
             template_id="p2-sa-24-kimoyo-beads-modal-v1",
-            operation="p2_sa_24_kimoyo_beads_end_step",
+            effects=({"op": "p2_sa_24_kimoyo_beads_end_step", _MARKER_FIELD: 1},),
             mechanics=(
                 "p2-sa-24-kimoyo-beads-modal-blink-reset",
                 "cr-400-7-new-object-after-zone-change",
                 "cr-700-2d-mode-not-chosen",
             ),
-            required_capabilities=KIMOYO_BEADS_CAPS,
-            reason=(
-                "Kimoyo Beads requires an end-step modal trigger choosing an unchosen mode "
-                "per incarnation with Prime Bead blinking it to reset chosen modes."
-            ),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            span_override=full_span,
+            runtime_coverage=(),
         )
         updated.append(
             OracleFaceIR(
@@ -159,18 +118,8 @@ def compile_kimoyo_beads_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        frozenset({"Kimoyo Beads"}),
-        compile_kimoyo_beads_faces,
-        source="p2_wire_sa_24",
-        required_capabilities=KIMOYO_BEADS_CAPS,
-    ),
-)
-
 __all__ = [
     "KIMOYO_BEADS_CAPABILITY",
     "KIMOYO_BEADS_CAPS",
-    "P2_FACE_HANDLERS",
     "compile_kimoyo_beads_faces",
 ]

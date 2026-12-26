@@ -1,10 +1,9 @@
 """P1 unlock owner tests for Cemetery Tampering (Hideaway 5 + upkeep mill/play)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import mock
 import unittest
@@ -13,9 +12,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.hideaway_model import (
     HIDEAWAY_GRAVEYARD_CAPABILITY,
     HIDEAWAY_GRAVEYARD_MECHANIC,
@@ -32,67 +28,44 @@ from quorune.rules.hideaway_play import (
     _GRAVEYARD_UPKEEP_CONDITION,
     hideaway_play_program_dependencies,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import (
+    make_extended_session,
+    setup_fixture_db_cls,
+)
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    hw_base = next(c for c in raw["capabilities"] if c["id"] == "trigger.keyword.hideaway")
-    play_base = next(c for c in raw["capabilities"] if c["id"] == "zone.exile.linked_hideaway_play")
-    hideaway_ids = {HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY, HIDEAWAY_GRAVEYARD_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in hideaway_ids]
-    for cid, tpl in (
-        (HIDEAWAY_NONLAND_CAPABILITY, hw_base),
-        (HIDEAWAY_NUMBERED_CAPABILITY, hw_base),
-        (HIDEAWAY_GRAVEYARD_CAPABILITY, play_base),
-    ):
-        raw["capabilities"].append({
-            **tpl,
-            "id": cid,
-            "status": "implemented" if cid == demote else "trusted",
-        })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (HIDEAWAY_NONLAND_CAPABILITY, "trigger.keyword.hideaway", {}),
+            (HIDEAWAY_NUMBERED_CAPABILITY, "trigger.keyword.hideaway", {}),
+            (HIDEAWAY_GRAVEYARD_CAPABILITY, "zone.exile.linked_hideaway_play", {}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-cemetery-tampering.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-cemetery-tampering.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 Cemetery Tampering fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Swamp", 30)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-cemetery-tampering.json'],
+            db_filename='fam-p1-cemetery-tampering.sqlite3',
+            deck_name='FAM P1 Cemetery Tampering fixture',
+            fillers=(('Swamp', 30),),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        game = self.session(seed)
-        game.engine.capabilities = self.extended_registry
-        game.state.config.semantic_policy = "trusted_only"
-        rec = self.db.lookup("Cemetery Tampering", fuzzy=False)
-        for program in generated_programs(
-            self.db,
-            rec,
-            capability_registry=self.extended_registry,
-            capability_profile="commander_duel",
-            trust_level="trusted",
-        ):
-            game.engine.semantics.put(program)
-        return game
+        return make_extended_session(self.session, self.db, self.db.lookup('Cemetery Tampering', fuzzy=False), seed=seed, extended_registry=self.extended_registry)
 
     def test_fam_p1_cemetery_tampering_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Cemetery Tampering", fuzzy=False)

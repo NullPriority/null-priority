@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """Converge rulings: actual paid colors, with zero for an uncast spell copy."""
 
 from dataclasses import replace
@@ -17,6 +18,7 @@ from quorune.record import authoritative_state_hash
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Painful Truths', 'Radiant Flames', 'Kaleidoscorch',
          'Infuse with the Elements', 'Brilliant Spectrum', "Roilmage's Trick")
@@ -46,19 +48,9 @@ class ManaSpentAmountValueTests(unittest.TestCase):
                 coverage=('scalar-effect-amount', MANA_COLOR_AMOUNT_MECHANIC)))
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class ManaSpentAmountRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    action = controls.CompoundDamageRuntimeTests.action
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='mana-spent.sqlite3',
@@ -74,9 +66,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         command = {'action_id': action['id'], 'pay': 'manual', 'payment': dict(payment), 'targets': list(targets)}
         if option is not None:
             command['cost_option'] = option
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return next(item for item in session.state.stack if item.card_object_id == source.object_id)
 
@@ -220,9 +210,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         self.assertEqual('semantic.choice', pending.kind)
         session = self.replay(session, load=True)
         command = {'action_id': 'choose', 'targets': [other.ref]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
         self.assertTrue(session.act('pilot:B', command).ok)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(5, session.state.cards[target.object_id].counters.get('+1/+1', 0))

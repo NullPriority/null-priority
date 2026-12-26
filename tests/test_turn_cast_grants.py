@@ -2,7 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -16,7 +15,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_cast_grant_model import TURN_CAST_GRANT_CAPABILITY as CAP,TURN_CAST_GRANT_HANDLER as HANDLER,TURN_CAST_GRANT_FIELD as FIELD,TurnCastGrantSpec
 from scripts.build_test_database import build_fixture_database
 import test_optional_life_cost_reductions as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Zaffai and the Tempests',"Danitha, New Benalia's Light",'Vision, Spectral Synthezoid',
@@ -414,14 +412,10 @@ class TurnCastGrantTests(unittest.TestCase):
             self.assertEqual(available_quota,bool(self.grants(s,other)));self.private_replay(s,private)
 
     def test_verified_grant_withdrawal_and_fresh_compiler_and_quota_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn turn source grant'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(self.db.lookup('Zaffai and the Tempests'),capability_registry=registry,capability_profile='commander_review')
         blockers=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+CAP+':blocked' in b for b in blockers),blockers)

@@ -15,10 +15,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import (
+    bind_controller_source_object_fields as _bind_source_object_fields,
+)
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .context import (
+    shared_plus_minus_counter_delta,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -61,25 +69,48 @@ P2_B6_46_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
+from .card_type_queries import card_record_for_oid_callable as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e7000627 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e62f1e85 as _card_types
+
+def _card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
+    from .card_type_queries import card_record_for_oid_callable as shared_card_record_for_232dc343
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = shared_card_record_for_232dc343(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
+
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    tl = _card_type_line_e7000627(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = _type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -108,10 +139,10 @@ def _is_own_graveyard_creature(
     return _is_creature_card(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _record_rider_on_state(
@@ -188,11 +219,9 @@ def effective_creature_stats_with_b6_46(
     cur_turn = _current_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
     power = _base_int_stat(host_or_query, card, "power")
     toughness = _base_int_stat(host_or_query, card, "toughness")
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    power += plus - minus
-    toughness += plus - minus
+    delta = shared_plus_minus_counter_delta(card)
+    power += delta
+    toughness += delta
     target_oid = str(getattr(card, "object_id", "") or "")
     target_ref = str(getattr(card, "ref", "") or "")
     for entry in _iter_riders(state, OB_NIXILISS_CRUELTY_STATS_KEY):
@@ -286,58 +315,28 @@ def _move_card_to_zone(
     exiling_controller: str | None = None,
 ) -> None:
     """Move ``card`` using ``ZoneTransitionOwner`` when available, else mutate state."""
-    state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or controller or "")
     dest_controller = str(controller or owner)
 
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if dest_zone == "exile":
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                "exile",
-                exiling_controller=exiling_controller or dest_controller,
-            )
-        else:
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                dest_zone,
-                controller=dest_controller,
-            )
+    if not oid:
         return
-
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-
-    card.zone = dest_zone
-    if dest_zone == "battlefield":
-        card.controller = dest_controller
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            dest_zone,
+            controller=(dest_controller or None) if dest_zone != "exile" else None,
+            exiling_controller=(exiling_controller or dest_controller or None) if dest_zone == "exile" else None,
+        ),
+    )
+    if outcome.backend == "minimal_state":
         card.tapped = False
-        card.marked_damage = 0
-        if hasattr(card, "entered_battlefield_turn_sequence"):
-            card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
-    else:
-        card.controller = owner
-        card.tapped = False
-
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        zone_list = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in zone_list:
-            zone_list.append(oid)
+        if dest_zone == "battlefield":
+            turn_seq = _current_turn_sequence(sink)
+            if turn_seq is not None and hasattr(card, "entered_battlefield_turn_sequence"):
+                card.entered_battlefield_turn_sequence = turn_seq
 
 
 # ---------------------------------------------------------------------------
@@ -349,8 +348,7 @@ def legal_own_graveyard_creatures(
     controller: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -368,14 +366,10 @@ def legal_own_graveyard_creatures(
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -555,13 +549,4 @@ def execute_p2_b6_46_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_46_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_46_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_46_effect = make_op_guarded_effect_binder(P2_B6_46_OPS, _bind_source_object_fields)

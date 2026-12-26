@@ -813,7 +813,38 @@ def _intrinsic_quantity_fragments_after_abilities(state, effects, *, context):
         fragments = through_abilities.characteristics.get("ability_fragments", ())
     else:
         fragments = canonical_ability_fragment_dicts(state.ability_fragments)
-    return canonical_ability_fragments(fragments)
+    active = canonical_ability_fragments(fragments)
+    if effects and len(active) > 1:
+        return _copied_definition_order(active, effects, through_abilities.applied_effects)
+    return active
+
+
+def _copied_definition_order(active, effects, applied):
+    """CR 707.9a, 613.4a. Copy exceptions add abilities after the donor's abilities."""
+    slots = [i for i, fragment in enumerate(active)
+             if isinstance(fragment, QueryPowerToughnessDefinitionSpec)]
+    if len(slots) < 2:
+        return active
+
+    copies = {effect.effect_id: effect for effect in effects if effect.layer == Layer.COPY}
+    for key in reversed(applied):
+        if key not in copies:
+            continue
+        for operation in reversed(copies[key].operations):
+            if operation.op != "copy_values" or "ability_fragments" not in operation.value:
+                continue
+            # Storage canonicalizes by descriptor bytes. The applied copy still
+            # has the original order. Never restore an erased or replaced CDA.
+            ordered = tuple(ability_fragment_from_dict(row) for row in operation.value["ability_fragments"]
+                            if row.get("kind") == "query_power_toughness_definition")
+            if canonical_ability_fragments(ordered) != tuple(active[i] for i in slots):
+                return active
+            result = list(active)
+            # Equal timestamps are ordered by effect ID, whose suffix is the slot.
+            for index, fragment in zip(sorted(slots, key=str), ordered, strict=True):
+                result[index] = fragment
+            return tuple(result)
+    return active
 
 
 def _query_characteristic_effects(
@@ -1400,3 +1431,190 @@ def evaluate_card_characteristics(
             if not has_pt_definition:
                 project_live_stats(card.zone, rendered)
     return rendered
+
+
+def _coerce_type_line(value: Any) -> str:
+    return value.strip() if isinstance(value, str) and value.strip() else ""
+
+
+def _extract_type_line(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, Mapping):
+        return _coerce_type_line(value.get("type_line"))
+    return _coerce_type_line(getattr(value, "type_line", None))
+
+
+def _resolve_card_db(host: Any) -> Any:
+    for attr in ("card_db", "db"):
+        db = getattr(host, attr, None)
+        if db is not None:
+            return db
+    for container_attr in ("engine", "state", "host"):
+        container = getattr(host, container_attr, None)
+        if container is None:
+            continue
+        for attr in ("card_db", "db"):
+            db = getattr(container, attr, None)
+            if db is not None:
+                return db
+    return None
+
+
+def printed_type_line(card_db: Any, card: Any) -> str:
+    """Return the printed/oracle type line for ``card`` without continuous layers.
+
+    Tokens never resolve unrelated ``card_db`` records by name collision. Only
+    ``KeyError`` (explicit missing-record lookup miss) is treated as absent.
+    """
+    if card is None:
+        return ""
+    for attr in ("card_record", "record", "printing"):
+        if tl := _extract_type_line(getattr(card, attr, None)):
+            return tl
+    if card_db is None or getattr(card, "is_token", False):
+        return ""
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        for method_name in ("by_oracle_id", "lookup_by_oracle_id", "get"):
+            lookup = getattr(card_db, method_name, None)
+            if callable(lookup):
+                try:
+                    rec = lookup(str(oracle_id))
+                except KeyError:
+                    rec = None
+                if rec is not None:
+                    return _extract_type_line(rec)
+    name = getattr(card, "printed_name", None)
+    if name:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                rec = lookup(str(name))
+            except KeyError:
+                rec = None
+            if tl := _extract_type_line(rec):
+                return tl
+    return ""
+
+
+def effective_type_line(host: Any, card: Any) -> str:
+    """Return the effective CR 613 type line for ``card``, respecting copy overlays.
+
+    Unexpected errors from ``host._effective_card_data`` or ``card_db`` lookups
+    propagate instead of silently falling back to stale printed data. Face-down
+    objects never fall back to front-face ``card_db`` records.
+    """
+    if card is None:
+        return ""
+    face_down = bool(getattr(card, "face_down", False))
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            if tl := _extract_type_line(data):
+                return tl
+            if face_down and "type_line" in data:
+                return ""
+    if isinstance(chars := getattr(card, "characteristics", None), Mapping):
+        if tl := _extract_type_line(chars):
+            return tl
+    if isinstance(ann := getattr(card, "annotations", None), Mapping):
+        for subkey in ("copy_overrides", "copy_overlay", "copied_characteristics"):
+            sub = ann.get(subkey)
+            if isinstance(sub, Mapping) and (tl := _extract_type_line(sub)):
+                return tl
+        for key in ("effective_type_line", "type_line"):
+            if tl := _coerce_type_line(ann.get(key)):
+                return tl
+    if tl := _coerce_type_line(getattr(card, "type_line", None)):
+        return tl
+    if face_down:
+        return ""
+    card_record_fn = getattr(host, "card_record", None)
+    if callable(card_record_fn):
+        if tl := _extract_type_line(card_record_fn(card)):
+            return tl
+    return printed_type_line(_resolve_card_db(host), card)
+
+
+def card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
+    """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
+    eff_fn = getattr(host, "_effective_card_data", None)
+    if callable(eff_fn):
+        try:
+            eff = eff_fn(card)
+            if isinstance(eff, Mapping):
+                raw_tl = str(eff.get("type_line") or "")
+                types, subtypes, supertypes = type_parts(raw_tl)
+                t_set = {str(t).casefold() for t in types if t}
+                s_set = {str(s).casefold() for s in subtypes if s}
+                sup_set = {str(p).casefold() for p in supertypes if p}
+                if eff.get("types"):
+                    t_set |= {str(t).casefold() for t in eff["types"] if t}
+                if eff.get("subtypes"):
+                    s_set |= {str(s).casefold() for s in eff["subtypes"] if s}
+                if eff.get("supertypes"):
+                    sup_set |= {str(p).casefold() for p in eff["supertypes"] if p}
+                if t_set or s_set:
+                    return t_set, s_set, sup_set
+        except Exception:
+            pass
+
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
+        s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
+        sup_set = {str(p).casefold() for p in (chars.get("supertypes") or ()) if p}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            types, subtypes, supertypes = type_parts(tl)
+            t_set |= {str(t).casefold() for t in types if t}
+            s_set |= {str(s).casefold() for s in subtypes if s}
+            sup_set |= {str(p).casefold() for p in supertypes if p}
+        if t_set or s_set:
+            return t_set, s_set, sup_set
+
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None and not getattr(card, "is_token", False):
+        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+        if name and hasattr(card_db, "lookup"):
+            try:
+                rec = card_db.lookup(str(name))
+                if rec is not None:
+                    tl = str(getattr(rec, "type_line", "") or "")
+                    if tl:
+                        types, subtypes, supertypes = type_parts(tl)
+                        return (
+                            {str(t).casefold() for t in types if t},
+                            {str(s).casefold() for s in subtypes if s},
+                            {str(p).casefold() for p in supertypes if p},
+                        )
+            except Exception:
+                pass
+    return set(), set(), set()
+
+
+def shared_is_historic_type_line(
+    type_line: str | None,
+    *,
+    type_parts_fn: Callable[[str], Any] | None = None,
+    casefold: bool = True,
+    require_strip: bool = False,
+) -> bool:
+    """Return True iff ``type_line`` is historic (CR 700.6: artifact, legendary, or Saga)."""
+    if require_strip:
+        if not isinstance(type_line, str) or not type_line.strip():
+            return False
+    elif not type_line:
+        return False
+    if type_parts_fn is None:
+        type_parts_fn = type_parts
+    card_types, subtypes, supertypes = type_parts_fn(str(type_line))
+    if casefold:
+        return (
+            "artifact" in {v.casefold() for v in card_types}
+            or "legendary" in {v.casefold() for v in supertypes}
+            or "saga" in {v.casefold() for v in subtypes}
+        )
+    return "artifact" in card_types or "legendary" in supertypes or "saga" in subtypes

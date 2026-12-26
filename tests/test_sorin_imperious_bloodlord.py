@@ -1,13 +1,13 @@
 """Sorin's targeted +1 grants two keywords and checks the same creature for Vampire."""
 
 import scenario_protocol_fixture as scenario
-import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -33,16 +33,10 @@ class SorinImperiousBloodlordTests(InheritedNativeFixture, unittest.TestCase):
             "nonmana-kicker-cards.json": {"Vampire Interloper"},
         }
         files = [ROOT / "tests/fixtures/sorin-imperious-bloodlord-cards.json"]
-        for basename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / basename).read_bytes())
-            cards = [row for row in data["cards"] if row.get("name") in names]
-            assert names == {row["name"] for row in cards}
-            ids = {row["oracle_id"] for row in cards}
-            data["cards"] = cards
-            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
-            path = folder / basename
-            path.write_text(json.dumps(data), encoding="utf-8")
-            files.append(path)
+        files.extend(
+            write_fixture_card_subset(ROOT / "tests/fixtures", folder, basename, names)
+            for basename, names in support.items()
+        )
         db = folder / "sorin-imperious-bloodlord.sqlite3"
         build_fixture_database(files, db)
         cls.db = CardDatabase(db)

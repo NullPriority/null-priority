@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,25 +34,14 @@ from quorune.semantic_runtime.combat_triggers_08_runtime import (
     dathon_temba_has_trample,
     dathon_temba_pt_bonus,
 )
+from tests.engine_card_fixture_support import _build_card_instance, make_namespace_state, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_06.json"
 
 
 def _make_state(turn_order: tuple[str, ...] = ("p1", "p2", "p3")) -> SimpleNamespace:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in turn_order
-    }
-    return SimpleNamespace(
-        players=players,
-        turn_order=list(turn_order),
-        active_player=turn_order[0],
-        turn_sequence=1,
-        cards={},
-        events=[],
-        annotations=[],
-    )
+    return make_namespace_state(seats=turn_order, active_player=turn_order[0], turn_sequence=1)
 
 
 def _add_card(
@@ -77,21 +66,17 @@ def _add_card(
         annotations["toughness"] = toughness
     if is_token:
         annotations["is_token"] = True
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=annotations,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    zones = state.players[controller].zones
-    zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 class TestP2SB186(unittest.TestCase):

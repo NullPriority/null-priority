@@ -8,18 +8,46 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_63731859 as _card_record_for
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .context import (
+    SemanticNodeError,
+    shared_bind_controller_source,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .event_logging import log_sink_event as _emit_log
 from ..entity_models import CardInstance
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+
+
+def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if isinstance(oid, str) and oid:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                rec = by_oid(oid)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if not name:
+        return None
+    try:
+        return card_db.lookup(name)
+    except Exception:
+        return None
 
 
 # === p2_b6_38_runtime ===
@@ -80,23 +108,13 @@ P2_B6_38_OPS: frozenset[str] = frozenset(
 
 
 
+from .card_type_queries import card_type_line_ordered
+
+
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
+
+
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -217,8 +235,7 @@ def legal_angelic_intervention_targets(host_or_query: Any, controller: str) -> t
     by ``controller``."""
     if not controller:
         return ()
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -535,9 +552,7 @@ def bind_p2_b6_38_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         or getattr(item, "ref", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     if op == TILLER_OF_FLESH_OP:
         bound.setdefault("amount", TILLER_OF_FLESH_DEFAULT_AMOUNT)
     elif op == ANGELIC_INTERVENTION_OP:
@@ -636,8 +651,7 @@ def _next_token_seq(pstate: Any) -> int:
 
 def _create_angel_warrior_token(sink: Any, controller: str) -> str:
     """Create a 4/4 white Angel Warrior creature token with flying and vigilance."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return ""
     seq = _next_token_seq(pstate)
@@ -765,12 +779,9 @@ def stonebinders_familiar_has_triggered_this_turn(
     turn_sequence: int | None = None,
 ) -> bool:
     """Return True if ``source_ref`` has already triggered during ``turn_sequence``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     history = stats.get(STONEBINDERS_FAMILIAR_TRIGGER_HISTORY_KEY)
     if not isinstance(history, Mapping):
@@ -887,8 +898,7 @@ def _execute_starnheim_unleashed(
     sink: Any,
     intent: StarnheimUnleashedIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     count = starnheim_token_count(
         was_foretold=intent.was_foretold,
         x_value=intent.x_value,
@@ -926,8 +936,7 @@ def _execute_stonebinders_familiar(
     sink: Any,
     intent: StonebindersFamiliarIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     tseq = int(intent.turn_sequence)
 
     counter_added = False
@@ -999,20 +1008,14 @@ def execute_p2_b7_15_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_15_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_15_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+from .op_guarded_effect_binder import OpBindRule, from_fields_binder, make_declarative_op_effect_binder
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == STARNHEIM_UNLEASHED_OP:
-            for key in (
+bind_p2_b7_15_effect = make_declarative_op_effect_binder(
+    P2_B7_15_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        STARNHEIM_UNLEASHED_OP: OpBindRule(
+            copy_context_keys=(
                 "was_foretold",
                 "foretold",
                 "cast_mode",
@@ -1021,18 +1024,16 @@ def bind_p2_b7_15_effect(
                 "x_value",
                 "chosen_x",
                 "x",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == STONEBINDERS_FAMILIAR_OP:
-            for key in (
+            ),
+        ),
+        STONEBINDERS_FAMILIAR_OP: OpBindRule(
+            copy_context_keys=(
                 "exiled_refs",
                 "exiled_card_count",
                 "active_player",
                 "turn_sequence",
                 "qualifying",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+            ),
+        ),
+    },
+)

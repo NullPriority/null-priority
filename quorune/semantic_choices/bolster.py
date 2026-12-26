@@ -17,6 +17,7 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
+from .public_selection import shared_controlled_creature_rows
 
 
 _EFFECT_FIELDS = {"op", "player", "amount"}
@@ -51,19 +52,7 @@ def _controlled_creatures(
     query: SemanticChoiceQuery,
     player: str,
 ) -> tuple[ObjectQueryResult, ...]:
-    creatures = tuple(
-        sorted(
-            (
-                row
-                for row in query.objects(
-                    zones=("battlefield",),
-                    controller=player,
-                )
-                if "creature" in row.types
-            ),
-            key=lambda row: row.ref,
-        )
-    )
+    creatures = shared_controlled_creature_rows(query, player)
     for row in creatures:
         if type(row.effective_toughness) is not int:
             raise SemanticChoiceError(

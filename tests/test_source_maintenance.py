@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -23,6 +24,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def source_row(**changes):
@@ -257,8 +259,6 @@ class SourceMaintenanceActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'maintenance.sqlite3'
@@ -268,11 +268,14 @@ class SourceMaintenanceActionTests(unittest.TestCase):
             ROOT / 'tests/fixtures/source-maintenance-cards.json',
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Maintenance deck', [
-            DeckEntry('Generic Payment Commander', 1, 'commander'),
-            DeckEntry('Generic Payment Plains', 30),
-        ], ['Generic Payment Commander'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Maintenance deck',
+            commander='Generic Payment Commander',
+            land='Generic Payment Plains',
+            db=cls.db,
+        )
 
     tearDownClass = native_database_teardown()
 
@@ -522,19 +525,20 @@ class RequiredCreatureSourceFallbackTests(InheritedNativeFixture, unittest.TestC
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "mandatory-creature-fallback.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/mandatory-creature-source-fallback-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Required creature sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Required creature sacrifice',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+            db=cls.db,
+        )
 
     def monument(self, game, *, seat="A"):
         card = self.add(game.engine, "Eldrazi Monument", seat=seat)

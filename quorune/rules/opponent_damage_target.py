@@ -1,6 +1,7 @@
 """Native source damage to an opponent or their creature or planeswalker."""
 
-from _quorune_rules_native import OpponentDamageTarget
+from ..native_rules import native
+OpponentDamageTarget = native.OpponentDamageTarget
 
 
 def opponent_damage_target_schema():

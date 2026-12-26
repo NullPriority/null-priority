@@ -12,6 +12,7 @@ from ..object_query import ObjectQueryResult
 from ..counter_permission import ALLOW_ALL_COUNTERS, CounterPermissionSnapshot, CounterPlacementFact
 from ..life_gain_permission import ALLOW_ALL_LIFE_GAIN,LifeGainPermissionSnapshot
 from ..semantic_runtime.context import SemanticSourceContext
+from ..semantic_runtime.card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 from ..discard_effect_origin import DiscardEffectOrigin
 from ..explore_action_model import explore_action_version
 from ..dungeon_progress import DungeonJourney
@@ -288,6 +289,7 @@ class SnapshotSemanticChoiceQuery:
     # CR 701.34b: Two-Headed Giant shared-team poison pairs only.
     shared_poison_groups: tuple[tuple[str, ...], ...] = ()
     target_chooser: str | None = None
+    reselection_candidates: FrozenMap | None = None
 
     def __post_init__(self) -> None:
         if self.team_groups or type(self.team_groups) is not tuple:
@@ -743,3 +745,69 @@ def round_answer(response, choice):
             or ("choice_schema" in response and response["choice_schema"] != choice.choice_schema())):
         raise SemanticChoiceError("Unexpected round action or stale choice schema")
     return response.get(choice.field_name)
+
+
+def shared_resolve_choice_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
+    """Fill the missing legacy choice source identifier through the existing card lookup."""
+    source_ref = str(effect.get("_source_ref") or "")
+    source_oid = str(effect.get("_source_object_id") or "")
+    if source_ref and not source_oid:
+        card = _card_by_object_id_or_ref(context, source_ref)
+        if card is not None:
+            source_oid = str(getattr(card, "object_id", "") or "")
+    elif source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(context, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    return source_oid, source_ref
+
+def shared_host_from_context_29cd3880(context: Any) -> Any:
+    query = getattr(context, "query", None)
+    if query is not None:
+        host = getattr(query, "host", None)
+        if host is not None:
+            return host
+    return getattr(context, "host", None)
+
+def shared_is_targetable_by_9f2f4d26(row: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in row.keywords}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and row.controller != actor:
+        return False
+    return True
+
+def shared_row_mana_value_01e1a63a(row: Any) -> int:
+    raw = row.mana_value
+    if type(raw) is int:
+        return max(0, raw)
+    if type(raw) is float:
+        return max(0, int(raw))
+    return 0
+
+def shared_eligible_graveyard_creature_candidates(query: Any, player: str) -> FrozenMap:
+    rows: dict[str, str] = {}
+    for row in query.objects(zones=("graveyard",), owner=player):
+        types = {str(t).casefold() for t in row.types}
+        if "creature" in types:
+            rows[row.ref] = row.logical_object_id
+    return FrozenMap(rows)
+
+def shared_resolve_typed_candidate_row(
+    query: Any,
+    player: str,
+    ref: str,
+    expected_logical: Any,
+    *,
+    zones: tuple[str, ...],
+    required_type: str,
+) -> Any | None:
+    row = query.object(ref, zones=zones)
+    if (
+        row is None
+        or row.owner != player
+        or row.logical_object_id != expected_logical
+        or required_type not in {str(t).casefold() for t in row.types}
+    ):
+        return None
+    return row

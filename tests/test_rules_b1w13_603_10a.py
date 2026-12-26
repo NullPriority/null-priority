@@ -11,8 +11,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.compiler.trigger_event_vocabulary import FixedCounterTriggerEvent
 from quorune.gift_card_model import GIFT_CARD_PROMISE_FIELD, GiftCardPromise
 from quorune.model import CardInstance, StackItem
@@ -35,6 +34,8 @@ from quorune.zone_trigger_processing import _committed_entry_context
 from quorune.zone_transition_model import DepartureTriggerSnapshot, ZoneDepartureSnapshot
 from tests.test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
@@ -46,15 +47,9 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(
         self,
@@ -85,11 +80,15 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
             revealed_to=list(viewers),
             face_down=face_down,
         )
-        engine.state.cards[card.object_id] = card
-        if zone != "stack":
-            engine.state.players[seat if zone != "battlefield" else (controller or seat)].zones[zone].append(
-                card.object_id
-            )
+        from tests.engine_card_fixture_support import place_zone_card
+
+        place_zone_card(
+            engine.state,
+            card,
+            seat=seat if zone != "battlefield" else (controller or seat),
+            strict=True,
+            skip_stack=True,
+        )
         if face_down and zone == "battlefield":
             mark_card_manifested(card, controller=controller or seat, cloaked=False)
         if not any(
@@ -528,17 +527,13 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
             ref="b1w13-rep-otawara",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine.state.players["A"].mana_pool.update({"U": 1, "C": 3})
         engine._grant_priority("A")
         engine.pump()
 
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         otawara_action = next(

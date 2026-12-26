@@ -23,11 +23,9 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 import unittest
 import uuid
@@ -36,6 +34,11 @@ from pathlib import Path
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import legal_refs as _legal_refs
+from session_fixture_support import (
+    build_predicate_promoted_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -63,15 +66,13 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.p2_b1_w05 import (
     ADMIRAL_BRASS_CAPABILITY,
@@ -143,36 +144,18 @@ def _target_ability_ids(oid: str) -> set[str]:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB06 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb06_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in P2_SB_06_ORACLE_IDS]
-    register_generated_programs(
+    want_by_oid = {oid: _target_ability_ids(oid) for oid in P2_SB_06_ORACLE_IDS}
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB06 Test",
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: prog.ability_id in want_by_oid.get(prog.oracle_id, ()),
     )
-    target_keys: set[str] = set()
-    for oid in P2_SB_06_ORACLE_IDS:
-        want = _target_ability_ids(oid)
-        for prog in list(sem.programs_for_oracle(oid)):
-            if prog.ability_id in want:
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
+    engine = session.engine
     engine._p2_sb06_synth = {}  # type: ignore[attr-defined]
     synth_map = engine._p2_sb06_synth  # type: ignore[attr-defined]
 
@@ -196,8 +179,6 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
             return getattr(self._inner, name)
 
     engine.card_db = _SynthCardDbProxy(engine.card_db, synth_map)  # type: ignore[assignment]
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
@@ -210,26 +191,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    object_id = uuid.uuid4().hex
-    card_ref = ref or f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        object_id=uuid.uuid4().hex,
+        ref_slug_mode="simple",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -274,18 +247,6 @@ def _add_synthetic(
     )
     engine._p2_sb06_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone, is_token=is_token)
-
-
-def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
-    dec = session.state.pending_decision
-    payload = dec.payload_by_actor[seat]
-    if "choice_schema" in payload:
-        return list(payload["choice_schema"]["legal_refs"])
-    if "legal_actions" in payload and payload["legal_actions"]:
-        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
-    if "choice" in payload and "legal_refs" in payload["choice"]:
-        return list(payload["choice"]["legal_refs"])
-    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
 
 
 def _legal_values(session: CommanderSession, seat: str = "A") -> list[str]:
@@ -389,33 +350,61 @@ class P2Sb06CompilerBindingTests(unittest.TestCase):
             self.assertIn(op, cr.operations)
 
     def test_cap_fragment_schema_and_tests_present_p2_sb_06(self) -> None:
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
-        doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(doc["bundle"], "p2-sb-06")
-        caps = {row["id"]: row for row in doc["capabilities"]}
-        self.assertEqual(
-            set(caps),
-            {
-                SHAUN_ATTACK_CAPABILITY,
-                SHAUN_LTB_CAPABILITY,
-                MOTHERLODE_ETB_CAPABILITY,
-                MOTHERLODE_ATTACK_CAPABILITY,
-                ADMIRAL_BRASS_CAPABILITY,
-            },
-        )
-        for cap_id, row in caps.items():
-            self.assertEqual(row["status"], "tested", msg=cap_id)
+        from quorune.rules.evidence import DEFAULT_CAPABILITY_EVIDENCE
+        from quorune.rules.evidence_storage import read_evidence_document
+
+        expected = {
+            SHAUN_ATTACK_CAPABILITY,
+            SHAUN_LTB_CAPABILITY,
+            MOTHERLODE_ETB_CAPABILITY,
+            MOTHERLODE_ATTACK_CAPABILITY,
+            ADMIRAL_BRASS_CAPABILITY,
+        }
+        buckets = ("positive", "negative", "interaction", "multiplayer", "privacy", "replay")
+
+        # A retained authoring draft still has its original, pre-integration contract.
+        if _FRAGMENT_PATH.exists():
+            doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
+            self.assertEqual(doc["bundle"], "p2-sb-06")
+            caps = {row["id"]: row for row in doc["capabilities"]}
+            self.assertEqual(set(caps), expected)
+            for cap_id, row in caps.items():
+                self.assertEqual(row["status"], "tested", msg=cap_id)
+                self.assertEqual(row["blockers"], [], msg=cap_id)
+                for bucket in buckets:
+                    self.assertTrue(row[bucket + "_tests"], msg=f"{cap_id}.{bucket}_tests")
+
+        # The committed authority is the verified default registry and its two
+        # sharded evidence documents. Derive membership from actual test links.
+        def linked_rows(path):
+            return [
+                row for row in read_evidence_document(path)["declarations"]
+                if row["test_id"].startswith("tests.test_p2_sb_06.")
+            ]
+
+        declared = linked_rows(_ROOT / "platform" / "capability-evidence-declarations.json")
+        self.assertEqual(linked_rows(DEFAULT_CAPABILITY_EVIDENCE), declared)
+        self.assertEqual({entry["capability_id"] for entry in declared}, expected)
+        closure = self.default_reg.closure(sorted(expected), profile="commander_review")
+        self.assertTrue(closure.trusted, closure.blockers)
+        for cap_id in sorted(expected):
+            row = self.default_reg.capability(cap_id)
+            self.assertIsNotNone(row, cap_id)
+            self.assertEqual(row["status"], "trusted", msg=cap_id)
             self.assertEqual(row["blockers"], [], msg=cap_id)
-            for bucket in (
-                "positive_tests",
-                "negative_tests",
-                "interaction_tests",
-                "multiplayer_tests",
-                "privacy_tests",
-                "replay_tests",
-            ):
-                self.assertTrue(row[bucket], msg=f"{cap_id}.{bucket}")
+            self.assertEqual(row["dependency_fail_closed_status"], "passed", msg=cap_id)
+            self.assertEqual(row["implementation_mutation_status"], "killed", msg=cap_id)
+            for bucket in (*buckets, "mutation"):
+                refs = {
+                    entry["test_id"].rsplit(".", 1)[-1]
+                    for entry in declared
+                    if entry["capability_id"] == cap_id and entry["evidence_class"] == bucket
+                }
+                self.assertTrue(refs, msg=f"{cap_id}.{bucket}")
+                if bucket != "mutation":
+                    cited = row[bucket + "_tests"]
+                    self.assertTrue(cited, msg=f"{cap_id}.{bucket}_tests")
+                    self.assertLessEqual({name.rsplit(".", 1)[-1] for name in cited}, refs, cap_id)
 
     def test_compile_register_bind_all_three_cards_p2_sb_06(self) -> None:
         sreg = SemanticRegistry()
@@ -590,7 +579,6 @@ class P2Sb06ShaunEngineTests(unittest.TestCase):
 
     def test_shaun_ltb_exiles_all_controlled_synth_tokens_only(self) -> None:
         from quorune.semantic_runtime.intents import ZoneMoveIntent
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 
         session, _ = _build_session(self.db, 2026122063)
         engine = session.engine
@@ -796,14 +784,7 @@ class P2Sb06AdmiralBrassEngineTests(unittest.TestCase):
         cls.db = _open_sb06_db()
 
     def test_admiral_brass_reanimates_pirate_with_finality_base_4_4_and_haste(self) -> None:
-        from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
-        from quorune.continuous_effect_state import (
-            ResolutionContinuousComponent,
-            ResolutionEffectSource,
-            create_resolution_continuous_effect_components,
-        )
         from quorune.destruction import destroy_permanent_refs
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 
         session, _ = _build_session(self.db, 2026122067)
         engine = session.engine

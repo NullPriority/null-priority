@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import re
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..object_predicate import ObjectQuerySpec
@@ -15,6 +14,7 @@ from .casting_additional_costs import (
     fixed_zone_change_cost_candidates,
 )
 from .casting.optional_creature_payments import SACRIFICE_CREDIT_AMOUNT
+from .rdup_5_common import is_closed_typed_program
 
 
 NONLAND_SACRIFICE_CREDIT_COST = "optional_nonland_sacrifice_credit"
@@ -182,11 +182,7 @@ def blight_punisher_runtime_dependencies(program) -> tuple[str, ...]:
 def is_closed_blight_punisher_program(program) -> bool:
     if not any(uses_blight_punisher(effect) for effect in program.effects):
         return False
-    try:
-        required = blight_punisher_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(blight_punisher_runtime_dependencies, program)
 
 
 __all__ = [

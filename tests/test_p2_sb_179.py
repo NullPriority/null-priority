@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance, make_simple_move_sink
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.static_control_09_choices import (
     NemesisTrapAltCostChoiceHandler,
@@ -45,7 +46,6 @@ from quorune.semantic_runtime.static_control_nemesis_pollen_runtime import (
     POLLEN_LULLABY_SHIELD_STATS_KEY,
     POLLEN_LULLABY_UNTAP_STATS_KEY,
     NemesisTrapAltCostIntent,
-    NemesisTrapDelayedExileIntent,
     NemesisTrapResolveIntent,
     P2_B4_59_INTENT_TYPES,
     PollenLullabyIntent,
@@ -69,16 +69,8 @@ def _make_card(
     *,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, annotations=annotations,
     )
 
 
@@ -89,49 +81,12 @@ def _make_sink(
     turn_sequence: int = 1,
     libraries: dict[str, list[str]] | None = None,
 ) -> SimpleNamespace:
-    players = {
-        "p1": PlayerState(seat="p1", name="P1", in_game=True, life=40, stats={}),
-        "p2": PlayerState(seat="p2", name="P2", in_game=True, life=40, stats={}),
-    }
-    if libraries:
-        for seat, oids in libraries.items():
-            if seat in players:
-                zones = getattr(players[seat], "zones", None)
-                if isinstance(zones, dict):
-                    zones["library"] = list(oids)
-                else:
-                    players[seat].zones = {"library": list(oids)}
-    state = SimpleNamespace(
-        cards={card.object_id: card for card in cards},
-        players=players,
-        events=[],
-        annotations=[],
-        turn_order=("p1", "p2"),
-        turn_number=turn_sequence,
+    return make_simple_move_sink(
+        cards,
+        active_seat,
         turn_sequence=turn_sequence,
-        active_seat=active_seat,
-    )
-
-    def move_card(
-        object_id: str,
-        dest: str,
-        *,
-        controller: str | None = None,
-        reason: str = "",
-    ) -> None:
-        card = state.cards[object_id]
-        card.zone = dest
-        if controller is not None:
-            card.controller = controller
-
-    def emit_event(kind: str, payload: dict) -> None:
-        state.events.append({"kind": kind, "payload": payload})
-
-    return SimpleNamespace(
-        state=state,
-        actor=active_seat,
-        move_card=move_card,
-        emit_event=emit_event,
+        include_annotations=True,
+        libraries=libraries,
     )
 
 

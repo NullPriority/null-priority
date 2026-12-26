@@ -10,6 +10,7 @@ from ..landwalk_permission_model import (
     LANDWALK_PERMISSION_CAPABILITY, LANDWALK_PERMISSION_HANDLER, LandwalkBlockPermission,
 )
 from .continuous_templates import attached_fixed_characteristics_handler
+from .descriptor_template_common import descriptor_envelope
 
 
 def static_landwalk_permission_handler(text, *, source_name):
@@ -33,8 +34,11 @@ def static_landwalk_permission_handler(text, *, source_name):
             f"Enchanted creature gets {attached['p']}/{attached['t']}.",source_name=source_name)
         if stats is None:
             return None
-    handler={'handler_id':LANDWALK_PERMISSION_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'fragment':ability_fragment_to_dict(permission)}
+    handler=descriptor_envelope(
+        LANDWALK_PERMISSION_HANDLER,
+        'characteristics.evaluate',
+        fragment=ability_fragment_to_dict(permission),
+    )
     handlers=(handler,) if stats is None else (handler,stats[1])
     capabilities={LANDWALK_PERMISSION_CAPABILITY}
     if stats is not None:

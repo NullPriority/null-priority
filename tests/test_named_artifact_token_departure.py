@@ -2,10 +2,9 @@
 
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.record import authoritative_state_hash
+from native_database_fixture import bound_native_database_setup
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class NamedArtifactTokenDepartureTests(InheritedNativeFixture, unittest.TestCase):
@@ -42,9 +41,7 @@ class NamedArtifactTokenDepartureTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(any(card.object_id == token.object_id and card.zone == "battlefield"
                              for card in game.state.cards.values()))
         command = {"action_id": "choose", "targets": ["C"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = game.act("pilot:A", command)
         self.assertTrue(result.ok, result.summary)

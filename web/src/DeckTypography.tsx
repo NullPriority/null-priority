@@ -1,6 +1,6 @@
 import { defaultTypography } from "./artworkTemplates";
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import type { ArtworkGenerationStatus } from "./artworkGeneration";
 import "./deck-typography.css";
 
@@ -55,7 +55,7 @@ export function DeckTypography({ deck, value, onChange, disabled }: {
       setUpdated(Boolean(profile));
       if (profile) deck.onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load deck typography.");
+      setError(errorMessage(cause, "Could not load deck typography."));
     } finally { setWorking(false); }
   }
   useEffect(() => {

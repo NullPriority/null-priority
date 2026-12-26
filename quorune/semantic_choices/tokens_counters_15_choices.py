@@ -32,14 +32,8 @@ from ..semantic_runtime.tokens_counters_17_runtime import (
     DECLARATION_IN_STONE_TARGET_HANDLER_ID,
     DeclarationInStoneResolveIntent,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from .model import automatic_preparation, intent_completion
+from .registry import describe_choice_passthrough
 
 
 # === p2_b3_22_choices ===
@@ -76,12 +70,7 @@ class RashmiAndRagavanChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_82",)
 
     def describe(self, effect: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        return {
-            "handler_id": self.handler_id,
-            "operation": self.operation,
-            "schema_version": self.schema_version,
-            "capability_dependencies": list(self.capability_dependencies),
-        }
+        return describe_choice_passthrough(self)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or context.stack_controller)

@@ -6,7 +6,7 @@
       "card_name": "Nuka-Nuke Launcher",
       "face_name": "Nuka-Nuke Launcher",
       "expected_node_count": 3,
-      "require_siblings_exact": false,
+      "require_siblings_exact": true,
       "require_all_specs_matched": true,
       "nodes": [
         {
@@ -16,31 +16,45 @@
           "node_index": 1,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "preserve_fields": [
-            "event",
-            "event_condition",
-            "mechanics"
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "source_attachment_target_ref",
+            "op": "eq",
+            "value": "$context.card"
+          },
+          "runtime_coverage": [
+            "current_ability_fragment_required"
           ],
           "template_id": "p2-b1-17-nuka-nuke-arm-rad-watch-v1",
           "effects": [
             {
               "op": "p2_b1_17_nuka_nuke_arm_rad_watch",
               "p2_b1_17_version": 1,
-              "rad_amount": 2
+              "rad_amount": 2,
+              "equipped": {
+                "kind": "source_attachment",
+                "relation": "equipped_object",
+                "required_card_type": "creature",
+                "schema_version": 1
+              }
             }
           ],
           "mechanics": [
             "cr-122-counters",
             "cr-508-1-declare-attackers",
             "cr-603-7-delayed-triggers",
-            "cr-725-rad-counters",
+            "cr-729-rad-counters",
             "p2-b1-17"
           ],
           "capability_deps": [
             "trigger.attack.equipped_defending_player_cast_rad",
             "variant.rad.inherent_resolution",
             "counter.producer.fixed_player_effect",
-            "trigger.placement.apnap"
+            "counter.placement.quantity_replacement",
+            "trigger.placement.apnap",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_spell_cast",
+            "attachment.reference.current_or_lki"
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via NukaNukeArmRadWatchHandler scheduling a delayed spell.cast trigger expiring at the end of defending player's next turn and granting two rad counters via NukaNukeGrantRadHandler."
@@ -110,7 +124,7 @@
       "card_name": "T-45 Power Armor",
       "face_name": "T-45 Power Armor",
       "expected_node_count": 4,
-      "require_siblings_exact": false,
+      "require_siblings_exact": true,
       "require_all_specs_matched": true,
       "nodes": [
         {
@@ -120,16 +134,35 @@
           "node_index": 2,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "preserve_fields": [
-            "event",
-            "event_condition",
-            "mechanics"
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "runtime_coverage": [
+            "current_ability_fragment_required"
           ],
           "template_id": "p2-b1-17-t45-upkeep-pay-energy-v1",
           "effects": [
             {
               "op": "p2_b1_17_t45_upkeep_pay_energy",
-              "p2_b1_17_version": 1
+              "p2_b1_17_version": 1,
+              "equipped": {
+                "kind": "source_attachment",
+                "relation": "equipped_object",
+                "required_card_type": "creature",
+                "schema_version": 2
+              }
             }
           ],
           "mechanics": [
@@ -143,7 +176,12 @@
             "trigger.upkeep.pay_energy_untap_equipped_keyword_counter",
             "activation.energy.fixed_payment",
             "counter.producer.fixed_effect",
-            "trigger.placement.apnap"
+            "counter.characteristic.keyword",
+            "counter.placement.quantity_replacement",
+            "permanent.untap.effect",
+            "trigger.placement.apnap",
+            "attachment.reference.current_or_lki",
+            "object.reference.source_attachment_information"
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via T45UpkeepPayAndCounterChoiceHandler atomically paying {E} once, untapping equipped creature, and placing a menace, trample, or lifelink counter."

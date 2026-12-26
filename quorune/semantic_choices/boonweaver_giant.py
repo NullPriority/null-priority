@@ -16,8 +16,10 @@ from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
+    automatic_preparation,
+    requested_preparation,
+    shared_validate_frozen_instruction_optional_single_card,
 )
-from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_auras(query, player: str):
@@ -71,21 +73,20 @@ class BoonweaverGiantSearchHandler:
         effect = continuation.effect
         player = continuation.semantic_frame.controller
         base = FrozenMap({k: v for k, v in effect.items() if k != "candidates"})
-        if (
-            "candidates" not in effect
-            or type(base.get("schema_version")) is not int
-            or base != FrozenMap(instruction(player))
-            or player not in query.active_seats
-        ):
-            raise SemanticChoiceError("The original Aura search choice is unavailable")
-        selected = response.get("cards")
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose up to one Aura card")
-        if not selected:
+        ref = shared_validate_frozen_instruction_optional_single_card(
+            effect,
+            base,
+            player,
+            query,
+            response,
+            instruction_fn=instruction,
+            frozen_map_cls=FrozenMap,
+            unavailable_message="The original Aura search choice is unavailable",
+            count_message="Choose up to one Aura card",
+            illegal_message="Choose an offered Aura card",
+        )
+        if ref is None:
             return SemanticChoiceCompletion()
-        ref, = selected
-        if type(ref) is not str or ref not in effect["candidates"]:
-            raise SemanticChoiceError("Choose an offered Aura card")
         origin, expected_identity = effect["candidates"][ref]
         current = _eligible_auras(query, player).get(ref)
         if current is None or current != (origin, expected_identity):

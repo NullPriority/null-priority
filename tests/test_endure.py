@@ -14,7 +14,7 @@ from quorune.compiler.endure_templates import fixed_endure_effect_template
 from quorune.rules.endure_model import ENDURE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.endure_shapes import fixed_endure_node_capabilities
 from quorune.semantic_choices.endure import SourceEndureChoiceHandler
 from quorune.semantic_choices.intent_replacement import counter_intent_identity, validate_counter_intent_identity

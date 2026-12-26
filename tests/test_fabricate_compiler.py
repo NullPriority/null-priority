@@ -19,6 +19,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
+from engine_advance_support import resolve_top_stack_item
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,18 +157,15 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, *, players: int, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         apprentice = next(
@@ -193,13 +192,6 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         engine.semantics.put(generated)
         return session, apprentice, generated
 
-    @staticmethod
-    def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
-
     def test_generated_fabricate_program_drives_counter_choice_without_name_dispatch(
         self,
     ):
@@ -213,7 +205,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -239,7 +231,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(["pilot:A"], session.pending_principals())
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)

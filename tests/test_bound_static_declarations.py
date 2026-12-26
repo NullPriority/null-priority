@@ -5,8 +5,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
-import json,tempfile,unittest
-from pathlib import Path
+import json, unittest
 from unittest.mock import patch
 
 from common import ROOT
@@ -14,13 +13,10 @@ from test_qualified_zone_event_queries import query_record
 import test_enchanted_player_statics as native
 from quorune.ability_fragments import ability_fragment_from_dict,ability_fragment_to_dict
 from quorune.bound_declaration_model import BoundStaticDeclarationRulesSpec,BOUND_DECLARATION_CAPABILITY as CAPABILITY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.bound_static_declarations import current_bound_declaration_rules
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 HERALD="Creatures you control with +1/+1 counters on them can't be blocked."
@@ -91,18 +87,16 @@ class BoundStaticDeclarationCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):BoundStaticDeclarationRulesSpec.from_dict(raw)
 
     def test_verified_rule_query_and_condition_owners_withdraw_without_hiding_unrelated_support(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in ((CAPABILITY,HERALD),('combat.declaration.typed_components',HERALD),
                 ('state_query.permanent.public_state_predicate',HERALD),
                 ('continuous.characteristics.fixed_public_state',CONDITIONAL),('player.designation.citys_blessing',CONDITIONAL),
                 ('variant.monarch.designate',HERALD)):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['Bound rule owner withdrawn'])
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             result=compile_oracle_card(query_record(text),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(owner=='variant.monarch.designate',result.status=='exact',owner)
 

@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
@@ -41,6 +39,11 @@ from quorune.semantic_runtime.scaled_counters_and_multi_bounce import (
     execute_scaled_counters_and_multi_bounce_intent,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = (
@@ -54,15 +57,7 @@ CAP_FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "scaled_counters_and
 BEAR_ORACLE_ID = "00000000-0000-0000-0000-000000000001"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(
@@ -70,21 +65,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 42,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-scaled-counters-multi-bounce",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return make_basic_state('test-scaled-counters-multi-bounce', seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(
@@ -107,23 +88,20 @@ def _add_card(
     ann = {"type_line": type_line}
     if annotations:
         ann.update(annotations)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        tapped=tapped,
-        counters=dict(counters or {}),
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
+        marked_damage=marked_damage,
+        tapped=tapped,
+        counters=counters or {},
     )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner, if_present=True)
 
 
 def _make_stack_item(
@@ -135,30 +113,20 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
         card_object_id=source_object_id,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 
 def _cloned_capability_registry() -> CapabilityRegistry:
-    doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    doc = dict(doc)
-    caps = list(doc.get("capabilities", ()))
-    existing = {str(cap["id"]) for cap in caps}
-    frag = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for cap in frag["capabilities"]:
-        if str(cap["id"]) not in existing:
-            caps.append(cap)
-            existing.add(str(cap["id"]))
-    doc["capabilities"] = caps
-    return CapabilityRegistry(doc)
+    return registry_appending_fragment(CAP_FRAGMENT_PATH, registry_path=DEFAULT_CAPABILITY_REGISTRY, verify_evidence=False)
 
 
 class TestScaledCountersAndMultiBounce(unittest.TestCase):

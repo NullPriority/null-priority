@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR205/611/613: constant live characteristic settings."""
 
@@ -251,15 +252,11 @@ class StaticSettingCompilerTests(unittest.TestCase):
         self.assertNotIn('elf',{s.lower() for s in result['subtypes']})
 
     def test_commander_setting_rejects_withdrawn_designation_dependency(self):
-        from scripts.update_capability_evidence import build_index,discover_tests
-        from quorune.rules.evidence import read_evidence_document,validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in data['capabilities'] if row['id']=='state_query.commander.designation').update(
             status='blocked',blockers=['withdrawn designation query'])
-        registry=CapabilityRegistry(data)
-        index=build_index(registry_value=data,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(data)
         text='Commander creatures you own have base power and toughness 4/7 and are Elves in addition to their other types.'
         ir=compile_oracle_card(replace(query_record(text),type_line='Enchantment'),capability_registry=registry)
         self.assertNotEqual('exact',ir.status)
@@ -389,14 +386,8 @@ class StaticSettingCompilerTests(unittest.TestCase):
         missing=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in missing['capabilities'] if r['id']=='continuous.characteristics.fixed_public_setting').update(
             status='blocked',blockers=['Fixed setting owner withdrawn'])
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
-        registry=CapabilityRegistry(missing)
-        index=build_index(registry_value=missing,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        from capability_evidence_support import build_verified_capability_registry
+        registry = build_verified_capability_registry(missing)
         ir=compile_oracle_card(replace(query_record('All creatures have base power and toughness 1/1.'),type_line='Enchantment'),
             capability_registry=registry)
         self.assertNotEqual('exact',ir.status)
@@ -432,6 +423,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):FixedCharacteristicSettingsHandler().validate(malformed)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class StaticSettingRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -829,12 +821,6 @@ class StaticSettingRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/conditional-exile-cards.json',ROOT/'tests/fixtures/scryfall-exact-lists.json'],path)
         finish_bound_native_database(cls, path, deck_name='Static setting witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_ensoul_offer_animation_counters_source_departure_and_replay(self):
         session=self.session(284001);engine=session.engine

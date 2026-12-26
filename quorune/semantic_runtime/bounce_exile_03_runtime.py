@@ -6,23 +6,48 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 import random
 
-from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_types_name_lookup as _card_types
+from .card_type_queries import card_record_for_name_lookup as shared_card_record_for_371592cf
+
+
+def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
+    for attr in ("mana_value", "cmc"):
+        val = getattr(card, attr, None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = ann.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    rec = shared_card_record_for_371592cf(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(rec, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
+
+
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_14_runtime ===
@@ -210,9 +235,7 @@ def bind_prydwen_knight_token(host: Any, item: Any, raw_effect: Mapping[str, Any
         raise ValueError("The Prydwen trigger requires a resolving triggered ability")
     if item.context.get("event") != "artifact.enter":
         raise ValueError("The Prydwen trigger requires an artifact.enter occurrence")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,29 +325,19 @@ def _apnap_seat_order(host: Any) -> tuple[str, ...]:
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     """Resolve (object_id, logical_object_id, card_ref) for a resolving trigger's source."""
-    source_oid = getattr(item, "source_object_id", None) or getattr(item, "card_object_id", None)
-    if type(source_oid) is not str or not source_oid:
-        source_ref = item.context.get("source") if isinstance(item.context, Mapping) else None
-        if isinstance(source_ref, str) and source_ref:
-            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
-            if found is not None:
-                source_oid = found.object_id
-    if type(source_oid) is not str or not source_oid:
-        raise ValueError("Foreboding Steamboat trigger requires source object identity")
-    card = host.state.cards.get(source_oid)
-    logical = (
-        getattr(item, "source_logical_object_id", None)
-        or (item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None)
-        or (card.logical_object_id if card is not None else None)
+    from ..stack_resolution import shared_resolve_item_source_identity
+
+    return shared_resolve_item_source_identity(
+        host,
+        item,
+        scan_by_ref=True,
+        context_ref_key="source",
+        require_label="Foreboding Steamboat trigger",
     )
-    ref = card.ref if card is not None else (item.context.get("source") or source_oid)
-    if type(logical) is not str or not logical:
-        raise ValueError("Foreboding Steamboat trigger requires source logical identity")
-    return source_oid, logical, str(ref)
 
 
 def _steamboat_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
-    """Return current exiled cards linked to this exact Foreboding Steamboat incarnation."""
+    """Return current exiled cards linked to this exact source incarnation."""
     from ..conditional_exile_model import (
         conditional_return_objects,
         source_conditional_bindings,
@@ -345,6 +358,10 @@ def _steamboat_linked_exiled_cards(host: Any, source_oid: str, source_logical: s
                 seen.add(exiled.object_id)
                 result.append(exiled)
     return result
+
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .event_logging import log_event_with_id
 
 
 def bind_steamboat_etb_exile(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -834,9 +851,7 @@ def _is_eligible_recruitment_card(host_or_query: Any, card: Any) -> bool:
 
 def _library_list(host_or_query: Any, seat: str) -> list[str]:
     """Return mutable library object-id list (index 0 is top of library)."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return []
     zones = getattr(pstate, "zones", None)
@@ -855,29 +870,19 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=getattr(state, "revision", 0) if isinstance(getattr(state, "revision", 0), int) else 0,
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "main") or "main"),
-                step=str(getattr(state, "step", "main") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="state",
+        active_player_mode="or_actor",
+        default_phase="main",
+        default_step="main",
+    )
 
 
 def _deterministic_rng(host_or_query: Any, salt: str) -> random.Random:
@@ -903,8 +908,7 @@ def top_four_library_cards(
     count: int = RECRUITMENT_LOOK_COUNT,
 ) -> tuple[Any, ...]:
     """Return up to ``count`` cards from the top of ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     lib = _library_list(state, controller)
     out: list[Any] = []
     for oid in lib[: max(0, count)]:
@@ -934,8 +938,7 @@ def eligible_recruitment_refs(
 
 def legal_bleed_dry_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -990,27 +993,17 @@ def should_exile_instead_of_dying(host_or_query: Any, card: Any) -> dict[str, An
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or controller)
-    old_zone = str(getattr(card, "zone", "") or "")
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "hand", controller=owner)
+    if card is None:
         return
-    players = getattr(state, "players", {}) or {}
-    owner_player = players.get(owner)
-    if old_zone and owner_player is not None:
-        src_zone = owner_player.zones.get(old_zone)
-        if isinstance(src_zone, list) and oid in src_zone:
-            src_zone.remove(oid)
-    if owner_player is not None:
-        hand = owner_player.zones.setdefault("hand", [])
-        if oid not in hand:
-            hand.append(oid)
-    card.zone = "hand"
-    card.controller = owner
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
+    )
 
 
 def _move_card_to_exile(
@@ -1018,40 +1011,22 @@ def _move_card_to_exile(
     card: Any,
     exiling_controller: str,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or exiling_controller)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or exiling_controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
             oid,
             "exile",
-            controller=owner,
-            exiling_controller=exiling_controller,
-        )
-        return
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone)
-        if isinstance(src_zone, list) and oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone)
-            if isinstance(src_zone, list) and oid in src_zone:
-                src_zone.remove(oid)
-                break
-    owner_player = players.get(owner)
-    if owner_player is not None:
-        exile = owner_player.zones.setdefault("exile", [])
-        if oid not in exile:
-            exile.append(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
+            controller=owner_seat or None,
+            exiling_controller=exiling_controller or None,
+        ),
+    )
 
 
 def apply_bleed_dry_death_replacement(
@@ -1303,16 +1278,7 @@ def execute_p2_b6_02_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_02_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_02_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_02_effect = make_op_guarded_effect_binder(P2_B6_02_OPS, _bind_source_fields)
 
 
 __all__ = [

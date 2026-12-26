@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 import { record } from "../../choices";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
 import { resolutionPlan } from "./resolutionPlan";
+import { reducedMotionQuery } from "../../reducedMotion";
 
 // The server's new total and all commands are available immediately. Only the
 // painted number waits for a proven hit, and only for an exact net loss.
@@ -15,7 +16,7 @@ export function useHitReadout(root: RefObject<HTMLElement | null>, motion: Board
     previous.current=motion;
     if(!old || !motion || !field || !owner || owner.document.hidden ||
        !consecutiveMotion(old,motion) || (motion.view.receivedAt!=null && owner.performance.now()-motion.view.receivedAt>400))return;
-    const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media=reducedMotionQuery(owner);
     if(media.matches)return;
     const targets=resolutionPlan(old,motion).flatMap(plan=>plan.source || plan.family==="pulse"?
       plan.targets.filter(t=>t.kind==="seat" && t.amount):[]);

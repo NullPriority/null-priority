@@ -1,7 +1,7 @@
 //! Current public facts for fixed-output and single-color mana under CR 605.3b.
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 fn valid_operand(name: &str) -> bool {
     !name.is_empty()
@@ -73,8 +73,12 @@ fn native_shared_maximum_life_clause(text: &str) -> Option<&'static str> {
 #[pyfunction]
 fn native_shared_creature_maximum(members: Vec<Vec<String>>) -> usize {
     let mut counts = BTreeMap::new();
-    for row in members {
-        for subtype in row.into_iter().collect::<BTreeSet<_>>() {
+    for mut row in members {
+        if !row.windows(2).all(|pair| pair[0] < pair[1]) {
+            row.sort_unstable();
+            row.dedup();
+        }
+        for subtype in row {
             *counts.entry(subtype).or_insert(0usize) += 1;
         }
     }
@@ -201,4 +205,45 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_shared_creature_maximum, module)?)?;
     module.add_function(wrap_pyfunction!(native_shared_maximum_life_clause, module)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::native_shared_creature_maximum;
+
+    #[test]
+    fn shared_creature_maximum_handles_empty_unsorted_and_duplicate_rows() {
+        let rows = |data: &[&[&str]]| {
+            data.iter()
+                .map(|row| row.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(native_shared_creature_maximum(rows(&[])), 0);
+        assert_eq!(native_shared_creature_maximum(rows(&[&[]])), 0);
+        assert_eq!(native_shared_creature_maximum(rows(&[&["elf"]])), 1);
+        assert_eq!(
+            native_shared_creature_maximum(rows(&[
+                &["giant", "wizard"],
+                &["giant", "warrior"],
+                &["elf", "warrior"],
+                &["kor", "warrior", "warrior"],
+                &["elf", "cleric"],
+            ])),
+            3
+        );
+        // Already sorted canonical rows (fast path).
+        assert_eq!(
+            native_shared_creature_maximum(rows(&[
+                &["elf", "goblin", "warrior"],
+                &["elf"],
+                &["goblin"],
+            ])),
+            2
+        );
+        // Duplicate-only row must count as 1, not 3.
+        assert_eq!(
+            native_shared_creature_maximum(rows(&[&["rat", "rat", "rat"]])),
+            1
+        );
+    }
 }

@@ -14,10 +14,9 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -62,78 +61,90 @@ P2_B5_10_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
+from .state_access import resolve_card_db as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
+from .event_logging import log_event_with_defaults
+from ..characteristic_evaluation import type_parts
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    if card is None:
+        return None
     db = _resolve_card_db(host_or_query)
     if db is None:
         return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(db, "by_oracle_id"):
-        rec = db.by_oracle_id(oracle_id)
-        if rec is not None:
-            return rec
-    name = getattr(card, "printed_name", None)
-    if name and hasattr(db, "lookup"):
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card, "oracle_id", None)),
+        ("lookup", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
         try:
-            return db.lookup(name)
+            rec = fn(arg)
+            if rec is not None:
+                return rec
         except Exception:
-            return None
+            continue
     return None
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    type_line = getattr(card, "type_line", None) or ""
-    if not type_line:
-        rec = _card_record(host_or_query, card)
-        if rec is not None:
-            type_line = getattr(rec, "type_line", None) or ""
-    if not type_line:
+    if card is None:
         return False
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in types
+    tl = getattr(card, "type_line", None) or ""
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    rec = _card_record(host_or_query, card)
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Return effective power (Layer 7c) with graceful fallback."""
-    query_fn = getattr(host_or_query, "_public_object_query_result", None)
-    if callable(query_fn):
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    if host_or_query is not None and callable(fn := getattr(host_or_query, "_public_object_query_result", None)):
         try:
-            row = query_fn(card, _maximum_layer=None)
-            eff_p = getattr(row, "effective_power", None)
-            if eff_p is not None:
-                return int(eff_p)
+            if (v := _parse_int(getattr(fn(card, _maximum_layer=None), "effective_power", None))) is not None:
+                return v
         except Exception:
             pass
-    # Fallback when _public_object_query_result is unavailable or synthetic.
-    raw = getattr(card, "power", None)
-    if raw is None:
-        rec = _card_record(host_or_query, card)
-        raw = getattr(rec, "power", None) if rec is not None else None
-    try:
-        base = int(raw) if raw not in (None, "", "*") else 0
-    except (TypeError, ValueError):
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (rec := _card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    return total
 
 
 def _card_toughness(host_or_query: Any, card: Any) -> int:
@@ -151,44 +162,50 @@ def _card_toughness(host_or_query: Any, card: Any) -> int:
     if raw is None:
         rec = _card_record(host_or_query, card)
         raw = getattr(rec, "toughness", None) if rec is not None else None
-    try:
-        base = int(raw) if raw not in (None, "", "*") else 0
-    except (TypeError, ValueError):
-        base = 0
+    base = 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            base = int(text)
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        p_val = int(plus or 0) if not isinstance(plus, bool) else 0
+        m_val = int(minus or 0) if not isinstance(minus, bool) else 0
+        base += p_val - m_val
+    return base
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
+    if card is None:
+        return frozenset()
+    out: list[str] = []
     rec = _card_record(host_or_query, card)
     if rec is not None:
-        for kw in getattr(rec, "keywords", None) or ():
-            if kw:
-                found.add(str(kw).strip().lower())
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        for kw in ann.get("granted_keywords") or ():
-            if kw:
-                found.add(str(kw).strip().lower())
-        for kw in ann.get("keywords") or ():
-            if kw:
-                found.add(str(kw).strip().lower())
-    return frozenset(found)
+        for key in ("granted_keywords", "keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().lower() for k in vals if k)
+    return frozenset(out)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    colors: set[str] = set()
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        for c in getattr(rec, "colors", None) or ():
-            if c:
-                colors.add(str(c).strip().upper())
+    colors: frozenset[str] = frozenset()
+    if card is not None and (rec := _card_record(host_or_query, card)) is not None:
+        rc = getattr(rec, "colors", None)
+        if isinstance(rc, (list, tuple, set, frozenset)):
+            colors = frozenset(n for item in rc if (n := str(item).strip().upper()))
     if not colors and card_has_semantic_capability(card, BATTLE_SCARRED_GOBLIN_CAPABILITY):
-        colors.add("R")
-    return frozenset(colors)
+        return frozenset({"R"})
+    return colors
 
 
 def _color_label_to_code(label: str) -> str:
@@ -253,33 +270,7 @@ def _damage_prevented(target: Any) -> bool:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    payload = dict(details)
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, payload)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        turn_seq = getattr(state, "turn_sequence", 0)
-        if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
-            turn_seq = 0
-        next_id = len(events) + 1
-        events.append(
-            Event(
-                event_id=next_id,
-                revision=int(getattr(state, "revision", next_id) or next_id),
-                turn_sequence=turn_seq,
-                active_player=getattr(state, "active_player", None) or actor,
-                phase=str(getattr(state, "phase", "combat") or "combat"),
-                step=str(getattr(state, "step", "declare_blockers") or "declare_blockers"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=payload,
-            )
-        )
+    log_event_with_defaults(sink, actor, code, summary, details, revision_mode="next_id", validate_turn_seq=True, default_phase="combat", default_step="declare_blockers")
 
 
 def _source_ref_from_item(host: Any, item: Any) -> str:
@@ -307,18 +298,23 @@ def total_controlled_creature_power(host_or_query: Any, controller: str) -> int:
     """
     if not controller:
         return 0
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    total = 0
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        total += _card_power(host_or_query, card)
-    return total
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(_card_power(host_or_query, c)),
+        )
+        for oid, c in cards.items()
+        if _on_battlefield(c) and _card_controller(c) == controller and _is_creature(host_or_query, c)
+    )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def should_trigger_tactical_officer(
@@ -603,8 +599,7 @@ def bind_p2_b5_10_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_10_OPS:
         return None
-    if raw_effect.get("p2_b5_10_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_10_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b5_10_version", op, repr_op=True)
 
     bound = dict(raw_effect)
     actor = str(

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..state_trigger_model import (
     PublicStateTriggerSpec, STATE_TRIGGER_EVENT, STATE_TRIGGER_MECHANIC,
     SOURCE_POWER_SACRIFICE_VERSION, source_power_threshold,
@@ -18,8 +17,7 @@ from ..continuous_conditions import FixedPublicStateConditionSpec,FixedPublicSta
 from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec
 from .public_state_queries import fixed_public_state_condition
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .gated_node import build_gated_triggered_node
 from .upkeep_game_win_nodes import upkeep_game_win_node
 
 
@@ -63,7 +61,8 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
     material = material_line.casefold()
     state_result = None
     if material.startswith("when ") and ("charge counters" in material or "incarnation counters" in material):
-        from _quorune_rules_native import OutcomeTemplates
+        from ..native_rules import native
+        OutcomeTemplates = native.OutcomeTemplates
 
         state_result = OutcomeTemplates.source_counter_state_result(material_line, type_line)
     if (material == "when there are four or more page counters on this artifact, exile it. if you do, you gain 4 life."
@@ -116,11 +115,10 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         spec = PublicStateTriggerSpec(condition, schema_version=version)
     except ValueError:
         return None
-    gate=explicit_capabilities_gate(state_trigger_capabilities(spec),capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Public-state trigger lacks its trusted observation or source result owner',)
-    return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
-        event=STATE_TRIGGER_EVENT,lowerable=True,exact=not gate.blockers,template_id=template,
-        effects=(effect,),event_condition=spec.event_condition(),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=mechanics,
-        residual_ids=residual_ids,**gate.node_capabilities(),)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=state_trigger_capabilities(spec),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=STATE_TRIGGER_EVENT,
+        reason='Public-state trigger lacks its trusted observation or source result owner',
+        template_id=template, effects=(effect,), event_condition=spec.event_condition(), mechanics=mechanics,
+    )

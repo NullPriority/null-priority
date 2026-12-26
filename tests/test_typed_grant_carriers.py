@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 """Printed grants: CR 113.7a, 604.1, 611.3 and 613.1f establish expectations."""
 
@@ -18,7 +19,7 @@ from common import ROOT, keep_all, make_session, pass_current
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckLoader
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
@@ -31,6 +32,8 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from card_setup_support import make_default_test_session
+from runtime_assertion_support import assert_pilot_action_result
 
 
 CAPABILITY = "continuous.ability.fixed_public_state_grant"
@@ -169,7 +172,6 @@ class TemporaryQuotedGrantCompilerTests(unittest.TestCase):
 class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'temporary-grant.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json'], path)
@@ -536,14 +538,16 @@ class TypedGrantCarrierTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed):
-        session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False)
-        keep_all(session)
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
+            players=4,
+            seed=seed,
+            auto_pass_empty=False,
+            keep_all_fn=keep_all,
+        )
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         for seat in engine.seats:
@@ -611,9 +615,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
 
     @staticmethod
     def checkpoint(session):
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def assert_replay(self, session):
         expected = authoritative_state_hash(session.state)
@@ -877,11 +879,7 @@ class ControlledFirebendingGrantTests(InheritedNativeFixture, unittest.TestCase)
         }
 
     def send(self, game, actor, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, actor, command, expected_ok=accepted)
 
     def advance_through_cleanup(self, game, reached):
         self.until(game, lambda current: reached(current) or current.state.pending_decision.kind == "cleanup.discard")

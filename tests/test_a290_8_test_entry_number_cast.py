@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 import test_entry_number_cast as fixtures
 from inherited_composition_fixture import InheritedNativeFixture
 from dataclasses import replace

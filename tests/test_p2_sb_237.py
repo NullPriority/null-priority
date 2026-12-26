@@ -11,15 +11,9 @@ import json
 import pathlib
 import unittest
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -32,7 +26,6 @@ from quorune.semantic_runtime.mana_casting_09_runtime import (
     WATERBENDERS_RESTORATION_COST_OP,
     WATERBENDERS_RESTORATION_NAME,
     WATERBENDERS_RESTORATION_OP,
-    WATERBENDERS_RESTORATION_ORACLE_ID,
     WATERBENDERS_RESTORATION_STATS_KEY,
     VengefulVillagersSacStunIntent,
     VengefulVillagersTapIntent,
@@ -45,6 +38,9 @@ from quorune.semantic_runtime.mana_casting_09_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from quorune.tap_state import STUN_COUNTER_NAME
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 SPEC_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -55,43 +51,24 @@ SPEC_PATH = (
 )
 
 
-class _Sink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=1,
-            active_player="p1",
-            phase="main1",
-            step="main",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
+class _Sink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _turn_seq_mode = "one"
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state() -> GameState:
-    return GameState(
-        game_id="test-p2-sb-237",
-        config=GameConfig(seed=237),
+    return _make_basic_state(
+        "test-p2-sb-237",
+        active_player=None,
+        seed=237,
+        turn_sequence=None,
         turn_order=("p1", "p2"),
-        players={
-            "p1": PlayerState(seat="p1", name="p1", in_game=True),
-            "p2": PlayerState(seat="p2", name="p2", in_game=True),
-        },
-        cards={},
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 
@@ -110,25 +87,21 @@ def _add_card(
     entered_this_turn: bool = False,
     is_token: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations={"type_line": type_line},
         tapped=tapped,
         is_token=is_token,
         entered_battlefield_turn_sequence=1 if entered_this_turn else 0,
         acquired_control_turn_count=0 if entered_this_turn else 1,
     )
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(
@@ -141,18 +114,10 @@ def _make_stack_item(
     source_object_id: str = "1",
     extra: dict | None = None,
 ) -> StackItem:
-    effect = {"op": op, "controller": controller, "source_ref": ref}
-    if extra:
-        effect.update(extra)
-    return StackItem(
-        ref=ref,
-        stack_id=f"stack:{ref}",
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=f"stack:{ref}", label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, non_card_kind="trigger",
+        op=op, effect_fields={"controller": controller, "source_ref": ref}, extra_effect=extra,
     )
 
 

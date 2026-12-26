@@ -3197,6 +3197,17 @@
     },
     {
       "card_names": [
+        "Hour of Eternity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register Hour of Eternity from the selected catalog to verify the complete announced graveyard copy spell.",
+      "source": "tests/test_graveyard_target_token_copy.py",
+      "symbol": "GraveyardTargetTokenCopyTests.test_hour_source_binding"
+    },
+    {
+      "card_names": [
         "High Score",
         "Might Makes Right",
         "Primal Empathy",
@@ -4144,6 +4155,26 @@
     },
     {
       "card_names": [
+        "Forest",
+        "Glacial Floodplain",
+        "Highland Forest",
+        "Island",
+        "Mountain",
+        "Plains",
+        "Rimewood Falls",
+        "Snowfield Sinkhole",
+        "Swamp",
+        "Woodland Chasm"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Look up each snow dual and a matching nonsnow basic for each subtype to distinguish the source of mana spent on a snow cost.",
+      "source": "tests/test_mana_abilities.py",
+      "symbol": "ManaAbilityRuleTests.test_tapped_snow_duals_produce_each_color_with_snow_provenance"
+    },
+    {
+      "card_names": [
         "Vorinclex, Voice of Hunger"
       ],
       "deck_files": [],
@@ -4290,6 +4321,17 @@
       "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
       "source": "tests/test_named_equipment_attachment.py",
       "symbol": "NamedEquipmentAttachmentNativeTests.test_omitting_the_companion_capability_does_not_admit_the_program"
+    },
+    {
+      "card_names": [
+        "Colossal Clone Master"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the selected Colossal Clone Master record by its printed name before testing the copy definition and its dependencies.",
+      "source": "tests/test_nested_entry_copy.py",
+      "symbol": "NestedEntryCopyRuntimeTests.test_clone_master_whole_copy_contract_rejects_missing_definition_and_authority"
     },
     {
       "card_names": [
@@ -4864,6 +4906,36 @@
     },
     {
       "card_names": [
+        "Canyon Slough",
+        "Coastal Peak",
+        "Festering Thicket",
+        "Fetid Pools",
+        "Glittering Massif",
+        "Indatha Triome",
+        "Irrigated Farmland",
+        "Jetmir's Garden",
+        "Ketria Triome",
+        "Raffine's Tower",
+        "Rain-Slicked Copse",
+        "Raugrin Triome",
+        "Savai Triome",
+        "Scattered Groves",
+        "Sheltered Thicket",
+        "Spara's Headquarters",
+        "Umbral Expanse",
+        "Xander's Lounge",
+        "Zagoth Triome",
+        "Ziatora's Proving Ground"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The cycling table names twenty typed lands. Exercise land play, intrinsic mana and hand-only cycling for each printed price.",
+      "source": "tests/test_ordinary_cycling.py",
+      "symbol": "OrdinaryCyclingRuntimeTests.test_typed_cycling_lands_entry_mana_and_hand_only_discard_then_draw"
+    },
+    {
+      "card_names": [
         "Burning Earth",
         "Manabarbs"
       ],
@@ -5080,6 +5152,19 @@
       "symbol": "OwnTurnOpponentColorExtraTurnTests.source_programs"
     },
     {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "0bd11d6c-b707-4b37-b49c-a3274b2a5a81",
+        "4df179b4-7c6b-4e63-9d7d-62f4df377989",
+        "5ae50388-7e36-4a83-a618-0148944c5099"
+      ],
+      "rationale": "Every session loads all three records in P2_SB_06_ORACLE_IDS for Shaun, The Motherlode and Admiral Brass before selecting abilities.",
+      "source": "tests/test_p2_sb_06.py",
+      "symbol": "_build_session"
+    },
+    {
       "card_names": [
         "Season of the Burrow"
       ],
@@ -5147,6 +5232,34 @@
       "rationale": "Register the exact pinned originals with their complete printed sibling abilities and selected payment types.",
       "source": "tests/test_phyrexian_selected_zone_change_cost.py",
       "symbol": "PhyrexianSelectedZoneChangeCostTests.test_three_exact_originals_keep_each_price_component_and_all_printed_abilities"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3",
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf",
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa"
+      ],
+      "rationale": "The four land ability tables identify the original Oracle records for twelve printed and granted programs.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_exact_land_lines_require_current_bound_entry_and_grant_pairs"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3",
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf",
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa"
+      ],
+      "rationale": "Each of the four land records is recompiled after withholding a required ability or substituting a sibling.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_typed_land_source_coverage_rejects_missing_children_and_unrelated_siblings"
     },
     {
       "card_names": [
@@ -5432,6 +5545,17 @@
       "rationale": "Genuinely withhold target-copy authority while retaining a different copy-set control.",
       "source": "tests/test_returned_target_copy.py",
       "symbol": "ReturnedTargetCopyTests.test_verified_target_copy_withdrawal_keeps_the_independent_temporary_copy_set"
+    },
+    {
+      "card_names": [
+        "Sibylline Soothsayer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Compare Sibylline Soothsayer in the selected catalog and focused support fixture through lookup and registration.",
+      "source": "tests/test_reveal_until_library_selection.py",
+      "symbol": "RevealUntilSuspensionTests._catalog"
     },
     {
       "card_names": [
@@ -6093,6 +6217,17 @@
     },
     {
       "card_names": [
+        "Hawkeye, Avenging Archer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Both registrations use the name of the Hawkeye record read before withdrawing and restoring the damage history capability.",
+      "source": "tests/test_source_damage_death_triggers.py",
+      "symbol": "SourceDamageDeathActionTests._withdraw_history"
+    },
+    {
+      "card_names": [
         "Sylvan Hierophant"
       ],
       "deck_files": [],
@@ -6524,14 +6659,18 @@
     },
     {
       "card_names": [
-        "Dauthi Voidwalker"
+        "Elegant Parlor",
+        "Raucous Theater",
+        "Shadowy Backstreet",
+        "Thundering Falls",
+        "Underground Mortuary"
       ],
       "deck_files": [],
       "fixture_files": [],
       "oracle_ids": [],
-      "rationale": "The helper accepts explicit replacement-source witness names; this module calls it only for Dauthi Voidwalker.",
+      "rationale": "The surveil test looks up the five typed dual lands in its case table to exercise private surveil choices and both intrinsic mana abilities.",
       "source": "tests/test_surveil_rules.py",
-      "symbol": "FixedSurveilRuntimeTests.register"
+      "symbol": "FixedSurveilRuntimeTests.test_typed_dual_entry_surveys_one_privately_then_each_intrinsic_mana_option"
     },
     {
       "card_names": [
@@ -7224,6 +7363,28 @@
     },
     {
       "card_names": [
+        "The Tenth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Read The Tenth Doctor and its rulings in both the selected catalog and the focused comparison database.",
+      "source": "tests/test_time_travel.py",
+      "symbol": "ControllerAttackLibrarySuspendTests._catalog"
+    },
+    {
+      "card_names": [
+        "The Tenth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Use the printed name of The Tenth Doctor to register the attack trigger and the time travel activation.",
+      "source": "tests/test_time_travel.py",
+      "symbol": "ControllerAttackLibrarySuspendTests._programs"
+    },
+    {
+      "card_names": [
         "Armageddon Clock",
         "Endbringer's Revel",
         "Excavation",
@@ -7399,6 +7560,19 @@
     },
     {
       "card_names": [
+        "Flooded Strand",
+        "Prismatic Vista",
+        "Verdant Catacombs"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The private library search table uses one basic-only fetch and two subtype fetches to distinguish the land type from the Basic supertype.",
+      "source": "tests/test_typed_land_entry_participation.py",
+      "symbol": "TypedLandEntryRuntimeTests.test_typed_dual_lands_enter_tapped_then_activate_each_intrinsic_mana_ability"
+    },
+    {
+      "card_names": [
         "Underworld Breach"
       ],
       "deck_files": [],
@@ -7496,6 +7670,17 @@
       "rationale": "The source registration helper obtains the pinned names from the test's constant or argument.",
       "source": "tests/test_upkeep_target_opponent_hand_life_gain.py",
       "symbol": "UpkeepTargetOpponentHandLifeGainTests.program"
+    },
+    {
+      "card_names": [
+        "Necron Monolith"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The compiler test looks up Necron Monolith by exact name, verifies its Oracle ID and passes that unchanged record name to register_card.",
+      "source": "tests/test_vehicle_self_attack_binding.py",
+      "symbol": "VehicleSelfAttackCompilerTests.test_source_attack_mill_creature_tokens_requires_complete_current_binding"
     },
     {
       "card_names": [
@@ -7908,6 +8093,22 @@
       "rationale": "The test selects originals from ONI_CARDS through a parameterized card lookup.",
       "source": "tests/test_fam_te3_oni_absence.py",
       "symbol": "FamTriggerEffectWave3OniAbsenceTests.test_fam_te3_oni_absence_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Boomerang",
+        "Dragon Hunter",
+        "Elite Vanguard",
+        "Nameless Inversion",
+        "Shivan Dragon",
+        "Temple of the Dragon Queen"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The helper builds private hands for Dragon reveal, control, type loss and reentry scenarios.",
+      "source": "tests/test_fam_replacement_wave1.py",
+      "symbol": "ReplacementFamilyWave1Tests.test_dragon_reveal_designation_and_live_mana_are_independent_on_reentry.private"
     },
     {
       "card_names": [
@@ -9963,6 +10164,7 @@
     "tests/fixtures/controller-turn-basic-land-threshold-power-cards.json",
     "tests/fixtures/controller-turn-opponent-spell-surcharge-cards.json",
     "tests/fixtures/controller-turn-player-and-source-hexproof-cards.json",
+    "tests/fixtures/convoke-cast-triggers-cards.json",
     "tests/fixtures/copiable-entry-ability-grant-cards.json",
     "tests/fixtures/copied-aura-token-entry-cards.json",
     "tests/fixtures/copied-self-entry-counter-cards.json",
@@ -10128,6 +10330,7 @@
     "tests/fixtures/echo-rules-cards.json",
     "tests/fixtures/eladamri-korvecdal-cards.json",
     "tests/fixtures/elspeth-tirel-cards.json",
+    "tests/fixtures/eminence-event-sources-cards.json",
     "tests/fixtures/empty-battlefield-condition-cards.json",
     "tests/fixtures/empty-fixed-target-batch-cards.json",
     "tests/fixtures/empty-library-win-draw-cards.json",
@@ -10511,6 +10714,7 @@
     "tests/fixtures/lands-cast-mana-value-limit-cards.json",
     "tests/fixtures/landwalk-as-though-cards.json",
     "tests/fixtures/last-noted-activation-mana-cards.json",
+    "tests/fixtures/lazotep-plating-cards.json",
     "tests/fixtures/leading-duration-quantity-cards.json",
     "tests/fixtures/legend-rule-exemption-cards.json",
     "tests/fixtures/legendary-snow-copy-entry-cards.json",
@@ -11311,6 +11515,7 @@
     "tests/fixtures/toughness-assignment-cards.json",
     "tests/fixtures/transforming-saga-return-cards.json",
     "tests/fixtures/transmute-cards.json",
+    "tests/fixtures/tribal-combat-hit-triggers-cards.json",
     "tests/fixtures/tribute-cards.json",
     "tests/fixtures/trigger-view-equivalence-cards.json",
     "tests/fixtures/triggered-graveyard-battlefield-cards.json",

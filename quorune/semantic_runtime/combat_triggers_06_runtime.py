@@ -10,18 +10,20 @@ import random
 import re
 
 from ..characteristic_evaluation import type_parts
-from ..entity_models import GoadDesignation
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
-from .context import card_has_rules_name, SemanticNodeError
+from .context import SemanticNodeError, shared_bind_actor_source
 from .intents import RecordChoiceIntent
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_owner as _card_owner
+from .state_access import card_controller as _card_controller
+from ..util import parse_optional_int as _parse_optional_int
+from .event_logging import log_sink_event as _record_log
+from ..combat import resolve_defending_player as _combat_resolve_defending_player
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b3_01_runtime ===
@@ -43,7 +45,11 @@ THE_RANI_MARK_EVENT = "p2.b3_01.the_rani.mark_created"
 THE_RANI_INVESTIGATE_EVENT = "p2.b3_01.the_rani.investigated"
 THE_RANI_MARK_EFFECT_PREFIX = "p2-b3-01:mark-of-the-rani:"
 THE_RANI_MARK_TOKEN_NAME = "Mark of the Rani"
-THE_RANI_MARK_DEPS: tuple[str, ...] = ("combat.goad.attached_creature",)
+THE_RANI_MARK_DEPS: tuple[str, ...] = (
+    "combat.goad.attached_creature", "continuous.attached.fixed_characteristics", "attachment.aura.simple_object",
+    "token.creation.fixed_definition", "trigger.event.normalized_zone_change", "trigger.subscription.fixed_multi_event",
+    "trigger.placement.apnap", "target.permanent.characteristic_predicate", "target.revalidate_resolution",
+)
 THE_RANI_INVESTIGATE_DEPS: tuple[str, ...] = ("keyword_action.investigate.fixed",)
 
 THE_SEVENTH_DOCTOR_ORACLE_ID = "43e1b053-2cb9-4b1d-9e38-100cfa7267b6"
@@ -79,13 +85,14 @@ P2_B3_01_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_types(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    data = host._effective_card_data(card)
-    type_line = str(data.get("type_line") or "")
-    types, subtypes, supertypes = type_parts(type_line)
+    tl = str(host._effective_card_data(card).get("type_line") or "")
+    if not tl:
+        return set(), set(), set()
+    types, subtypes, supertypes = type_parts(tl)
     return (
-        {str(t).casefold() for t in types},
-        {str(s).casefold() for s in subtypes},
-        {str(s).casefold() for s in supertypes},
+        {str(x).casefold() for x in types},
+        {str(x).casefold() for x in subtypes},
+        {str(x).casefold() for x in supertypes},
     )
 
 
@@ -119,22 +126,70 @@ def card_mana_value(host: Any, card: Any) -> int:
     return int(_card_mana_value(host, card))
 
 
+def attached_goad_trigger_dependencies(program):
+    """Independently check the announced Aura target and damage occurrence."""
+    from ..util import stable_json
+    from ..replacement.immutable import thaw_value
+
+    owners = {THE_RANI_MARK_CAPABILITY, THE_RANI_INVESTIGATE_CAPABILITY}
+    if not owners.intersection(program.capability_dependencies) and not any(
+        e.get("op") in (THE_RANI_MARK_OP, THE_RANI_INVESTIGATE_OP) for e in program.effects
+    ):
+        return ()
+    if (program.active_zone != "battlefield" or program.handlers or program.trigger_limit is not None
+            or program.cost_schema is not None or len(program.effects) != 1):
+        raise ValueError("Attached goad requires an unpriced battlefield trigger")
+    op = program.effects[0].get("op")
+    if op == THE_RANI_MARK_OP:
+        capability = THE_RANI_MARK_CAPABILITY
+        deps = THE_RANI_MARK_DEPS
+        event = "permanent.enter"
+        target = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+                  "source_exclusion": True, "count": 1}
+        condition = {"event_subscriptions": [
+            {"event": kind, "condition": {"field": "card", "op": "eq", "value": "$source.ref"}}
+            for kind in ("permanent.enter", "creature.attacks")
+        ]}
+    elif op == THE_RANI_INVESTIGATE_OP:
+        capability = THE_RANI_INVESTIGATE_CAPABILITY
+        deps = (*THE_RANI_INVESTIGATE_DEPS, "trigger.event.normalized_damage", "trigger.placement.apnap")
+        event, target = "damage.dealt", None
+        condition = {"all": [
+            {"field": "combat", "op": "eq", "value": True},
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "goaded_creature_hit_opponent", "op": "eq", "value": True},
+        ]}
+    else:
+        raise ValueError("Missing attached goad or goaded-combat result")
+    expected = {"op": op, "p2_b3_01_version": 1, "player": "$controller"}
+    if (program.event != event or owners.intersection(program.capability_dependencies) - {capability}
+            or stable_json(thaw_value(program.event_condition)) != stable_json(condition)
+            or stable_json(thaw_value(program.target_schema)) != stable_json(target)
+            or stable_json(thaw_value(program.effects[0])) != stable_json(expected)):
+        raise ValueError("Attached goad requires its original subscriptions, subject and result")
+    return (capability, *deps)
+
+
 def is_creature_goaded(host: Any, card: Any) -> bool:
-    """Return True iff ``card`` is goaded (designation or attached Mark of the Rani)."""
-    if card is None:
+    """Use current timed, attachment and other continuous causes of goad."""
+    from .combat_metadata import active_goading_players
+
+    return card is not None and bool(active_goading_players(host, card))
+
+
+def goaded_combat_hit(host, controller, context):
+    """Capture the dealer and player relationship at the damage occurrence."""
+    from ..team import TeamLedger
+
+    player = context.get("player")
+    if (context.get("combat") is not True or context.get("target_kind") != "player"
+            or type(context.get("amount")) is not int or context["amount"] <= 0
+            or player not in host.active_seats or not TeamLedger.read(host.state).are_opponents(controller, player)
+            or "creature" not in {str(t).casefold() for t in context.get("source_types", ())}):
         return False
-    if getattr(card, "goaded_by", None):
-        return True
-    obj_id = card.object_id
-    for other in host.state.cards.values():
-        if (
-            other.zone == "battlefield"
-            and not getattr(other, "phased_out", False)
-            and getattr(other, "attached_to", None) == obj_id
-            and card_has_rules_name(other, THE_RANI_MARK_TOKEN_NAME)
-        ):
-            return True
-    return False
+    dealer = host.state.cards.get(context.get("source_object_id"))
+    return (dealer is not None and dealer.logical_object_id == context.get("source_logical_object_id")
+            and is_creature_goaded(host, dealer))
 
 
 def _active_opponent_order(host: Any, controller: str) -> tuple[str, ...]:
@@ -147,35 +202,13 @@ def _active_opponent_order(host: Any, controller: str) -> tuple[str, ...]:
 
 
 def _resolve_defending_player(host: Any, item: Any, controller: str) -> str | None:
-    context = getattr(item, "context", None) or {}
-    for key in ("defending_player", "defender", "attacking_player_target"):
-        candidate = context.get(key)
-        if isinstance(candidate, str) and candidate != controller and candidate in host.active_seats:
-            return candidate
-    source_obj_id = getattr(item, "source_object_id", None)
-    combat = getattr(host.state, "combat", None)
-    if combat is not None and source_obj_id:
-        attackers = getattr(combat, "attackers", None) or {}
-        if isinstance(attackers, Mapping):
-            target = attackers.get(source_obj_id)
-            if isinstance(target, str) and target != controller and target in host.active_seats:
-                return target
-    opponents = _active_opponent_order(host, controller)
-    return opponents[0] if opponents else None
-
-
-def _resolve_damage_dealer(host: Any, context: Mapping[str, Any]) -> Any | None:
-    for key in ("source_object_id", "source_ref", "source", "card"):
-        val = context.get(key)
-        if not isinstance(val, str) or not val:
-            continue
-        card = host.state.cards.get(val)
-        if card is not None:
-            return card
-        card = next((c for c in host.state.cards.values() if c.ref == val), None)
-        if card is not None:
-            return card
-    return None
+    return _combat_resolve_defending_player(
+        host,
+        item,
+        controller=controller,
+        exclude_controller=True,
+        opponent_fallback_fn=_active_opponent_order,
+    )
 
 
 def _create_clue_token(sink: Any, actor: str, *, reason: str) -> tuple[str, ...]:
@@ -238,159 +271,106 @@ P2_B3_01_INTENT_TYPES: tuple[type, ...] = (
 # Intent executors
 # ---------------------------------------------------------------------------
 
-def execute_the_rani_mark_token_intent(
-    sink: Any,
-    intent: TheRaniMarkTokenIntent,
-) -> tuple[str, dict[str, Any]]:
-    from ..continuous_effects import (
-        ContinuousEffect,
-        ContinuousEffectDuration,
-        ContinuousEffectOrigin,
-        ContinuousObjectIdentity,
-        ContinuousOperation,
-        Layer,
+def mark_static_descriptor():
+    return {
+        "handler_id": "continuous.attached.fixed-characteristics.v1", "schema_version": 1,
+        "event": "characteristics.evaluate",
+        "condition": {"relation": "source_attached_object", "types_all": ["creature"]},
+        "modifier": {
+            "type_operations": [], "color_operations": [], "add_abilities": [], "remove_abilities": [],
+            "remove_all_abilities": False, "add_rules_text": [], "add_ability_fragments": [],
+            "power": 2, "toughness": 2, "base_power": None, "base_toughness": None, "quantity": None,
+            "quantity_power": 0, "quantity_toughness": 0,
+        },
+    }
+
+
+def _mark_component_key(sink, parent):
+    """Resolve slot one of this issued trigger's quoted token abilities."""
+    from ..compiler.generated_program_identity import generated_ability_id
+    from ..replacement.immutable import immutable_fingerprint
+
+    provenance = parent.provenance or {}
+    face = provenance.get("face_id")
+    template = provenance.get("template_id")
+    span = provenance.get("source_span")
+    line = span.get("line") if isinstance(span, Mapping) else None
+    if (not parent.oracle_id or not face or type(template) is not str or not template
+            or type(line) is not int or line < 1
+            or parent.key != f"{parent.oracle_id}:{parent.ability_id}"
+            or THE_RANI_MARK_CAPABILITY not in attached_goad_trigger_dependencies(parent)
+            or not sink.semantic_program_is_current_trusted(parent)):
+        raise SemanticNodeError("Missing or stale Aura token producer")
+    ability = generated_ability_id(
+        kind="granted_static_ability", face_id=face, line=line, static_declaration=True,
+        node_id=f"{parent.ability_id}:token-static:1",
     )
-    from ..continuous_effect_state import commit_continuous_effect
-    from ..object_predicate import ObjectQuerySpec
+    key = f"{parent.oracle_id}:{ability}"
+    current = sink.semantics.get(key)
+    if (not ability or current is None or current.key != key or current.ability_id != ability
+            or current.oracle_id != parent.oracle_id
+            or current.provenance.get("granted_only") is not True
+            or current.provenance.get("template_id") != template + "-token-static"
+            or any(not provenance.get(field) or current.provenance.get(field) != provenance[field]
+                   for field in ("face_id", "source_oracle_hash", "source_rulings_hash"))
+            or current.effects or current.active_zone != "battlefield"
+            or current.event != "characteristics.evaluate"
+            or len(current.handlers) != 1
+            or immutable_fingerprint(current.handlers[0]) != immutable_fingerprint(mark_static_descriptor())
+            or "continuous.attached.fixed_characteristics" not in current.capability_dependencies
+            or not sink.semantic_program_is_current_trusted(current)):
+        raise SemanticNodeError("Missing or changed attached bonus on the Aura")
+    return key
+
+
+def _mark_characteristics(sink, intent):
+    """Use the stack's pinned ability, even after its original source leaves."""
+    from ..ability_fragments import StaticComponentSpec, ability_fragment_to_dict
+    from ..declaration_fragments import AttachedGoadSpec
+    from ..enchant_spec import SimpleEnchantSpec
+
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (item is None or item.ref != intent.stack_ref or item.controller != intent.actor
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("currently_resolving") is not True or tuple(item.targets) != (intent.target_ref,)
+            or not item.semantic_key):
+        raise SemanticNodeError("Aura token requires its resolving trigger and announced target")
+    parent = sink.semantics.get(item.semantic_key)
+    if parent is None or parent.key != item.semantic_key:
+        raise SemanticNodeError("Missing Aura token trigger program")
+    key = _mark_component_key(sink, parent)
+    return {
+        "type_line": "Token Enchantment — Aura", "literal_token_name_version": 1, "colors": ["R"],
+        "oracle_text": "Enchant creature\nEnchanted creature gets +2/+2 and is goaded.",
+        "ability_fragments": [ability_fragment_to_dict(value) for value in (
+            SimpleEnchantSpec("creature"), AttachedGoadSpec("aura"), StaticComponentSpec(key),
+        )],
+    }
+
+
+def execute_the_rani_mark_token_intent(
+    sink: Any, intent: TheRaniMarkTokenIntent,
+) -> tuple[str, dict[str, Any]]:
     from ..token_creation import create_tokens
 
     actor = intent.actor
-    if actor not in sink.active_seats:
-        return actor, {"created": False, "reason": "controller_inactive"}
-
-    target = next((c for c in sink.state.cards.values() if c.ref == intent.target_ref), None)
-    if (
-        target is None
-        or not is_battlefield_creature(sink, target)
-        or (
-            intent.expected_logical_object_id
-            and target.logical_object_id != intent.expected_logical_object_id
-        )
-    ):
+    target = next((card for card in sink.state.cards.values() if card.ref == intent.target_ref), None)
+    if (actor not in sink.active_seats or target is None or not is_battlefield_creature(sink, target)
+            or target.logical_object_id != intent.expected_logical_object_id):
         return actor, {"created": False, "reason": "target_illegal"}
-
-    # Note: create_tokens() rejects raw Aura type_line without a pre-compiled
-    # Enchant descriptor on the synthetic token oracle_id. Create the token as
-    # a red Enchantment through create_tokens() (preserving token replacement
-    # effects), then attach it and grant the Aura subtype + +2/+2 via
-    # ContinuousEffects bound UNTIL_UNATTACHED.
-    aura_characteristics: dict[str, Any] = {
-        "type_line": "Enchantment",
-        "colors": ["R"],
-        "oracle_text": 'Enchant creature\nEnchanted creature gets +2/+2 and is goaded.',
-        "keywords": ["Enchant"],
-    }
-
     with sink.transaction():
         refs = create_tokens(
-            sink,
-            actor,
-            name=THE_RANI_MARK_TOKEN_NAME,
-            quantity=1,
-            tapped=False,
-            characteristics=aura_characteristics,
-            reason=intent.reason,
+            sink, actor, name=THE_RANI_MARK_TOKEN_NAME, quantity=1,
+            characteristics=_mark_characteristics(sink, intent), aura_target_ref=target.ref, reason=intent.reason,
         )
         if not refs:
             return actor, {"created": False, "reason": "token_creation_suppressed"}
-
-        token_ref = refs[0]
-        token_card = next(
-            (c for c in sink.state.cards.values() if c.ref == token_ref),
-            None,
-        )
-        if token_card is None:
-            return actor, {"created": False, "reason": "token_missing"}
-
-        token_card.attached_to = target.object_id
-
-        # Grant Aura subtype on the token itself while attached.
-        type_effect = ContinuousEffect(
-            effect_id=f"{THE_RANI_MARK_EFFECT_PREFIX}type:{token_card.object_id}",
-            source_id=token_card.object_id,
-            layer=Layer.TYPE,
-            sublayer="4",
-            timestamp=sink._next_zone_timestamp(),
-            operations=(
-                ContinuousOperation("add_types", ("Aura",), field="subtypes"),
-            ),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.ZONE_OBJECT,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(
-                ContinuousObjectIdentity(token_card.object_id, token_card.logical_object_id),
-            ),
-        )
-        commit_continuous_effect(sink.state, type_effect)
-
-        # Commit +2/+2 continuous effect bound to the Aura attachment.
-        effect_id = f"{THE_RANI_MARK_EFFECT_PREFIX}{token_card.object_id}"
-        effect = ContinuousEffect(
-            effect_id=effect_id,
-            source_id=token_card.object_id,
-            layer=Layer.POWER_TOUGHNESS,
-            sublayer="7c",
-            timestamp=sink._next_zone_timestamp(),
-            operations=(
-                ContinuousOperation("modify_power_toughness", (2, 2)),
-            ),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.ZONE_OBJECT,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(
-                ContinuousObjectIdentity(target.object_id, target.logical_object_id),
-            ),
-        )
-        commit_continuous_effect(sink.state, effect)
-
-        # Apply goad designation owned by controller.
-        actor_state = sink.state.players.get(actor)
-        turns_begun = int(getattr(actor_state, "turns_begun", 0) or 0)
-        expires_at = turns_begun + 1
-        turn_seq = int(getattr(sink.state, "turn_sequence", 0) or 0)
-        existing = list(getattr(target, "goaded_by", None) or ())
-        if not any(
-            getattr(d, "player", None) == actor
-            and int(getattr(d, "expires_at_turns_begun", 0)) >= expires_at
-            for d in existing
-        ):
-            existing.append(
-                GoadDesignation(
-                    player=actor,
-                    expires_at_turns_begun=expires_at,
-                    created_turn_sequence=turn_seq,
-                )
-            )
-            target.goaded_by = existing
-
-        sink.record_choice_intent(
-            RecordChoiceIntent(
-                actor=actor,
-                event_code=THE_RANI_MARK_EVENT,
-                message=(
-                    f"{actor} creates a {THE_RANI_MARK_TOKEN_NAME} Aura token "
-                    f"attached to {target.printed_name}."
-                ),
-                details=FrozenMap(
-                    {
-                        "controller": actor,
-                        "token_ref": token_ref,
-                        "target_ref": target.ref,
-                        "target_name": target.printed_name,
-                        "pt_bonus": "+2/+2",
-                        "goaded": True,
-                    }
-                ),
-                changed_object_refs=(token_ref, target.ref),
-                changed_players=(actor,),
-            )
-        )
-
-    return actor, {
-        "created": True,
-        "token_ref": token_ref,
-        "target_ref": target.ref,
-    }
+        sink.record_choice_intent(RecordChoiceIntent(
+            actor=actor, event_code=THE_RANI_MARK_EVENT, message=f"{actor} created {THE_RANI_MARK_TOKEN_NAME}.",
+            details=FrozenMap({"controller": actor, "token_refs": tuple(refs), "target_ref": target.ref}),
+            changed_object_refs=(*refs, target.ref), changed_players=(actor,),
+        ))
+    return actor, {"created": True, "token_ref": refs[0], "target_ref": target.ref}
 
 
 def execute_p2_b3_01_investigate_intent(
@@ -503,48 +483,24 @@ def bind_p2_b3_01_effect(
         return None
 
     if op == THE_RANI_MARK_OP:
-        if "_stack_ref" in raw_effect and "_source_object_id" in raw_effect:
-            return raw_effect
-        return FrozenMap(
-            {
-                "op": THE_RANI_MARK_OP,
-                "p2_b3_01_version": 1,
-                "player": controller,
-                "_stack_ref": item.ref,
-                "_source_object_id": str(getattr(item, "source_object_id", None) or ""),
-            }
-        )
+        target = item.targets[0] if len(item.targets) == 1 else None
+        snapshot = (item.context.get("target_snapshots") or {}).get(target)
+        identity = None
+        if (target and snapshot and snapshot.get("object_id") != item.source_object_id
+                and host._target_identity_matches_snapshot(target, snapshot)):
+            card = host.state.cards.get(snapshot["object_id"])
+            if card is not None and is_battlefield_creature(host, card):
+                identity = card.logical_object_id
+        return FrozenMap({
+            "op": op, "p2_b3_01_version": 1, "player": controller, "_stack_ref": item.ref,
+            "_source_object_id": item.source_object_id, "_target_ref": target, "_target_identity": identity,
+        })
 
     if op == THE_RANI_INVESTIGATE_OP:
-        if "_should_investigate" in raw_effect and "_stack_ref" in raw_effect:
-            return raw_effect
-        context = getattr(item, "context", None) or {}
-        is_combat = context.get("combat") is True
-        target_kind = context.get("target_kind")
-        damaged_player = context.get("target") or context.get("player")
-        is_opponent = (
-            isinstance(damaged_player, str)
-            and damaged_player != controller
-            and damaged_player in host.active_seats
-        )
-        dealer_goaded = False
-        if context.get("source_goaded") is True:
-            dealer_goaded = True
-        else:
-            dealer = _resolve_damage_dealer(host, context)
-            dealer_goaded = is_creature_goaded(host, dealer)
-        should_investigate = bool(
-            is_combat and target_kind == "player" and is_opponent and dealer_goaded
-        )
-        return FrozenMap(
-            {
-                "op": THE_RANI_INVESTIGATE_OP,
-                "p2_b3_01_version": 1,
-                "player": controller,
-                "_stack_ref": item.ref,
-                "_should_investigate": should_investigate,
-            }
-        )
+        return FrozenMap({
+            "op": op, "p2_b3_01_version": 1, "player": controller, "_stack_ref": item.ref,
+            "_should_investigate": item.context.get("goaded_creature_hit_opponent") is True,
+        })
 
     if op == THE_SEVENTH_DOCTOR_OP:
         # Short-circuit when continuation markers are already present (CR multi-step).
@@ -621,6 +577,13 @@ P2_B5_48_OPS: frozenset[str] = frozenset(
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
+def _parse_mana_value_from_cost(mana_cost: str) -> int:
+    """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
+    from .card_value_helpers import parse_mana_value_from_cost
+
+    return parse_mana_value_from_cost(mana_cost)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -656,26 +619,23 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
                 "type_line": rec.type_line or "",
                 "power": rec.power,
                 "toughness": rec.toughness,
-                "mana_cost": rec.mana_cost or "",
-                "mana_value": rec.mana_value,
                 "keywords": list(getattr(rec, "keywords", ()) or ()),
                 "colors": list(getattr(rec, "colors", ()) or ()),
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
             }
     annotations = getattr(card, "annotations", None)
     ann_map = annotations if isinstance(annotations, Mapping) else {}
+    ann_tl = str(ann_map.get("effective_type_line") or "")
     return {
         "name": name,
-        "type_line": str(
-            ann_map.get("effective_type_line")
-            or getattr(card, "type_line", "")
-            or ""
-        ),
+        "type_line": str(ann_tl or getattr(card, "type_line", "") or ""),
         "power": ann_map.get("base_power", getattr(card, "printed_power", None)),
         "toughness": ann_map.get("base_toughness", getattr(card, "printed_toughness", None)),
-        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
-        "mana_value": getattr(card, "mana_value", None),
         "keywords": list(getattr(card, "keywords", ()) or ()),
         "colors": list(getattr(card, "colors", ()) or ()),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
     }
 
 
@@ -683,21 +643,14 @@ def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
     if card is None:
         return False
     target = card_type.lower()
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if target == "creature" and annotations.get("earthbent"):
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if target in ("creature", "land") and ann.get("earthbent"):
             return True
-        if target == "land" and annotations.get("earthbent"):
+        if isinstance(ann.get("added_types"), (list, tuple, set, frozenset)) and target in {str(t).lower() for t in ann["added_types"]}:
             return True
-        added = annotations.get("added_types") or ()
-        if isinstance(added, (list, tuple, set, frozenset)) and target in {
-            str(t).lower() for t in added
-        }:
-            return True
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return target in types
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and target in type_parts(tl)[0]
 
 
 def _card_is_land(host_or_query: Any, card: Any) -> bool:
@@ -721,34 +674,19 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
     ann_map = annotations if isinstance(annotations, Mapping) else {}
     if ann_map.get("earthbent"):
         base = _parse_optional_int(ann_map.get("base_power"))
-        if base is None:
-            base = 0
     else:
-        data = _effective_card_data(host_or_query, card)
-        base = _parse_optional_int(data.get("power")) or 0
+        base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
-def _parse_mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:
@@ -763,21 +701,9 @@ def _mana_value(host_or_query: Any, card: Any) -> int:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if stats is None:
-        stats = {}
-        player_state.stats = stats
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = []
-        stats[key] = entries
-    return entries
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
 
-
-def _record_log(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
+    return ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _battlefield_cards_for_seat(host_or_query: Any, seat: str) -> list[Any]:
@@ -887,46 +813,21 @@ def _move_card_to_battlefield_tapped(
     tapped: bool = True,
 ) -> None:
     """Move a card onto the battlefield using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(card.object_id)
-    from_zone = str(getattr(card, "zone", "") or "")
-    owner_seat = _card_owner(card)
-
-    move_card = getattr(sink, "move_card", None)
-    if callable(move_card):
-        try:
-            move_card(oid, "battlefield", controller=controller, tapped=tapped)
-            return
-        except TypeError:
-            pass
-
-    if hasattr(sink, "state") and hasattr(sink, "card_db"):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            zto = ZoneTransitionOwner(sink)
-            zto.move_card(oid, "battlefield", controller=controller, tapped=tapped)
-            return
-        except Exception:
-            pass
-
-    players = getattr(state, "players", None) or {}
-    if owner_seat in players and from_zone:
-        src_list = players[owner_seat].zones.get(from_zone, [])
-        if oid in src_list:
-            src_list.remove(oid)
-    for seat_player in players.values():
-        zlist = seat_player.zones.get(from_zone, []) if from_zone else []
-        if oid in zlist:
-            zlist.remove(oid)
-
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = bool(tapped)
-    if controller in players:
-        bf = players[controller].zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+            tapped=bool(tapped),
+        ),
+    )
 
 
 def _first_opponent_seat(state: Any, controller: str) -> str:
@@ -1295,9 +1196,7 @@ def bind_p2_b5_48_effect(
         or getattr(item, "controller", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     bound.setdefault("p2_b5_48_version", 1)
 
     if op == EARTH_RUMBLE_OP:

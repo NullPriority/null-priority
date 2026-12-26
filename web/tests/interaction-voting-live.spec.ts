@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { captureResult, openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { captureResult, openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 const secret = "9007199254740993";
 const padded = "000000000000007";

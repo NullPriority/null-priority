@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR701/121/608: all discard destinations precede following draws."""
 
@@ -13,7 +14,7 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
@@ -52,12 +53,8 @@ class WholeHandDiscardCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):WholeHandDiscardHandler().lower({**base,**change},context)
         data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in data['capabilities'] if r['id']=='zone.discard.whole_hand').update(status='blocked',blockers=['Whole-hand authority withdrawn'])
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
-        registry=CapabilityRegistry(data)
-        index=build_index(registry_value=data,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        from capability_evidence_support import build_verified_capability_registry
+        registry = build_verified_capability_registry(data)
         ir=compile_oracle_card(replace(query_record('Discard your hand.'),type_line='Sorcery'),capability_registry=registry)
         self.assertNotEqual('exact',ir.status)
 
@@ -72,6 +69,7 @@ class WholeHandDiscardCompilerTests(unittest.TestCase):
         commit.assert_not_called()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class WholeHandDiscardRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -81,12 +79,6 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/batched-support-assurance-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Whole hand witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_myojin_hand_cast_spends_divinity_and_opponents_order_one_simultaneous_discard(self):
         session = self.session(70190401)

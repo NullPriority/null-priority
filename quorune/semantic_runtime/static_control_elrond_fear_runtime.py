@@ -18,9 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -65,55 +63,73 @@ P2_B6_27_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_63731859 as _card_record_for
+def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if isinstance(oid, str) and oid:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                rec = by_oid(oid)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if not name:
+        return None
+    try:
+        return card_db.lookup(name)
+    except Exception:
+        return None
+
+
+from .card_type_queries import card_type_line_ordered, card_type_parts_resolved
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
-
-
-def _card_type_parts_lower(
-    host_or_query: Any, card: Any
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(p.lower() for p in supertypes),
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
     )
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
+from ..characteristic_evaluation import type_parts
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    return card_type_parts_resolved(
+        host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts,
+        type_line_fn=_card_type_line, container="frozenset", normalize="lower",
+    )
+
+
+def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        stats[key] = bucket
+    return bucket
+
+
+from .event_logging import log_sink_event as _log_event
 
 
 def resolve_x_value(
@@ -155,15 +171,16 @@ def legal_battlefield_creatures(
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
-        if controller is not None and getattr(card, "controller", None) != controller:
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
             continue
-        types, _, _ = _card_type_parts_lower(host_or_query, card)
-        if "creature" in types:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+        if controller is not None:
+            ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+            if ctrl != controller:
+                continue
+        if "creature" in _card_type_parts_lower(host_or_query, card)[0]:
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def controller_library_top_ref(host_or_query: Any, controller: str) -> str:

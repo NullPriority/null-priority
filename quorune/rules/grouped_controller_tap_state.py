@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .linked_loyalty_exile_shapes import _LOYALTY_COST_DEFAULTS, has_plain_loyalty_catalog
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "resolution.target_set.grouped_controller_tap_untap_life"
@@ -65,11 +66,7 @@ def grouped_loyalty_runtime_dependencies(program):
 
 
 def is_closed_grouped_loyalty_program(program):
-    try:
-        required = grouped_loyalty_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required and set(required) <= set(program.capability_dependencies))
+    return is_closed_typed_program(grouped_loyalty_runtime_dependencies, program)
 
 
 def bind_grouped_controlled_tap_state(host, item, effect):

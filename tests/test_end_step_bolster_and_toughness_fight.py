@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import pathlib
 import unittest
-from dataclasses import dataclass, field
 from typing import Any
 
 from quorune import CardDatabase
@@ -46,6 +45,13 @@ from quorune.semantic_runtime.end_step_bolster_and_toughness_fight import (
     execute_end_step_bolster_and_toughness_fight_intent,
 )
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import FakeDualTupleAndDictEventSink
+from stub_state_support import (
+    StubCard as _FakeCard,
+    StubExtendedState as _FakeState,
+    StubFiveZonePlayer as _FakePlayer,
+    StubMinimalStackItem as _FakeStackItem,
+)
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _SHARD_00_PATH = (
@@ -58,67 +64,8 @@ _SHARD_00_PATH = (
 _RULE_INDEX_PATH = _REPO_ROOT / "rules" / "rule-index.json"
 
 
-@dataclass
-class _FakeCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    zone: str
-    owner: str
-    controller: str
-    oracle_id: str = ""
-    tapped: bool = False
-    annotations: dict[str, Any] = field(default_factory=dict)
-    counters: dict[str, int] = field(default_factory=dict)
-    marked_damage: int = 0
-
-
-@dataclass
-class _FakePlayer:
-    seat: str
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "graveyard": [],
-            "battlefield": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer] = field(default_factory=dict)
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
-    battlefield: list[str] = field(default_factory=list)
-    turn_sequence: int = 1
-    events: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _FakeSink:
-    def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-        self.state.events.append(
-            {
-                "actor": actor,
-                "code": code,
-                "summary": summary,
-                "details": dict(details),
-            }
-        )
-
-
-@dataclass
-class _FakeStackItem:
-    controller: str
-    ref: str
-    context: dict[str, Any] = field(default_factory=dict)
+class _FakeSink(FakeDualTupleAndDictEventSink):
+    pass
 
 
 def _make_creature(

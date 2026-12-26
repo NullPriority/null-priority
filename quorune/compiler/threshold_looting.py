@@ -19,7 +19,8 @@ def source_combat_threshold_loot_result(binding, body, *, source_name):
             or body != binding.body
             or not source_combat_damage_to_player_condition_is_exact(binding.event_condition)):
         return None
-    from _quorune_rules_native import native_source_combat_threshold_loot
+    from ..native_rules import native
+    native_source_combat_threshold_loot = native.native_source_combat_threshold_loot
 
     if not native_source_combat_threshold_loot(body):
         return None

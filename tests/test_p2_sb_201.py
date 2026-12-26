@@ -12,10 +12,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, Event, PlayerState, StackItem
+from engine_card_fixture_support import place_zone_card
+from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_11_choices import (
     HulkSmashChoiceHandler,
     JessicaJonesImpulseChoiceHandler,
@@ -23,20 +23,17 @@ from quorune.semantic_choices.damage_removal_11_choices import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_hulk_jessica_runtime import (
-    HULK_SMASH_CAPABILITY,
     HULK_SMASH_MODE_BITE_DAMAGE,
     HULK_SMASH_MODE_BOTH,
     HULK_SMASH_MODE_DESTROY_ARTIFACT,
     HULK_SMASH_NAME,
     HULK_SMASH_OP,
     HULK_SMASH_ORACLE_ID,
-    JESSICA_JONES_CAPABILITY,
     JESSICA_JONES_NAME,
     JESSICA_JONES_OP,
     JESSICA_JONES_ORACLE_ID,
     STUN_COUNTER_NAME,
     HulkSmashIntent,
-    JessicaJonesImpulseIntent,
     activate_jessica_jones_ability,
     bind_p2_b5_21_effect,
     build_teamwork_declaration,
@@ -50,12 +47,15 @@ from quorune.semantic_runtime.damage_removal_hulk_jessica_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from quorune.tap_state import untap_permanent
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_21.json"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_inc"
+
     def __init__(self, *, turn_sequence: int = 1, active_player: str = "p1") -> None:
         self.players: dict[str, PlayerState] = {
             "p1": PlayerState(seat="p1", name="p1", in_game=True),
@@ -82,23 +82,6 @@ class _FakeSink:
 
     def semantic_program_is_current_trusted(self, _program) -> bool:
         return False
-
-    def _log(self, actor: str, code: str, summary: str, details: dict, **_kwargs) -> None:
-        self.state.revision += 1
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
     def _resolve_object(self, ref_or_id: str) -> CardInstance | None:
         if ref_or_id in self.state.cards:
@@ -189,11 +172,7 @@ class _FakeSink:
             controller=ctrl,
             tapped=tapped,
         )
-        self.state.cards[object_id] = card
-        zone_list = self.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_zone_card(self.state, card, seat=owner, dedup=True)
 
 
 class TestP2Sb201(unittest.TestCase):

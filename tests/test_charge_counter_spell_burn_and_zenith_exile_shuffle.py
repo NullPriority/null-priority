@@ -3,8 +3,7 @@ choice handlers, and wire-spec compilation.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 import unittest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -32,80 +31,17 @@ from quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle
     resolve_red_suns_zenith_death_replacement,
     should_trigger_sphinx_bone_wand,
 )
+from stub_state_support import NameTypePartsEventHost as _StubHost, StubCard as _StubCard, StubKindFirstStackItem, StubPlayer as _StubPlayer, StubTurnState
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    lost: bool = False
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    type_line: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
-    marked_damage: int = 0
-    tapped: bool = False
-    phased_out: bool = False
-    entered_battlefield_turn_sequence: int = 1
-    counters: dict[str, int] = field(default_factory=dict)
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    kind: str
-    controller: str
-    label: str
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+class _StubStackItem(StubKindFirstStackItem):
     type_line: str = ""
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_sequence: int = 1
+class _StubState(StubTurnState):
     seed: str = "replay-seed-1"
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.events.append((actor, code, summary, dict(details)))
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {"type_line": card.type_line, "name": card.printed_name}
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        from quorune.characteristic_evaluation import type_parts
-
-        types, subtypes, supertypes = type_parts(type_line)
-        return frozenset(types), frozenset(subtypes), frozenset(supertypes)
 
 
 def _make_base_host() -> _StubHost:

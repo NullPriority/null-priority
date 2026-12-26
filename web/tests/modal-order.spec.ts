@@ -1,11 +1,11 @@
-import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
-import { evidence } from "./support/playtest";
-import { completeCastGesture, startRoomGame } from "./support/startup";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { evidence } from "./support/playtest.ts";
+import { completeCastGesture, startRoomGame } from "./support/startup.ts";
 import {
   annotateJourneyMetrics,
   driveUntil,
-  viewRevision,
-} from "./support/progress";
+} from "./support/progress.ts";
+import { actionIsReady, createRoomAndJoinSeatB, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 
 const modalDeck = `Commander:
 1 Modal Choice Witness
@@ -22,13 +22,6 @@ Mainboard:
 49 Forest
 `;
 
-async function enter(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-}
-
 async function submitDeck(
   page: Page,
   name: string,
@@ -42,24 +35,6 @@ async function submitDeck(
   await page.getByTestId("submit-deck").click();
   await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 90_000 });
-}
-
-async function submitImmediateAction(page: Page, actionId: string) {
-  const revision = await viewRevision(page);
-  await page.getByTestId(`action-${actionId}`).click();
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
-}
-
-async function submitOpenChoice(page: Page) {
-  const revision = await viewRevision(page);
-  await page.getByTestId("submit-choice").click();
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
-}
-
-async function actionIsReady(page: Page, testId: string): Promise<boolean> {
-  const action = page.getByTestId(testId);
-  if (!(await action.isVisible().catch(() => false))) return false;
-  return action.isEnabled({ timeout: 250 }).catch(() => false);
 }
 
 async function startDuel(browser: Browser) {
@@ -78,13 +53,7 @@ async function startDuel(browser: Browser) {
   });
   await enter(host, "Modal host");
   await enter(opponent, "Modal opponent");
-  await host.getByTestId("room-size").selectOption("2");
-  await host.getByTestId("create-room").click();
-  const invite = await host.getByTestId("room-invite").textContent();
-  expect(invite).toBeTruthy();
-  await opponent.getByTestId("invite-code").fill(invite!);
-  await opponent.getByTestId("seat-select").selectOption("B");
-  await opponent.getByTestId("join-room").click();
+  await createRoomAndJoinSeatB(host, opponent);
   await submitDeck(host, "Modal order", "Modal Choice Witness", modalDeck);
   await submitDeck(opponent, "Modal defender", "Yargle and Multani", defenderDeck);
   await startRoomGame(host);

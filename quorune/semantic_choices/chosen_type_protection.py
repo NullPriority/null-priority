@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from _quorune_rules_native import native_chosen_type_original_recipient
+from ..native_rules import native
 
 from ..replacement.immutable import FrozenMap
-from .model import SemanticChoiceCompletion, SemanticChoiceError
+from .model import SemanticChoiceError
 from .model import intent_completion
 
 
@@ -17,7 +17,7 @@ def complete_chosen_type_protection(continuation, query, scope, subtype, chosen,
     original_ref = None
     if source.card_ref is not None and source.object_id is not None:
         candidate = query.object(source.card_ref, zones=("battlefield",))
-        if candidate is not None and native_chosen_type_original_recipient(
+        if candidate is not None and native.native_chosen_type_original_recipient(
             source.object_id, source.logical_object_id, candidate.object_id, candidate.logical_object_id,
         ):
             original_ref = candidate.ref

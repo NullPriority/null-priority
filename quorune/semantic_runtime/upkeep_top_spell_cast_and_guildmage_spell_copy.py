@@ -10,21 +10,24 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
+from .card_value_helpers import top_library_refs as _top_library_refs
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_top_library_refs_d623cc8d as _top_library_refs,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+
+
+def _get_player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -117,28 +120,32 @@ UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES: tuple[type[Any], ..
 def _card_name(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
-    for attr in ("printed_name", "name"):
-        val = getattr(card, attr, None)
-        if val:
-            return str(val)
+    val = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if val:
+        return str(val)
     rec = _card_record_for(host_or_query, card)
-    if rec is not None and getattr(rec, "name", None):
-        return str(rec.name)
+    if rec is not None:
+        rec_name = getattr(rec, "name", None)
+        if isinstance(rec_name, str) and rec_name.strip():
+            return rec_name.strip()
     return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _card_mana_cost(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
-    direct = getattr(card, "mana_cost", None)
-    if direct:
-        return str(direct)
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str) and mc:
+        return mc
     rec = _card_record_for(host_or_query, card)
-    if rec is not None and getattr(rec, "mana_cost", None):
-        return str(rec.mana_cost)
+    mc = getattr(rec, "mana_cost", None) if rec is not None else None
+    if isinstance(mc, str) and mc:
+        return mc
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_cost"):
-        return str(ann["mana_cost"])
+    if isinstance(ann, Mapping):
+        mc = ann.get("mana_cost")
+        if isinstance(mc, str) and mc:
+            return mc
     return ""
 
 
@@ -160,18 +167,17 @@ def _card_oracle_text(host_or_query: Any, card: Any) -> str:
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
     if card is None:
         return frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
         rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if not tl:
         ann = getattr(card, "annotations", None)
         if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if not type_line:
+            tl = str(ann.get("type_line") or "")
+    if not tl:
         return frozenset()
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return frozenset(str(t).casefold() for t in types if t)
+    return frozenset(str(t).casefold() for t in type_parts(tl)[0] if str(t))
 
 
 def is_instant_or_sorcery_card(host_or_query: Any, card: Any) -> bool:
@@ -428,13 +434,6 @@ def _make_stack_item(
         context=dict(context),
         mana_spent_counts=None,
     )
-
-
-def _get_player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _stack_list(state: Any) -> list[Any]:

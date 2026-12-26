@@ -27,6 +27,7 @@ from ..rules.source_references import SourceReferenceSpec, source_self_permanent
 from ..creature_subtypes import canonical_creature_subtype
 from .collection_quantity_templates import collection_quantity, fixed_quantity_arithmetic, additive_quantity, public_card_quantity, named_collection_quantity
 from .noncreature_quantity_subtypes import noncreature_quantity_subtype_fields
+from .descriptor_template_common import descriptor_envelope
 
 
 _TRAILING_REMINDER = re.compile(r"\s+\([^()]*\)\.?$")
@@ -519,12 +520,11 @@ def _combat_land_count_definition(text: str, *, subject: str) -> CharacteristicQ
 
 
 def _query_definition_descriptor(fragment: QueryPowerToughnessDefinitionSpec) -> Mapping[str, Any]:
-    return {
-        "handler_id": "ability.static.query-power-toughness-definition.v1",
-        "schema_version": 1,
-        "event": "continuous",
-        "fragment": ability_fragment_to_dict(fragment),
-    }
+    return descriptor_envelope(
+        "ability.static.query-power-toughness-definition.v1",
+        "continuous",
+        fragment=ability_fragment_to_dict(fragment),
+    )
 
 
 def _linked_opponent_definition_handler(text, *, subject):
@@ -930,8 +930,11 @@ def _linked_opponent_hand_modifier(oracle_line: str):
     )
     return (
         LINKED_OPPONENT_HAND_MODIFIER_TEMPLATE,
-        {"handler_id": "ability.static.query-characteristic-modifier.v1", "schema_version": 1,
-         "event": "continuous", "fragment": ability_fragment_to_dict(fragment)},
+        descriptor_envelope(
+            "ability.static.query-characteristic-modifier.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         ("continuous.characteristics.query_count_modifier", ENTRY_DESIGNATION_CAPABILITY),
     )
 
@@ -949,8 +952,11 @@ def _source_linked_exile_modifier(oracle_line: str):
     )
     return (
         SOURCE_LINKED_EXILE_MODIFIER_TEMPLATE,
-        {"handler_id": "ability.static.query-characteristic-modifier.v1", "schema_version": 1,
-         "event": "continuous", "fragment": ability_fragment_to_dict(fragment)},
+        descriptor_envelope(
+            "ability.static.query-characteristic-modifier.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         ("continuous.characteristics.query_count_modifier", CONDITIONAL_EXILE_CAPABILITY),
     )
 
@@ -1097,12 +1103,11 @@ def query_self_characteristics_handler(
         template = CONTROLLER_TURN_LIFE_LOSS_MODIFIER_TEMPLATE
     return (
         template,
-        {
-            "handler_id": "ability.static.query-characteristic-modifier.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(fragment),
-        },
+        descriptor_envelope(
+            "ability.static.query-characteristic-modifier.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         tuple(sorted(capabilities)),
     )
 

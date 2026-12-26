@@ -81,12 +81,9 @@ class SelfPublicCostCompilerTests(unittest.TestCase):
         self.assertIsNone(self_spell_cost_reduction_handler(text.replace('you control an enchantment','an unrepresented condition holds')))
 
     def test_verified_public_condition_withdrawal_preserves_legacy_artifact_reduction(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['public self-cost condition withdrawn'])
-        reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))
+        reg = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(query_record('This spell costs {2} less to cast if an opponent has three or more poison counters.'),capability_registry=reg).status)
         self.assertEqual('exact',compile_oracle_card(query_record('This spell costs {1} less to cast if you control an artifact.'),capability_registry=reg).status)
         paired='This spell costs {1} less to cast if you control a Spirit. It also costs {1} less to cast if you control an enchantment.'

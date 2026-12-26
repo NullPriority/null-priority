@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -36,54 +36,25 @@ from quorune.semantic_runtime.draw_library_caparocti_case_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 CAPAROCTI_OID = "7f87a770-af47-4345-8dc1-0a1e8bae75c5"
 CASE_OID = "955504bc-050a-42a2-b2e4-ab213183b2be"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_15.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        rev = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=f"ev-{rev}",
-                revision=rev,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _event_id_prefix = "ev-"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(seed: int = 17) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for player in players.values():
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"):
-            player.zones.setdefault(zone, [])
-    return GameState(
-        game_id="test-p2-sb-255",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-255', active_player=None, seed=seed, turn_sequence=None, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(
@@ -99,26 +70,22 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"ref-{object_id}",
+        ref=f'ref-{object_id}',
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
         tapped=tapped,
     )
-    state.cards[object_id] = card
-    bucket_owner = ctrl if zone == "battlefield" else owner
-    state.players[bucket_owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(source_oid: str, controller: str, op: str, label: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=f"stack-{op}",
         stack_id=f"s-{op}",
         label=label,
@@ -126,7 +93,8 @@ def _make_stack_item(source_oid: str, controller: str, op: str, label: str) -> S
         controller=controller,
         source_object_id=source_oid,
         card_object_id=None,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

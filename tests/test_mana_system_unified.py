@@ -5,7 +5,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
-import time
 import unittest
 
 from common import (

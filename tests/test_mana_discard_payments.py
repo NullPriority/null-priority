@@ -19,7 +19,7 @@ from common import (
 from quorune.compiler.fixed_effect_payment_templates import is_closed_fixed_effect_payment_program
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from quorune.model import CardInstance
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
 from quorune.rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
 from quorune.carddb import CardDatabase
@@ -284,15 +284,12 @@ class ManaDiscardPaymentTests(unittest.TestCase):
             self.assertIsNone(turn_cast_grant_handler(bad),bad)
 
     def test_verified_capability_withdrawal_and_fresh_cost_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for capability in (PAYMENT,ARRIVAL):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn combined payment contract'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations)
             ir=compile_oracle_card(self.db.lookup(NAMES[0]),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers),blockers)

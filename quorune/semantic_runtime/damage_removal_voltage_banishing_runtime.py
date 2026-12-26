@@ -17,10 +17,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -58,22 +58,26 @@ P2_B6_57_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
+from .card_type_queries import card_record_for_oid_callable as _card_record_for
+from .card_type_queries import card_type_line_ordered
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_484f5633 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
+
+
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -107,55 +111,41 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)) and callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
+    if card is None:
         return
-
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, "graveyard", controller=owner)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("graveyard", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
+    )
 
 
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------
@@ -164,8 +154,7 @@ from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as
 
 def legal_voltage_surge_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures and planeswalkers."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_permanent(card):
@@ -181,8 +170,7 @@ def legal_voltage_surge_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_controlled_artifacts(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield artifacts controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_permanent(card):
@@ -211,8 +199,7 @@ def is_legal_banishing_slash_target(host_or_query: Any, card: Any) -> bool:
 
 def legal_banishing_slash_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of legal Banishing Slash destroy targets."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -223,8 +210,7 @@ def legal_banishing_slash_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def controller_has_artifact_and_enchantment(host_or_query: Any, controller: str) -> tuple[bool, bool]:
     """Return ``(has_artifact, has_enchantment)`` for permanents ``controller`` controls."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     has_artifact = False
     has_enchantment = False
     for card in cards.values():
@@ -493,17 +479,21 @@ def execute_p2_b6_57_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_57_effect(
+def _bind_p2_b6_57_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_57_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op == VOLTAGE_SURGE_OP:
         paid = resolve_additional_cost_flag(raw_effect, item)
         if paid is not None:
             bound["additional_cost_paid"] = paid
     return bound
+
+
+bind_p2_b6_57_effect = make_op_guarded_host_effect_binder(
+    P2_B6_57_OPS,
+    _bind_p2_b6_57_effect_impl,
+)

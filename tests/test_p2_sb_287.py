@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -31,6 +31,8 @@ from quorune.semantic_runtime.combat_triggers_19_runtime import (
     bind_p2_b6_47_effect,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 SMELTER_OID = "dd645241-2992-4c4e-a6a8-c2215d2340ae"
 DEFIANCE_OID = "04e3d36f-5dec-422c-a371-15e135fdface"
@@ -39,25 +41,17 @@ SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_w
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("stack", [])
-        p.mana_pool = {}
-    return GameState(
-        game_id="test-p2-sb-287",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={s: f"deck-{s}" for s in seats},
-        commander_oracle_ids={s: [] for s in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = _make_basic_state(
+        "test-p2-sb-287",
+        seats=seats,
+        active_player=None,
+        seed=42,
+        turn_sequence=None,
+        zones=("battlefield", "hand", "graveyard", "library", "stack"),
     )
+    for p in state.players.values():
+        p.mana_pool = {}
+    return state
 
 
 def _add_card(
@@ -74,27 +68,22 @@ def _add_card(
     power: str | None = None,
     toughness: str | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict[str, object] = {"type_line": type_line}
     if power is not None:
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 class TestP2Sb287(unittest.TestCase):

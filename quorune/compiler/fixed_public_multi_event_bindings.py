@@ -72,33 +72,24 @@ _ENTRY_OR_CAST_SHARED_ORIGIN = re.compile(
 
 def owned_commander_monarch_node(*, node_id, line, material_line, span, card_name,
                                  capability_registry, capability_profile, residuals):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.owned_commander_occurrences import (
         ENTRY_EVENT, ENTRY_MONARCH_MECHANICS, ENTRY_MONARCH_TEMPLATE,
         owned_commander_entry_condition, owned_commander_entry_monarch_capabilities,
         owned_commander_entry_monarch_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
     if re.fullmatch(r"Whenever your commander enters, you become the monarch\.", material_line, re.IGNORECASE) is None:
         return None
     effects = (owned_commander_entry_monarch_effect(),)
-    required = owned_commander_entry_monarch_capabilities(effects, None)
-    gate = explicit_capabilities_gate(
-        required, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blockers = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=owned_commander_entry_monarch_capabilities(effects, None),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=ENTRY_EVENT,
         reason="The trigger requires a sealed commander entry",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=ENTRY_EVENT, event_condition=owned_commander_entry_condition(), lowerable=True, exact=not blockers,
-        template_id=ENTRY_MONARCH_TEMPLATE, effects=effects, mechanics=ENTRY_MONARCH_MECHANICS,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blockers, **gate.node_capabilities(),
+        template_id=ENTRY_MONARCH_TEMPLATE, event_condition=owned_commander_entry_condition(),
+        effects=effects, mechanics=ENTRY_MONARCH_MECHANICS,
     )
 
 
@@ -129,7 +120,8 @@ def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
 
 def controlled_commander_proliferate_node(*, node_id, line, material_line, span, card_name,
                                           capability_registry, capability_profile, residuals):
-    from _quorune_rules_native import native_controlled_commander_proliferate_text
+    from ..native_rules import native
+    native_controlled_commander_proliferate_text = native.native_controlled_commander_proliferate_text
     from ..rules.owned_commander_occurrences import (
         CONTROLLED_MECHANICS, CONTROLLED_TEMPLATE, controlled_commander_event_condition,
         controlled_commander_proliferate_capabilities, controlled_commander_proliferate_effects,
@@ -146,26 +138,45 @@ def controlled_commander_proliferate_node(*, node_id, line, material_line, span,
     )
 
 
+def controlled_commander_counter_land_node(*, node_id, line, material_line, span, card_name,
+                                          capability_registry, capability_profile, residuals):
+    prefix = "whenever a commander you control enters or attacks, put a +1/+1 counter on it, then "
+    normalized = " ".join(material_line.split())
+    if not normalized.casefold().startswith(prefix):
+        return None
+    from .reveal_until_library_selection_templates import reveal_until_library_selection_effect_template
+    from ..rules.owned_commander_occurrences import (
+        COUNTER_LAND_MECHANICS, COUNTER_LAND_TEMPLATE, commander_counter_effect,
+        controlled_commander_counter_land_capabilities, controlled_commander_event_condition,
+    )
+
+    result = reveal_until_library_selection_effect_template(normalized[len(prefix):])
+    if result is None or result[2] is not None:
+        return None
+    effects = (commander_counter_effect(), *result[1])
+    required = controlled_commander_counter_land_capabilities(effects, None)
+    if not required:
+        return None
+    return _commander_entry_or_attack_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        effects=effects, required=required, condition=controlled_commander_event_condition(),
+        template=COUNTER_LAND_TEMPLATE, mechanics=COUNTER_LAND_MECHANICS,
+    )
+
+
 def _commander_entry_or_attack_node(*, node_id, line, span, capability_registry, capability_profile,
                                     residuals, effects, required, condition, template, mechanics):
     from ..rules.owned_commander_occurrences import COVERAGE, ENTRY_EVENT
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(
-        required,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required,
         capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blockers = gate.blocked_residuals(
-        residuals, text=line, span=span,
+        residuals=residuals, event=ENTRY_EVENT,
         reason="The trigger requires a sealed commander entry or individual attack",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=ENTRY_EVENT, event_condition=condition, lowerable=True, exact=not blockers,
-        template_id=template, effects=effects, mechanics=mechanics, runtime_coverage=COVERAGE,
-        residual_ids=blockers, **gate.node_capabilities(),
+        template_id=template, event_condition=condition,
+        effects=effects, mechanics=mechanics, runtime_coverage=COVERAGE,
     )
 
 

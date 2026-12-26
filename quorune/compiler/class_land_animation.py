@@ -1,8 +1,5 @@
 """Pair a supported Class level trigger with its recipient-only ability."""
 
-from dataclasses import replace
-
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..rules.granted_land_animation import (
     GRANT_DEPENDENCIES, GRANT_TEMPLATE, LAND_COUNT_TEXT, LEVEL_CONDITION, LEVEL_EVENT, MECHANIC,
@@ -11,6 +8,7 @@ from ..rules.granted_land_animation import (
 )
 from ..static_component_scope import GRANTED_STATIC_CHARACTERISTIC_EVENT
 from .attached_granted_ability_nodes import GRANTED_STATIC_ABILITY_KIND, attached_granted_program_ability_id
+from .capability_gate_helpers import replace_with_trusted_gate
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_public_event_trigger_bindings import _class_level_spec
 from .ir_model import OracleNode, SourceSpan
@@ -39,19 +37,16 @@ def lower_class_land_animation(node, *, oracle_id, face_id, registry, profile, r
         span=SourceSpan(start, start + len(LAND_COUNT_TEXT), node.span.line),
         active_zone="battlefield", event=GRANTED_STATIC_CHARACTERISTIC_EVENT,
         handlers=(land_count_descriptor(),), lowerable=True, exact=True, template_id=GRANT_TEMPLATE,
-        capability_dependencies=grant.capabilities, capability_closure=grant.closure.reachable,
-        capability_profile=grant.closure.profile, capability_fingerprint=grant.closure.fingerprint,
+        **grant.node_capabilities(closure_is_not_none=True),
     )
     residuals[:] = [residual for residual in residuals if residual.residual_id not in node.residual_ids]
     return (
-        replace(node,
+        replace_with_trusted_gate(
+            node, parent, merge_runtime_coverage=False,
             kind="triggered_ability", event=LEVEL_EVENT, active_zone="battlefield",
             event_condition=dict(LEVEL_CONDITION), target_schema=animation_target_schema(),
-            lowerable=True, exact=True, template_id=PARENT_TEMPLATE, residual_ids=(),
-            effects=(form.effect(),), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            template_id=PARENT_TEMPLATE, effects=(form.effect(),),
             mechanics=(MECHANIC, "cr-611-continuous-effects", "cr-115-targets", "haste"),
-            capability_dependencies=parent.capabilities, capability_closure=parent.closure.reachable,
-            capability_profile=parent.closure.profile, capability_fingerprint=parent.closure.fingerprint,
         ),
         child,
     )

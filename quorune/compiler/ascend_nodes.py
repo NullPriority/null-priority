@@ -6,6 +6,7 @@ from ..city_blessing_model import ASCEND_STATIC_HANDLER,CITYS_BLESSING_CAPABILIT
 from .dependency_gate import explicit_capability_gate
 from .ir_model import OracleNode,append_residual
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def ascend_keyword_node(*,record,face_id,node_id,line,material_line,span,mechanics,
@@ -23,7 +24,7 @@ def ascend_keyword_node(*,record,face_id,node_id,line,material_line,span,mechani
             lowerable=False,exact=False,template_id='ascend-residual-v1',mechanics=mechanics,residual_ids=(rid,))
     if not spell:
         return runtime_handler_node(node_id=node_id,line=line,span=span,
-            compiled=('ascend-permanent-v1',{'handler_id':ASCEND_STATIC_HANDLER,'schema_version':1,'event':'characteristics.evaluate'},CITYS_BLESSING_CAPABILITY),
+            compiled=('ascend-permanent-v1',descriptor_envelope(ASCEND_STATIC_HANDLER, 'characteristics.evaluate'),CITYS_BLESSING_CAPABILITY),
             kind='static_ability',event='characteristics.evaluate',capability_registry=capability_registry,
             capability_profile=capability_profile,residuals=residuals,
             dependency_reason='Ascend requires its canonical public designation owner.')

@@ -4,8 +4,11 @@ from collections.abc import Mapping
 from ..rules.demonstrate import DemonstrateState, DemonstrateStage
 from ..rules.event_spell_copy_source import EventSpellCopySource
 from ..replacement.immutable import FrozenMap
-from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 _STATE = 'demonstrate_state'

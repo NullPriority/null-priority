@@ -25,10 +25,10 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -101,42 +101,27 @@ _INSTANT_OR_SORCERY_TYPES: frozenset[str] = frozenset({"instant", "sorcery"})
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True)
+from .event_logging import emit_log_event
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "card_db", None)
-    if db is not None:
-        try:
-            rec = db.lookup(card.printed_name)
-        except Exception:
-            rec = None
-        if rec is not None and isinstance(getattr(rec, "type_line", None), str):
-            return rec.type_line
-    return ""
+    return effective_type_line(host, card)
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     tl = _card_type_line(host, card)
     if not tl:
-        return frozenset(), frozenset(), frozenset()
+        return (frozenset(), frozenset(), frozenset())
     types, subtypes, supertypes = type_parts(tl)
     return (
         frozenset(t.lower() for t in types),
         frozenset(s.lower() for s in subtypes),
-        frozenset(s.lower() for s in supertypes),
+        frozenset(sp.lower() for sp in supertypes),
     )
 
 
@@ -201,17 +186,16 @@ def _emit_event(
     actor: str = "system",
     importance: int = 1,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            details,
-            importance=importance,
-            changed_objects=changed_objects or [],
-            changed_players=changed_players or [],
-        )
+    emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        importance=importance,
+    )
 
 
 def _deterministic_d20_roll(

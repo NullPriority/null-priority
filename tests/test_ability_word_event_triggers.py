@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -33,7 +32,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_cast_events import (
@@ -43,9 +41,16 @@ from quorune.rules.spell_cast_events import (
 )
 from quorune.selection.storm import StormCompletionContext
 from quorune.storm import STORM_SEMANTIC_KEY
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+    set_phase_step,
+)
+from tests.engine_card_fixture_support import place_zone_card
 
 
 FIXTURE_PATH = (
@@ -64,15 +69,7 @@ TEMPLATE_IDS = {
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "ability-word-event-triggers.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "ability-word-event-triggers.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class AbilityWordEventTriggerCompilerTests(unittest.TestCase):
@@ -310,9 +307,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
                 list(engine.seats) if zone == "battlefield" else []
             ),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register(self, engine, card: CardInstance):
         programs = generated_programs(
@@ -344,20 +339,11 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(engine, seat: str = "A") -> None:
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.priority_player = seat
         engine.state.priority_passes = []
-
-    @staticmethod
-    def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
 
     def order_pending_triggers(self, session, seat: str = "A") -> None:
         engine = session.engine
@@ -584,7 +570,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             )
             self.assertNotIn(copy_object.object_id, packet)
             self.assertNotIn(copy_object.logical_object_id, packet)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             hand_before + 1,
             len(engine.state.players["A"].zones["hand"]),
@@ -766,14 +752,12 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         trigger = next(
             item for item in engine.state.stack if item.semantic_key == program.key
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(life_before + 1, engine.state.players["A"].life)
 
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.move_card(
             opponent.object_id,
             "battlefield",
@@ -786,9 +770,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(engine.state.pending_trigger_batches)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         self_source = self.add_card(
             engine,
             seat="A",
@@ -897,9 +879,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             for action in engine._priority_action_hints("A")["actions"]
             if action["id"] == f"cast:{spell.ref}"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

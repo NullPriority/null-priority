@@ -20,6 +20,7 @@ from ..semantic_runtime.context import semantic_source_context
 from .effect_shape_walkers import contains_nested_key
 from .reflexive_payment_shapes import reflexive_program_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+from .rdup_5_common import controller_upkeep_condition, is_closed_native_program, is_closed_typed_program
 
 
 REFLEXIVE_OTHER_COLOR_FIELD = "reflexive_other_permanent_color"
@@ -35,10 +36,7 @@ def token_reflexive_other_color(effect):
 
 
 UPKEEP_TREASURE_REFLEXIVE_CAPABILITY = "trigger.reflexive.optional_upkeep_treasure"
-_UPKEEP_TREASURE_CONDITION = FrozenMap({"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]})
+_UPKEEP_TREASURE_CONDITION = FrozenMap(controller_upkeep_condition())
 
 
 def _is_tapped_opponent_treasure(creation, child):
@@ -175,11 +173,7 @@ def optional_treasure_reflexive_node_capabilities(*, effects, target_schema, mec
 
 
 def is_closed_token_creation_reflexive_program(program) -> bool:
-    try:
-        required = token_creation_reflexive_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(token_creation_reflexive_runtime_dependencies, program)
 
 
 def authorize_token_creation_reflexive(host, effect, *, actor):
@@ -318,11 +312,7 @@ def empower_jace_runtime_dependencies(program):
 
 
 def is_closed_empower_jace_program(program):
-    try:
-        required = empower_jace_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(empower_jace_runtime_dependencies, program)
 
 
 def bind_empower_jace(host, item, effect):

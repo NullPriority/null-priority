@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.damage_death_exile_model import (
@@ -18,11 +18,12 @@ from quorune.damage_death_exile_model import (
 )
 from quorune.declaration_rule_effects import continuous_journal_effect_from_dict
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules import damage_death_exile as owner
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.excess_damage_treasure import EXCESS_TREASURE_CAPABILITY, EXCESS_TREASURE_FIELD
 from test_bound_effect_programs import record
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class DamageDeathExileTests(unittest.TestCase):
@@ -77,8 +78,8 @@ class DamageDeathExileTests(unittest.TestCase):
         self.assertEqual((), owner.damage_death_exile_subjects(DamageDeathExileScope.DEALT_CREATURES, (redirected,), original))
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
     setUpClass = bound_native_database_setup(
         filename="damage-death-exile.sqlite3",
         sources=(
@@ -240,9 +241,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         self.assertGreaterEqual(len(options), 2)
         response = {"action_id": "choose", "replacement": options[0]["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", response).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", response)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertIsNone(self.resolve(game))
@@ -379,9 +378,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, 'A')
         action = self.action(session, 'A', kill_survivor)
         command = {'action_id': action['id'], 'targets': [survivor.ref], 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         session = self.replay(session, load=True)
         self.assertTrue(session.act('pilot:A', command).ok)
         self.assertIsNone(self.resolve(session))
@@ -420,9 +417,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                 command = {'action_id': action['id'], 'cost_option': selected['id'],
                            'targets': [target.ref], 'pay': 'auto'}
                 if sacrifice:
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act('pilot:A', command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
                     command['sacrifice_cards'] = [payer.ref]
                 result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertEqual('graveyard' if sacrifice else 'battlefield', session.state.cards[payer.object_id].zone)

@@ -6,7 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,22 +26,21 @@ from quorune.rules.x_cost_spell_history import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from capability_registry_support import extend_registry_with_templates
 
 PINNED_DB = resolve_pinned_card_db()
 FIXTURE_JSON = ROOT / "tests" / "fixtures" / "p1-res2a-cards.json"
 
 
 def _zimone_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.cost.modifier.minimum_spell_power")
-    t2 = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.qualified_spell_ordinal")
-    drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
-    raw["capabilities"].append({**t1, "id": FIRST_X_COST_STATIC_CAPABILITY, "status": "trusted", "blockers": []})
-    raw["capabilities"].append({**t2, "id": FIRST_X_COST_TRIGGER_CAPABILITY, "status": "trusted", "blockers": []})
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (FIRST_X_COST_STATIC_CAPABILITY, "casting.cost.modifier.minimum_spell_power", {"status": "trusted", "blockers": []}),
+            (FIRST_X_COST_TRIGGER_CAPABILITY, "trigger.event.qualified_spell_ordinal", {"status": "trusted", "blockers": []}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class ZimoneInfiniteAnalystCompilerTests(unittest.TestCase):

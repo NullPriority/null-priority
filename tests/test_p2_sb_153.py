@@ -25,7 +25,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -49,40 +48,26 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.static_control_prismatic_rayami_runtime import (
     LEGAL_COLORS,
     P2_B4_33_INTENT_TYPES,
-    P2_B4_33_OPS,
-    PRISMATIC_STRANDS_FLASHBACK_CAPABILITY,
     PRISMATIC_STRANDS_FLASHBACK_EXILE_EVENT,
     PRISMATIC_STRANDS_FLASHBACK_EVENT,
     PRISMATIC_STRANDS_FLASHBACK_HANDLER_ID,
     PRISMATIC_STRANDS_FLASHBACK_OP,
     PRISMATIC_STRANDS_FLASHBACK_STATS_KEY,
-    PRISMATIC_STRANDS_FLASHBACK_TEMPLATE_ID,
     PRISMATIC_STRANDS_NAME,
     PRISMATIC_STRANDS_ORACLE_ID,
-    PRISMATIC_STRANDS_PREVENT_CAPABILITY,
     PRISMATIC_STRANDS_PREVENT_EVENT,
     PRISMATIC_STRANDS_PREVENT_HANDLER_ID,
     PRISMATIC_STRANDS_PREVENT_OP,
-    PRISMATIC_STRANDS_PREVENT_TEMPLATE_ID,
-    PRISMATIC_STRANDS_SHIELD_STATS_KEY,
     RAYAMI_BLOOD_COUNTER,
-    RAYAMI_KEYWORD_CAPABILITY,
     RAYAMI_KEYWORD_EVENT,
     RAYAMI_KEYWORD_HANDLER_ID,
     RAYAMI_KEYWORD_OP,
-    RAYAMI_KEYWORD_TEMPLATE_ID,
     RAYAMI_NAME,
     RAYAMI_ORACLE_ID,
-    RAYAMI_REPLACE_CAPABILITY,
     RAYAMI_REPLACE_EVENT,
     RAYAMI_REPLACE_HANDLER_ID,
     RAYAMI_REPLACE_OP,
-    RAYAMI_REPLACE_TEMPLATE_ID,
     RAYAMI_TRACKED_KEYWORDS,
-    PrismaticStrandsFlashbackIntent,
-    PrismaticStrandsPreventIntent,
-    RayamiDeathReplacementIntent,
-    RayamiKeywordShareIntent,
     active_prismatic_strands_colors,
     bind_p2_b4_33_effect,
     can_cast_prismatic_strands_flashback,
@@ -96,6 +81,8 @@ from quorune.semantic_runtime.static_control_prismatic_rayami_runtime import (
     rayami_should_replace_death,
     should_prevent_damage_from_source,
 )
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 _RED_CREATURE_OID = "30997b43-fc13-41d3-8064-1ccc2cb6fd2b"      # Raging Goblin
@@ -103,13 +90,6 @@ _GREEN_CREATURE_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"    # Grizzly Bears
 _WHITE_CREATURE_OID = "60ba93eb-39e6-4af2-9c66-cd38f72daff2"    # Savannah Lions
 _ARTIFACT_OID = "6ad8011d-3471-4369-9d68-b264cc027487"          # Sol Ring
 _ANGEL_OID = "4b7ac066-e5c7-43e6-9e7e-2739b24a905d"             # Serra Angel
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
 
 
 class TestP2Sb153(unittest.TestCase):
@@ -172,11 +152,7 @@ class TestP2Sb153(unittest.TestCase):
         card.tapped = tapped
         if counters:
             card.counters = dict(counters)
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def test_wire_spec_and_registry_p2_sb_153(self) -> None:
         handlers = load_p2_wire_spec_handlers()

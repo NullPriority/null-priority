@@ -153,19 +153,16 @@ class DeclaredAttackerEqualStatsNativeTests(InheritedNativeFixture, unittest.Tes
         from copy import deepcopy
 
         from quorune.qualified_attack_model import ATTACK_CHARACTERISTIC_RESULT_CAPABILITY, QUALIFIED_ATTACK_CAPABILITY
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
 
         def verified(rows):
-            registry = CapabilityRegistry(rows)
-            index = build_index(registry_value=rows, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(rows, declaration_source=declarations, discovered_test_ids=discovered)
             return registry
 
         baseline = verified(deepcopy(source))

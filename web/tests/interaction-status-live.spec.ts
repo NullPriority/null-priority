@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
-import { projectedPacket } from "./support/playtest";
-import { submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { submitOnce, withGame } from "./support/liveInteractions.ts";
 
 async function status(page: Page) {
   const button = page.getByRole("button", { name: "Table status", exact: true });

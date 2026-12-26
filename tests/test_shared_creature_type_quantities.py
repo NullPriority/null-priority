@@ -166,10 +166,9 @@ class SharedCreatureTypeCompilerTests(unittest.TestCase):
                 capability_registry=registry).status)
 
     def test_dependency_fail_closed_uses_verified_index_and_an_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         record=replace(query_record('Each creature gets +1/+1 for each other creature on the battlefield that shares a creature type with it.'),
             type_line='Artifact',keywords=())
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
@@ -179,9 +178,7 @@ class SharedCreatureTypeCompilerTests(unittest.TestCase):
                         'continuous.power_toughness.recipient_quantity','continuous.power_toughness.fixed_anthem','variant.monarch.designate'):
             value=deepcopy(raw)
             next(row for row in value['capabilities'] if row['id']==omitted).update(status='blocked',blockers=['tested omitted owner'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             with self.subTest(omitted=omitted):
                 self.assertEqual(omitted=='variant.monarch.designate',compile_oracle_card(record,capability_registry=registry).status=='exact')
 
@@ -365,7 +362,6 @@ class SharedTypeLibraryChoiceTests(unittest.TestCase):
         return SharedTypeLibraryResult(({"op":"life","player":"$controller","delta":4},),("cr-119-life",))
 
     def context(self, *, types=("elf",), empty=False):
-        from types import SimpleNamespace
         from quorune.semantic_choices.context import SnapshotSemanticChoiceQuery,SemanticChoiceContext
         from quorune.replacement.immutable import FrozenMap
         from quorune.object_query import ObjectQueryResult
@@ -427,7 +423,6 @@ class SharedTypeLibraryChoiceTests(unittest.TestCase):
     def test_changed_top_incarnation_and_foreign_actor_or_tampered_stage_fail_closed(self):
         from quorune.semantic_choices.shared_type_library import SharedTypeLibraryHandler
         from quorune.semantic_choices.model import SemanticChoiceError
-        from quorune.replacement.immutable import FrozenMap
         h=SharedTypeLibraryHandler();context,top=self.context()
         first=h.prepare(self.result().effect(player="A"),context)
         looked=h.complete(self.continuation(first.continuation_effect),{"choice":"look"},context.query)
@@ -633,7 +628,7 @@ class SharedTypeLibraryNativeFixture(InheritedNativeFixture):
 
 class SharedTypeLibraryNativeTests(SharedTypeLibraryNativeFixture,unittest.TestCase):
     def test_eleven_originals_bind_whole_normally_and_freeplay_neighbor_stays_residual(self):
-        from quorune.card_programs import compile_card_program,bind_card_program_runtime
+        from quorune.card_programs import bind_card_program_runtime
         names=("Pyroclast Consul","Winnower Patrol","Sensation Gorger","Waterspout Weavers",
                "Ink Dissolver","Mudbutton Clanger","Squeaking Pie Grubfellows","Wolf-Skull Shaman",
                "Wandering Graybeard","Kithkin Zephyrnaut","Nightshade Schemers")
@@ -965,17 +960,14 @@ class SharedTypeLibraryNativeTests(SharedTypeLibraryNativeFixture,unittest.TestC
 class SharedTypeLibraryWithdrawalTests(SharedTypeLibraryNativeFixture,unittest.TestCase):
     def test_genuinely_verified_fine_source_and_independent_result_owners(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         doc=read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=doc,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=doc, discovered_test_ids=known)
             return registry
         baseline=verified(raw)
         names=("Pyroclast Consul","Winnower Patrol","Sensation Gorger","Waterspout Weavers",

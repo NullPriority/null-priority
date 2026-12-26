@@ -21,10 +21,12 @@ from quorune.rules.capabilities import (
 from quorune.rules.committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from quorune.rules.milled_permanent_battlefield import MILL_PERMANENT_ENTRY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Bramble Familiar // Fetch Quest"
+SILENT_KING = "Szarekh, the Silent King"
 
 
 class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
@@ -35,18 +37,22 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         fixture_dir = ROOT / "tests/fixtures"
         support = {
             "ability-label-composition-cards.json": {"Forest"},
-            "ability-source-counter-cards.json": {"Counterspell", "Grizzly Bears", "Sol Ring"},
+            "ability-source-counter-cards.json": {"Counterspell", "Grizzly Bears", "Humble", "Sol Ring"},
+            "activation-public-state-cards.json": {"Flywheel Racer", "Island"},
             "activation-restriction-material-cards.json": {"Lightning Bolt"},
-            "activation-result-views-cards.json": {"Llanowar Elves"},
+            "activation-result-views-cards.json": {"Llanowar Elves", "Memnite", "Ornithopter"},
             "activation-target-view-cards.json": {"Act of Treason", "Unsummon"},
+            "activation-view-equivalence-cards.json": {"Stifle"},
             "any-number-target-cards.json": {"Pacifism"},
             "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
             "committed-milled-creature-tokens-cards.json": {"Rest in Peace"},
+            "declared-attacker-controller-life-cards.json": {"Jace Beleren", "Invasion of Zendikar // Awakened Skyclave"},
+            "mill-amount-replacement-cards.json": {"Bruvac the Grandiloquent"},
             "optional-life-cost-cards.json": {"Demon of Catastrophes"},
         }
         fixtures = [fixture_dir / "mill-committed-battlefield-cards.json"]
         for filename, names in support.items():
-            document = json.loads((fixture_dir / filename).read_bytes())
+            document = read_card_fixture(fixture_dir / filename)
             cards = [card for card in document["cards"] if card["name"] in names]
             assert {card["name"] for card in cards} == names, filename
             ids = {card["oracle_id"] for card in cards}
@@ -67,6 +73,269 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         library[:] = [object_id for object_id in library if object_id not in placed]
         library.extend(card.object_id for card in reversed(cards))
         return cards
+
+    def _ready_mill_attacker(self, game):
+        source = self.add(game.engine, SILENT_KING, ref="mill-attacker")
+        source.acquired_control_turn_count = -1
+        return source
+
+    def test_silent_king_flying_and_attack_have_independent_registered_owners(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.rules.milled_creature_land_to_hand import MILL_HAND_CAPABILITY
+
+        card = self.db.lookup(SILENT_KING, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        flying, attack = ir.faces[0].nodes
+        self.assertIn("combat.block.flying", flying.capability_dependencies)
+        self.assertIn(MILL_HAND_CAPABILITY, attack.capability_dependencies)
+        self.assertEqual(("creature.attacks", None), (attack.event, attack.target_schema))
+        game = self.session(7011901)
+        source = self._ready_mill_attacker(game)
+        self.assert_closed(game, source)
+        trigger, = (program for program in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                    if program.event == "creature.attacks")
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, trigger.coverage)
+        self.assertEqual({"field": "card", "op": "eq", "value": "$source.ref"}, trigger.event_condition)
+        effect, = trigger.effects
+        self.assertEqual(("mill", "$controller", 3), (effect["op"], effect["player"], effect["count"]))
+        self.assertEqual({"schema_version": 4, "kind": "filtered_public_mill_to_hand", "count": 3,
+                          "minimum": 0, "maximum": 1, "selector": "artifact creature or vehicle"},
+                         effect["followup"])
+
+        # The abbreviated source name binds only this permanent, even in a group attack.
+        for defender in ("player", "walker", "battle", "other", "lost"):
+            with self.subTest(defender=defender):
+                game = self.session(7011902)
+                source = self._ready_mill_attacker(game)
+                other = self.add(game.engine, "Grizzly Bears")
+                other.acquired_control_turn_count = -1
+                target = "B"
+                if defender == "walker":
+                    walker = self.add(game.engine, "Jace Beleren", seat="B")
+                    walker.counters["loyalty"] = 3
+                    target = walker.ref
+                elif defender == "battle":
+                    battle = self.add(game.engine, "Invasion of Zendikar", seat="C")
+                    battle.counters["defense"], battle.battle_protector = 3, "B"
+                    target = battle.ref
+                elif defender == "lost":
+                    humble = self.add(game.engine, "Humble", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "W": 1})
+                if defender == "lost":
+                    self.cast_for(game, "A", humble, [source.ref])
+                    self.resolve_top(game)
+                attackers = [(other, "D")]
+                if defender != "other":
+                    attackers.append((source, target))
+                self.attack(game, attackers)
+                self.assertEqual(0 if defender in {"other", "lost"} else 1, self.trigger_count(game, source))
+                self.assertFalse(any(event.code == "card.mill" for event in game.state.events))
+
+    def test_silent_king_flying_restricts_actual_blockers_after_mill(self):
+        for blocker in ("Ornithopter", "Six"):
+            with self.subTest(blocker=blocker):
+                game = self.session(7011903)
+                source = self._ready_mill_attacker(game)
+                ground = self.add(game.engine, "Grizzly Bears", seat="B")
+                legal = self.add(game.engine, blocker, seat="B")
+                cards = self.arrange_mill(game, ("Forest", "Grizzly Bears", "Sol Ring"))
+                scenario.prepare_checkpoint(self, game, source, legal)
+                self.attack(game, [(source, "B")])
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in cards))
+                self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+                before = authoritative_state_hash(game.state)
+                scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {ground.ref: source.ref}})
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {legal.ref: source.ref}})
+                self.assertEqual([legal.object_id], game.state.combat.blockers[source.object_id])
+                self.replay(game, load=True)
+
+    def test_self_attack_mill_uses_original_controller_and_resolves_after_source_departure(self):
+        for response in ("Unsummon", "Stifle"):
+            with self.subTest(response=response):
+                game = self.session(7011904)
+                source = self.add(game.engine, SILENT_KING, seat="B", ref="borrowed-attacker")
+                theft = self.add(game.engine, "Act of Treason", zone="hand")
+                reply = self.add(game.engine, response, seat="C", zone="hand")
+                self.add(game.engine, "Island", seat="C")
+                first, second, last = self.arrange_mill(game, ("Memnite", "Forest", "Grizzly Bears"))
+                scenario.prepare_checkpoint(self, game, source, reply, theft, mana={"C": 2, "R": 1})
+                self.cast_for(game, "A", theft, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("A", game.state.cards[source.object_id].controller)
+                self.attack(game, [(source, "D")])
+                trigger, = game.state.stack
+                self.assertEqual(("A", "triggered_ability"), (trigger.controller, trigger.kind))
+                self.assertFalse(trigger.targets)
+                self.assertEqual("library", game.state.cards[first.object_id].zone)
+                self.cast_for(game, "C", reply, [source.ref if response == "Unsummon" else trigger.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                if response == "Stifle":
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("library", game.state.cards[first.object_id].zone)
+                    self.assertFalse(any(event.code == "card.mill" for event in game.state.events))
+                    continue
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertIn(source.object_id, game.state.players["B"].zones["hand"])
+                decision = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                mill, = (event for event in game.state.events if event.code == "card.mill")
+                self.assertEqual(("A", 3), (mill.details["player"], mill.details["count"]))
+                self.assertEqual([first.ref, second.ref, last.ref], list(mill.details["objects"]))
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [first.ref]})
+                self.assertIn(first.object_id, game.state.players["A"].zones["hand"])
+                self.replay(game, load=True)
+
+    def test_attack_mill_artifact_creature_or_vehicle_choice_is_private_optional_and_replayable(self):
+        game = self.session(7011905)
+        source = self._ready_mill_attacker(game)
+        old = self.add(game.engine, "Memnite", ref="older-eligible", zone="graveyard")
+        foreign = self.add(game.engine, "Ornithopter", seat="B", ref="foreign-eligible", zone="graveyard")
+        creature, other, vehicle, fourth = self.arrange_mill(
+            game, ("Memnite", "Grizzly Bears", "Flywheel Racer", "Ornithopter"))
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(source, "B")])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        decision = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual({creature.ref, vehicle.ref}, {row["id"] for row in decision["ctx"]["objects"]})
+        for seat in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(seat, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(decision["cap"], json.dumps(packet))
+        for seat, refs in (("B", [vehicle.ref]), ("A", [other.ref]), ("A", [foreign.ref]),
+                           ("A", [old.ref]), ("A", [fourth.ref]), ("A", [creature.ref, vehicle.ref]),
+                           ("A", [vehicle.ref, vehicle.ref]), ("A", ["forged"])):
+            before = authoritative_state_hash(game.state)
+            scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": refs})
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        for picked in (None, creature, vehicle):
+            with self.subTest(choice=picked and picked.ref):
+                resumed = self.replay(game, load=True)
+                scenario.accepted_action(self, resumed.act, "pilot:A",
+                                         {"action_id": "choose", "cards": [picked.ref] if picked else []})
+                self.assertFalse(resumed.state.stack)
+                self.assertEqual("library", resumed.state.cards[fourth.object_id].zone)
+                for card in (old, foreign, creature, other, vehicle):
+                    self.assertEqual("hand" if card is picked else "graveyard", resumed.state.cards[card.object_id].zone)
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn("hand", resumed.packet(viewer, full=True)["state"]["players"]["A"])
+                self.replay(resumed, load=True)
+
+    def test_attack_mill_filtered_hand_handles_short_empty_and_expanded_batches(self):
+        for count in (0, 1, 6):
+            with self.subTest(count=count):
+                game = self.session(7011906 + count)
+                source = self._ready_mill_attacker(game)
+                if count == 6:
+                    doubler = self.add(game.engine, "Bruvac the Grandiloquent", seat="B")
+                    self.assert_closed(game, doubler)
+                else:
+                    for oid in tuple(game.state.players["A"].zones["library"]):
+                        game.engine.move_card(oid, "exile", reason="Arrange short library", log=False)
+                cards = self.arrange_mill(game, ["Memnite"] * count)
+                scenario.prepare_checkpoint(self, game, source)
+                self.attack(game, [(source, "B")])
+                pending = self.resolve(game)
+                self.assertTrue(game.state.players["A"].in_game)
+                self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in cards))
+                if not count:
+                    self.assertIsNone(pending)
+                    self.replay(game, load=True)
+                    continue
+                self.assertEqual("semantic.choice", pending.kind)
+                offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+                self.assertEqual({card.ref for card in cards}, {row["id"] for row in offered})
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [cards[-1].ref]})
+                self.assertEqual("hand", game.state.cards[cards[-1].object_id].zone)
+                self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in cards[:-1]))
+                self.replay(game, load=True)
+
+    def test_attack_mill_filtered_hand_tracks_replaced_public_arrivals_and_incarnations(self):
+        game = self.session(7011913)
+        source = self._ready_mill_attacker(game)
+        exile = self.add(game.engine, "Rest in Peace", seat="C")
+        first, plain, last = self.arrange_mill(game, ("Flywheel Racer", "Sol Ring", "Memnite"))
+        scenario.prepare_checkpoint(self, game, source, exile)
+        self.attack(game, [(source, "D")])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "exile" for c in (first, plain, last)))
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+        self.assertEqual({first.ref, last.ref}, {row["id"] for row in offered})
+        for state in ("face_down", "returned"):
+            with self.subTest(state=state):
+                stale = self.replay(game, load=True)
+                # Invalidate an offered incarnation without granting priority in the choice.
+                card = stale.state.cards[first.object_id]
+                if state == "face_down":
+                    card.face_down = True
+                else:
+                    old_id = card.logical_object_id
+                    stale.engine.move_card(card.object_id, "hand", reason="Invalidate Mill receipt")
+                    stale.engine.move_card(card.object_id, "exile", reason="Return as a new incarnation")
+                    self.assertNotEqual(old_id, stale.state.cards[card.object_id].logical_object_id)
+                before = authoritative_state_hash(stale.state)
+                scenario.rejected_action(self, stale.act, "pilot:A", {"action_id": "choose", "cards": [first.ref]})
+                self.assertEqual(before, authoritative_state_hash(stale.state))
+        resumed = self.replay(game, load=True)
+        scenario.accepted_action(self, resumed.act, "pilot:A", {"action_id": "choose", "cards": [first.ref]})
+        self.assertEqual("hand", resumed.state.cards[first.object_id].zone)
+        self.assertEqual("exile", resumed.state.cards[last.object_id].zone)
+        self.replay(resumed, load=True)
+
+    def test_self_attack_mill_rejects_unrelated_events_and_rewritten_shapes(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.mill_templates import committed_mill_card_template
+        from quorune.rules.milled_creature_land_to_hand import (
+            FilteredMillHandChoice, MILL_HAND_CAPABILITY, mill_hand_node_capabilities, mill_hand_program_dependencies,
+        )
+
+        game = self.session(7011914)
+        source = self._ready_mill_attacker(game)
+        trigger, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == "creature.attacks")
+        effect, = trigger.effects
+        spec = FilteredMillHandChoice.from_dict(effect["followup"])
+        self.assertTrue(spec.eligible(["artifact", "creature"]))
+        self.assertTrue(spec.eligible(["artifact"], ["vehicle"]))
+        self.assertFalse(spec.eligible(["artifact"], ["equipment"]))
+        self.assertFalse(spec.eligible(["creature"], ["shapeshifter"], ["Changeling"]))
+        self.assertFalse(spec.eligible(["land"]))
+        for delta in ({"minimum": False}, {"maximum": 2}, {"count": 4}, {"schema_version": 2}, {"unknown": 1}):
+            changed = {**effect, "followup": {**effect["followup"], **delta}}
+            self.assertFalse(mill_hand_node_capabilities((changed,), None))
+        for changed in (replace(trigger, event="permanent.enter.self", event_condition=None),
+                        replace(trigger, event="resolve", active_zone="stack", event_condition=None),
+                        replace(trigger, event_condition=None), replace(trigger, active_zone="graveyard"),
+                        replace(trigger, requires_arbiter=True), replace(trigger, ability_id="spell:front"),
+                        replace(trigger, effects=[{**effect, "followup": {
+                            **effect["followup"], "selector": "artifact or land",
+                        }}]),
+                        replace(trigger, effects=[{**effect, "player": "$target.0"}]),
+                        replace(trigger, effects=[effect, {"op": "life", "player": "$controller", "delta": 1}])):
+            with self.assertRaises(ValueError):
+                mill_hand_program_dependencies(changed)
+        remaining = tuple(cap for cap in trigger.capability_dependencies if cap != MILL_HAND_CAPABILITY)
+        profile = "commander_review"
+        withdrawn = replace(trigger, capability_dependencies=remaining,
+                            capability_closure=self.registry.closure(remaining, profile=profile).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + MILL_HAND_CAPABILITY,
+                      bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=profile)["blockers"])
+        card = self.db.lookup(SILENT_KING, fuzzy=False)
+        body = card.oracle_text.split("attacks, ")[1]
+        for wrong in (body.replace("three", "four"), body.replace("may ", ""),
+                      body.replace("artifact creature", "artifact or creature"),
+                      body.replace("from among the cards milled this way", "from your graveyard"),
+                      body.replace("creature card or Vehicle card from among the cards milled this way",
+                                   "creature or vehicle card from among them"), body + " Draw a card."):
+            self.assertIsNone(committed_mill_card_template(wrong))
+        with patch("quorune.compiler.mill_templates.committed_mill_card_template", return_value=None):
+            denied = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            self.assertNotEqual("exact", denied.status)
 
     def cast_fetch_quest(self, game, source):
         self.priority(game, "A")

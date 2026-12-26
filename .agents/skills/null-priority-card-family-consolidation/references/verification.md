@@ -90,6 +90,26 @@ affected rerun set and obtains review for the resulting candidate. Never relabel
 old receipt as evidence for a new commit. Cross-candidate reuse requires the
 repository's own unchanged-input mechanism and provenance, not an ad hoc cache.
 
+## Safety checks proved in consolidation
+
+Include these targeted checks whenever a consolidation pass deletes, renames,
+merges, or syncs affected surfaces:
+
+- **Re-export safety:** Run an AST `ImportFrom` re-export check before deleting
+  imports in `semantic_runtime/*_runtime.py`.
+- **Native dynamic lookup safety:** Run a Rust `getattr` string check before
+  deleting `quorune/` imports or constants that native code may look up by name.
+- **Undefined-name safety:** Run a CPython `symtable` check to catch missing or
+  shadowed names after moving helpers or imports.
+- **Rollback state safety:** Re-read `session.state` after any rejected
+  `session.act()`, because rollback replaces `engine.state`.
+- **Capability-shard ownership:** Check `capability-registry-shards/*.json`
+  `implementation_components` before renaming or merging
+  `quorune/rules/p2_*.py`.
+- **TypeScript strip-only syntax:** Keep `node --test` strip-only `.ts`
+  extensions intact when syncing `web/`.
+- **Rust MSRV:** Keep Rust changes compatible with `rust-version = "1.90"`.
+
 ## Close the loop honestly
 
 Retain the full candidate review, original assertions, native dependency discovery

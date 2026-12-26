@@ -107,10 +107,16 @@ def validate_reveal_until_selection(effect):
 
 def read_reveal_until_prefix(query, *, player, predicates=(), stop_count, matches_row=None):
     """Return current card rows and their matches through the stopping card."""
+    entries = ((ref, query.object(ref, zones=("library",))) for ref in query.library_refs(player, top_first=True))
+    return read_reveal_rows(entries, player=player, predicates=predicates, stop_count=stop_count,
+                            matches_row=matches_row)
+
+
+def read_reveal_rows(entries, *, player, stop_count, matches_row=None, predicates=()):
+    """Consume only the authorized prefix, including its final match."""
     rows, matches = [], []
     seen = set()
-    for ref in query.library_refs(player, top_first=True):
-        row = query.object(ref,zones=('library',))
+    for ref, row in entries:
         if (row is None or row.ref!=ref or row.owner!=player or row.token
                 or not row.logical_object_id or row.object_id in seen):
             raise ValueError('Reveal-until requires unique current owned physical library cards')

@@ -1,10 +1,5 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -31,7 +26,6 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.combat_damage_counters_mill import (
@@ -50,7 +44,6 @@ from quorune.rules.entry_basic_land_sacrifice import (
     ENTRY_LAND_SACRIFICE_CAPABILITY,
     ENTRY_LAND_SACRIFICE_FIELD,
     ENTRY_LAND_SACRIFICE_HANDLER,
-    EntryBasicLandSacrificeHandler,
     require_prepared_sacrifice,
 )
 from quorune.rules.noncast_creature_entry_exile import (
@@ -69,54 +62,44 @@ from quorune.semantic_runtime.entry_cost_preparation import expand_entry_land_sa
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_from_entries,
+    registry_excluding_caps,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    excluded = set(cap_ids)
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    return registry_excluding_caps(*cap_ids)
 
 
 def _extended_registry_with(specs: list[tuple[str, list[str], list[str]]]) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    for cap_id, official_rules, dependencies in specs:
-        if not any(row["id"] == cap_id for row in raw["capabilities"]):
-            raw["capabilities"].append({
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "required_evidence": ["positive", "negative", "privacy", "replay"],
-                "dependencies": dependencies,
-                "official_rules": official_rules,
-                "blockers": [],
-                "applicability": {
-                    "summary": "Proposed capability for isolated Wave 6 verification.",
-                    "inputs": ["typed replacement inputs"],
-                    "outputs": ["typed replacement output"],
-                    "exclusions": ["unrepresented variants"],
-                },
-                "implementation_components": ["quorune.rules"],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Fails closed when unregistered or downgraded.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Mutation of guard fields fails closed.",
-                "positive_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "negative_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "interaction_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "multiplayer_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "privacy_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "replay_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-            })
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=official_rules,
+            dependencies=dependencies,
+            required_evidence=["positive", "negative", "privacy", "replay"],
+            summary="Proposed capability for isolated Wave 6 verification.",
+            inputs=["typed replacement inputs"],
+            outputs=["typed replacement output"],
+            exclusions=["unrepresented variants"],
+            implementation_components=["quorune.rules"],
+            dependency_fail_closed_rationale="Fails closed when unregistered or downgraded.",
+            implementation_mutation_rationale="Mutation of guard fields fails closed.",
+            positive_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            negative_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            interaction_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            multiplayer_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            privacy_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            replay_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+        )
+        for cap_id, official_rules, dependencies in specs
+    ]
+    return build_registry_from_entries(entries, replace_existing=False, evidence_fingerprint="0" * 64)
 
 
 def _add_card_in_zone(session, db, name: str, owner: str, zone: str, ref: str) -> CardInstance:

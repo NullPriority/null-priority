@@ -12,6 +12,7 @@ from ..target_controller_information import (
     TARGET_OWNER_INFORMATION_CAPABILITY, TARGET_OWNER_INFORMATION_MECHANIC, owner_reference_index,
 )
 from .random_activation_target import random_activation_has_tap_price as has_exact_tap_price
+from .rdup_5_common import is_closed_native_program
 
 
 DRAW_SOURCE_OWNER_TOP_FIELD = 'draw_source_owner_top_version'
@@ -140,11 +141,7 @@ def bind_draw_source_owner_top_move(item, effect):
 def is_closed_draw_source_owner_top_program(program):
     if DRAW_SOURCE_OWNER_TOP_CAPABILITY not in program.capability_dependencies:
         return False
-    try:
-        required = owner_library_position_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(owner_library_position_runtime_dependencies, program)
 
 
 def owner_library_position_node_capabilities(*, effects, target_schema, mechanic_ids):

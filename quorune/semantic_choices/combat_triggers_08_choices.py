@@ -18,10 +18,17 @@ from ..semantic_runtime.combat_triggers_04_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_01_runtime import (
     FAMILYS_FAVOR_ATTACK_HANDLER_ID,
@@ -56,12 +63,8 @@ from ..semantic_runtime.combat_triggers_slimy_battlefield_runtime import (
     _current_turn_sequence,
     legal_discard_refs_in_hand,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_str_tuple_3b3656ea as _extract_str_tuple, shared_extract_validated_ref_list
 from ..semantic_runtime.combat_triggers_19_runtime import (
     EXHUME_CAPABILITY,
     EXHUME_HANDLER_ID,
@@ -81,7 +84,6 @@ from ..semantic_runtime.combat_triggers_mass_cavalcade_runtime import (
     CAVALCADE_OF_CALAMITY_CAPABILITY,
     CAVALCADE_OF_CALAMITY_DAMAGE,
     CAVALCADE_OF_CALAMITY_HANDLER_ID,
-    CAVALCADE_OF_CALAMITY_NAME,
     CAVALCADE_OF_CALAMITY_OP,
     MASS_MANIPULATION_CAPABILITY,
     MASS_MANIPULATION_HANDLER_ID,
@@ -266,14 +268,9 @@ P2_B2_31_CHOICE_HANDLERS = (EtchingsSacrificeChoiceHandler(),)
 
 # === p2_b3_46_choices ===
 def _extract_selected_refs(response: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = response.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if v)
-    raise SemanticChoiceError(f"Choice field {field_name!r} must be a ref string or sequence")
+    return shared_extract_validated_ref_list(
+        response, field_name, bad_payload_error="Choice field {field!r} must be a ref string or sequence"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -303,11 +300,7 @@ class FamilysFavorAttackChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_106",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_46_version") != 1:
-            raise SemanticChoiceError("Family's Favor effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Family's Favor requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_46_version", "Family's Favor effect version is invalid", "Family's Favor requires a valid actor")
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
 
@@ -432,11 +425,7 @@ class IdentityThiefAttackChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_106",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_46_version") != 1:
-            raise SemanticChoiceError("Identity Thief effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Identity Thief requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_46_version", "Identity Thief effect version is invalid", "Identity Thief requires a valid actor")
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
         source_lid = str(effect.get("_source_logical_object_id") or "")
@@ -576,9 +565,7 @@ class SlimyPiperChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b6_01_version for {SLIMY_PIPER_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = SlimyPiperAttackIntent(
             actor=actor,
             source_ref=source_ref,
@@ -607,9 +594,7 @@ class SlimyPiperChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b6_01_version for {SLIMY_PIPER_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         return intent_completion(
             intent=SlimyPiperAttackIntent(
                 actor=actor,
@@ -658,9 +643,7 @@ class BattlefieldScavengerExertChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b6_01_version for {BATTLEFIELD_SCAVENGER_NAME} (exert)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "exert_decision" in effect:
             raw_decision = _extract_str(effect, "exert_decision").strip().lower()
@@ -723,9 +706,7 @@ class BattlefieldScavengerExertChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b6_01_version for {BATTLEFIELD_SCAVENGER_NAME} (exert)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         decision = _extract_str(response, "exert_decision", "choice", "value").strip().lower()
         if decision not in ("exert", BATTLEFIELD_SCAVENGER_OPTION_DECLINE):
             raise SemanticChoiceError(
@@ -781,9 +762,7 @@ class BattlefieldScavengerLootChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b6_01_version for {BATTLEFIELD_SCAVENGER_NAME} (loot)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_refs = legal_discard_refs_in_hand(context, actor)
 
         if "discard_ref" in effect:
@@ -882,9 +861,7 @@ class BattlefieldScavengerLootChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b6_01_version for {BATTLEFIELD_SCAVENGER_NAME} (loot)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_refs = legal_discard_refs_in_hand(context, actor)
 
         selected = _extract_str_tuple(
@@ -919,7 +896,7 @@ P2_B6_01_CHOICE_HANDLERS = (
 
 
 # === p2_b7_22_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _normalize_selections(raw: Any) -> tuple[tuple[str, str], ...]:
@@ -1062,9 +1039,7 @@ class ExhumeChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["_chooser"] = chooser
         continuation["_seat_order"] = seat_order
         continuation["_remaining_seats"] = after_chooser
@@ -1163,7 +1138,7 @@ P2_B7_22_CHOICE_HANDLERS = (
 
 
 # === p2_b7_28_choices ===
-from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .response_ref_lists import shared_extract_string_ref_tuple as _extract_ref_tuple
 from .model import choice_source_binding
 
 
@@ -1183,9 +1158,7 @@ class MassManipulationChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
         x_value = _resolve_x_value(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["x_value"] = x_value
 
         if x_value <= 0:
@@ -1300,9 +1273,7 @@ class CavalcadeOfCalamityChoiceHandler:
         if not (defender_kind and defender_id):
             defender_kind, defender_id = _resolve_attacked_defender(host_or_query, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["attacker_ref"] = attacker_ref
         cont["defender_kind"] = defender_kind
         cont["defender_id"] = defender_id

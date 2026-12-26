@@ -9,14 +9,17 @@ import re
 from typing import Any, Iterable, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_47_runtime ===
@@ -141,57 +144,33 @@ def _record_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _card_type_line(card: Any, db: Any = None) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
+    if card is None:
+        return ""
+    if tl := effective_type_line(None, card):
         return tl
-    card_record = getattr(card, "card", None)
-    if card_record is not None:
-        rtl = getattr(card_record, "type_line", None)
-        if isinstance(rtl, str) and rtl:
-            return rtl
-    if db is not None:
-        oid = getattr(card, "oracle_id", None)
-        name = getattr(card, "printed_name", None)
-        try:
-            rec = db.by_oracle_id(oid) if oid and hasattr(db, "by_oracle_id") else None
-            if rec is None and name and hasattr(db, "lookup"):
-                rec = db.lookup(name)
-            if rec is not None and isinstance(getattr(rec, "type_line", None), str):
-                return rec.type_line
-        except Exception:
-            pass
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        atl = anns.get("type_line")
-        if isinstance(atl, str) and atl:
-            return atl
-    return ""
+    if getattr(card, "face_down", False):
+        return ""
+    sub = getattr(card, "card", None)
+    if sub is not None and (tl := effective_type_line(None, sub)):
+        return tl
+    return printed_type_line(db, card)
 
 
 
 
 def _card_has_indestructible(card: Any, db: Any = None) -> bool:
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == "indestructible" for k in s)
     anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get("indestructible") is True:
-            return True
-        kws = anns.get("keywords") or ()
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).strip().lower() == "indestructible" for k in kws):
-                return True
-    kws_attr = getattr(card, "keywords", None) or ()
-    if isinstance(kws_attr, (list, tuple, set, frozenset)):
-        if any(str(k).strip().lower() == "indestructible" for k in kws_attr):
-            return True
-    if db is not None:
-        name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "lookup"):
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
             try:
                 rec = db.lookup(name)
-                if rec is not None:
-                    rkws = getattr(rec, "keywords", ()) or ()
-                    if any(str(k).strip().lower() == "indestructible" for k in rkws):
-                        return True
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
+                    return True
             except Exception:
                 pass
     return False
@@ -199,59 +178,72 @@ def _card_has_indestructible(card: Any, db: Any = None) -> bool:
 
 def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
     """Return canonical distinct WUBRG colors of ``card`` in WUBRG order."""
-    raw: list[str] = []
+    if card is None:
+        return ()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = _COLOR_ALIASES.get(str(val).strip().upper(), "")
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
     anns = getattr(card, "annotations", None)
     if isinstance(anns, Mapping):
-        ann_colors = anns.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)):
-            raw.extend(str(c) for c in ann_colors)
-    colors_attr = getattr(card, "colors", None)
-    if colors_attr:
-        raw.extend(str(c) for c in colors_attr)
-    if not raw and db is not None:
-        name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-                if rec is not None:
-                    rc = getattr(rec, "colors", None)
-                    if rc:
-                        raw.extend(str(c) for c in rc)
-            except Exception:
-                pass
-    if not raw:
-        mana_cost = _card_mana_cost(card, db)
-        if mana_cost:
-            for token in _MANA_TOKEN_RE.findall(mana_cost):
-                for ch in token.upper():
-                    if ch in WUBRG_COLORS:
-                        raw.append(ch)
-    found: set[str] = set()
-    for item in raw:
-        norm = _COLOR_ALIASES.get(str(item).strip().upper())
-        if norm is not None:
-            found.add(norm)
-    return tuple(c for c in WUBRG_COLORS if c in found)
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+        if not seen:
+            _from_mc(anns.get("mana_cost"))
+    c_raw = getattr(card, "colors", None)
+    if isinstance(c_raw, (list, tuple, set, frozenset)):
+        for c in c_raw:
+            _add(c)
+    if not seen:
+        rec = None
+        if card is not None and db is not None:
+            printed_name = getattr(card, "printed_name", None) or ""
+            lookup_fn = getattr(db, "lookup", None) if printed_name else None
+            if callable(lookup_fn):
+                try:
+                    rec = lookup_fn(printed_name)
+                except Exception:
+                    rec = None
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    if not seen:
+        _from_mc(_card_mana_cost(card, db))
+    return tuple(c for c in ("W", "U", "B", "R", "G") if c in seen)
 
 
 def _card_mana_cost(card: Any, db: Any = None) -> str:
+    if card is None:
+        return ""
     mc = getattr(card, "mana_cost", None)
     if isinstance(mc, str) and mc:
         return mc
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        amc = anns.get("mana_cost")
-        if isinstance(amc, str) and amc:
-            return amc
-    if db is not None:
-        name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-                if rec is not None and isinstance(getattr(rec, "mana_cost", None), str):
-                    return rec.mana_cost
-            except Exception:
-                pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        mc = ann.get("mana_cost")
+        if isinstance(mc, str) and mc:
+            return mc
+    if db is not None and (name := getattr(card, "printed_name", None)) and callable(getattr(db, "lookup", None)):
+        try:
+            rec = db.lookup(name)
+            mc = getattr(rec, "mana_cost", None) if rec is not None else None
+            if isinstance(mc, str) and mc:
+                return mc
+        except Exception:
+            pass
     return ""
 
 
@@ -866,27 +858,11 @@ P2_B6_07_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    type_line = ""
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        type_line = str(getattr(rec, "type_line", "") or "")
-    if not type_line:
-        annotations = getattr(card, "annotations", None) or {}
-        if isinstance(annotations, Mapping):
-            type_line = str(annotations.get("type_line", "") or "")
-    if not type_line:
-        type_line = str(getattr(card, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(type_line)
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("rec", "ann", "card"), type_parts_fn=type_parts, record_for_fn=_card_record_for, container="set", normalize="none")
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_coward(host_or_query: Any, card: Any) -> bool:
@@ -899,9 +875,11 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
     refs = [
-        str(card.ref)
+        str(getattr(card, "ref", "") or "")
         for card in cards.values()
-        if getattr(card, "ref", None) and _is_creature_on_battlefield(host_or_query, card)
+        if getattr(card, "zone", None) == "battlefield"
+        and str(getattr(card, "ref", "") or "")
+        and _is_creature_on_battlefield(host_or_query, card)
     ]
     return tuple(sorted(refs))
 
@@ -1256,13 +1234,4 @@ def execute_p2_b6_07_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_07_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_07_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_07_effect = make_op_guarded_effect_binder(P2_B6_07_OPS, _bind_source_fields)

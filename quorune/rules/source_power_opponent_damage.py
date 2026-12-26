@@ -11,6 +11,7 @@ from .event_subscriptions import FixedEventSubscription, fixed_event_subscriptio
 from .target_announcements import (
     TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT, source_targeted_by_spell_condition,
 )
+from .rdup_5_common import is_closed_native_program
 
 
 SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC = "source-power-damage-each-opponent"
@@ -67,8 +68,4 @@ def source_power_opponent_damage_program_dependencies(program):
 
 
 def is_closed_source_power_opponent_damage_program(program):
-    try:
-        required = source_power_opponent_damage_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(source_power_opponent_damage_program_dependencies, program)

@@ -3,12 +3,13 @@ import type { Figure, Preset, SeatEmote } from "../motion/seatAvatarMotion";
 import { figures, gestures, presets, roster } from "../motion/figureCatalog";
 import { FigureStage } from "./FigureStage";
 import { Ensemble } from "./Ensemble";
+import { reducedMotionQuery } from "../../reducedMotion";
 import { Glyph } from "./FigureIcons";
 import { figureDurations } from "./characters/motion";
 import "../figure-studio.css";
 
 type Props={current:Figure;choose:(model:Figure)=>Promise<boolean>;close:()=>void};
-const media=()=>window.matchMedia("(prefers-reduced-motion: reduce)");
+const media=()=>reducedMotionQuery(window);
 const number=(n:number)=>String(n).padStart(2,"0");
 
 function Instrument() {

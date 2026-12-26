@@ -11,6 +11,7 @@ import test_state_based_actions as actions
 import test_turn_structure_rules as turns
 from test_reconcile261_06 import runtime
 from quorune.record import authoritative_state_hash
+from engine_advance_support import clear_engine_priority
 
 
 class BoundaryTests(unittest.TestCase):
@@ -187,9 +188,7 @@ class BoundaryTests(unittest.TestCase):
             with records:
                 engine._cast("A", {"card": aura.ref, "targets": [target.ref],
                                    "pay": "manual", "payment": {"U": 1}})
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
-                engine.state.priority_player = None
+                clear_engine_priority(engine)
                 engine._prepare_stack_resolution()
                 engine.change_control(aura.object_id, "B", reason="Borrow Aura")
                 engine._stabilize()

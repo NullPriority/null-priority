@@ -22,10 +22,19 @@ from ..semantic_runtime.mana_casting_01_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    build_auto_prepare_with_source,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source_turn_seq,
 )
 from ..semantic_runtime.mana_casting_01_runtime import (
     ARCHPRIEST_COMBAT_DEPS,
@@ -54,10 +63,7 @@ from ..semantic_runtime.mana_casting_03_runtime import (
     legal_galion_targets,
     legal_shadow_of_the_enemy_targets,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .resolution_mana import shared_row_mana_value_with_cmc
 from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     SARKHANS_UNSEALING_4_6_CAPABILITY,
     SARKHANS_UNSEALING_4_6_HANDLER_ID,
@@ -79,24 +85,11 @@ from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     _legal_controlled_planeswalker_refs,
     _resolve_target_creature_ref,
 )
-from .model import legal_refs_choice_context
-from .model import choice_source_binding
-from .model import require_choice_version
 
 
 # === p2_b3_08_choices ===
 def _row_mana_value(row: Any) -> int | None:
-    raw = getattr(row, "mana_value", None)
-    if raw is None:
-        raw = getattr(row, "cmc", None)
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw if raw >= 0 else None
-    if isinstance(raw, float) and raw.is_integer():
-        val = int(raw)
-        return val if val >= 0 else None
-    return None
+    return shared_row_mana_value_with_cmc(row, require_int_float=True, require_nonnegative=True)
 
 
 def _legal_opponent_even_mv_rows(query: Any, opponent: str) -> list[Any]:
@@ -656,59 +649,20 @@ P2_B3_39_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_11_choices ===
-def _extract_single_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .response_extraction import (
+    shared_extract_first_stripped_ref_decline_first as _extract_single_ref,
+    shared_extract_first_stripped_ref_for_keys,
+    shared_extract_single_ref_for_keys,
+)
 
 
 def _extract_single_player(response: Any, field_name: str = "target_player") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_player(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        for key in (
-            field_name,
-            "target_player",
-            "player",
-            "seat",
-            "chosen_player",
-            "selected_player",
-        ):
-            if key in response:
-                return _extract_single_player(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_first_stripped_ref_for_keys(
+        response,
+        field_name,
+        ("target_player", "player", "seat", "chosen_player", "selected_player"),
+        (),
+        decline_first=True,
     )
 
 
@@ -762,11 +716,7 @@ class ShadowOfTheEnemyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               'Unsupported p2_b5_11_version for Shadow of the Enemy')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', 'Unsupported p2_b5_11_version for Shadow of the Enemy', _current_turn_sequence)
         legal_players = legal_shadow_of_the_enemy_targets(context, actor)
 
         if "target_player" in effect and effect.get("target_player"):
@@ -852,11 +802,7 @@ class ShadowOfTheEnemyChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               'Unsupported p2_b5_11_version for Shadow of the Enemy')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', 'Unsupported p2_b5_11_version for Shadow of the Enemy', _current_turn_sequence)
         legal_players = legal_shadow_of_the_enemy_targets(context, actor)
 
         target_player = ""
@@ -929,11 +875,7 @@ class GalionElvenkingsButlerChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               "Unsupported p2_b5_11_version for Galion, Elvenking's Butler")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', "Unsupported p2_b5_11_version for Galion, Elvenking's Butler", _current_turn_sequence)
         legal_refs = legal_galion_targets(context, actor, source_ref)
 
         if "target_ref" in effect and effect.get("target_ref") is not None:
@@ -1014,11 +956,7 @@ class GalionElvenkingsButlerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               "Unsupported p2_b5_11_version for Galion, Elvenking's Butler")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', "Unsupported p2_b5_11_version for Galion, Elvenking's Butler", _current_turn_sequence)
         legal_refs = legal_galion_targets(context, actor, source_ref)
 
         target_ref = ""
@@ -1051,24 +989,14 @@ P2_B5_11_CHOICE_HANDLERS = (
 
 # === p2_b7_26_choices ===
 def _extract_single_string(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        if len(response) == 0:
-            return ""
-        raise SemanticChoiceError(
-            f"Expected single string for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice", "target"):
-            if key in response:
-                return _extract_single_string(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "refs", "value", "choice", "target"),
+        allow_none=True,
+        allow_empty_list=True,
+        list_error="Expected single string for '{field}', got {response!r}",
+        error_template="Expected string response for '{field}', got {type}",
     )
 
 
@@ -1092,11 +1020,9 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
 
         legal_targets = _legal_any_targets(host_or_query)
         if not legal_targets:
@@ -1167,27 +1093,8 @@ class SarkhansUnsealingPower7PlusChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 120.3", "CR 601.2", "CR 603.2", "CR 608.2")
     capability_dependencies: tuple[str, ...] = (SARKHANS_UNSEALING_7_PLUS_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id")
-            or getattr(item, "source_object_id", "")
-            or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        return automatic_preparation(
-            reason="non_targeting_damage_auto_resolve",
-            continuation_effect=FrozenMap(cont),
-        )
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(effect, item, reason="non_targeting_damage_auto_resolve")
 
     def complete(
         self,
@@ -1235,11 +1142,9 @@ class SettleTheScoreChoiceHandler:
         )
         target_creature_ref = _resolve_target_creature_ref(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if target_creature_ref:
             cont["target_creature_ref"] = target_creature_ref
 

@@ -8,6 +8,7 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def role_creator(text: str) -> CardRecord:
@@ -187,16 +188,11 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'roles.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/predefined-role-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Roles', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Roles')
 
     tearDownClass = native_database_teardown()
 

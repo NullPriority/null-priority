@@ -1,16 +1,16 @@
 """Complete P1 Oft-Nabbed Goat: opponents-only steal + LKI -1/-1 counter death draw/drain."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 from quorune.rules.capabilities import read_capability_registry_document
 
-from contextlib import contextmanager
 from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 from common import ROOT
+from fake_runtime_support import using_extended_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,44 +24,28 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
-    raw["capabilities"].append({
-        "id": CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "dependencies": [
-            "life.change.effect",
-            "trigger.effect.fixed_event",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap",
-            "zone.draw.library_to_hand",
-        ],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "official_rules": ["119.4", "121.1", "603.4", "608.2h"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "positive_tests": ["test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay"],
-        "negative_tests": ["test_fam_tail_p1_goat_death_zero_counters_does_not_trigger"],
-        "interaction_tests": ["test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay"],
-        "multiplayer_tests": ["test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay"],
-        "privacy_tests": ["test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay"],
-        "replay_tests": ["test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay"],
-        "implementation_components": ["quorune.rules.minus_counter_death.bind"],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Default registry omits capability and fails closed.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Zero counters do not trigger; owner draws even when opponent controls Goat.",
-        "blockers": [],
-        "applicability": {
-            "summary": "When this creature dies, if it had one or more -1/-1 counters, owner draws N and each other player loses N life.",
-            "inputs": ["LKI -1/-1 counters", "owner"],
-            "outputs": ["owner draw", "other players life loss"],
-            "exclusions": ["other counter kinds"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return extended
+    return build_registry_from_entries(
+        [build_cap_entry(
+            cap_id=CAPABILITY,
+            official_rules=['119.4', '121.1', '603.4', '608.2h'],
+            dependencies=['life.change.effect', 'trigger.effect.fixed_event', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'zone.draw.library_to_hand'],
+            implementation_components=['quorune.rules.minus_counter_death.bind'],
+            summary='When this creature dies, if it had one or more -1/-1 counters, owner draws N and each other player loses N life.',
+            inputs=['LKI -1/-1 counters', 'owner'],
+            outputs=['owner draw', 'other players life loss'],
+            exclusions=['other counter kinds'],
+            positive_tests=['test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay'],
+            negative_tests=['test_fam_tail_p1_goat_death_zero_counters_does_not_trigger'],
+            interaction_tests=['test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay'],
+            multiplayer_tests=['test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay'],
+            privacy_tests=['test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay'],
+            replay_tests=['test_fam_tail_p1_goat_death_minus_counters_owner_draws_others_lose_and_replay'],
+            dependency_fail_closed_rationale='Default registry omits capability and fails closed.',
+            implementation_mutation_rationale='Zero counters do not trigger; owner draws even when opponent controls Goat.',
+        )],
+        registry_path=ROOT / "quorune/rules/capability-registry.json",
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+    )
 
 
 class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestCase):
@@ -82,15 +66,8 @@ class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestC
 
     tearDownClass = native_database_teardown()
 
-    @contextmanager
     def _using_extended(self):
-        saved = self.registry
-        self.registry = self.extended
-        try:
-            with patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended):
-                yield
-        finally:
-            self.registry = saved
+        return using_extended_registry(self)
 
     def _offer_for(self, game, seat, card):
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]

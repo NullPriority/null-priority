@@ -1,7 +1,9 @@
 """CR 603.7 actions on an exact object incarnation in its required zone."""
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 from .continuous_effect_model import ContinuousObjectIdentity
+from .value_codec import record_to_dict as _value_record_to_dict
 from .counter_names import normalized_counter_name
 from .replacement.immutable import FrozenMap
 from .damage_recipient_model import DAMAGE_PERMANENT_OBJECT,DAMAGE_PERMANENT_CAPABILITY
@@ -23,6 +25,18 @@ GRAVEYARD_COUNTER_RETURN_VERSION = 6
 CONTROLLED_ATTACKER_PHASE_OUT_VERSION = 7
 DELAYED_SOURCE_CONVERT_VERSION = 10
 DELAYED_SOURCE_TRANSFORM_VERSION = 16
+PUBLIC_SACRIFICE_DESTINATIONS = frozenset({"graveyard", "exile", "command"})
+PAID_RETURN_VERSION = 17
+PAID_RETURN_TEMPLATE = "paid-nontoken-sacrifice-next-end-step-owner-return-v1"
+PAID_RETURN_CAPABILITY = "activation.sacrifice_nontoken.delayed_end_step_return"
+PAID_RETURN_PRICE = "{4}, Sacrifice another nontoken creature"
+PAID_RETURN_BODY = "Return that card to the battlefield under its owner's control at the beginning of the next end step."
+PAID_RETURN_CONTEXT = "paid_sacrifice_arrivals"
+PAID_RETURN_DEPENDENCIES = (
+    PAID_RETURN_CAPABILITY, DELAYED_OBJECT_CAPABILITY, "activation.selected_zone_change.fixed",
+    "trigger.placement.apnap", "zone.change.destination_replacement", "zone.composition.destination_result",
+    "attachment.aura.simple_object", "attachment.aura.typed_restriction",
+)
 DELAYED_FACE_ACTIONS = {
     DELAYED_SOURCE_CONVERT_VERSION: "convert",
     DELAYED_SOURCE_TRANSFORM_VERSION: "transform",
@@ -74,6 +88,117 @@ _ACTIONS_BY_VERSION = {
 }
 FORCED_BLOCK_STATUS_CAPABILITIES = ("combat.declaration.typed_components",
     "target.revalidate_resolution", "trigger.event.normalized_public_action")
+
+
+@dataclass(frozen=True, slots=True)
+class SacrificedCardArrival:
+    object_id: str
+    reference: str
+    logical_object_id: str
+    zone: str
+
+    def __post_init__(self):
+        if (any(type(value) is not str or not value for value in
+                (self.object_id, self.reference, self.logical_object_id, self.zone))
+                or self.zone not in PUBLIC_SACRIFICE_DESTINATIONS):
+            raise ValueError("Sacrifice return requires an exact public card incarnation")
+
+    def to_dict(self):
+        return _value_record_to_dict(self, __class__)
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or set(value) != {"object_id", "reference", "logical_object_id", "zone"}:
+            raise ValueError("Sacrifice return has a malformed physical arrival")
+        return cls(**value)
+
+    def matches(self, card):
+        return (card is not None and card.ref == self.reference and card.zone == self.zone
+                and card.logical_object_id == self.logical_object_id and card.is_card_object and not card.is_token)
+
+
+def decode_sacrifice_arrivals(value):
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("Sacrifice return requires committed arrivals from its exact occurrence")
+    arrivals = tuple(SacrificedCardArrival.from_dict(row) for row in value)
+    if len({row.object_id for row in arrivals}) != len(arrivals):
+        raise ValueError("Sacrifice return cannot repeat a physical card")
+    return arrivals
+
+
+@dataclass(frozen=True, slots=True)
+class PaidSacrificeReceipt:
+    """One physical departure and all its public component arrivals (CR 400.7j, 731.3c)."""
+
+    source: str
+    source_identity: str
+    controller: str
+    program: str
+    paid: str
+    paid_identity: str
+    ref: str
+    arrivals: tuple[SacrificedCardArrival, ...]
+    owners: tuple[str, ...]
+
+    def __post_init__(self):
+        if (any(type(v) is not str or not v for v in (
+                self.source, self.source_identity, self.controller, self.program,
+                self.paid, self.paid_identity, self.ref, *self.owners))
+                or self.source == self.paid or len(self.owners) != len(self.arrivals)
+                or len({row.object_id for row in self.arrivals}) != len(self.arrivals)
+                or len({row.reference for row in self.arrivals}) != len(self.arrivals)):
+            raise ValueError("Malformed sacrifice payment or arrival list")
+        for oid, logical in ((self.source, self.source_identity), (self.paid, self.paid_identity),
+                             *((row.object_id, row.logical_object_id) for row in self.arrivals)):
+            physical, sep, counter = logical.rpartition("@")
+            if not sep or physical != oid or not counter.isdecimal():
+                raise ValueError("The sacrifice return lost a physical incarnation")
+        if any(row.object_id == self.source or row.logical_object_id == self.paid_identity for row in self.arrivals):
+            raise ValueError("The ability source or prepayment object cannot be returned")
+
+    def to_dict(self):
+        return {"source": self.source, "source_identity": self.source_identity, "controller": self.controller,
+                "program": self.program, "paid": self.paid, "paid_identity": self.paid_identity, "ref": self.ref,
+                "arrivals": [row.to_dict() for row in self.arrivals], "owners": list(self.owners)}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not isinstance(value, Mapping) or set(value) != {
+                "source", "source_identity", "controller", "program", "paid", "paid_identity",
+                "ref", "arrivals", "owners"} or not isinstance(value["owners"], (list, tuple))):
+            raise ValueError("Missing the complete sacrifice payment receipt")
+        return cls(**{**value, "arrivals": decode_sacrifice_arrivals(value["arrivals"]), "owners": tuple(value["owners"])})
+
+
+def paid_sacrifice_return_effect():
+    return {"op": SCHEDULE_OBJECT_ACTION, "schema_version": PAID_RETURN_VERSION,
+            "action": "return_paid_sacrifice_to_owner", "object": "$context." + PAID_RETURN_CONTEXT,
+            "timing": "next_end_step"}
+
+
+def is_paid_sacrifice_return(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") in (SCHEDULE_OBJECT_ACTION, RESOLVE_OBJECT_ACTION)
+            and effect.get("schema_version") == PAID_RETURN_VERSION)
+
+
+def validate_paid_sacrifice_return(effect, *, compiled):
+    expected = paid_sacrifice_return_effect()
+    actual = dict(effect)
+    if not compiled:
+        receipt = PaidSacrificeReceipt.from_dict(actual.get("object"))
+        actual["object"] = expected["object"]
+        if actual.get("op") == RESOLVE_OBJECT_ACTION:
+            expected.update(op=RESOLVE_OBJECT_ACTION)
+            expected.pop("timing")
+            selections = actual.pop("_replacement_selections", ())
+            auras = actual.pop("_aura_target_refs", {})
+            if (not isinstance(selections, (tuple, list)) or not isinstance(auras, Mapping)
+                    or not set(auras) <= {row.object_id for row in receipt.arrivals}
+                    or any(type(ref) is not str or not ref for ref in auras.values())):
+                raise ValueError("Return choices must refer to the paid public arrivals")
+    if type(actual.get("schema_version")) is not int or actual != expected:
+        raise ValueError("Expected the original sacrifice return at the next end step")
+    return effect
 
 
 def delayed_source_owner_hand_effect():
@@ -264,6 +389,8 @@ def validate_experience_schedule(effect, *, compiled):
 def validate_delayed_object_instruction(effect,*,compiled=False):
     if not isinstance(effect,Mapping):raise ValueError('Delayed object instruction must be a mapping')
 
+    if is_paid_sacrifice_return(effect):
+        return validate_paid_sacrifice_return(effect, compiled=compiled)
     if uses_experience_death_schedule(effect):
         validate_experience_schedule(effect, compiled=compiled)
         return effect
@@ -430,6 +557,8 @@ def delayed_object_node_capabilities(*,effects,target_schema,mechanic_ids):
         return SOURCE_BOUND_CREATURE_RETURN_DEPENDENCIES
     try:effect=validate_delayed_object_instruction(effects[0],compiled=True)
     except (ValueError,TypeError,KeyError):return ()
+    if is_paid_sacrifice_return(effect):
+        return PAID_RETURN_DEPENDENCIES
     if uses_source_death_hand_return(effect):
         return SOURCE_DEATH_HAND_DEPENDENCIES
     if uses_controlled_death_delayed_return(effect):

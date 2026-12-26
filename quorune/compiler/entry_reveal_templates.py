@@ -9,6 +9,7 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..rules.source_references import SourceReferenceSpec
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def entry_reveal_spec(text,*,source_name):
@@ -40,8 +41,11 @@ def entry_reveal_node(*,node_id,line,material_line,span,source_name,capability_r
     spec=entry_reveal_spec(material_line,source_name=source_name)
     if spec is None:return None
     return runtime_handler_node(node_id=node_id,line=line,span=span,
-        compiled=('intrinsic-entry-reveal-hand-or-tapped-v1',{'handler_id':ENTRY_REVEAL_HANDLER,
-            'schema_version':1,'event':'zone.change','spec':spec.to_dict()},ENTRY_REVEAL_CAPABILITY),
+        compiled=('intrinsic-entry-reveal-hand-or-tapped-v1',descriptor_envelope(
+            ENTRY_REVEAL_HANDLER,
+            'zone.change',
+            spec=spec.to_dict(),
+        ),ENTRY_REVEAL_CAPABILITY),
         kind='replacement_effect',event='zone.change',active_zone='all',
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         dependency_reason='Private reveal entry requires its typed hand predicate and canonical entry choice.',

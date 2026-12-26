@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ..native_rules import native
 from .blight_model import BLIGHT_COUNTER, blight_creature_predicate
 
 SELECTED_PLUS_COUNTER_COST_KIND = "remove_one_plus_one_counter"
@@ -446,15 +447,13 @@ def selected_counter_runtime_dependencies(program):
             or getattr(program, "event", None) != "activate"):
         raise ValueError("Selected counter payment requires its complete activation cost owner")
     if selected[0]["k"] == SELECTED_PERMANENT_COUNTER_COST_KIND:
-        from _quorune_rules_native import ActivationPriceCompiler
-
         text = schema.get("text")
         printed = None
         if type(text) is str:
-            printed = ActivationPriceCompiler.selected_any_counter_payer(text)
+            printed = native.ActivationPriceCompiler.selected_any_counter_payer(text)
             if printed is None:
                 for clause in text.split(","):
-                    if (found := ActivationPriceCompiler.selected_any_counter_payer(clause)) is not None:
+                    if (found := native.ActivationPriceCompiler.selected_any_counter_payer(clause)) is not None:
                         printed = found
                         break
         if {"nonland permanent", "creature", "other creature", "permanent:+1/+1|charge", "permanent:quest"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
@@ -472,7 +471,7 @@ def selected_counter_runtime_dependencies(program):
 
 
 def _validate_distributed_counter_payer(schema, card_type):
-    from _quorune_rules_native import ActivationPriceCompiler
+    ActivationPriceCompiler = native.ActivationPriceCompiler
 
     text = schema.get("text")
     clauses = text.split(",") if type(text) is str else ()

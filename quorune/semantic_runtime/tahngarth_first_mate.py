@@ -43,11 +43,10 @@ from ..continuous_effect_state import ResolutionEffectSource
 from ..control_effects import gain_control_of_refs
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
+from .state_access import resolve_state as _resolve_state
+from .event_logging import log_sink_event as _log_event
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from ..rules.p2_host_helpers import filtered_active_seats
 
 TAHNGARTH_NAME = "Tahngarth, First Mate"
 TAHNGARTH_TEMPLATE_ID = "tahngarth-first-mate-attack-hand-off-v1"
@@ -93,16 +92,7 @@ TAHNGARTH_FIRST_MATE_INTENT_TYPES = (TahngarthFirstMateIntent,)
 
 
 def _active_seats(host_or_query: Any, state: Any) -> set[str]:
-    active = getattr(host_or_query, "active_seats", None)
-    if active is not None:
-        return set(active)
-    eliminated = set(getattr(state, "eliminated_players", ()) or ())
-    players = getattr(state, "players", {}) or {}
-    return {
-        seat
-        for seat, pstate in players.items()
-        if seat not in eliminated and getattr(pstate, "in_game", True)
-    }
+    return filtered_active_seats(host_or_query, state, filter_eliminated=True, filter_in_game=True, stringify=False, return_type=set)
 
 
 def _resolve_source_card(
@@ -130,8 +120,8 @@ def _resolve_source_card(
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     if (
         card is None
-        or getattr(card, "zone", None) != "battlefield"
-        or getattr(card, "phased_out", False)
+        or bool(getattr(card, "phased_out", False))
+        or getattr(card, "zone", "") != "battlefield"
     ):
         return False
     types, _subtypes, _supertypes = type_parts(_card_type_line(host_or_query, card))

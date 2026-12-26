@@ -26,6 +26,7 @@ from quorune.rules.temporary_ability_grant import (
 )
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 HEIRLOOM = "Herd Heirloom"
@@ -134,9 +135,7 @@ class PowerBoundedCombatGrantTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def keywords(self, game, card):
         return game.engine._combat_keywords(game.state.cards[card.object_id])

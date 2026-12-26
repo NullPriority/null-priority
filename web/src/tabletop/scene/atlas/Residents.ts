@@ -1,6 +1,6 @@
 import {Group, Matrix4, Quaternion, Vector3, Mesh, MeshStandardMaterial, MeshBasicMaterial, AdditiveBlending, SphereGeometry} from "three";
 import {Sculpt, enamel, shine, satin, metal, gold, brass, sides, tau, type V, type Paint} from "../characters/sculpt";
-import {ease} from "./motionMath";
+import {ease} from "./motionMath.ts";
 
 const {cos,sin,PI}=Math;
 const ink=metal("#11192c"), lapis=metal("#244957"), copper=metal("#91552f"), ivory=satin("#f9e8c5"),

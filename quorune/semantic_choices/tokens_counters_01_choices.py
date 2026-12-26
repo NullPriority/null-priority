@@ -38,8 +38,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_validate_version_and_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_07_runtime import (
     MARATH_ACT_CAPABILITY,
     MARATH_ACT_HANDLER_ID,
@@ -65,19 +68,15 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 
 # === p2_b4_06_choices ===
+from .resolution_mana import shared_resolve_mana_spent
+from .response_ref_lists import shared_normalize_ref_list
+
+
 def _normalize_ref_list(raw: Any, field_label: str) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        out: list[str] = []
-        for item in raw:
-            if type(item) is not str or not item:
-                raise SemanticChoiceError(f"{field_label} entries must be non-empty strings")
-            out.append(item)
-        return tuple(out)
-    raise SemanticChoiceError(f"{field_label} must be a list/tuple of refs")
+    return shared_normalize_ref_list(
+        raw, field_name=field_label, dedupe=False, allow_empty_str=True,
+        bad_seq_error="{field_name} must be a list/tuple of refs",
+    )
 
 
 def _parse_distribution_input(
@@ -131,11 +130,7 @@ class UrgeToFeedChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Urge to Feed effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Urge to Feed requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Urge to Feed effect version is invalid", "Urge to Feed requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Urge to Feed requires a valid source_ref")
@@ -264,11 +259,7 @@ class UrgeToFeedTapVampiresChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Urge to Feed tap-vampires effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Urge to Feed tap-vampires requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Urge to Feed tap-vampires effect version is invalid", "Urge to Feed tap-vampires requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Urge to Feed tap-vampires requires a valid source_ref")
@@ -383,11 +374,7 @@ class BiogenicUpgradeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Biogenic Upgrade effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Biogenic Upgrade requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Biogenic Upgrade effect version is invalid", "Biogenic Upgrade requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Biogenic Upgrade requires a valid source_ref")
@@ -582,11 +569,7 @@ class BiogenicUpgradeDistributionChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Biogenic Upgrade distribution effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Biogenic Upgrade distribution requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Biogenic Upgrade distribution effect version is invalid", "Biogenic Upgrade distribution requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Biogenic Upgrade distribution requires a valid source_ref")
@@ -662,41 +645,37 @@ P2_B4_06_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_52_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .response_extraction import shared_extract_normalized_mode_for_keys
+from .response_ref_lists import shared_extract_mapping_str_tuple
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        mode = response.strip().lower()
+    def _norm(value: str) -> str:
+        mode = value.strip().lower()
         if mode in MARATH_MODES:
             return mode
-        raise SemanticChoiceError(f"Illegal {MARATH_NAME} mode: {response!r}")
-    if isinstance(response, Mapping):
-        for key in ("mode", "value", "choice"):
-            if key in response and response[key] is not None:
-                return _extract_mode(response[key])
-    raise SemanticChoiceError(f"Unsupported mode response: {type(response).__name__}")
+        raise SemanticChoiceError(f"Illegal {MARATH_NAME} mode: {value!r}")
+
+    return shared_extract_normalized_mode_for_keys(
+        response, ("mode", "value", "choice"), _norm,
+        recursive=True, skip_none_in_mapping=True, error_template="Unsupported mode response: {type}",
+    )
 
 
 def _extract_bottom_order(response: Any) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get("bottom_order")
-        if isinstance(raw, (list, tuple)):
-            return tuple(str(x) for x in raw if x)
-    return ()
+    return shared_extract_mapping_str_tuple(response, "bottom_order")
 
 
 def _resolve_mana_spent(effect: Mapping[str, Any], context: Any, source_ref: str) -> int:
-    if "mana_spent" in effect and effect["mana_spent"] is not None:
-        return max(0, int(effect["mana_spent"]))
-    card = _card_by_ref(context, source_ref)
-    if card is not None:
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping):
-            for key in ("mana_spent_to_cast", "total_mana_spent", "mana_spent"):
-                if key in anns and anns[key] is not None:
-                    return max(0, int(anns[key]))
-    return 0
+    return shared_resolve_mana_spent(
+        effect,
+        context,
+        _card_by_ref,
+        source_ref=source_ref,
+        effect_keys=("mana_spent",),
+        annotation_keys=("mana_spent_to_cast", "total_mana_spent", "mana_spent"),
+    )
 
 
 # ---------------------------------------------------------------------------

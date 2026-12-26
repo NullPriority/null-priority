@@ -5,7 +5,7 @@ Starfall (choose target creature on the battlefield).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.spell_regrow_exile_and_enchantment_burn import (
@@ -28,35 +28,23 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, Mapping):
-        raw = response.get(field_name)
-    else:
-        raw = response
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        token = raw.strip()
-        return (token,) if token else ()
-    if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-        out: list[str] = []
-        for entry in raw:
-            token = str(entry or "").strip()
-            if token:
-                out.append(token)
-        return tuple(out)
-    raise SemanticChoiceError(
-        f"{PULL_FROM_THE_DEEP_NAME}: invalid {field_name} value {raw!r}"
+    return shared_extract_validated_ref_list(
+        response,
+        field_name,
+        source_mode="mapping_or_self",
+        seq_mode="sequence_strip",
+        strip=True,
+        falsy_as_empty=True,
+        bad_payload_error=f"{PULL_FROM_THE_DEEP_NAME}: invalid {{field}} value {{raw!r}}",
     )
 
 

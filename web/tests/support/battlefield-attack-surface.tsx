@@ -1,9 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
-import { BattlefieldAttackControls, useBattlefieldAttacks } from "../../src/BattlefieldAttacks";
-import { attachedBattlefieldCards, PlayerBoard } from "../../src/PlayerBoard";
-import type { JsonValue, LegalAction } from "../../src/generated/protocol";
-import type { ProjectedView } from "../../src/protocol";
+import { BattlefieldAttackControls, useBattlefieldAttacks } from "../../src/BattlefieldAttacks.tsx";
+import { attachedBattlefieldCards, PlayerBoard } from "../../src/PlayerBoard.tsx";
+import type { JsonValue, LegalAction } from "../../src/generated/protocol.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 const players: Record<string, Record<string, JsonValue>> = {
   A: { life: 36, bf: [

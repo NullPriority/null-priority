@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Kibo, Uktabi Prince"
@@ -98,9 +99,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         game = self.replay(game, load=True)
         context = game.packet("pilot:A", full=True)["decision"]["ctx"]
         command = {"action_id": "choose", "replacement": context["options"][0]["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertNotIn(token.object_id, game.state.players["A"].zones["battlefield"])
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])

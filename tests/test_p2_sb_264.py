@@ -12,7 +12,7 @@ import pathlib
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.tokens_counters_rooftop_afterlife_runtime import (
@@ -34,6 +34,8 @@ from quorune.semantic_runtime.tokens_counters_rooftop_afterlife_runtime import (
     rooftop_bypass_trigger_batches,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from fake_runtime_support import ConfigurableEventSink
 
 SPEC_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
@@ -44,28 +46,11 @@ SPEC_PATH = (
 )
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _DummySink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
 
 def _build_state(card_db: CardDatabase) -> GameState:
@@ -105,24 +90,20 @@ def _add_card(
     is_token: bool = False,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    target = getattr(state, "state", state)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
         owner=owner,
         controller=controller,
+        zone=zone,
         is_token=is_token,
+        annotations=annotations,
         entered_battlefield_turn_sequence=state.turn_sequence,
     )
-    state.cards[object_id] = card
-    state.players[owner if zone == "library" else controller].zones.setdefault(zone, []).append(
-        object_id
-    )
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "library_owner"))
 
 
 class TestP2Sb264(unittest.TestCase):

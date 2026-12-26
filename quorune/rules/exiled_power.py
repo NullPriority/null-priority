@@ -27,7 +27,8 @@ class PowerExile(MoveObjectsSimultaneouslyIntent):
 
 
 def followup(seats, token, frozen=(), moved=()):
-    from _quorune_rules_native import exiled_power_by_controller
+    from ..native_rules import native
+    exiled_power_by_controller = native.exiled_power_by_controller
     committed = [card.object_id for card in moved if card.zone == 'exile'
                  and card.logical_object_id != frozen[card.object_id][0]]
     totals = exiled_power_by_controller(list(seats),

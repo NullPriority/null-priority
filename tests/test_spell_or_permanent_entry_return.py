@@ -9,10 +9,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_spell_or_permanent_return import ENTRY_CAPABILITY, entry_target_schema
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Venser, Shaper Savant"
@@ -30,9 +30,7 @@ class SpellOrPermanentEntryReturnTests(InheritedNativeFixture, unittest.TestCase
     def choose(self, game, target):
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         command = {"action_id":"choose", "targets":[target]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_flash_entry_returns_own_spell_through_both_target_boundaries(self):

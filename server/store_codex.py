@@ -1,0 +1,388 @@
+from __future__ import annotations
+
+"""Codex seat assignment, permission, reservation, and thread tracking helpers extracted from ServerStore."""
+
+import json
+import secrets
+import sqlite3
+from typing import TYPE_CHECKING, Any
+import uuid
+
+from quorune import DeckDefinition
+
+from .codex_seat_config import CodexCallReservation, CodexSeatConfig
+from .deck_follows import SharedDeckSource
+from .deck_readiness import has_integrity_blocker
+from .lobby_lifecycle import lobby_is_active, lobby_time
+from .room_codex_backfill import has_backfills, place_prepared_codex, restore_codex_backfill
+from .store_errors import StoreConflict, StoreForbidden, StoreNotFound
+
+if TYPE_CHECKING:
+    from .store import ServerStore
+
+
+def _validate_codex_seat_target(
+    store: ServerStore,
+    connection: sqlite3.Connection,
+    room_id: str,
+    owner_guest_id: str,
+    seat: str,
+    *,
+    fingerprint: str,
+    replace_own_seat: bool,
+    source_deck_id: str | None,
+    token: str | None,
+    backfill: bool,
+) -> None:
+    from . import store as _store
+
+    room = connection.execute(
+        "SELECT owner_guest_id, status FROM rooms WHERE room_id = ?",
+        (room_id,),
+    ).fetchone()
+    if room is None:
+        raise StoreNotFound("Room not found")
+    if room["owner_guest_id"] != owner_guest_id:
+        raise StoreForbidden("Only the host can assign a seat to Codex")
+    if token is not None:
+        _store.require_session(connection, owner_guest_id, token)
+        store._require_codex_permission(connection, owner_guest_id)
+    if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
+        raise StoreConflict("Codex seats can only be assigned before the game starts")
+    target = connection.execute(
+        "SELECT guest_id FROM room_seats WHERE room_id = ? AND seat = ?",
+        (room_id, seat),
+    ).fetchone()
+    if target is None:
+        raise StoreNotFound("Seat not found")
+    if replace_own_seat:
+        if target["guest_id"] != owner_guest_id or not connection.execute(
+            """UPDATE room_members SET spectator = 1 WHERE room_id = ? AND guest_id = ? AND spectator = 0""",
+            (room_id, owner_guest_id),
+        ).rowcount:
+            raise StoreConflict("You can only hand your own occupied seat to Codex.")
+    elif target["guest_id"] is not None and (
+        not backfill
+        or target["guest_id"] == owner_guest_id
+        or connection.execute(
+            "SELECT 1 FROM room_codex_seats WHERE room_id = ? AND seat = ?",
+            (room_id, seat),
+        ).fetchone()
+    ):
+        raise StoreConflict(f"Seat {seat} is already occupied")
+    if backfill and connection.execute(
+        "SELECT 1 FROM room_codex_backfills WHERE room_id = ? AND seat = ?",
+        (room_id, seat),
+    ).fetchone():
+        raise StoreConflict(f"Seat {seat} already has a Codex player for vacancies")
+    if source_deck_id is not None and not connection.execute(
+        """
+        SELECT 1 FROM decks WHERE deck_id = ? AND owner_guest_id = ?
+          AND deck_list_fingerprint = ? AND library_removed_at IS NULL
+        """,
+        (source_deck_id, owner_guest_id, fingerprint),
+    ).fetchone():
+        raise StoreNotFound("The selected saved deck changed. Choose it again.")
+
+
+def _insert_codex_assignment(
+    connection: sqlite3.Connection,
+    room_id: str,
+    seat: str,
+    guest_id: str,
+    deck_id: str,
+    config: CodexSeatConfig,
+    deck: DeckDefinition,
+    *,
+    fingerprint: str,
+    preflight: dict[str, Any],
+    source_deck_id: str | None,
+    backfill: bool,
+    now: str,
+) -> None:
+    from . import store as _store
+
+    # The roster reuses the normal participant foreign key. Codex never
+    # has a browser membership or a usable login credential.
+    connection.execute(
+        """
+        INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
+                                   is_system_account)
+        VALUES (?, ?, ?, ?, ?, ?, 1)
+        """,
+        (guest_id, _store.token_hash(secrets.token_urlsafe(32)), f"Codex {seat}", now, now, now),
+    )
+    connection.execute(
+        """
+        INSERT INTO decks(deck_id, owner_guest_id, name, deck_list_fingerprint,
+                          definition_json, preflight_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            deck_id,
+            guest_id,
+            deck.name,
+            fingerprint,
+            json.dumps(deck.to_dict(), sort_keys=True),
+            json.dumps(preflight, sort_keys=True),
+            now,
+        ),
+    )
+    place_prepared_codex(
+        connection,
+        room_id,
+        seat,
+        guest_id,
+        deck_id,
+        config,
+        source_deck_id,
+        ready=_store.programs_ready(preflight),
+        backfill=backfill,
+    )
+    connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
+
+
+def assign_codex_seat(
+    store: ServerStore,
+    room_id: str,
+    owner_guest_id: str,
+    seat: str,
+    config: CodexSeatConfig,
+    deck: DeckDefinition,
+    *,
+    fingerprint: str,
+    preflight: dict[str, Any],
+    replace_own_seat: bool = False,
+    source_deck_id: str | None = None,
+    token: str | None = None,
+    backfill: bool = False,
+    shared_source: SharedDeckSource | None = None,
+) -> str:
+    from . import store as _store
+
+    if backfill and (token is None or replace_own_seat or source_deck_id is None or has_integrity_blocker(preflight)):
+        raise StoreForbidden("A replaceable Codex seat requires the host's permission and a reviewed saved deck.")
+    now = _store.utc_now()
+    guest_id, deck_id = uuid.uuid4().hex, uuid.uuid4().hex
+    with store._connection(write=True) as connection:
+        _validate_codex_seat_target(
+            store,
+            connection,
+            room_id,
+            owner_guest_id,
+            seat,
+            fingerprint=fingerprint,
+            replace_own_seat=replace_own_seat,
+            source_deck_id=source_deck_id,
+            token=token,
+            backfill=backfill,
+        )
+        if shared_source is not None:
+            preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
+        _insert_codex_assignment(
+            connection,
+            room_id,
+            seat,
+            guest_id,
+            deck_id,
+            config,
+            deck,
+            fingerprint=fingerprint,
+            preflight=preflight,
+            source_deck_id=source_deck_id,
+            backfill=backfill,
+            now=now,
+        )
+    return deck_id
+
+
+def game_codex_seats(store: ServerStore, game_id: str) -> dict[str, CodexSeatConfig]:
+    from . import store as _store
+
+    with store._connection() as connection:
+        game = connection.execute("SELECT room_id FROM games WHERE game_id = ?", (game_id,)).fetchone()
+        return _store._read_codex_seats(connection, game["room_id"]) if game else {}
+
+
+def restore_lobby_backfill(
+    store: ServerStore, connection: sqlite3.Connection, room_id: str, seat: str, owner: str
+) -> None:
+    if not has_backfills(connection, room_id):
+        return
+    try:
+        store._require_codex_permission(connection, owner)
+    except StoreForbidden:
+        return
+    restore_codex_backfill(connection, room_id, seat)
+
+
+def require_codex_permission(store: ServerStore, connection: sqlite3.Connection, owner: str) -> None:
+    from .permissions import effective_permissions
+
+    if "match.codex" not in effective_permissions(connection, store, owner):
+        raise StoreForbidden("Permission required: match.codex")
+
+
+def require_codex_host_permission(store: ServerStore, game_id: str) -> None:
+    with store._connection() as connection:
+        owner = connection.execute(
+            """
+            SELECT r.owner_guest_id FROM games g JOIN rooms r USING (room_id)
+            WHERE g.game_id = ?
+            """,
+            (game_id,),
+        ).fetchone()
+        if owner is None:
+            raise StoreNotFound("Game not found")
+        store._require_codex_permission(connection, owner[0])
+
+
+def reserve_codex_call(
+    store: ServerStore, game_id: str, seat: str, *, require_host_permission: bool = False
+) -> CodexCallReservation | None:
+    with store._connection(write=True) as connection:
+        if require_host_permission:
+            from .permissions import effective_permissions
+
+            owner = connection.execute(
+                """
+                SELECT r.owner_guest_id FROM games g JOIN rooms r USING (room_id)
+                WHERE g.game_id = ? AND g.status = 'active'
+                """,
+                (game_id,),
+            ).fetchone()
+            if owner is None or "match.codex" not in effective_permissions(connection, store, owner[0]):
+                return None
+        from .admin_dashboard import reserve_pilot_turn
+
+        return reserve_pilot_turn(connection, game_id, seat)
+
+
+def rotate_paused_codex_threads(store: ServerStore, game_id: str) -> None:
+    with store._connection(write=True) as connection:
+        updated = connection.execute(
+            """
+            UPDATE room_codex_seats SET thread_id = NULL, thread_generation = thread_generation + 1
+            WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'paused')
+            """,
+            (game_id,),
+        )
+        if not updated.rowcount:
+            raise StoreConflict("Codex seats can only start fresh chats while their game is paused")
+
+
+def set_codex_speed(
+    store: ServerStore,
+    room_id: str,
+    guest_id: str,
+    seat: str,
+    ultrafast: bool,
+    *,
+    game_id: str | None = None,
+    token: str | None = None,
+) -> CodexSeatConfig:
+    from . import store as _store
+
+    with store._connection(write=True) as connection:
+        room = connection.execute(
+            """
+            SELECT r.owner_guest_id, r.status, g.game_id, g.status AS game_status
+            FROM rooms r LEFT JOIN games g ON g.room_id = r.room_id WHERE r.room_id = ?
+            """,
+            (room_id,),
+        ).fetchone()
+        if room is None:
+            raise StoreNotFound("Room not found")
+        if room["owner_guest_id"] != guest_id:
+            raise StoreForbidden("Only the host can change a Codex seat's speed")
+        if token is not None:
+            _store.require_session(connection, guest_id, token)
+            store._require_codex_permission(connection, guest_id)
+        if game_id is None and room["status"] != "open":
+            raise StoreConflict("This room has already started")
+        if game_id is not None and (room["game_id"] != game_id or room["game_status"] not in {"active", "paused"}):
+            raise StoreConflict("Codex speed can only change during an unfinished match")
+        seat_row = connection.execute(
+            "SELECT ultrafast_available FROM room_codex_seats WHERE room_id = ? AND seat = ?",
+            (room_id, seat),
+        ).fetchone()
+        if seat_row is None:
+            raise StoreNotFound("Codex seat not found")
+        if ultrafast and not seat_row["ultrafast_available"]:
+            raise StoreConflict("This model does not offer Ultrafast")
+        updated = connection.execute(
+            "UPDATE room_codex_seats SET ultrafast = ? WHERE room_id = ? AND seat = ? RETURNING *",
+            (int(ultrafast), room_id, seat),
+        ).fetchone()
+        return CodexSeatConfig.from_row(updated)
+
+
+def release_codex_call(store: ServerStore, game_id: str, seat: str, used_count: int, generation: int) -> None:
+    with store._connection(write=True) as connection:
+        connection.execute(
+            """
+            UPDATE room_codex_seats SET calls_used = calls_used - 1
+            WHERE room_id = (SELECT room_id FROM games WHERE game_id = ?)
+              AND seat = ? AND calls_used = ? AND calls_used > 0 AND thread_generation = ?
+            """,
+            (game_id, seat, used_count, generation),
+        )
+
+
+def forget_codex_thread(
+    store: ServerStore, game_id: str, seat: str, thread_id: str, used_count: int, generation: int
+) -> None:
+    with store._connection(write=True) as connection:
+        connection.execute(
+            """
+            UPDATE room_codex_seats SET thread_id = NULL, thread_generation = thread_generation + 1
+            WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
+              AND seat = ? AND calls_used = ? AND thread_generation = ? AND thread_id = ?
+            """,
+            (game_id, seat, used_count, generation, thread_id),
+        )
+
+
+def remember_codex_thread(
+    store: ServerStore,
+    game_id: str,
+    seat: str,
+    thread_id: str,
+    used_count: int,
+    generation: int,
+    *,
+    bind_if_missing: bool = True,
+) -> None:
+    # The usual result verifies an existing binding. An unchanged thread does
+    # not need to wait for unrelated writes to the shared control database.
+    with store._connection() as connection:
+        bound = connection.execute(
+            """
+            SELECT thread_id FROM room_codex_seats
+            WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
+              AND seat = ? AND calls_used = ? AND thread_generation = ?
+            """,
+            (game_id, seat, used_count, generation),
+        ).fetchone()
+    if bound is not None and bound["thread_id"] == thread_id:
+        return
+    if not bind_if_missing or bound is None or bound["thread_id"] is not None:
+        raise StoreConflict("Codex changed its assigned seat session")
+
+    # The first result still binds the thread in a conditional transaction,
+    # including when a different runner changed the reservation after the read.
+    with store._connection(write=True) as connection:
+        try:
+            row = connection.execute(
+                """
+                UPDATE room_codex_seats SET thread_id = ?
+                WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
+                  AND seat = ? AND calls_used = ? AND thread_generation = ?
+                  AND (thread_id IS NULL OR thread_id = ?)
+                """,
+                (thread_id, game_id, seat, used_count, generation, thread_id),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise StoreConflict("The Codex session already belongs to a different seat") from exc
+        if not row.rowcount:
+            raise StoreConflict("Codex changed its assigned seat session")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 from ..continuous_conditions import FixedPublicStateConditionSpec, FixedPublicStateConditionKind
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from .descriptor_template_common import public_fact_condition
 
 
 def object_public_state_condition(
@@ -17,8 +18,7 @@ def object_public_state_condition(
     subject = source_pattern
     if re.fullmatch(rf"(?:it['’]s|{subject} is) renowned",normalized,re.I):
         from ..continuous_conditions import FixedPublicStateFact
-        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-            amount=1,fact=FixedPublicStateFact.SOURCE_RENOWNED,schema_version=4)
+        return public_fact_condition(FixedPublicStateFact.SOURCE_RENOWNED)
     source_state = re.fullmatch(
         rf"(?:it['’]s|{subject} is) (?P<state>attacking|blocking|enchanted|"
         r"equipped|modified|monstrous|tapped|untapped)",

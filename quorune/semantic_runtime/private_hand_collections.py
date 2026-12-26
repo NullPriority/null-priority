@@ -27,7 +27,7 @@ class SelectedHandEntryHandler:
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
         required = {"op", "player", "selection", "selected"}
         if (not required <= set(effect)
-                or set(effect) - required - {"_replacement_selections", "_aura_target_refs"}
+                or set(effect) - required - {"_replacement_selections", "_aura_target_refs", "_entry_life_payment_refs"}
                 or effect["op"] != self.operation or effect["player"] != context.actor
                 or not isinstance(effect["selected"], Mapping) or not effect["selected"]):
             raise SemanticNodeError("Selected hand-entry effect is malformed")
@@ -39,6 +39,7 @@ class SelectedHandEntryHandler:
                 owned_only=True, battlefield_controller=PublicBattlefieldController.ACTOR,
                 battlefield_tapped=spec.tapped, selection=spec,
                 selected_identities=FrozenMap(effect["selected"]),
+                entry_life_payment_refs=tuple(effect.get("_entry_life_payment_refs", ())),
                 aura_target_refs=FrozenMap(effect.get("_aura_target_refs", {})),
                 replacement_selections=tuple(effect.get("_replacement_selections", ())),
             )

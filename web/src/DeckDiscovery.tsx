@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ApiError, api, request, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
+import { ApiError, api, errorMessage, request, triggerBlobDownload, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
 import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckExport } from "./DeckExport";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { deckFormatLabel } from "./DeckWorkspace";
+import { copyTextToClipboard } from "./clipboard";
 import "./deck-discovery.css";
 
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
@@ -157,7 +158,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     try {
       await onPlay({ id: lineageId, deck }, !following && liked);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t create the table.");
+      setProblem(errorMessage(error, "Couldn’t create the table."));
     } finally {
       pending.current = false;
       setBusy(undefined);
@@ -180,12 +181,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         return;
       }
       if (!response.ok) throw new Error("Couldn’t download this revision.");
-      const url = URL.createObjectURL(await response.blob());
-      const file = document.createElement("a");
-      file.href = url;
-      file.download = "null-priority-deck-" + deck.id + ".json";
-      file.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      triggerBlobDownload(await response.blob(), "null-priority-deck-" + deck.id + ".json", 0);
     } catch {
       setProblem("Couldn’t export this deck. Try again.");
     } finally {
@@ -197,10 +193,9 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   async function copyMoxfieldList() {
     setProblem("");
     setNotice("");
-    try {
-      await navigator.clipboard.writeText(deckEditorText(entries, { moxfield: true }));
+    if (await copyTextToClipboard(deckEditorText(entries, { moxfield: true }))) {
       setNotice("Decklist copied.");
-    } catch {
+    } else {
       setProblem("Couldn’t copy the decklist.");
     }
   }

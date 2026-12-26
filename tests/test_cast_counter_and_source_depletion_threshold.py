@@ -13,10 +13,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.event_counter_threshold import SOURCE_DEPLETION_THRESHOLD_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Decree of Silence"
@@ -110,9 +110,7 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         option, = [row["id"] for row in options if row["source"] == season.ref]
         command = {"action_id": "choose", "replacement": option}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         selected = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)

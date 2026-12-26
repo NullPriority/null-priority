@@ -29,6 +29,8 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -43,8 +45,8 @@ CONDITION = "resolution.effect.public_condition"
 DISCARD = "choice.affected_player.fixed_discard"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):
@@ -162,9 +164,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
                 self.assertNotIn(ref, json.dumps(game.packet("pilot:" + seat, full=True)))
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_ferocity_triggers_on_empty_and_checks_for_a_new_tie_after_response(self):
         for tie in (False, True):
@@ -291,10 +291,9 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_verified_authority_withdrawal_distinguishes_shared_condition_and_private_discard(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -304,9 +303,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
                 document = deepcopy(raw)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Scoped trailing-result authority withdrawal"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, request } from "./api";
+import { api, errorMessage, request } from "./api";
 import { parseLobbyRoute } from "./lobbyRoutes";
+import { copyTextToClipboard } from "./clipboard";
 import "./replay-playlists.css";
 
 type ChapterReference = { game_id: string; chapter_id: string };
@@ -50,7 +51,7 @@ export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?
       if (!controller.signal.aborted) setSummaries(current => current
         ? [...current, ...playlists.filter(item => !current.some(known => known.id === item.id))] : playlists);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load playlists.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Couldn’t load playlists."));
     });
     return () => controller.abort();
   }, []);
@@ -63,7 +64,7 @@ export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?
     try {
       await operation();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t update the playlist.");
+      setProblem(errorMessage(error, "Couldn’t update the playlist."));
     } finally {
       setBusy(false);
     }
@@ -207,7 +208,7 @@ export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?
       {sharedLink && <div className="replay-playlists-add">
         <label>Share link<input value={sharedLink} readOnly /></label>
         <button type="button" className="quiet-button" disabled={busy} onClick={() => void run(async () => {
-          await navigator.clipboard.writeText(sharedLink);
+          if (!(await copyTextToClipboard(sharedLink))) throw new Error("Could not copy share link.");
           setNotice("Share link copied.");
         })}>Copy share link</button>
       </div>}
@@ -231,7 +232,7 @@ export function SharedReplayPlaylist({ token }: { token: string }) {
     readShared(token, controller.signal).then(value => {
       if (!controller.signal.aborted) setPlaylist(value);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t open this playlist.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Couldn’t open this playlist."));
     });
     return () => controller.abort();
   }, [token]);
@@ -243,7 +244,7 @@ export function SharedReplayPlaylist({ token }: { token: string }) {
       await api.watchPublicGame(gameId);
       setPlaylist(await readShared(token));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t open this public replay.");
+      setProblem(errorMessage(error, "Couldn’t open this public replay."));
     } finally {
       setOpening(false);
     }

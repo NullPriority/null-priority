@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -8,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Constants migrated from retired quorune.compiler.p2_wire_b45 handlers to p2_wire_specs/sb_2.json.
 SURGE_TO_VICTORY_CAPABILITY = 'spell.exile_gy.pump_mv_delayed_combat_copy_free_cast'
 SURGE_TO_VICTORY_CAPS = ('card.exile.public_graveyard', 'spell.exile_gy.pump_mv_delayed_combat_copy_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -24,7 +24,7 @@ THEORETICAL_DUPLICATION_CAPS = ('spell.turn_watcher.opponent_nontoken_creature_e
 THE_WARRING_TRIAD_CAPABILITY = 'static_activated.graveyard_threshold_not_creature_and_mill_mana_stack'
 THE_WARRING_TRIAD_CAPS = ('mana.activated.fixed_output', 'static_activated.graveyard_threshold_not_creature_and_mill_mana_stack', 'zone.mill.fixed')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b45 import (
     FAMILY_CARDS,
     activate_warring_triad,
@@ -50,9 +50,9 @@ from quorune.rules.p2_b45 import (
     warring_triad_is_creature_on_entry,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -116,44 +116,21 @@ _PRESERVED_EXACT_NODES: dict[str, dict[str, str]] = {
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "613.1"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b45",
-                    "quorune.rules.p2_b45",
-                ],
-                summary=f"Dedicated p2-b45 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b45 clause"],
-                positive_tests=["test_p2_wire_b45_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b45_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b45_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_b45_ruling_tempt_with_glory_apnap"],
-                privacy_tests=["test_p2_wire_b45_ruling_temur_war_shaman_manifest_privacy"],
-                replay_tests=["test_p2_wire_b45_replay_hash_determinism"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b45.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        tuple(spec for spec in _WIRED_CAP_SPECS if spec[1] != TEMUR_WAR_SHAMAN_CAPABILITY),
+        official_rules=['603.2', '608.2', '613.1'],
+        implementation_components=['quorune.compiler.p2_wire_b45', 'quorune.rules.p2_b45'],
+        summary_template='Dedicated p2-b45 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b45 clause'],
+        positive_tests=['test_p2_wire_b45_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b45_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b45_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_b45_ruling_tempt_with_glory_apnap'],
+        privacy_tests=['test_p2_wire_b45_ruling_temur_war_shaman_manifest_privacy'],
+        replay_tests=['test_p2_wire_b45_replay_hash_determinism'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b45.',
+    )
 
 
 class P2WireB45CompilerTests(unittest.TestCase):
@@ -172,7 +149,7 @@ class P2WireB45CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_b45"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Temur War Shaman"})
 
     def test_p2_wire_b45_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -199,30 +176,26 @@ class P2WireB45CompilerTests(unittest.TestCase):
                     self.assertEqual(node.template_id, expected_tpl)
 
     def test_p2_wire_b45_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _ in _WIRED_CAP_SPECS:
-            record = self.db.lookup(card_name)
-            with self.subTest(card=card_name, mode="without_cap"):
-                reg_without = _registry_without_cap(cap_id)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=reg_without,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir.status, "exact")
+        assert_p2_wire_fail_closed_without_caps(
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS
+             if spec[1] != TEMUR_WAR_SHAMAN_CAPABILITY],
+            _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+            assert_residuals=True, split_mode_subtests=True,
+        )
+        # The ordinary trigger uses the mechanic gate when no registry is provided.
+        for registry, expected in (
+            (registry_without_cap(_DEFAULT_REGISTRY_PATH, TEMUR_WAR_SHAMAN_CAPABILITY),
+             "capability:missing:" + TEMUR_WAR_SHAMAN_CAPABILITY),
+            (None, "mechanic:trigger-event-normalized-public-action"),
+        ):
+            with self.subTest(card="Temur War Shaman", expected=expected):
+                ir = compile_oracle_card(self.db.lookup("Temur War Shaman"),
+                                         capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
-                all_blockers = {b for r in ir.material_residuals for b in r.blockers}
-                self.assertIn(f"capability:missing:{cap_id}", all_blockers)
-
-            with self.subTest(card=card_name, mode="none_registry"):
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                self.assertTrue(ir_none.material_residuals)
-                none_blockers = {b for r in ir_none.material_residuals for b in r.blockers}
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+                self.assertIn(expected, {b for r in ir.material_residuals for b in r.blockers})
 
 
 class P2WireB45RulingsTests(unittest.TestCase):

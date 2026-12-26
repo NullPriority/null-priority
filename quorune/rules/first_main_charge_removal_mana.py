@@ -4,6 +4,7 @@ from ..counter_removal import CounterRemovalResult
 from ..replacement.immutable import FrozenMap
 from ..variable_resolution_mana_model import MANA_COLORS, VariableResolutionManaChoiceSpec
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .condition_schema_common import controller_main_phase_condition
 from .effect_shape_walkers import nested_effects
 
 
@@ -19,11 +20,7 @@ _DEPENDENCIES = (
 
 
 def first_main_charge_mana_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "main"},
-        {"field": "phase", "op": "eq", "value": "precombat_main"},
-    ]}
+    return controller_main_phase_condition("precombat_main")
 
 
 def first_main_charge_mana_effect():

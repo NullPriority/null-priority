@@ -5,6 +5,7 @@ import {disposeRelic} from "./RelicStage";
 import {buildArchivist,buildVeil} from "./Residents";
 import {useIdleVisit} from "../useIdleVisit";
 import {clearOf,obstructions} from "./visitPath";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props={
   world:"transit"|"library";layout:BoardLayout;size:Size;
@@ -16,7 +17,7 @@ export function ResidentWatcher({world,layout,size,perspective,enabled}:Props) {
   const visitor=useMemo(()=>dusk?buildVeil():buildArchivist(),[dusk]);
   const canvas=useThree(s=>s.gl.domElement),invalidate=useThree(s=>s.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const zone=useMemo(()=>{
     const block=obstructions(layout,size,perspective);
     const unit=Math.min(size.width/1600,size.height/1000);

@@ -5,7 +5,6 @@ from __future__ import annotations
 from . import regex_working_set as re
 from collections import Counter
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..chosen_color_mana_model import ChosenColorManaOutput
 from ..fixed_mana_abilities import FixedManaMode
 from ..native_rules import native
@@ -20,8 +19,7 @@ from ..triggered_mana_model import (
     FixedTriggeredManaSpec,
     TriggeredManaChoice,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _SUBJECT = r"permanent|land|creature|plains|island|swamp|mountain|forest"
@@ -120,15 +118,11 @@ def fixed_triggered_mana_node(*, node_id, line, material_line, span, capability_
     spec = _fixed_spec(material_line) or _choice_spec(material_line) or _source_chosen_spec(material_line)
     if spec is None:
         return None
-    gate = explicit_capabilities_gate((spec.capability,), capability_registry=capability_registry,
-                                     capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Fixed triggered mana requires its production and funding owner",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=FIXED_TRIGGERED_MANA_EVENT, event_condition={FIXED_TRIGGERED_MANA_FIELD: spec.to_dict()},
-        lowerable=True, exact=not residual_ids, template_id=_triggered_mana_template(spec),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=(spec.capability,),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=FIXED_TRIGGERED_MANA_EVENT,
+        reason="Fixed triggered mana requires its production and funding owner",
+        template_id=_triggered_mana_template(spec), effects=(),
+        event_condition={FIXED_TRIGGERED_MANA_FIELD: spec.to_dict()},
     )

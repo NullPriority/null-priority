@@ -17,8 +17,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
@@ -26,49 +24,36 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.sacrifice_prohibition_model import sacrifice_is_prohibited
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError, SemanticChoiceRequest
+from quorune.semantic_choices.model import AutoContinue, SemanticChoiceRequest
 from quorune.semantic_runtime.static_control_14_runtime import (
     GILRAEN_BLINK_OP,
-    GILRAEN_CAPABILITY,
     GILRAEN_DELAYED_RETURN_OP,
     GILRAEN_NAME,
     GILRAEN_ORACLE_ID,
-    HITHLAIN_ROPE_DRAW_CAPABILITY,
     HITHLAIN_ROPE_DRAW_OP,
     HITHLAIN_ROPE_NAME,
     HITHLAIN_ROPE_ORACLE_ID,
-    HITHLAIN_ROPE_RAMP_CAPABILITY,
     HITHLAIN_ROPE_RAMP_OP,
-    HITHLAIN_ROPE_STATIC_CAPABILITY,
     P2_B3_15_OPS,
     bind_p2_b3_15_effect,
     execute_p2_b3_15_intent,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind
 from quorune.zone_transition_model import sacrifice_transition_is_prohibited
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_15.json"
 _TARGET_ORACLE_IDS = (GILRAEN_ORACLE_ID, HITHLAIN_ROPE_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb75_program(prog: SemanticProgram) -> bool:
@@ -81,43 +66,15 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
     seed: int = 7501,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB75 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    return build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb75_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB75 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
+        promote_predicate=_is_sb75_program,
     )
 
 
@@ -131,22 +88,20 @@ def _put_card_on_battlefield(
     controller: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id,
         printed_name=name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
         is_token=is_token,
         known_to=list(engine.state.turn_order),
         revealed_to=list(engine.state.turn_order),
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[ctrl].zones["battlefield"].append(object_id)
-    return card
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _put_card_in_library(

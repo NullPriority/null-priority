@@ -16,19 +16,18 @@ Covers two cards involving Aura attachment and predefined Role tokens:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 from typing import Any
 
 from ..attachments import attach_objects
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..compiler.role_token_nodes import ROLE_DEFINITIONS
 from ..entity_models import CardInstance, StackItem
 from ..rules.p2_common import non_empty_str
 from ..trigger_batches import create_pending_trigger_batch
-from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
-from .intents import IntentPlan
+from .context import card_has_semantic_capability, SemanticNodeError
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -96,16 +95,7 @@ def role_token_characteristics(role_name: str) -> dict[str, Any]:
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and ann.get("type_line"):
-        return str(ann["type_line"])
-    if card_db is not None:
-        oid = getattr(card, "oracle_id", None)
-        if oid:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-    return ""
+    return effective_type_line(None, card) or printed_type_line(card_db, card)
 
 
 def _card_oracle_text(card: Any, card_db: Any = None) -> str:

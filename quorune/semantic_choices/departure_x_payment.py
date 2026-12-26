@@ -4,8 +4,11 @@ from ..replacement.immutable import FrozenMap
 from ..rules.departing_x_reflexive import COUNTER_VERSION, mana_price
 from ..rules.departing_x_reflexive import CAPABILITY, OPERATION, RED_DEATH_VERSION, PaidDepartureDamageIntent, payment_symbol
 from ..semantic_runtime.intents import PayManaCostIntent
-from .model import (SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-                    SemanticChoiceRequest, ScalarChoice)
+from .model import (
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    ScalarChoice,
+)
 from .model import requested_preparation
 
 _BASE = {"op","schema_version","player"}

@@ -1,12 +1,14 @@
 """Fixed creature-token definitions scaled by a revalidated original removal target."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_target_mana_value_token_definition
+from ..native_rules import native
+native_target_mana_value_token_definition = native.native_target_mana_value_token_definition
 
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, SCALAR_AMOUNT_KIND, ScalarAmountOrigin, ScalarEffectAmountSpec
 from .committed_quantity_followups import fixed_followup_capabilities
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 TARGET_DESTRUCTION_MANA_TOKEN_CAPABILITY = "resolution.effect_program.destroy_target_mana_value_tokens"
@@ -143,9 +145,7 @@ def target_destruction_mana_token_program_dependencies(program):
     required = target_destruction_mana_token_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
     )
-    if (not required or declared - set(required) or marked != tuple(program.effects[1:]) or program.handlers
-            or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (not required or declared - set(required) or marked != tuple(program.effects[1:])
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Target mana-value tokens require the original complete one-target destruction or exile spell")
     return required

@@ -228,7 +228,6 @@ def _reflexive_modal_attack_node(
         if gate.blockers
         else ()
     )
-    closure = gate.closure
     node = OracleNode(
         node_id=node_id,
         kind="triggered_ability",
@@ -257,30 +256,25 @@ def _tapped_land_entry_modal_node(*, node_id, rows, oracle_text, capability_regi
         TAPPED_LAND_ENTRY_MODAL_TEMPLATE, tapped_land_entry_modal_condition,
         tapped_land_entry_modal_dependencies, tapped_land_entry_modal_schema,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import append_residual
+    from .gated_node import build_gated_triggered_node
 
     text_rows = [" ".join(row[1].split()) for row in rows]
     if len(text_rows) != 3 or not native.native_tapped_land_entry_modal_text(*text_rows):
         return None
     span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
     text = oracle_text[span.start:span.end]
-    gate = explicit_capabilities_gate(tapped_land_entry_modal_dependencies(),
-        capability_registry=capability_registry, capability_profile=capability_profile)
     residuals: list[OracleResidual] = []
-    if gate.blockers:
-        append_residual(residuals, kind="dependency_contract", text=text, span=span,
-            reason="Tapped land entry modes require the committed land and both original tap-state branches",
-            blockers=gate.blockers)
-    closure = gate.closure
-    node = OracleNode(
-        node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
+    node = build_gated_triggered_node(
+        node_id=node_id, line=text, span=span,
+        dependencies=tapped_land_entry_modal_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
         event="permanent.enter", event_condition=tapped_land_entry_modal_condition(),
+        reason="Tapped land entry modes require the committed land and both original tap-state branches",
         template_id=TAPPED_LAND_ENTRY_MODAL_TEMPLATE, target_schema=tapped_land_entry_modal_schema(),
         mechanics=("fixed-nonrepeating-modal", "fixed-entry-permanent-result",
                    "tap-and-untap", "cr-115-targets", "cr-603-handling-triggered-abilities"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not residuals,
-        residual_ids=tuple(row.residual_id for row in residuals), **gate.node_capabilities(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
     )
     return (node,), tuple(residuals)
 
@@ -293,32 +287,58 @@ def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, c
         ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_TEMPLATE, attack_or_opponent_spell_target_modal_condition,
         attack_or_opponent_spell_target_modal_dependencies, attack_or_opponent_spell_target_modal_schema,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import append_residual
+    from .gated_node import build_gated_triggered_node
 
     text_rows = [" ".join(row[1].split()) for row in rows]
     if len(text_rows) != 3 or not native.native_attack_or_opponent_spell_target_modal_text(*text_rows):
         return None
     span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
     text = oracle_text[span.start:span.end]
-    gate = explicit_capabilities_gate(attack_or_opponent_spell_target_modal_dependencies(),
-        capability_registry=capability_registry, capability_profile=capability_profile)
     residuals: list[OracleResidual] = []
-    if gate.blockers:
-        append_residual(residuals, kind="dependency_contract", text=text, span=span,
-            reason="Both announcement events require the exact damage and chosen exile modes",
-            blockers=gate.blockers)
-    closure = gate.closure
-    node = OracleNode(
-        node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
+    node = build_gated_triggered_node(
+        node_id=node_id, line=text, span=span,
+        dependencies=attack_or_opponent_spell_target_modal_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
         event="creature.attacks", event_condition=attack_or_opponent_spell_target_modal_condition(),
+        reason="Both announcement events require the exact damage and chosen exile modes",
         template_id=ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_TEMPLATE,
         target_schema=attack_or_opponent_spell_target_modal_schema(),
         mechanics=("fixed-nonrepeating-modal", "cr-120-damage", CHOSEN_IMPULSE_MECHANIC,
                    "cr-603-handling-triggered-abilities"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"),
-        lowerable=True, exact=not residuals, residual_ids=tuple(row.residual_id for row in residuals),
-        **gate.node_capabilities(),
+    )
+    return (node,), tuple(residuals)
+
+
+def _sole_player_attack_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+    if len(rows) != 3 or tuple(" ".join(row[1].split()).replace("’", "'").casefold() for row in rows) != (
+        "whenever a creature you control attacks a player, if no other creatures are attacking that player, choose one —",
+        "• standoff — it gains double strike until end of turn.",
+        "• ghost — it can't be blocked this turn.",
+    ):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.attack_batches import sole_player_attack_condition
+    from ..rules.attack_event_results import (
+        PLAYER_ATTACK_MODE_COVERAGE, PLAYER_ATTACK_MODE_TEMPLATE, player_attack_mode_capabilities, player_attack_modes,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    schema = player_attack_modes()
+    branches = (mechanic for mode in schema["modes"].values() for mechanic in mode["mechanics"])
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    residuals: list[OracleResidual] = []
+    node = build_gated_triggered_node(
+        node_id=node_id, line=oracle_text[span.start:span.end], span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        template_id=PLAYER_ATTACK_MODE_TEMPLATE, dependencies=player_attack_mode_capabilities(schema),
+        event="creature.attacks", event_condition=sole_player_attack_condition(), target_schema=schema,
+        mechanics=tuple(dict.fromkeys(("fixed-nonrepeating-modal", "cr-603-handling-triggered-abilities",
+                                      "fixed-typed-event-effect-trigger", "trigger-event-normalized-public-action",
+                                      *branches))),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", PLAYER_ATTACK_MODE_COVERAGE),
+        reason="Player attack modes require a sole declared attacker, an intervening check and both temporary results",
     )
     return (node,), tuple(residuals)
 
@@ -350,6 +370,40 @@ def _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capabi
     return (node,), tuple(residuals)
 
 
+def _specialized_modal_trigger_node(
+    *,
+    node_id: str,
+    rows: Sequence[tuple[str, str, SourceSpan]],
+    oracle_text: str,
+    card_name: str,
+    capability_registry: Any,
+    capability_profile: str,
+    effect_template: Any,
+) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    """Match complete trigger blocks before composing a header with individual modes."""
+    if attack := _sole_player_attack_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+        return attack
+    if dragon := _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+        return dragon
+    if reflexive_attack := _reflexive_modal_attack_node(
+        node_id=node_id, rows=rows, oracle_text=oracle_text, card_name=card_name,
+        effect_template=effect_template,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return reflexive_attack
+
+    if tapped_land := _tapped_land_entry_modal_node(
+        node_id=node_id, rows=rows, oracle_text=oracle_text,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return tapped_land
+
+    return _attack_or_opponent_spell_target_modal_node(
+        node_id=node_id, rows=rows, oracle_text=oracle_text,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+
+
 def _context_node(
     *,
     node_id: str,
@@ -367,26 +421,16 @@ def _context_node(
     activated_or_event_node: NodeCompiler,
     trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
-    if dragon := _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
-        return dragon
-    if reflexive_attack := _reflexive_modal_attack_node(
-        node_id=node_id, rows=rows, oracle_text=oracle_text, card_name=card_name,
+    if trigger := _specialized_modal_trigger_node(
+        node_id=node_id,
+        rows=rows,
+        oracle_text=oracle_text,
+        card_name=card_name,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
         effect_template=effect_template,
-        capability_registry=capability_registry, capability_profile=capability_profile,
     ):
-        return reflexive_attack
-
-    if tapped_land := _tapped_land_entry_modal_node(
-        node_id=node_id, rows=rows, oracle_text=oracle_text,
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    ):
-        return tapped_land
-
-    if attack_or_target := _attack_or_opponent_spell_target_modal_node(
-        node_id=node_id, rows=rows, oracle_text=oracle_text,
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    ):
-        return attack_or_target
+        return trigger
 
     from .temporary_quoted_ability_nodes import temporary_land_mana_mode_nodes
     from .modal_token_branches import other_attacker_token_mode

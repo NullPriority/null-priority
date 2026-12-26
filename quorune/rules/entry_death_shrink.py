@@ -4,9 +4,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..continuous_effect_state import ResolutionEffectSource, matching_battlefield_objects
+from .scope_store_common import resolving_stack_item
 from ..object_query import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_typed_program
 
 CAPABILITY = "trigger.delayed.own_entry_creature_death_shrink"
 DEPENDS_ON = (
@@ -67,11 +69,7 @@ def entry_death_shrink_program_dependencies(program):
 
 
 def is_closed_entry_death_shrink_program(program):
-    try:
-        required = entry_death_shrink_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required and set(required) <= set(program.capability_dependencies))
+    return is_closed_typed_program(entry_death_shrink_program_dependencies, program)
 
 
 def collect_entry_death_shrinks(host, context, pending):
@@ -100,8 +98,7 @@ def _validate_death_resolution(host, item, shrink):
 
 
 def _bind_shrink_resolution(host, effect, actor):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or item.kind != "triggered_ability" or item.controller != actor
             or item.targets or item.context.get("currently_resolving") is not True
             or not item.source_object_id or not item.context.get("source_logical_object_id")):

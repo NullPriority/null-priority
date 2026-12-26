@@ -3,6 +3,7 @@ import type { PublicGameEvent } from "./api";
 import { activityRowSummary } from "./activityPresentation";
 import { tableSeat } from "./SeatLabel";
 import { asList, asRecord } from "./CardSurface";
+import { prefersReducedMotion, reducedMotionQuery } from "./reducedMotion";
 import type { ProjectedView } from "./protocol";
 import { publicEventSummary, summarizeTableActivity } from "./tablePresentation";
 
@@ -126,7 +127,7 @@ export function TableMotion({ view, ownSeat }: { view: ProjectedView; ownSeat: s
     }
     const root = noticeRoot.current?.closest<HTMLElement>(".game-shell");
     const window = root?.ownerDocument.defaultView;
-    if (!prior || !root || !window || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!prior || !root || !window || prefersReducedMotion(window)) return;
     if (!activity.drew && !activity.milled && !events.some((event) =>
       ["land.play", "stack.cast", "combat.damage"].includes(event.code))) return;
     const frame = window.requestAnimationFrame(() => playTableMotion(root, prior, view, events, ownSeat, activity));
@@ -135,7 +136,8 @@ export function TableMotion({ view, ownSeat }: { view: ProjectedView; ownSeat: s
   useEffect(() => {
     if (!notice) return;
     const outcome = outcomeElement.current;
-    const motion = outcome?.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)");
+    const outcomeView = outcome?.ownerDocument.defaultView;
+    const motion = outcomeView ? reducedMotionQuery(outcomeView) : undefined;
     if (notice.elimination && outcome && motion && !motion.matches) pulse(outcome, "#c58ac7", "elimination");
     const timer = window.setTimeout(() => setNotice(undefined), 3200);
     return () => window.clearTimeout(timer);

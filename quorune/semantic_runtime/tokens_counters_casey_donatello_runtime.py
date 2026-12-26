@@ -20,9 +20,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -82,37 +85,44 @@ P2_B5_38_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_is_creature_7c9639e3 as _card_is_creature
+from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
+from ..characteristic_evaluation import type_parts
+
+def _card_is_creature(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        if annotations.get("is_creature") is True:
+            return True
+    return False
+
 
 
 def _player_seats_in_order(host_or_query: Any) -> tuple[str, ...]:
@@ -132,15 +142,13 @@ def _player_seats_in_order(host_or_query: Any) -> tuple[str, ...]:
     return tuple(seat for seat in ordered if seat in in_game)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_raw_active as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _exile_top_library_card(sink: Any, seat: str) -> Any | None:
     """Exile the top card of ``seat``'s library (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None)
@@ -234,8 +242,7 @@ def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card for ``seat``, returning its ref (or None if library empty)."""
     state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
+    player = (getattr(state, "players", None) or {}).get(seat)
     if player is None:
         return None
     zones = getattr(player, "zones", None)
@@ -245,9 +252,8 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
     if not isinstance(library, list) or not library:
         return None
     hand = zones.setdefault("hand", [])
-    cards = getattr(state, "cards", None) or {}
     oid = library.pop(0)
-    card = cards.get(oid)
+    card = (getattr(state, "cards", None) or {}).get(oid)
     if card is not None:
         card.zone = "hand"
         card.controller = seat
@@ -298,8 +304,7 @@ def legal_target_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_target_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _on_battlefield(card) and _card_is_creature(host_or_query, card):
@@ -418,38 +423,44 @@ P2_B5_38_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_38_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_38_OPS:
-        return None
-    if raw_effect.get("p2_b5_38_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_38_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_list_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == CASEY_RAPH_OP:
-            for key in ("modes", "exile_target", "treasure_target"):
-                if key not in bound and key in item_ctx:
-                    val = item_ctx.get(key)
-                    bound[key] = list(val) if isinstance(val, (list, tuple)) else val
-        elif op in (CASEY_RAPH_EXILE_TOP_OP, CASEY_RAPH_TREASURES_OP):
-            if "target_player" not in bound and "target_player" in item_ctx:
-                bound["target_player"] = item_ctx.get("target_player")
-            if "excluded_player" not in bound and "excluded_player" in item_ctx:
-                bound["excluded_player"] = item_ctx.get("excluded_player")
-        elif op == DONATELLO_OP:
-            for key in ("creature_refs", "target_players"):
-                if key not in bound and key in item_ctx:
-                    val = item_ctx.get(key) or ()
-                    bound[key] = list(val)
+def _coerce_seq_to_list(val: Any) -> Any:
+    return list(val) if isinstance(val, (list, tuple)) else val
 
-    return bound
+
+_CASEY_RAPH_RULE = OpBindRule(
+    context_fields=(
+        ContextField("modes", coerce=_coerce_seq_to_list),
+        ContextField("exile_target", coerce=_coerce_seq_to_list),
+        ContextField("treasure_target", coerce=_coerce_seq_to_list),
+    ),
+)
+_CASEY_PLAYER_RULE = OpBindRule(copy_context_keys=("target_player", "excluded_player"))
+
+bind_p2_b5_38_effect = make_declarative_op_effect_binder(
+    P2_B5_38_OPS,
+    from_versioned_actor_source("p2_b5_38_version", shared_bind_actor_source_fields),
+    rules={
+        CASEY_RAPH_OP: _CASEY_RAPH_RULE,
+        CASEY_RAPH_EXILE_TOP_OP: _CASEY_PLAYER_RULE,
+        CASEY_RAPH_TREASURES_OP: _CASEY_PLAYER_RULE,
+        DONATELLO_OP: OpBindRule(
+            context_fields=(
+                ContextField("creature_refs", coerce=coerce_list_or_empty),
+                ContextField("target_players", coerce=coerce_list_or_empty),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

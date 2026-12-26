@@ -22,8 +22,14 @@ from ..semantic_runtime.intents import (
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .ordering import LibraryOrderingHandler
 from .model import (
-    AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    OrderingChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -82,8 +88,7 @@ def _paid_top_cycle_group(query, actor):
     return rows
 
 
-def _cycle_identities(rows):
-    return tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref) for row in rows)
+from .response_ref_lists import library_selection_identities as _cycle_identities
 
 
 def _bound_paid_top_cycle(state, query, controller, stack_ref):

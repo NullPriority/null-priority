@@ -33,42 +33,27 @@ from ..semantic_runtime.static_control_judgment_sahagin_runtime import (
     legal_creature_targets,
     sahagin_trigger_qualifies,
 )
-from .model import prepare_choice_request
 from .model import (
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_for_keys
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_creature_ref",
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_creature_ref", "target_ref", "object_ref", "creature_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 @dataclass(frozen=True)

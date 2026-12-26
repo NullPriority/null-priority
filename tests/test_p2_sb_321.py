@@ -13,14 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     ObjectChoice,
@@ -44,61 +37,29 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 PESTILENT_HAZE_OID = "b24d1540-ed8b-4df3-abfe-1b8492a58388"
 REDCAP_MELEE_OID = "1b78aa71-b554-45dc-a737-52cd74c3e7f1"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_21.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
+    _active_player_mode = "state_or_actor"
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-321",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-321",
+        active_player=None,
+        turn_sequence=None,
+        zones=("battlefield", "graveyard", "hand", "library", "stack"),
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(),
     )
 
 
@@ -116,28 +77,24 @@ def _add_card(
     colors: tuple[str, ...] | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict[str, Any] = {}
     if type_line:
         ann["type_line"] = type_line
     if colors is not None:
         ann["colors"] = list(colors)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
     if counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(
@@ -150,17 +107,10 @@ def _make_stack_item(
     op: str,
     extra_ctx: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": [{"op": op, "player": "$controller"}]}
-    if extra_ctx:
-        ctx.update(extra_ctx)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"player": "$controller"}, extra_context=extra_ctx,
     )
 
 

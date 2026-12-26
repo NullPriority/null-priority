@@ -1,11 +1,9 @@
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PySet};
+use pyo3::types::{PyList, PySet};
 
 use crate::python_affected_sacrifice_alternative::AffectedSacrificeAlternative as Affected;
-use crate::python_fixed_effect_payment_spec::{
-    decode, integer, invalid, none, rule, spec, text, thaw,
-};
+use crate::python_fixed_effect_payment_spec::{decode, integer, invalid, spec, text, thaw};
 use crate::python_scalar_bridge::{
     Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, sequence, string,
     truth, tuple, values,

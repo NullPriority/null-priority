@@ -57,7 +57,6 @@ from quorune.continuous_effects import (
     CharacteristicState,
     evaluate_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.oracle_ir import (
@@ -79,6 +78,8 @@ from quorune.trigger_participation import WardSpec
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2755,9 +2756,7 @@ class BrotherhoodRegaliaTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(fixed_static_declaration_grant_handler(unrepresented))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def equip_offers(self, game, equipment):
         self.priority(game, "A")
@@ -3100,8 +3099,6 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         from os import environ
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -3109,11 +3106,12 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         chosen = Path(environ.get("QUORUNE_WITNESS_PROTECTION_FIXTURE", fixtures / "witness-protection-cards.json"))
         path = Path(cls.temporary.name) / "named-transformation.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", chosen], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named creature transformation", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Named creature transformation',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def world(self, seed):
         game = self.session(seed)

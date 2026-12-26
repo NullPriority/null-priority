@@ -7,7 +7,7 @@ from ..discover_model import DiscoverCastIntent, ExileCastProgress, discover_opt
 from ..fixed_top_exile import (
     CHOSEN_IMPULSE_GRANT_FIELD, CHOSEN_IMPULSE_SCOPES, OPPONENT_CHOSEN_IMPULSE_SCOPE, DAMAGE_WINDOW_CAST_SCOPE,
     FIXED_TOP_EXILE_CAPABILITY, FIXED_TOP_EXILE_OPERATION, FIXED_TOP_EXILE_OFFER_OPERATION,
-    ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE,
+    ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, DISTINCT_LANDS_PREFIX,
     FIXED_TOP_EXILE_RULES, RESOLVING_TOP_PLAY_SCOPE, RESOLVING_TOP_PLAY_SCOPES, TOTAL_MANA_EXILE_SCOPE,
     ResolvingExileLandPlayIntent,
     fixed_top_exile_result_rows, validate_fixed_top_exile,
@@ -29,8 +29,12 @@ from ..targeted_exile_land_entry import (
 )
 from .targeted_exile_land_entry import complete_targeted_exile_land_entry, prepare_targeted_exile_land_entry
 from .land_exile_source_return import complete_land_exile_source_return, prepare_land_exile_source_return
-from .model import (AutoContinue, CastOrDeclineChoice, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    CastOrDeclineChoice,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 
@@ -68,7 +72,7 @@ def _prepare_exile(effect, context):
     if scope == "each_library":
         owners = context.query.active_seats
     elif scope in {"cast_event_library", LAND_EXILE_RETURN_SCOPE, TARGETED_EXILE_LAND_ENTRY_SCOPE,
-                   ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE}:
+                   ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, DISTINCT_LANDS_PREFIX}:
         owners = (effect["supplier"],)
     else:
         owners = (context.actor,)
@@ -78,7 +82,8 @@ def _prepare_exile(effect, context):
     refs = tuple(identity.ref for _, identity in captured)
     results = ([] if scope == TARGETED_EXILE_LAND_ENTRY_SCOPE else
                [{"owner": owner, "identity": identity.to_dict()} for owner, identity in captured])
-    intents = ((MoveObjectsSimultaneouslyIntent(context.actor, tuple(refs), ("library",), "exile",
+    mover = effect["supplier"] if scope == DISTINCT_LANDS_PREFIX else context.actor
+    intents = ((MoveObjectsSimultaneouslyIntent(mover, tuple(refs), ("library",), "exile",
         "Exile the fixed library tops"),) if refs else ())
     offer = _offer(effect, results)
     follow = (offer,)
@@ -111,6 +116,17 @@ def _uncast_remainder(effect, rows, query):
         return ()
     return (MoveObjectsSimultaneouslyIntent(effect["instruction"]["player"], refs, ("exile",),
             "graveyard", "Put uncast exiled cards into your graveyard", owned_only=True),)
+
+
+def _finish_fixed_offer(effect, rows):
+    instruction = effect["instruction"]
+    if instruction["scope"] != DISTINCT_LANDS_PREFIX:
+        return _decline(effect)
+    # Run after the optional cast and any payment continuation, before priority.
+    progress = ExileCastProgress(None, tuple(identity for _, identity in rows), None,
+                                 instruction["supplier"], fixed_prefix_cleanup=True)
+    return (FrozenMap({"op": progress.finish_operation, "player": instruction["player"],
+                       "progress": progress.to_dict()}),)
 
 
 def _chosen_impulse_fingerprint(candidates):
@@ -186,7 +202,7 @@ def _prepare_offer(effect, context):
             continuation_effect=FrozenMap(effect),
             intents=_uncast_remainder(effect, rows, context.query),
             reason=reason,
-            prepend_effects=_decline(effect),
+            prepend_effects=_finish_fixed_offer(effect, rows),
         )
     selection = "play" if play else "cast"
     prompt = f"Choose an exiled card to {selection} now, or finish resolving."
@@ -258,7 +274,7 @@ def _complete_offer(continuation, response, query):
         raise SemanticChoiceError("Fixed top exile casting options changed")
     choice = response.get("choice")
     cast = response.get("cast")
-    if scope in RESOLVING_TOP_PLAY_SCOPES:
+    if scope in RESOLVING_TOP_PLAY_SCOPES or scope == DISTINCT_LANDS_PREFIX:
         submitted = {key: value for key, value in response.items()
                      if key not in {"action", "action_id", "cast", "choice", "choice_schema"}}
         if isinstance(cast, Mapping) and submitted.keys() & cast.keys():
@@ -267,12 +283,17 @@ def _complete_offer(continuation, response, query):
             cast = {**(cast or {}), **submitted} or None
     if choice == "decline" and cast is None:
         return SemanticChoiceCompletion(intents=_uncast_remainder(effect, rows, query),
-                                        prepend_effects=_decline(effect))
+                                        prepend_effects=_finish_fixed_offer(effect, rows))
     selection = "play" if scope in RESOLVING_TOP_PLAY_SCOPES else "cast"
     if choice != selection or (cast is not None and not isinstance(cast, Mapping)):
         raise SemanticChoiceError(f"Choose one authorized {selection} or finish resolving")
     cast = dict(cast or {})
     selected = cast.get("cost_option")
+    if scope == DISTINCT_LANDS_PREFIX and (
+            not isinstance(selected, str) or cast.get("from", "exile") != "exile"
+            or cast.get("pay", "auto") != "auto" or cast.get("auto_pay", True) is not True
+            or any(key in cast for key in ("payment", "count", "supplier", "alternative_cost"))):
+        raise SemanticChoiceError("Select one issued free spell without overriding its payment or supplier")
     matches = [option for option in options if selected is None or option["id"] == selected]
     if len(matches) != 1:
         raise SemanticChoiceError("Select one current exiled card and cost")
@@ -284,6 +305,8 @@ def _complete_offer(continuation, response, query):
         raise SemanticChoiceError("The casting option lost its captured exile incarnation")
     owner, identity = candidates[0]
     intent = _play_intent(actor, continuation.stack_ref, scope, owner, identity, chosen, options, cast)
+    if scope == DISTINCT_LANDS_PREFIX:
+        return intent_completion(intent=intent, prepend_effects=_finish_fixed_offer(effect, rows))
     remaining = [row for row in effect["results"] if row["identity"]["ref"] != identity.ref]
     from ..rules.wand_of_wonder import CAST_SCOPE
 

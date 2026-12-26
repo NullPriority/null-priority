@@ -1,6 +1,6 @@
 from __future__ import annotations
 from quorune.native_rules import native as _native
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 from ..entry_copy import copiable_oracle_id
 from ..team import TeamLedger
@@ -31,7 +31,7 @@ from ..as_unblocked import CONDITIONAL_AS_UNBLOCKED_HANDLER
 from ..continuous_effects import Layer
 from ..characteristic_fragments import CharacteristicQuantitySpec
 from ..drawing.restrictions import drawn_this_turn
-from ..object_query import ObjectQueryResult, ObjectQuerySpec, object_matches_query
+from ..object_query import ObjectQueryResult, ObjectQuerySpec, count_objects, object_matches_query
 from ..permanent_designations import current_class_level, permanent_numeric_designations
 from ..rules.player_speed_model import player_speed
 from ..replacement.immutable import FrozenMap
@@ -297,7 +297,7 @@ class _FixedPublicStateSnapshotResolver:
                 return None
             predicate = (replace(condition.predicate, exclude_ref=source.ref)
                 if condition.predicate.exclude_ref == '$source.zone_object' else condition.predicate)
-            return sum(object_matches_query(row, predicate) for row in rows if row is not None)
+            return count_objects(tuple(row for row in rows if row is not None), predicate)
         if condition.kind is FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST:
             return self._public_fact_quantity(source, condition)
         if self.quantity_resolver is None or condition.quantity is None:
@@ -334,7 +334,6 @@ class _FixedPublicStateSnapshotResolver:
         if zone_value is not None:
             return zone_value
         if fact is FixedPublicStateFact.CONTROLLER_LARGEST_CREATURE_TYPE_GROUP:
-            from collections import Counter
             from ..shared_creature_type_model import canonical_creature_types
 
             rows = self._controlled_battlefield(source.controller)
@@ -342,9 +341,9 @@ class _FixedPublicStateSnapshotResolver:
                 return None
             # One common subtype must cover the whole group. A changeling
             # cannot connect two creatures that share no type with each other.
-            counts = Counter(subtype for row in rows if "creature" in row.types
-                             for subtype in canonical_creature_types(row.subtypes))
-            return max(counts.values(), default=0)
+            return _native.native_shared_creature_maximum(
+                [canonical_creature_types(row.subtypes) for row in rows if "creature" in row.types]
+            )
         if fact is FixedPublicStateFact.CONTROLLER_CONTROLS_OWN_COMMANDER:
             return int(any(card.zone == 'battlefield' and not card.phased_out
                 and card.is_commander and card.owner == source.controller and card.controller == source.controller
@@ -1292,6 +1291,11 @@ def _continuous_component_source_context(
             )[1],
         )
         linked_characteristic_cards = face_up_characteristic_links(state, source, characteristic_link_binding(descriptor))
+    elif handler_id == linked_exile_char_mod.MODIFIER_HANDLER:
+        from ..rules.linked_exile_characteristics import face_up_characteristic_links, modifier_link
+
+        pair, _ = modifier_link(descriptor)
+        linked_characteristic_cards = face_up_characteristic_links(state, source, pair)
 
     linked_ability_pair = None
     if handler_id in {LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER}:

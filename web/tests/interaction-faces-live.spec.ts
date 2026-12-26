@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { passRoundAndReloadA, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 test.describe("@interaction-live split spell faces", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");
@@ -37,14 +37,7 @@ test.describe("@interaction-live split spell faces", () => {
       expect((await projectedPacket(spectator)).state.stack).toMatchObject([
         { kind: "spell", n: "Second Draw", face: 1, m: "{3}{U}", trace: { paid: { mana: { U: 1, C: 3 } } } },
       ]);
-      for (const pilot of [A, B, C, D]) {
-        const pass = pilot.getByTestId("action-pass");
-        await expect(pass).toBeEnabled();
-        await submitOnce(pilot, () => pass.press("Enter"));
-        await expect(pass).toBeHidden();
-      }
-      await A.reload();
-      await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+      await passRoundAndReloadA(pages, gameId);
       const owner = (await projectedPacket(A)).state.players.A;
       const drawn = owner.hand.filter((card: { id: string }) => !hand.includes(card.id));
       expect(drawn).toHaveLength(2);

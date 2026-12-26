@@ -3,16 +3,15 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.destruction_templates import (
@@ -34,19 +33,12 @@ from quorune.rules.destruction_regeneration_capability_shapes import OWNED_TARGE
 from quorune.semantics import SemanticRegistry
 from quorune.targets import owned_permanent_target_schema
 from test_controller_creature_keyword_absence import register_card
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "targeted-destruction.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-destruction-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "targeted-destruction.sqlite3", ('scryfall-exact-lists.json', 'targeted-destruction-cards.json'))
 
 
 class TargetedDestructionTemplateTests(unittest.TestCase):
@@ -410,16 +402,11 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
     def prepare_main(session, source):
         engine = session.engine
         engine.move_card(source.object_id, "hand", controller="A", log=False)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update({"C": 3, "R": 1})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def cast_action(session, source):

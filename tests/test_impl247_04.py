@@ -10,6 +10,7 @@ from quorune.damage_prevention import DamageModifierDuration, DamageRedirectionE
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.replacement_effects import ReplacementChoiceRequired, ReplacementEffectError
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class AbsorbIntegrationTests(DamageReplacementPipelineBase):
@@ -122,9 +123,7 @@ class AbsorbIntegrationTests(DamageReplacementPipelineBase):
 
     def test_combat_order_private_and_replayable(self):
         engine, hit, target = self.stage(1, 1)
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         self.assertTrue(engine._apply_combat_assignments([
             {"source": hit.source.ref, "target": target.ref, "amount": 3},
         ]))
@@ -138,9 +137,7 @@ class AbsorbIntegrationTests(DamageReplacementPipelineBase):
             self.assertNotIn(private, serialized)
         effect_ids = sorted(view["ctx"]["prevention_allocations"])
         self.assertEqual(2, len(effect_ids))
-        self.game.initial_checkpoint = checkpoint_envelope(engine.state)
-        self.game.commands.clear()
-        self.game.decisions.clear()
+        reset_session_checkpoint_and_logs(self.game, engine.state, checkpoint_envelope)
         result = self.game.act("pilot:B", {
             "action_id": "choose", "choices": {"replacement": effect_ids[0]},
         })

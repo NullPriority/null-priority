@@ -39,8 +39,13 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
         trusted_mechanics=trusted_mechanics,capability_registry=capability_registry,capability_profile=capability_profile,
         effect_template=effect_template,activated_or_event_node=activated_or_event_node,trigger_node=trigger_node)
     if allow_linked_card_type:
+        from .haunt_nodes import add_haunt_context_nodes
         from .linked_card_type_nodes import add_linked_card_type_context_nodes
 
+        blocks = add_haunt_context_nodes(
+            blocks, material_rows, type_line=type_line, face_id=face_id, oracle_text=oracle_text,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
         blocks = add_linked_card_type_context_nodes(
             blocks, material_rows, card_name=card_name, face_id=face_id,
             capability_registry=capability_registry, capability_profile=capability_profile,

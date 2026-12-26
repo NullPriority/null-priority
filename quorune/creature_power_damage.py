@@ -193,6 +193,12 @@ def validate_occurrence_power_snapshot(context, snapshot):
 def occurrence_power_trigger_context(host, program, event, context, departure_characteristics):
     if not any(occurrence_power_damage_in(program.effects)):
         return {}
+    from .rules import turned_face_up_fight
+
+    if turned_face_up_fight.COVERAGE in getattr(program, "coverage", ()):
+        if event != turned_face_up_fight.TURN_FACE_UP_EVENT:
+            raise CreaturePowerDamageError("Turn-up fight cannot use a different occurrence")
+        return turned_face_up_fight.capture_turn_up_fighter(host, context)
     identity = context.get("card_object_identity")
     object_id, _, _ = identity.rpartition("@") if isinstance(identity, str) else ("", "", "")
     if event == "creature.dies":
@@ -613,12 +619,17 @@ def resolve_creature_power_damage(
 
         excess_target = prepare_fight_excess_target(host, effect, actor, target_card if kind == "fight" else None)
     from .rules import fight_block_group_draw
+    from .rules.watched_death_counter_draw import capture_fight_watch, schedule_fight_watches
 
     members = fight_block_group_draw.participants_of((source_card, target_card)) if (
         kind == 'fight' and fight_block_group_draw.observed(host)
     ) else ()
+    watch = capture_fight_watch(host, effect, actor, source_card, target_card) if kind == "fight" else None
     result = _resolve_power_damage_batch(host, effect, proposals, excess_target=excess_target,
                                          actor=actor, collect_excess=collect_excess)
+    if watch is not None:
+        # A suspended replacement hasn't committed. An empty damage batch still fought.
+        schedule_fight_watches(host, *watch)
     fight_block_group_draw.dispatch(host, event_id=proposal_base, origin='fight', participants=members)
     return result
 

@@ -25,13 +25,13 @@ from ..semantic_runtime.static_control_mystic_order_runtime import (
     VALID_DIRECTIONS,
     MysticBarrierChooseIntent,
     OrderOfSuccessionResolveIntent,
-    _card_by_object_id_or_ref,
     _current_turn_sequence,
     legal_creatures_for_controller,
     next_player_in_order,
     normalize_direction,
     seat_order_from,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -39,8 +39,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    require_choice_version,
+    shared_bind_continuation_source,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .response_extraction import shared_extract_bool_for_keys, shared_extract_normalized_mode_for_keys, shared_extract_optional_ref_for_keys, shared_extract_optional_single_ref_recursive
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 from ..semantic_runtime.static_control_10_runtime import (
     FIRES_FREE_CAST_CAPABILITY,
     FIRES_FREE_CAST_HANDLER_ID,
@@ -79,74 +87,27 @@ from ..semantic_runtime.static_control_15_runtime import (
     is_land_controlled_by,
     legal_controlled_land_refs,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .model import require_choice_version
 
 
 # === p2_b4_53_choices ===
 def _extract_direction(response: Any) -> str:
-    if isinstance(response, str):
-        norm = normalize_direction(response)
-        if norm is not None:
-            return norm
-    elif isinstance(response, Mapping):
-        for key in ("direction", "value", "choice"):
-            if key in response:
-                norm = normalize_direction(response[key])
-                if norm is not None:
-                    return norm
-    raise SemanticChoiceError(
-        f"Direction choice must be 'left' or 'right', got: {response!r}"
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("direction", "value", "choice"),
+        normalize_direction,
+        error_template="Direction choice must be 'left' or 'right', got: {response!r}",
     )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 
@@ -291,7 +252,7 @@ class MysticBarrierChooseChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class MysticBarrierRestrictionChoiceHandler:
+class MysticBarrierRestrictionChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = MYSTIC_BARRIER_RESTRICTION_OP
     handler_id: str = MYSTIC_BARRIER_RESTRICTION_HANDLER_ID
     schema_version: int = 1
@@ -323,13 +284,6 @@ class MysticBarrierRestrictionChoiceHandler:
             reason="static_attack_restriction",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -737,34 +691,17 @@ P2_B4_53_CHOICE_HANDLERS = (
 
 # === p2_b7_29_choices ===
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_bool(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected bool response for '{field_name}', got {response!r}"
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'value', 'choice', 'selected'),
+        error_template="Expected bool response for '{field}', got {response!r}", field_name=field_name,
     )
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_ref_tuple(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'),
+        entry_error="Expected string refs for '{field}', got {response!r}",
+        error_template="Expected ref response for '{field}', got {type}",
     )
 
 
@@ -790,11 +727,9 @@ class FiresOfInventionRestrictionChoiceHandler:
         )
         is_your_turn = _resolve_is_your_turn(host_or_query, controller, effect, item)
         spells_cast = _resolve_spells_cast_this_turn(host_or_query, controller, effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["is_your_turn"] = is_your_turn
         cont["spells_cast_this_turn"] = spells_cast
         return automatic_preparation(
@@ -870,11 +805,9 @@ class FiresOfInventionFreeCastChoiceHandler:
         is_your_turn = _resolve_is_your_turn(host_or_query, controller, effect, item)
         spells_cast = _resolve_spells_cast_this_turn(host_or_query, controller, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["card_ref"] = card_ref
         if mana_value is not None:
             cont["mana_value"] = mana_value
@@ -1029,11 +962,9 @@ class LuckyCloverChoiceHandler:
         spell_ref, spell_label, eligible, orig_targets, legal_targets = (
             _resolve_adventure_spell_info(host_or_query, effect, item)
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["spell_ref"] = spell_ref
         cont["spell_label"] = spell_label
         cont["is_adventure_eligible"] = eligible
@@ -1174,16 +1105,14 @@ P2_B7_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_31_choices ===
 def _extract_target_ref_response(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("target_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_target_ref_response(response[key])
-    if isinstance(response, (list, tuple)) and len(response) == 1:
-        return _extract_target_ref_response(response[0])
-    raise SemanticChoiceError(
-        f"Expected target land ref for '{WAKEROOT_ELEMENTAL_NAME}', got {response!r}"
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        "target_ref",
+        ("ref", "value", "choice"),
+        allow_none=False,
+        allow_empty_list=False,
+        recurse_single_list=True,
+        error_template=f"Expected target land ref for '{WAKEROOT_ELEMENTAL_NAME}', got {{response!r}}",
     )
 
 
@@ -1286,9 +1215,7 @@ class WakerootElementalChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=(
                 f"{WAKEROOT_ELEMENTAL_NAME}: Choose target land you control to untap "

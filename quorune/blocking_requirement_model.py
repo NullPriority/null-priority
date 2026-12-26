@@ -32,7 +32,8 @@ class ResolvedBlockingRequirement:
 
     @classmethod
     def from_dict(cls,value):
-        from _quorune_rules_native import native_blocking_requirement_wire
+        from .native_rules import native
+        native_blocking_requirement_wire = native.native_blocking_requirement_wire
 
         if not native_blocking_requirement_wire(value):
             raise ValueError('Blocking requirements require an exact version and incarnation scope')

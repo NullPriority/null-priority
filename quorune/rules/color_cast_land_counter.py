@@ -1,6 +1,8 @@
 """Bind the native dual-occurrence counter rule to the existing capability owner."""
 
-from _quorune_rules_native import ColorCastLandCounter, native_color_cast_basic_land_entry_counter
+from ..native_rules import native
+ColorCastLandCounter = native.ColorCastLandCounter
+native_color_cast_basic_land_entry_counter = native.native_color_cast_basic_land_entry_counter
 
 
 CAPABILITY = "trigger.event.color_cast_or_basic_land_subtype_entry_counter"

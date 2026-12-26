@@ -454,11 +454,367 @@ class RuleCapabilityIndexTests(unittest.TestCase):
         self.assertLessEqual(related.call_count, len(rules) + len(registry['capabilities']))
 
 
+_HISTORY_FIXTURE_CARD_IDS = (
+    "00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000003",
+)
+
+
+def _synthetic_history_receipt():
+    from scripts.harvest_outcome_history import _report_specs
+
+    recovered, unresolved, retained = _HISTORY_FIXTURE_CARD_IDS
+    return {
+        "compiler_version": "oracle-ir-v1",
+        "card_program_schema_version": 1,
+        "card_data_snapshot": {"oracle_source_sha256": "a" * 64},
+        "cards_considered": 3,
+        "blobs": {
+            path: {"git_blob_oid": "a" * 40, "raw_sha256": "a" * 64}
+            for path, _ in _report_specs()
+        },
+        "oracle_status_counts": {"exact": 3},
+        "card_program_status_counts": {"untrusted": 2, "trusted": 1},
+        "trusted_programs": 1,
+        "capability_closed_programs": 1,
+        "oracle_exact_ability_nodes": 3,
+        "card_program_ability_records": 3,
+        "oracle_material_residuals": 0,
+        "card_program_material_residuals": 0,
+        "failed_programs": 0,
+        "hard_construction_failures": 0,
+        "interaction_assurance": {},
+        "architecture": {},
+        "_card_states": {
+            recovered: ("exact", "untrusted", "unresolved"),
+            unresolved: ("exact", "untrusted", "unresolved"),
+            retained: ("exact", "trusted", "capability_closed"),
+        },
+        "_ability_carriers": {
+            (oracle_id, "front", "spell:1"): ("exact", "existing-result", "spell", True)
+            for oracle_id in _HISTORY_FIXTURE_CARD_IDS
+        },
+    }
+
+
+class HistoricalSemanticProjectionCacheTests(unittest.TestCase):
+    def setUp(self):
+        from scripts import harvest_outcome_history as owner
+
+        self.owner = owner
+        self.repository = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(self.repository)], check=True)
+        self.raw = stable_json({
+            "compiler_version": "oracle-ir-v1",
+            "status_counts": {"exact": 1},
+            "capability_evidence_fingerprint": "a" * 64,
+        }).encode("utf-8")
+        self.identity = self.store_blob(self.raw)
+
+    def store_blob(self, raw, *, repository=None):
+        oid = subprocess.check_output(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repository or self.repository, input=raw,
+        ).decode("ascii").strip()
+        return {"git_blob_oid": oid, "raw_sha256": hashlib.sha256(raw).hexdigest(),
+                "semantic_sha256": "f" * 64}
+
+    def policy_fixture(self):
+        receipt = _synthetic_history_receipt()
+        for path in self.owner._SEMANTIC_REPORT_PATHS:
+            receipt["blobs"][path] = dict(self.identity)
+        receipt = self.owner._public_receipt(receipt)
+        history = {
+            "entries": [{"transition_id": "prior-harvest", "head_receipt": receipt}],
+            "non_harvest_transitions": [{
+                "transition_id": f"prior-non-harvest-{number}",
+                "compiler_version": "oracle-ir-v1", "non_harvest_reason": "Fixture owner reuse.",
+                "base_receipt": deepcopy(receipt), "head_receipt": deepcopy(receipt),
+            } for number in range(3)],
+        }
+        declaration = {
+            "transition_id": "next-owner-reuse", "compiler_version": "oracle-ir-v2",
+            "bundle_id": None, "candidate_ids": [], "family_ids": [], "capability_ids": [],
+            "expected_complete_card_gain": None, "non_harvest_reason": "Reuse the fixture owner.",
+        }
+        return declaration, history
+
+    def test_successful_projection_is_reused_only_inside_one_scope(self):
+        owner = self.owner
+        path = owner._PROGRAM_PATH
+        expected = owner._semantic_report_sha256(path, self.raw, json.loads(self.raw))
+        with mock.patch.object(owner, "_git", wraps=owner._git) as read, mock.patch.object(
+            owner, "_semantic_report_sha256", wraps=owner._semantic_report_sha256,
+        ) as project:
+            with owner._historical_semantic_projection_scope():
+                for _ in range(3):
+                    self.assertEqual(expected, owner._semantic_blob_sha256(
+                        path, self.identity, repository=self.repository,
+                    ))
+            self.assertEqual(1, read.call_count)
+            self.assertEqual(1, project.call_count)
+            with owner._historical_semantic_projection_scope():
+                owner._semantic_blob_sha256(path, self.identity, repository=self.repository)
+            for _ in range(2):
+                owner._semantic_blob_sha256(path, self.identity, repository=self.repository)
+            self.assertEqual(4, read.call_count)
+            self.assertEqual(4, project.call_count)
+
+    def test_cache_separates_repository_blob_report_kind_and_projection_version(self):
+        owner = self.owner
+        other_repository = self.repository / "other"
+        subprocess.run(["git", "init", "-q", str(other_repository)], check=True)
+        self.store_blob(self.raw, repository=other_repository)
+        changed = self.store_blob(stable_json({
+            **json.loads(self.raw), "status_counts": {"exact": 2},
+        }).encode("utf-8"))
+        with owner._historical_semantic_projection_scope(), mock.patch.object(
+            owner, "_git", wraps=owner._git,
+        ) as read:
+            original = owner._semantic_blob_sha256(owner._PROGRAM_PATH, self.identity, repository=self.repository)
+            self.assertEqual(original, owner._semantic_blob_sha256(
+                owner._PROGRAM_PATH, self.identity, repository=other_repository,
+            ))
+            self.assertNotEqual(original, owner._semantic_blob_sha256(
+                owner._PROGRAM_PATH, changed, repository=self.repository,
+            ))
+            self.assertNotEqual(original, owner._semantic_blob_sha256(
+                owner._ORACLE_PATH, self.identity, repository=self.repository,
+            ))
+            with mock.patch.object(owner, "_SEMANTIC_REPORT_PROJECTION_VERSION", 2):
+                self.assertNotEqual(original, owner._semantic_blob_sha256(
+                    owner._PROGRAM_PATH, self.identity, repository=self.repository,
+                ))
+            self.assertEqual(original, owner._semantic_blob_sha256(
+                owner._PROGRAM_PATH, self.identity, repository=self.repository,
+            ))
+            self.assertEqual(5, read.call_count)
+
+    def test_bounded_cache_leaves_uncached_results_unchanged(self):
+        owner = self.owner
+        with owner._historical_semantic_projection_scope(), mock.patch.object(
+            owner, "_MAX_SEMANTIC_PROJECTIONS", 1,
+        ), mock.patch.object(owner, "_git", wraps=owner._git) as read:
+            first = owner._semantic_blob_sha256(owner._PROGRAM_PATH, self.identity, repository=self.repository)
+            other = owner._semantic_blob_sha256(owner._ORACLE_PATH, self.identity, repository=self.repository)
+            self.assertEqual(other, owner._semantic_blob_sha256(
+                owner._ORACLE_PATH, self.identity, repository=self.repository,
+            ))
+            self.assertEqual(first, owner._semantic_blob_sha256(
+                owner._PROGRAM_PATH, self.identity, repository=self.repository,
+            ))
+            self.assertEqual(3, read.call_count)
+
+    def test_missing_blob_fallback_is_not_cached_or_allowed_without_a_receipt(self):
+        owner = self.owner
+        identity = {**self.identity, "git_blob_oid": "0" * 40}
+        with owner._historical_semantic_projection_scope(), mock.patch.object(
+            owner, "_git", wraps=owner._git,
+        ) as read:
+            self.assertEqual("f" * 64, owner._semantic_blob_sha256(
+                owner._PROGRAM_PATH, identity, repository=self.repository,
+            ))
+            identity["semantic_sha256"] = "e" * 64
+            self.assertEqual("e" * 64, owner._semantic_blob_sha256(
+                owner._PROGRAM_PATH, identity, repository=self.repository,
+            ))
+            del identity["semantic_sha256"]
+            with self.assertRaises(HarvestOutcomeHistoryError):
+                owner._semantic_blob_sha256(owner._PROGRAM_PATH, identity, repository=self.repository)
+            self.assertEqual(3, read.call_count)
+
+    def test_invalid_blob_identity_still_fails_before_git(self):
+        owner = self.owner
+        with owner._historical_semantic_projection_scope(), mock.patch.object(owner, "_git") as read:
+            with self.assertRaisesRegex(HarvestOutcomeHistoryError, "canonical Git blob"):
+                owner._semantic_blob_sha256(
+                    owner._PROGRAM_PATH, {**self.identity, "git_blob_oid": "invalid"},
+                    repository=self.repository,
+                )
+            read.assert_not_called()
+
+    def test_unavailable_cache_identity_preserves_uncached_projection(self):
+        owner = self.owner
+        expected = owner._semantic_report_sha256(owner._PROGRAM_PATH, self.raw, json.loads(self.raw))
+        with owner._historical_semantic_projection_scope(), mock.patch.object(
+            Path, "resolve", side_effect=OSError("Fixture path identity unavailable"),
+        ), mock.patch.object(owner, "_git", wraps=owner._git) as read:
+            for _ in range(2):
+                self.assertEqual(expected, owner._semantic_blob_sha256(
+                    owner._PROGRAM_PATH, self.identity, repository=self.repository,
+                ))
+            self.assertEqual(2, read.call_count)
+
+    def test_malformed_reports_and_projection_failures_are_never_cached(self):
+        owner = self.owner
+        cases = [(owner._PROGRAM_PATH, b"["), (owner._ORACLE_PATH, b"[]"),
+                 (owner._FRONTIER_PATH, gzip.compress(b"{}"))]
+        for path, raw in cases:
+            identity = self.store_blob(raw)
+            identity.pop("semantic_sha256")
+            with self.subTest(path=path, raw=raw), owner._historical_semantic_projection_scope(), mock.patch.object(
+                owner, "_git", wraps=owner._git,
+            ) as read:
+                for _ in range(2):
+                    with self.assertRaises(HarvestOutcomeHistoryError):
+                        owner._semantic_blob_sha256(path, identity, repository=self.repository)
+                self.assertEqual(2, read.call_count)
+
+    def test_scope_is_discarded_after_an_exception(self):
+        owner = self.owner
+        with mock.patch.object(owner, "_git", wraps=owner._git) as read:
+            with self.assertRaisesRegex(RuntimeError, "fixture stopped"):
+                with owner._historical_semantic_projection_scope():
+                    owner._semantic_blob_sha256(owner._PROGRAM_PATH, self.identity, repository=self.repository)
+                    raise RuntimeError("fixture stopped")
+            self.assertIsNone(owner._SEMANTIC_PROJECTIONS.get())
+            owner._semantic_blob_sha256(owner._PROGRAM_PATH, self.identity, repository=self.repository)
+            self.assertEqual(2, read.call_count)
+
+    def test_validate_policy_command_reuses_projections_and_starts_fresh_each_call(self):
+        from scripts import update_rules_scheduler
+
+        owner = self.owner
+        declaration, history = self.policy_fixture()
+        catalog = _json("platform/rules-subsystems.json")
+        catalog["work_selection"]["semantic_transition_declaration"] = declaration
+        for relative, value in ((owner._RULES_SUBSYSTEMS_PATH, catalog), (owner._HISTORY_PATH, history)):
+            destination = self.repository / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(stable_json(value), encoding="utf-8")
+        with mock.patch.object(update_rules_scheduler, "ROOT", self.repository), mock.patch.object(
+            update_rules_scheduler, "ORACLE_COMPILER_VERSION", declaration["compiler_version"],
+        ), mock.patch("sys.argv", ["update_rules_scheduler.py", "--validate-policy"]), mock.patch.object(
+            owner, "_git", wraps=owner._git,
+        ) as read:
+            self.assertEqual(0, update_rules_scheduler.main())
+            self.assertEqual(2, read.call_count)
+            self.assertEqual(0, update_rules_scheduler.main())
+            self.assertEqual(4, read.call_count)
+            self.assertIsNone(owner._SEMANTIC_PROJECTIONS.get())
+
+    def test_public_validation_scopes_are_isolated_between_threads(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        owner = self.owner
+        declaration, history = self.policy_fixture()
+
+        def validate(_):
+            owner.validate_semantic_transition_source_identity(declaration, history, repository=self.repository)
+            return owner._SEMANTIC_PROJECTIONS.get()
+
+        with mock.patch.object(owner, "_git", wraps=owner._git) as read, ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual([None, None], list(pool.map(validate, range(2))))
+            self.assertEqual(4, read.call_count)
+
+    def test_full_history_build_reuses_projections_without_changing_the_payload(self):
+        owner = self.owner
+        receipt = _synthetic_history_receipt()
+        for path in owner._SEMANTIC_REPORT_PATHS:
+            receipt["blobs"][path] = dict(self.identity)
+        provenance = {
+            "bundle_id": "bundle:projection-fixture", "candidate_ids": ["candidate:fixture"],
+            "expected_complete_card_gain": None, "base_commit": "a" * 40, "head_commit": "b" * 40,
+        }
+        ledger = {"schema_version": owner.HARVEST_HISTORY_SCHEMA_VERSION,
+                  "entries": [{**provenance, "head_receipt": owner._public_receipt(receipt)}],
+                  "non_harvest_transitions": []}
+        ledger["fingerprint"] = owner._hash(ledger)
+        with mock.patch.object(owner, "_read_tracked_history", return_value=ledger), mock.patch.object(
+            owner, "_worktree_receipt", return_value=receipt,
+        ), mock.patch.object(owner, "_git", wraps=owner._git) as read:
+            expected = owner.build_harvest_outcome_history.__wrapped__(self.repository, [provenance])
+            self.assertEqual(4, read.call_count)
+            read.reset_mock()
+            actual = owner.build_harvest_outcome_history(self.repository, [provenance])
+            self.assertEqual(2, read.call_count)
+            self.assertEqual(expected, actual)
+            self.assertEqual("current", actual["semantic_outcome_status"])
+            self.assertIsNone(actual["pending_transition"])
+            self.assertEqual(owner.HARVEST_HISTORY_ALGORITHM_VERSION, actual["algorithm_version"])
+
+
+class TrackedHistorySnapshotTests(unittest.TestCase):
+    def test_history_build_rejects_non_object_json_at_the_read_boundary(self):
+        from scripts import harvest_outcome_history as owner
+
+        for value in (None, [], "history", 1, True):
+            with (
+                self.subTest(value=value),
+                mock.patch.object(Path, "read_text", return_value=json.dumps(value)),
+                self.assertRaisesRegex(
+                    HarvestOutcomeHistoryError, "Tracked harvest outcome history must be an object",
+                ),
+            ):
+                owner.build_harvest_outcome_history(ROOT, [])
+
+    def test_history_build_reuses_the_ledger_and_current_receipt(self):
+        from scripts import harvest_outcome_history as owner
+
+        prior = _synthetic_history_receipt()
+        for identity in prior["blobs"].values():
+            identity["semantic_sha256"] = identity["raw_sha256"]
+        provenance = {
+            "bundle_id": "bundle:history-snapshot-fixture",
+            "candidate_ids": ["candidate:fixture"],
+            "expected_complete_card_gain": None,
+            "base_commit": "a" * 40,
+            "head_commit": "b" * 40,
+        }
+        entry = {**provenance, "head_receipt": owner._public_receipt(prior)}
+        ledger = {
+            "schema_version": owner.HARVEST_HISTORY_SCHEMA_VERSION,
+            "entries": [entry],
+            "non_harvest_transitions": [],
+        }
+        ledger_text = stable_json({**ledger, "fingerprint": owner._hash(ledger)})
+        current = deepcopy(prior)
+        current["blobs"]["coverage/oracle-coverage-commander.json"][
+            "semantic_sha256"
+        ] = "b" * 64
+
+        with (
+            mock.patch.object(Path, "read_text", autospec=True, return_value=ledger_text) as tracked,
+            mock.patch.object(owner, "_worktree_receipt", return_value=current) as receipt,
+            mock.patch.object(owner, "_git", side_effect=HarvestOutcomeHistoryError("Blob unavailable")),
+        ):
+            with self.assertRaisesRegex(HarvestOutcomeHistoryError, "requires one transition declaration"):
+                owner.build_harvest_outcome_history(ROOT, [provenance])
+            tracked.assert_called_once_with(ROOT / owner._HISTORY_PATH, encoding="utf-8")
+            receipt.assert_called_once_with(ROOT)
+
+    def test_pending_projection_preserves_counts_and_legacy_hash_fallback(self):
+        from scripts import harvest_outcome_history as owner
+
+        receipt = _synthetic_history_receipt()
+        for identity in receipt["blobs"].values():
+            identity["semantic_sha256"] = identity["raw_sha256"]
+        state = owner._worktree_semantic_state(ROOT, receipt=receipt)
+        self.assertEqual(
+            {
+                "oracle_exact_cards": 3,
+                "trusted_card_programs": 1,
+                "capability_closed_card_programs": 1,
+                "oracle_material_residuals": 0,
+                "card_program_material_residuals": 0,
+                "card_program_ability_records": 3,
+                "hard_construction_failures": 0,
+            },
+            state["support_counts"],
+        )
+        frontier = "coverage/card-unlock-frontier.json.gz"
+        del receipt["blobs"][frontier]["semantic_sha256"]
+        self.assertTrue(owner._pending_matches_receipt(state, receipt))
+        state["support_counts"]["trusted_card_programs"] += 1
+        self.assertFalse(owner._pending_matches_receipt(state, receipt))
+        self.assertEqual(1, receipt["trusted_programs"])
+
+
 class NonHarvestSupersessionTests(unittest.TestCase):
     def proposals(self):
-        from scripts.harvest_outcome_history import _durable_main_tip
+        base = _synthetic_history_receipt()
 
-        base = _receipt(ROOT, _durable_main_tip(ROOT))
         def proposal(previous, identity, marker):
             head = deepcopy(previous)
             head["compiler_version"] = "oracle-ir-v" + str(identity)
@@ -473,8 +829,8 @@ class NonHarvestSupersessionTests(unittest.TestCase):
                 "non_harvest_reason":"Revise one unpublished compiler proposal without increasing support.",
             })
             return head, _non_harvest_content_entry(declaration, base=previous, head=head)
-        first, row1 = proposal(base, 990, "a")
-        second, row2 = proposal(first, 991, "b")
+        first, row1 = proposal(base, 990, "b")
+        second, row2 = proposal(first, 991, "c")
         return base, first, second, row1, row2
 
     def test_only_checkpoint_bound_unpublished_chain_can_be_superseded(self):
@@ -503,44 +859,10 @@ class NonHarvestSupersessionTests(unittest.TestCase):
 
 
 class AdmissionRecoveryHistoryTests(unittest.TestCase):
-    recovered = "00000000-0000-4000-8000-000000000001"
-    unresolved = "00000000-0000-4000-8000-000000000002"
-    retained = "00000000-0000-4000-8000-000000000003"
+    recovered, unresolved, retained = _HISTORY_FIXTURE_CARD_IDS
 
     def setUp(self):
-        from scripts.harvest_outcome_history import _report_specs
-
-        self.base = {
-            "compiler_version": "oracle-ir-v1",
-            "card_program_schema_version": 1,
-            "card_data_snapshot": {"oracle_source_sha256": "a" * 64},
-            "cards_considered": 3,
-            "blobs": {
-                path: {"git_blob_oid": "a" * 40, "raw_sha256": "a" * 64}
-                for path, _ in _report_specs()
-            },
-            "oracle_status_counts": {"exact": 3},
-            "card_program_status_counts": {"untrusted": 2, "trusted": 1},
-            "trusted_programs": 1,
-            "capability_closed_programs": 1,
-            "oracle_exact_ability_nodes": 3,
-            "card_program_ability_records": 3,
-            "oracle_material_residuals": 0,
-            "card_program_material_residuals": 0,
-            "failed_programs": 0,
-            "hard_construction_failures": 0,
-            "interaction_assurance": {},
-            "architecture": {},
-            "_card_states": {
-                self.recovered: ("exact", "untrusted", "unresolved"),
-                self.unresolved: ("exact", "untrusted", "unresolved"),
-                self.retained: ("exact", "trusted", "capability_closed"),
-            },
-            "_ability_carriers": {
-                (oracle_id, "front", "spell:1"): ("exact", "existing-result", "spell", True)
-                for oracle_id in (self.recovered, self.unresolved, self.retained)
-            },
-        }
+        self.base = _synthetic_history_receipt()
         self.head = deepcopy(self.base)
         self.head["compiler_version"] = "oracle-ir-v2"
         self.head["card_program_status_counts"] = {"untrusted": 1, "trusted": 2}
@@ -577,7 +899,7 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
             validate_semantic_transition_source_identity(
                 {**self.declaration, ADMISSION_RECOVERY_IDS: [self.unresolved]}, history,
             )
-        with mock.patch("scripts.update_work_selection_cohort_measurements.subprocess.run") as read_blob:
+        with mock.patch("scripts.tooling_io.subprocess.run") as read_blob:
             self.assertIsNone(_measurement_frontier_before_non_harvest_updates(
                 history, outcome_base_oid="b" * 40, expected_fingerprint="original-prediction",
             ))
@@ -684,6 +1006,199 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
             validated_semantic_transition_declaration(self.declaration),
             _pending_non_harvest_declaration(pending),
         )
+
+
+class DurableReportReceiptTests(unittest.TestCase):
+    def test_artifact_base_rejects_pending_or_unsupported_committed_history(self):
+        from scripts import harvest_outcome_history as owner
+
+        ledger = {
+            "schema_version": owner.HARVEST_HISTORY_SCHEMA_VERSION,
+            "algorithm_version": owner.HARVEST_HISTORY_ALGORITHM_VERSION,
+            "semantic_outcome_status": "current",
+            "pending_transition": None,
+            "entries": [{}],
+            "non_harvest_transitions": [],
+        }
+        for invalid in (
+            {**ledger, "semantic_outcome_status": "pending"},
+            {**ledger, "pending_transition": {}},
+            {**ledger, "algorithm_version": "unsupported"},
+            {key: value for key, value in ledger.items() if key != "pending_transition"},
+        ):
+            with (
+                self.subTest(ledger=invalid),
+                mock.patch.object(owner, "_git", side_effect=[
+                    b"", stable_json({**invalid, "fingerprint": owner._hash(invalid)}).encode("utf-8"),
+                ]),
+                mock.patch("scripts.cloud_generated_artifacts.read_bundle_reports") as read_bundle,
+            ):
+                with self.assertRaisesRegex(HarvestOutcomeHistoryError, "malformed or pending"):
+                    owner._durable_report_receipt(ROOT, "a" * 40, base_bundle=Path("unused.zip"))
+                read_bundle.assert_not_called()
+
+    def test_artifact_base_rejects_contradictory_tracked_report(self):
+        from scripts import harvest_outcome_history as owner
+
+        path = "coverage/card-program-coverage-commander.json"
+        entry = {
+            "head_receipt": {
+                "blobs": {path: {"git_blob_oid": "a" * 40, "raw_sha256": "b" * 64}},
+            },
+        }
+        ledger = {
+            "schema_version": owner.HARVEST_HISTORY_SCHEMA_VERSION,
+            "algorithm_version": owner.HARVEST_HISTORY_ALGORITHM_VERSION,
+            "semantic_outcome_status": "current",
+            "pending_transition": None,
+            "entries": [entry],
+            "non_harvest_transitions": [],
+        }
+        with (
+            mock.patch.object(owner, "_git", side_effect=[
+                (path + "\0").encode("utf-8"),
+                stable_json({**ledger, "fingerprint": owner._hash(ledger)}).encode("utf-8"),
+            ]),
+            mock.patch.object(owner, "_validate_content_entry", return_value=entry) as validate,
+            mock.patch.object(owner, "_blobs", return_value={path: ("c" * 40, b"mismatch")}),
+            mock.patch("scripts.cloud_generated_artifacts.read_bundle_reports") as read_bundle,
+        ):
+            with self.assertRaisesRegex(HarvestOutcomeHistoryError, "contradicts the committed identity"):
+                owner._durable_report_receipt(ROOT, "a" * 40, base_bundle=Path("unused.zip"))
+            validate.assert_called_once_with(entry)
+            read_bundle.assert_not_called()
+
+
+class NonHarvestTransitionBaseTests(unittest.TestCase):
+    def _history_bytes(self, owner):
+        unsigned = {
+            "schema_version": owner.HARVEST_HISTORY_SCHEMA_VERSION,
+            "non_harvest_transitions": [],
+        }
+        return stable_json({**unsigned, "fingerprint": owner._hash(unsigned)}).encode("utf-8")
+
+    def test_untracked_head_without_bundle_fails_closed(self):
+        from scripts import harvest_outcome_history as owner
+
+        tip = "b" * 40
+        head = "c" * 40
+        history_raw = self._history_bytes(owner)
+        with (
+            mock.patch.object(owner, "_semantic_receipts_match", return_value=False),
+            mock.patch.object(owner, "_durable_main_tip", return_value=tip),
+            mock.patch.object(owner, "_git", side_effect=[
+                history_raw,
+                (head + "\n").encode("utf-8"),
+                b"",
+            ]),
+            mock.patch.object(owner, "_receipt") as receipt,
+            mock.patch.object(owner, "_durable_report_receipt") as durable_receipt,
+        ):
+            with self.assertRaisesRegex(
+                HarvestOutcomeHistoryError,
+                r"untracked.*storage: artifact.*exact-HEAD bundle",
+            ):
+                owner._non_harvest_transition_base(
+                    ROOT, latest={"id": "latest"}, durable={"id": "durable"}, rows=[],
+                )
+            receipt.assert_not_called()
+            durable_receipt.assert_not_called()
+
+    def test_tracked_head_uses_receipt_and_prunes_superseded_rows(self):
+        from scripts import harvest_outcome_history as owner
+
+        tip = "b" * 40
+        head = "c" * 40
+        paths = tuple(path for path, _compressed in owner._report_specs())
+        ls_tree_out = ("\0".join(paths) + "\0").encode("utf-8")
+        checkpoint = {"id": "checkpoint"}
+        rows = [
+            {"transition_id": "keep-1"},
+            {"transition_id": "drop-1"},
+        ]
+        seen_rows = []
+
+        def fake_superseded(arg_rows, **kwargs):
+            seen_rows.append(list(arg_rows))
+            self.assertEqual(
+                {
+                    "latest": {"id": "latest"},
+                    "durable": durable,
+                    "checkpoint": checkpoint,
+                    "landed_ids": set(),
+                    "repository": ROOT,
+                },
+                kwargs,
+            )
+            return {"drop-1"}
+
+        durable = {"id": "durable"}
+        with (
+            mock.patch.object(owner, "_semantic_receipts_match", return_value=False),
+            mock.patch.object(owner, "_durable_main_tip", return_value=tip),
+            mock.patch.object(owner, "_git", side_effect=[
+                self._history_bytes(owner),
+                (head + "\n").encode("utf-8"),
+                ls_tree_out,
+            ]),
+            mock.patch.object(owner, "_receipt", return_value=checkpoint) as receipt,
+            mock.patch.object(owner, "_durable_report_receipt") as durable_receipt,
+            mock.patch.object(
+                owner, "_superseded_non_harvest_ids", side_effect=fake_superseded,
+            ) as superseded,
+        ):
+            result = owner._non_harvest_transition_base(
+                ROOT, latest={"id": "latest"}, durable=durable, rows=rows,
+            )
+            self.assertIs(durable, result)
+            self.assertEqual([{"transition_id": "keep-1"}], rows)
+            receipt.assert_called_once_with(ROOT, head)
+            durable_receipt.assert_not_called()
+            superseded.assert_called_once()
+            self.assertEqual(
+                [[{"transition_id": "keep-1"}, {"transition_id": "drop-1"}]],
+                seen_rows,
+            )
+
+    def test_untracked_head_with_bundle_delegates_to_durable_report_receipt(self):
+        from scripts import harvest_outcome_history as owner
+
+        tip = "b" * 40
+        head = "c" * 40
+        bundle_path = Path("checkpoint-bundle.zip")
+        checkpoint = {"id": "bundle-checkpoint"}
+        rows = [{"transition_id": "drop-1"}]
+        with (
+            mock.patch.object(owner, "_semantic_receipts_match", return_value=False),
+            mock.patch.object(owner, "_durable_main_tip", return_value=tip),
+            mock.patch.object(owner, "_git", side_effect=[
+                self._history_bytes(owner),
+                (head + "\n").encode("utf-8"),
+                b"",
+            ]),
+            mock.patch.object(owner, "_receipt") as receipt,
+            mock.patch.object(
+                owner, "_durable_report_receipt", return_value=checkpoint,
+            ) as durable_receipt,
+            mock.patch.object(
+                owner, "_superseded_non_harvest_ids", return_value={"drop-1"},
+            ) as superseded,
+        ):
+            durable = {"id": "durable"}
+            result = owner._non_harvest_transition_base(
+                ROOT,
+                latest={"id": "latest"},
+                durable=durable,
+                rows=rows,
+                checkpoint_bundle=bundle_path,
+            )
+            self.assertIs(durable, result)
+            self.assertEqual([], rows)
+            durable_receipt.assert_called_once_with(
+                ROOT, head, base_bundle=bundle_path,
+            )
+            receipt.assert_not_called()
+            superseded.assert_called_once()
 
 
 class CohortPrefilterTests(unittest.TestCase):
@@ -2439,7 +2954,7 @@ class RulesSchedulerTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=(value + "\n").encode())
 
         with mock.patch(
-            "scripts.harvest_outcome_history.subprocess.run",
+            "scripts.tooling_io.subprocess.run",
             side_effect=resolve,
         ):
             self.assertEqual(main, _durable_main_tip(ROOT))
@@ -4653,32 +5168,67 @@ class RulesSchedulerTests(unittest.TestCase):
         )
 
     def test_transition_probe_recovers_immutable_source_frontier(self):
-        transition_id = self.catalog["work_selection"][
-            "semantic_transition_declaration"
-        ]["transition_id"]
-        outcome = next(
-            (
-                row
-                for row in self.work_inputs["harvest_outcome_history"][
-                    "entries"
-                ]
-                if row.get("transition_id") == transition_id
-            ),
-            None,
-        )
-        if outcome is not None and outcome.get("measurement_id") is None:
-            with self.assertRaisesRegex(ValueError, "lacks its immutable base-frontier identity"):
-                _source_checkpoint_frontier(transition_id)
-            return
-        expected = (
-            outcome["measurement_frontier_fingerprint"]
-            if outcome is not None
-            else self.work_inputs["card_unlock_frontier"]["fingerprint"]
-        )
-        self.assertEqual(
-            expected,
-            _source_checkpoint_frontier(transition_id)["fingerprint"],
-        )
+        from scripts import update_work_selection_cohort_measurements as owner
+
+        transition_id = "fixture-immutable-source"
+        blob_id = "b" * 40
+        frontier = {"fingerprint": "a" * 64}
+        entry = {
+            "transition_id": transition_id,
+            "measurement_id": "measurement:fixture",
+            "measurement_frontier_fingerprint": frontier["fingerprint"],
+            "base_receipt": {
+                "blobs": {"coverage/card-unlock-frontier.json.gz": {"git_blob_oid": blob_id}},
+            },
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            history = Path(temporary) / "history.json"
+            policy = Path(temporary) / "policy.json"
+            history.write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
+            policy.write_text('{"work_selection": {}}', encoding="utf-8")
+            with (
+                mock.patch.object(owner, "HARVEST_HISTORY", history),
+                mock.patch.object(owner, "POLICY", policy),
+                mock.patch("scripts.tooling_io.subprocess.run") as git,
+            ):
+                git.return_value = SimpleNamespace(
+                    returncode=0, stdout=gzip.compress(json.dumps(frontier).encode("utf-8"), mtime=0),
+                )
+                self.assertEqual(frontier, _source_checkpoint_frontier(transition_id))
+                self.assertEqual(["git", "cat-file", "blob", blob_id], git.call_args.args[0])
+                git.return_value = SimpleNamespace(
+                    returncode=0, stdout=gzip.compress(b'{"fingerprint": "wrong"}', mtime=0),
+                )
+                with self.assertRaisesRegex(ValueError, "base-frontier identity is inconsistent"):
+                    _source_checkpoint_frontier(transition_id)
+                unmeasured = {
+                    key: value for key, value in entry.items()
+                    if key not in {"measurement_id", "measurement_frontier_fingerprint"}
+                }
+                history.write_text(json.dumps({"entries": [unmeasured]}), encoding="utf-8")
+                git.reset_mock()
+                with self.assertRaisesRegex(ValueError, "lacks its immutable base-frontier identity"):
+                    _source_checkpoint_frontier(transition_id)
+                git.assert_not_called()
+
+    def test_non_harvest_declaration_does_not_read_a_measurement_frontier(self):
+        from scripts import update_work_selection_cohort_measurements as owner
+
+        with tempfile.TemporaryDirectory() as temporary:
+            policy = Path(temporary) / "policy.json"
+            policy.write_text(json.dumps({"work_selection": {
+                "semantic_transition_declaration": {
+                    "transition_id": "fixture-non-harvest",
+                    "bundle_id": None,
+                    "non_harvest_reason": "Preserve compiled behavior while reusing an existing owner.",
+                },
+            }}), encoding="utf-8")
+            with (
+                mock.patch.object(owner, "POLICY", policy),
+                mock.patch.object(owner, "_source_checkpoint_frontier") as read_frontier,
+            ):
+                self.assertEqual([], _transition_measurements(records={}, coverage={}, bundles=[]))
+            read_frontier.assert_not_called()
 
     def _conservative_frontier_advance(self):
         history=json.loads((ROOT/'coverage/harvest-outcome-history.json').read_text(encoding='utf-8'))
@@ -4761,7 +5311,7 @@ class RulesSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'history.json'
             path.write_text(json.dumps({'entries':[outcome],'non_harvest_transitions':[entry]}),encoding='utf-8',newline='\n')
-            with mock.patch.object(owner,'HARVEST_HISTORY',path), mock.patch.object(owner.subprocess,'run',side_effect=shallow_run), mock.patch.object(owner,'_remote_git_blob',return_value=raw) as remote:
+            with mock.patch.object(owner,'HARVEST_HISTORY',path), mock.patch('scripts.tooling_io.subprocess.run',side_effect=shallow_run), mock.patch.object(owner,'_remote_git_blob',return_value=raw) as remote:
                 self.assertEqual(original,owner._source_checkpoint_frontier(outcome['transition_id']))
                 remote.assert_called_once_with(old_oid)
 
@@ -4778,7 +5328,7 @@ class RulesSchedulerTests(unittest.TestCase):
             history = Path(directory) / 'history.json'
             history.write_text(json.dumps({'entries': [outcome]}), encoding='utf-8')
             with mock.patch('scripts.update_work_selection_cohort_measurements.HARVEST_HISTORY', history), mock.patch(
-                'scripts.update_work_selection_cohort_measurements.subprocess.run',
+                'scripts.tooling_io.subprocess.run',
                 return_value=SimpleNamespace(returncode=0, stdout=raw),
             ) as git:
                 revised = {'transition_id': transition_id, 'compiler_version': 'oracle-ir-v999'}
@@ -4802,12 +5352,12 @@ class RulesSchedulerTests(unittest.TestCase):
                 'measurement_id': 'measurement:batch'}}}), encoding='utf-8')
             with mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(
                 owner, '_legacy_upgrade_is_checkpoint_bound', return_value=True):
-                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(
-                    owner.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
+                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch(
+                    'scripts.tooling_io.subprocess.run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
                         SimpleNamespace(returncode=0, stdout=raw), SimpleNamespace(returncode=0, stdout=raw)]):
                     self.assertEqual('original-base', owner._source_checkpoint_frontier('same-batch')['fingerprint'])
-                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(
-                    owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
+                with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch(
+                    'scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
                     with self.assertRaisesRegex(ValueError, 'immutable base-frontier'):
                         owner._source_checkpoint_frontier('same-batch')
                 with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=True):
@@ -4840,13 +5390,13 @@ class RulesSchedulerTests(unittest.TestCase):
             history.write_text(json.dumps({'entries': [prior]}), encoding='utf-8')
             policy.write_text(json.dumps({'work_selection': {'semantic_transition_declaration': {
                 'transition_id': 'batch-after-revision', 'bundle_id': 'bundle:batch'}}}), encoding='utf-8')
-            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(
-                owner.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
+            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch(
+                'scripts.tooling_io.subprocess.run', side_effect=[SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode()),
                     SimpleNamespace(returncode=0, stdout=encoded), SimpleNamespace(returncode=0, stdout=encoded)]):
                 self.assertEqual('pre-batch-frontier', owner._source_checkpoint_frontier('batch-after-revision')['fingerprint'])
             unrelated = gzip.compress(json.dumps({'fingerprint': 'unrelated-checkpoint', 'cards': []}).encode('utf-8'), mtime=0)
-            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(
-                owner.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode()),
+            with mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=False), mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch(
+                'scripts.tooling_io.subprocess.run', side_effect=[SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode()),
                     SimpleNamespace(returncode=0, stdout=unrelated)]):
                 self.assertEqual('unrelated-checkpoint', owner._source_checkpoint_frontier('batch-after-revision')['fingerprint'])
 
@@ -4859,16 +5409,16 @@ class RulesSchedulerTests(unittest.TestCase):
             history = Path(directory) / 'history.json'; policy = Path(directory) / 'policy.json'
             history.write_text(json.dumps({'entries': [prior]}), encoding='utf-8')
             policy.write_text(json.dumps({'work_selection': {'semantic_transition_declaration': {'transition_id': 'new-batch', 'bundle_id': 'bundle:batch'}}}), encoding='utf-8')
-            with mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=True), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=current)) as git:
+            with mock.patch.object(owner, 'HARVEST_HISTORY', history), mock.patch.object(owner, 'POLICY', policy), mock.patch.object(owner, '_prior_frontier_is_current_main', return_value=True), mock.patch('scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=current)) as git:
                 self.assertEqual('current-main', owner._source_checkpoint_frontier('new-batch')['fingerprint'])
             self.assertEqual(['git', 'show', 'HEAD:coverage/card-unlock-frontier.json.gz'], git.call_args.args[0])
 
     def test_prior_frontier_main_comparison_uses_exact_blob_identity(self):
         import scripts.update_work_selection_cohort_measurements as owner
         prior = {'head_receipt': {'blobs': {'coverage/card-unlock-frontier.json.gz': {'git_blob_oid': 'b' * 40}}}}
-        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())):
+        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch('scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())):
             self.assertTrue(owner._prior_frontier_is_current_main(prior))
-        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
+        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch('scripts.tooling_io.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
             self.assertFalse(owner._prior_frontier_is_current_main(prior))
 
     def test_completed_batch_main_identity_is_recovered_in_shallow_pr_checkout(self):
@@ -4879,7 +5429,7 @@ class RulesSchedulerTests(unittest.TestCase):
             event.write_text(json.dumps({'pull_request': {'base': {'sha': 'a' * 40}}}), encoding='utf-8')
             results = [SimpleNamespace(returncode=1, stdout=b''), SimpleNamespace(returncode=0, stdout=b''),
                        SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())]
-            with _cohort_environment(GITHUB_EVENT_PATH=str(event)), mock.patch.object(owner.subprocess, 'run', side_effect=results) as git:
+            with _cohort_environment(GITHUB_EVENT_PATH=str(event)), mock.patch('scripts.tooling_io.subprocess.run', side_effect=results) as git:
                 self.assertTrue(owner._prior_frontier_is_current_main(prior))
             self.assertEqual(['git', 'fetch', '--no-tags', '--depth=1', 'origin', 'a' * 40], git.call_args_list[1].args[0])
 
@@ -4907,8 +5457,7 @@ class RulesSchedulerTests(unittest.TestCase):
             with (
             mock.patch.object(owner,'HARVEST_HISTORY',history),
             mock.patch(
-                "scripts.update_work_selection_cohort_measurements."
-                "subprocess.run",
+                "scripts.tooling_io.subprocess.run",
                 return_value=missing,
             ),
             mock.patch(
@@ -4937,65 +5486,47 @@ class RulesSchedulerTests(unittest.TestCase):
             self.assertIsNone(_remote_git_blob("a" * 40))
 
     def test_transition_probe_recovers_exact_durable_main_frontier(self):
-        raw = subprocess.run(
-            [
-                "git",
-                "show",
-                "origin/main:coverage/card-unlock-frontier.json.gz",
-            ],
-            cwd=ROOT,
-            check=True,
-            stdout=subprocess.PIPE,
-        ).stdout
-        from quorune.frontier_storage import unpack_frontier_document
-        expected = unpack_frontier_document(json.loads(gzip.decompress(raw)))["fingerprint"]
+        from quorune.frontier_storage import pack_frontier_document
 
-        self.assertEqual(
-            expected,
-            _durable_main_frontier(
-                expected_fingerprint=expected,
-            )["fingerprint"],
+        frontier_path = "coverage/card-unlock-frontier.json.gz"
+        base_sha = "b" * 40
+        frontier = {"fingerprint": "a" * 64, "runtime_component_ids": ["fixture"]}
+        expected = frontier["fingerprint"]
+        raw = gzip.compress(
+            json.dumps(pack_frontier_document(frontier)).encode("utf-8"), mtime=0,
         )
-        with self.assertRaisesRegex(
-            ValueError,
-            "immutable durable-main frontier",
-        ):
-            _durable_main_frontier(expected_fingerprint="f" * 64)
+        found = SimpleNamespace(returncode=0, stdout=raw, stderr=b"")
+        missing = SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+        remote_main = ["git", "show", f"origin/main:{frontier_path}"]
+        local_main = ["git", "show", f"main:{frontier_path}"]
+        fetch_base = ["git", "fetch", "--no-tags", "--depth=1", "origin", base_sha]
+        show_base = ["git", "show", f"{base_sha}:{frontier_path}"]
+        git_run = "scripts.tooling_io.subprocess.run"
 
-        base_sha = subprocess.run(
-            ["git", "rev-parse", "origin/main"],
-            cwd=ROOT,
-            check=True,
-            text=True,
-            encoding="utf-8",
-            stdout=subprocess.PIPE,
-        ).stdout.strip()
+        with _cohort_environment(), mock.patch(git_run, return_value=found) as git:
+            self.assertEqual(frontier, _durable_main_frontier(expected_fingerprint=expected))
+            self.assertEqual([remote_main], [call.args[0] for call in git.call_args_list])
+            git.reset_mock()
+            with self.assertRaisesRegex(ValueError, "immutable durable-main frontier"):
+                _durable_main_frontier(expected_fingerprint="f" * 64)
+            self.assertEqual([remote_main, local_main], [call.args[0] for call in git.call_args_list])
+
         with tempfile.TemporaryDirectory() as temporary:
             event_path = Path(temporary) / "event.json"
             event_path.write_text(
                 json.dumps({"pull_request": {"base": {"sha": base_sha}}}),
                 encoding="utf-8",
             )
-
-            def shallow_run(arguments, **_kwargs):
-                if arguments[1] == "fetch":
-                    return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
-                if arguments[1] == "show" and arguments[2].startswith(base_sha):
-                    return SimpleNamespace(returncode=0, stdout=raw, stderr=b"")
-                return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
-
+            fetched = SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
             with (
-                mock.patch(
-                    "scripts.update_work_selection_cohort_measurements."
-                    "subprocess.run",
-                    side_effect=shallow_run,
-                ),
                 _cohort_environment(GITHUB_EVENT_PATH=str(event_path)),
+                mock.patch(git_run, side_effect=[missing, missing, fetched, found]) as git,
             ):
-                recovered = _durable_main_frontier(
-                    expected_fingerprint=expected,
+                self.assertEqual(frontier, _durable_main_frontier(expected_fingerprint=expected))
+                self.assertEqual(
+                    [remote_main, local_main, fetch_base, show_base],
+                    [call.args[0] for call in git.call_args_list],
                 )
-        self.assertEqual(expected, recovered["fingerprint"])
 
     def test_materialized_forecast_correction_is_idempotent(self):
         correction = {

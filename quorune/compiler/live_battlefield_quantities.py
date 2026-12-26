@@ -3,10 +3,11 @@ from __future__ import annotations
 """Reuse the closed public query grammar only at an applied instruction."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import (
-    native_live_battlefield_quantity_alias, native_live_battlefield_quantity_text,
-    native_live_numeric_creature_quantity, native_live_opponent_creature_color,
-)
+from ..native_rules import native
+native_live_battlefield_quantity_alias = native.native_live_battlefield_quantity_alias
+native_live_battlefield_quantity_text = native.native_live_battlefield_quantity_text
+native_live_numeric_creature_quantity = native.native_live_numeric_creature_quantity
+native_live_opponent_creature_color = native.native_live_opponent_creature_color
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
 from ..live_battlefield_quantity_model import (
     HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, owned_opponent_battlefield_quantity,
@@ -36,7 +37,8 @@ def resolution_quantity(value: str, *, source_name: str, complete_value: bool = 
     from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 
     if complete_value and value.lstrip()[:5].casefold() == "half ":
-        from _quorune_rules_native import native_half_controlled_subtype_count_subject
+        from ..native_rules import native
+        native_half_controlled_subtype_count_subject = native.native_half_controlled_subtype_count_subject
 
         from .public_state_queries import fixed_battlefield_query_subject
 

@@ -12,7 +12,7 @@ from typing import Mapping
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT
 from common import minimal_card_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
@@ -25,16 +25,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.counter_placement import place_counters_on_refs
-from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.damage_modifier_state import (
-    DamageModifierDuration,
-    DamagePreventionShield,
-    DamageSubject,
-    GainLifePreventionAftermath,
-    PreventionMode,
-)
-from quorune.effect_runtime import dispatch_effect
 from quorune.rules.event_subscriptions import (
     EventSubscriptionError,
     FixedEventSubscription,
@@ -64,10 +54,7 @@ from quorune.compiler.fixed_counter_trigger_nodes import (
 from quorune.compiler.target_effect_corpus_assurance import (
     TargetEffectCorpusCollector,
 )
-from quorune.deck import DeckLoader
-from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.model import CardInstance, CombatState, GameConfig, GameState
-from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import (
     compile_oracle_card,
     generated_programs,
@@ -78,11 +65,8 @@ from quorune.player_result_events import (
     LifeGainEvent,
     PlayerResultEventError,
 )
-from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
-    checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -99,13 +83,13 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.optional_counter_placement import (
     OptionalCounterPlacementHandler,
 )
-from quorune.semantic_runtime import LifeChangeIntent
-from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.tap_state import dispatch_tapped_cost_group, set_permanent_tapped, tap_declared_attackers
 from quorune.rules.tap_state_event_capability_shapes import tap_state_event_player_node_capabilities
 from types import SimpleNamespace
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -121,26 +105,7 @@ FIXED_TYPED_EVENT_TEMPLATE_IDS = set(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-event-triggers.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "damage-result-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-event-trigger-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-typed-event-trigger-cards.json",
-            ROOT / "tests" / "fixtures" / "typecycling-cards.json",
-            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-event-triggers.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'damage-result-cards.json', 'fixed-counter-event-trigger-cards.json', 'fixed-typed-event-trigger-cards.json', 'typecycling-cards.json', 'kicker-rules-cards.json'))
 
 
 class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
@@ -3973,7 +3938,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 )
 
         with patch(
-            "quorune.compiler.trigger_result_templates."
+            "quorune.compiler.trigger_binding_result_fallback."
             "fixed_source_combat_growth_effect_template",
             return_value=(None, (), None, ()),
         ):
@@ -3987,7 +3952,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertEqual('fixed-typed-effect-source-attacks-trigger-v1', mutated.faces[0].nodes[0].template_id)
         self.assertEqual('$source.zone_object', mutated.faces[0].nodes[0].effects[0]['card'])
         with patch('quorune.compiler.source_self_effect_templates.normalized_source_result_body', return_value=None), patch(
-            'quorune.compiler.trigger_result_templates.fixed_source_combat_growth_effect_template',
+            'quorune.compiler.trigger_binding_result_fallback.fixed_source_combat_growth_effect_template',
             return_value=(None, (), None, ())):
             unavailable = self.compile('Whenever this creature attacks, it gets +2/+0 until end of turn.',
                 type_line='Creature — Test')
@@ -4293,37 +4258,27 @@ class FlavorNamedTriggerCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "flavor-named-triggers.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/flavor-named-trigger-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Flavor named triggers", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Flavor named triggers', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    ready = _witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name),
-            semantic_registry=session.engine.semantics, capability_registry=self.registry,
-            capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def test_original_screamer_flavor_trigger_uses_real_cast_target_and_replay(self):
         session = self.session(334010)
@@ -4425,11 +4380,10 @@ if __name__ == "__main__":
 class MainPhaseTriggerRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'main-phase.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/main-phase-trigger-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Main phase',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Main phase', db=cls.db)
     tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session

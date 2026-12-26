@@ -23,8 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import add_fixture_permanent, keep_all, load_assets, make_session
+from common import add_fixture_permanent, assert_saved_fixture_replay, load_assets
 from quorune import CommanderEngine, GameConfig
 from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.continuous_effect_state import (
@@ -43,6 +42,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.team_combat import TeamCombat
 from quorune.rules.variant_spec import Attack, Variant, VariantSpec
 from quorune.semantics import SemanticProgram
+from stack_item_support import make_rules_fixture_session
 
 
 class RulesB9w10TurnBasedActionTests(unittest.TestCase):
@@ -52,23 +52,12 @@ class RulesB9w10TurnBasedActionTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def _session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _assert_replay_ok(self, session, label: str, *, min_commands: int = 1):
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, label)
         self.assertGreaterEqual(replay["commands"], min_commands)
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 

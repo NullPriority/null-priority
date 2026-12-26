@@ -3,7 +3,6 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
-from common import ROOT
 import test_fixed_replicate as fixtures
 from quorune import compiled_kicker as kicker
 from quorune.kicker import compile_fixed_mana_kicker

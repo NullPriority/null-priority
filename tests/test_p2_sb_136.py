@@ -15,7 +15,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,13 +25,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, TurnHistory, TurnHistoryEvent
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, TurnHistory, TurnHistoryEvent
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -43,13 +37,11 @@ from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
 from quorune.semantic_runtime.static_control_14_runtime import (
     P2_B4_16_INTENT_TYPES,
     P2_B4_16_OPS,
-    RECKLESS_ENDEAVOR_CAPABILITY,
     RECKLESS_ENDEAVOR_DIE_ROLLED_EVENT,
     RECKLESS_ENDEAVOR_EVENT,
     RECKLESS_ENDEAVOR_NAME,
     RECKLESS_ENDEAVOR_OP,
     RECKLESS_ENDEAVOR_ORACLE_ID,
-    REVIVIFY_CAPABILITY,
     REVIVIFY_DIE_ROLLED_EVENT,
     REVIVIFY_EVENT,
     REVIVIFY_NAME,
@@ -64,6 +56,9 @@ from quorune.semantic_runtime.static_control_14_runtime import (
     roll_revivify_d20,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,31 +66,14 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_16.j
 _TARGET_ORACLE_IDS = (RECKLESS_ENDEAVOR_ORACLE_ID, REVIVIFY_ORACLE_ID)
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _make_engine(seed: int = 42) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="Test Deck",
-        entries=[
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 49, "mainboard"),
-            DeckEntry("Mountain", 48, "mainboard"),
-            DeckEntry(RECKLESS_ENDEAVOR_NAME, 1, "mainboard"),
-            DeckEntry(REVIVIFY_NAME, 1, "mainboard"),
-        ],
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    decks = {"p1": deck, "p2": deck}
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
+        deck_name="Test Deck",
+        fillers=(("Plains", 49), ("Mountain", 48), (RECKLESS_ENDEAVOR_NAME, 1), (REVIVIFY_NAME, 1)),
+        seats=("p1", "p2"),
+        seed=seed,
     )
 
 
@@ -109,20 +87,17 @@ def _add_card(
     controller: str | None = None,
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"ref:{object_id}",
+        ref=f'ref:{object_id}',
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
+        zone=zone,
         owner=owner,
         controller=controller or owner,
-        zone=zone,
-        marked_damage=0,
-        annotations={"type_line": rec.type_line},
+        annotations={'type_line': rec.type_line},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner)
 
 
 def _record_died_this_turn(

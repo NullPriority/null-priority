@@ -14,9 +14,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice
@@ -43,6 +42,8 @@ from quorune.semantic_runtime.tokens_counters_10_runtime import (
     bind_p2_b3_21_effect,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
+from session_fixture_support import create_deck_spec_engine
 
 PINNED_DB = Path(
     os.environ.get(
@@ -57,17 +58,15 @@ def _db() -> CardDatabase:
 
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:
-    deck_a = DeckDefinition(
-        "DeckA",
-        [DeckEntry(EMERGENT_WOODWURM_NAME, 1, "commander"), DeckEntry("Forest", 40)],
-        [EMERGENT_WOODWURM_NAME],
+    return create_deck_spec_engine(
+        db,
+        [
+            ("A", "DeckA", EMERGENT_WOODWURM_NAME, (("Forest", 40),)),
+            ("B", "DeckB", "Isamaru, Hound of Konda", (("Plains", 40),)),
+        ],
+        seed=81,
+        first_player="A",
     )
-    deck_b = DeckDefinition(
-        "DeckB",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    return CommanderEngine.create(db, {"A": deck_a, "B": deck_b}, first_player="A", config=GameConfig(seed=81))
 
 
 def _put_card_on_battlefield(
@@ -132,15 +131,9 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     source_object_id: str | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        visibility=list(engine.seats),
-        targets=list(targets),
-        source_object_id=source_object_id,
+    return _build_engine_stack_item(
+        engine, controller=controller, ref=ref, label=label, kind=kind,
+        targets=list(targets), source_object_id=source_object_id,
     )
 
 

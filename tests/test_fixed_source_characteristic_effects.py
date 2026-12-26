@@ -13,10 +13,9 @@ from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
-    FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
     FixedSourceCharacteristicsTemplate,
     fixed_source_characteristics_effect_template,
 )
@@ -47,6 +46,9 @@ from quorune.rules.capabilities import (
 from quorune.semantic_runtime.mana_abilities import FixedActivatedManaAbilityHandler
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-source-characteristic-effects.json"
@@ -744,12 +746,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
             first_player="A", seed=seed,
             config=GameConfig(seed=seed, auto_pass_empty_priority=False),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         register_generated_programs(
             self.db, engine.semantics, tuple(self.db.iter_cards()),
             trust_level="trusted", capability_registry=load_default_capability_registry(),
@@ -776,10 +773,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
         programs = engine.semantics.programs_for_oracle(spell.oracle_id)
         self.assertTrue(programs)
         self.assertTrue(all(engine.semantic_program_is_current_trusted(p) for p in programs))
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["U"] = 1
         engine._grant_priority("A")
         engine.pump()
@@ -946,9 +940,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1343,10 +1335,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine._grant_priority("A")
@@ -1902,11 +1891,11 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/chosen-creature-type-temporary-modifiers-cards.json",
             supplement_path,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Fixed subtype base", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Fixed subtype base',
+            commander='Isamaru, Hound of Konda',
         )
 
     def _activate_shepherd(self, session, source):
@@ -2450,11 +2439,7 @@ class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestC
             pieces.append(piece)
         database = folder / "controlled-artifact-set-animation.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Artifact set animation", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Artifact set animation')
 
     def types(self, game, card):
         return game.engine._effective_type_parts(game.state.cards[card.object_id])[:2]

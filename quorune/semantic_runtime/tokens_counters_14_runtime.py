@@ -5,7 +5,7 @@ Bundles: p2_b1_w05_runtime, p2_b5_09_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..rules.p2_b1_w05 import (
     MOTHERLODE_ATTACK_RUNTIME_DEPS,
@@ -15,26 +15,48 @@ from ..rules.p2_b1_w05 import (
     SHAUN_LTB_OP,
     SHAUN_LTB_RUNTIME_DEPS,
 )
-from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    card_has_semantic_capability,
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
-from .semantic_runtime_helpers_03 import shared_is_artifact_312bca10 as _is_artifact
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import resolve_state as _resolve_state
+from .card_value_helpers import graveyard_to_battlefield_zone_move_intent as _graveyard_to_battlefield_zone_move_intent_helper
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+from .card_type_queries import is_artifact_or_token_flag as _is_artifact
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .state_mutators import ensure_counters_dict as _ensure_counters_dict
+def _graveyard_to_battlefield_zone_move_intent(
+    intent: Any,
+    card: Any,
+    *,
+    zone_move_cls: type[Any],
+    entry_counter_cls: type[Any],
+) -> Any:
+    return _graveyard_to_battlefield_zone_move_intent_helper(
+        intent,
+        card,
+        zone_move_cls=zone_move_cls,
+        entry_counter_cls=entry_counter_cls,
+    )
+from .effect_source_binding import shared_bind_actor_source_fields
+from .event_logging import log_event_with_defaults
 
 
 # === p2_b1_w05_runtime ===
@@ -99,15 +121,6 @@ def _is_nonbasic_land(sink: Any, card: Any) -> bool:
         return False
     card_types, _subtypes, supertypes = sink._effective_type_parts(card)
     return "land" in card_types and "basic" not in supertypes
-
-
-def _is_targetable_by(sink: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in sink._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
 
 
 def _is_valid_attack_recipient(sink: Any, actor: str, ref: str) -> bool:
@@ -556,19 +569,8 @@ def execute_admiral_brass_reanimate_intent(sink: Any, intent: AdmiralBrassReanim
         return None
 
     object_id = card.object_id
-    zone_intent = ZoneMoveIntent(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            EffectEntryCounter(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    zone_intent = _graveyard_to_battlefield_zone_move_intent(
+        intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)
 
@@ -704,29 +706,27 @@ P2_B5_09_OPS: frozenset[str] = frozenset(
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    kws: set[str] = set()
-    for field in ("keywords", "temporary_keywords"):
-        raw_kws = getattr(card, field, None)
-        if raw_kws:
-            for k in raw_kws:
-                kws.add(str(k).strip().lower())
+    if card is None:
+        return set()
+    out: list[str] = []
+    for attr in ("keywords", "temporary_keywords"):
+        raw = getattr(card, attr, None)
+        if raw is not None and not isinstance(raw, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in raw if k)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        for field in ("keywords", "granted_keywords", "temporary_keywords"):
-            vals = ann.get(field)
-            if isinstance(vals, (list, tuple, set, frozenset)):
-                for k in vals:
-                    kws.add(str(k).strip().lower())
+        for key in ("keywords", "granted_keywords", "temporary_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().lower() for k in vals if k)
             elif isinstance(vals, Mapping):
-                for k in vals.keys():
-                    kws.add(str(k).strip().lower())
+                out.extend(str(k).strip().lower() for k in vals.keys() if k)
     rec = _lookup_card_record(host_or_query, card)
     if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if rec_kws:
-            for k in rec_kws:
-                kws.add(str(k).strip().lower())
-    return kws
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    return set(out)
 
 
 def _is_targetable_by_shields_up(
@@ -736,28 +736,15 @@ def _is_targetable_by_shields_up(
 ) -> bool:
     """Respect shroud and protection from white/instants/everything.
     Note: hexproof does NOT prevent targeting a permanent you control."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if "protection from white" in kws or "protection from instants" in kws:
-        return False
-    if "protection from everything" in kws:
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"white", "w", "instant", "instants", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from white", "protection from instants", "protection from everything"),
+        blocked_protection_tokens=("white", "w", "instant", "instants", "everything"),
+    )
 
 
 
@@ -775,28 +762,7 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=getattr(state, "active_player", None) or actor or None,
-                phase=str(getattr(state, "phase", "") or "main"),
-                step=str(getattr(state, "step", "") or "main"),
-                actor=actor or None,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", empty_actor_as_none=True, default_phase="main", default_step="main")
 
 
 def _grant_temp_keyword(card: Any, keyword: str, tag: str) -> None:
@@ -863,8 +829,7 @@ def legal_shields_up_targets(
 ) -> tuple[str, ...]:
     """Return refs of artifacts or creatures controlled by ``actor`` on the
     battlefield that are legal targets for Shields Up!."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -894,8 +859,7 @@ def support_mission_triggers_for_entry(
     controller = _card_controller(entering_card)
     if not controller:
         return ()
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -941,150 +905,74 @@ P2_B5_09_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_09_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_09_OPS:
-        return None
-    if raw_effect.get("p2_b5_09_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_09_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == SHIELDS_UP_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref") is not None:
-                bound["target_ref"] = str(item_ctx["target_ref"] or "")
-        if op == SUPPORT_MISSION_OP:
-            if "entering_ref" not in bound and item_ctx.get("entering_ref") is not None:
-                bound["entering_ref"] = str(item_ctx["entering_ref"] or "")
-            if (
-                "last_known_quest_counters" not in bound
-                and item_ctx.get("last_known_quest_counters") is not None
-            ):
-                bound["last_known_quest_counters"] = int(
-                    item_ctx["last_known_quest_counters"]
-                )
-
-    return bound
+bind_p2_b5_09_effect = make_declarative_op_effect_binder(
+    P2_B5_09_OPS,
+    from_versioned_actor_source("p2_b5_09_version", shared_bind_actor_source_fields),
+    rules={
+        SHIELDS_UP_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),),
+        ),
+        SUPPORT_MISSION_OP: OpBindRule(
+            context_fields=(
+                ContextField("entering_ref", when="not_none", coerce=coerce_str_or_empty),
+                ContextField("last_known_quest_counters", when="not_none", coerce=int),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
 # Executors & lifecycle helpers
 # ---------------------------------------------------------------------------
 
-def _execute_shields_up(
+def _shields_up_fizzle(
     sink: Any,
-    intent: ShieldsUpIntent,
+    actor: str,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    reason: str,
+    message: str,
+    target_ref: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    details: dict[str, Any] = {
+        "source_ref": source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "resolved": False,
+        "reason": reason,
+        "turn_sequence": turn_seq,
+    }
+    if target_ref is not None:
+        details["target_ref"] = target_ref
+    _log_event(sink, actor, SHIELDS_UP_EVENT, message, details)
+    return SHIELDS_UP_EVENT, details
 
-    target_ref = intent.target_ref
-    if not target_ref:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "resolved": False,
-            "reason": "no_target",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(sink, actor, SHIELDS_UP_EVENT, f"{SHIELDS_UP_NAME} had no target", details)
-        return SHIELDS_UP_EVENT, details
 
-    card = _card_by_ref(sink, target_ref)
-    if card is None or not _on_battlefield(card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_on_battlefield",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (not on battlefield)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
-    if _card_controller(card) != actor:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_controlled_by_actor",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (illegal controller)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
-    is_creature = _is_creature(sink, card)
-    is_artifact = _is_artifact(sink, card)
-    if not (is_artifact or is_creature):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_artifact_or_creature",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (not an artifact or creature)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
-    if not _is_targetable_by_shields_up(sink, card, actor):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "no_longer_targetable",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            SHIELDS_UP_EVENT,
-            f"{SHIELDS_UP_NAME} fizzled (not targetable)",
-            details,
-        )
-        return SHIELDS_UP_EVENT, details
-
+def _apply_shields_up_protection(
+    state: Any,
+    actor: str,
+    actor_pstate: Any,
+    card: Any,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    *,
+    is_artifact: bool,
+    is_creature: bool,
+) -> dict[str, Any]:
     target_oid = str(getattr(card, "object_id", "") or "")
-    source_tag = (
-        f"{SHIELDS_UP_ANNOTATION}:{source_oid or intent.source_ref}:{target_oid}:{turn_seq}"
-    )
+    source_tag = f"{SHIELDS_UP_ANNOTATION}:{source_oid or source_ref}:{target_oid}:{turn_seq}"
     _grant_temp_keyword(card, "hexproof", source_tag)
     _grant_temp_keyword(card, "indestructible", source_tag)
 
@@ -1096,7 +984,7 @@ def _execute_shields_up(
 
     rider = {
         "source_object_id": source_oid,
-        "source_ref": intent.source_ref,
+        "source_ref": source_ref,
         "target_object_id": target_oid,
         "target_ref": str(card.ref),
         "controller": actor,
@@ -1111,15 +999,10 @@ def _execute_shields_up(
     }
     if actor_pstate is not None:
         _ensure_stats_list(actor_pstate, SHIELDS_UP_STATS_KEY).append(rider)
-    _ensure_annotations_list(state).append(
-        {
-            "kind": SHIELDS_UP_ANNOTATION,
-            **rider,
-        }
-    )
+    _ensure_annotations_list(state).append({"kind": SHIELDS_UP_ANNOTATION, **rider})
 
-    details = {
-        "source_ref": intent.source_ref,
+    return {
+        "source_ref": source_ref,
         "source_object_id": source_oid,
         "controller": actor,
         "target_ref": str(card.ref),
@@ -1131,6 +1014,56 @@ def _execute_shields_up(
         "resolved": True,
         "turn_sequence": turn_seq,
     }
+
+
+def _execute_shields_up(
+    sink: Any,
+    intent: ShieldsUpIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+
+    target_ref = intent.target_ref
+    if not target_ref:
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_target", f"{SHIELDS_UP_NAME} had no target",
+        )
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_on_battlefield", f"{SHIELDS_UP_NAME} fizzled (not on battlefield)", target_ref,
+        )
+    if _card_controller(card) != actor:
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_controlled_by_actor", f"{SHIELDS_UP_NAME} fizzled (illegal controller)", target_ref,
+        )
+
+    is_creature = _is_creature(sink, card)
+    is_artifact = _is_artifact(sink, card)
+    if not (is_artifact or is_creature):
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_artifact_or_creature", f"{SHIELDS_UP_NAME} fizzled (not an artifact or creature)", target_ref,
+        )
+    if not _is_targetable_by_shields_up(sink, card, actor):
+        return _shields_up_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_longer_targetable", f"{SHIELDS_UP_NAME} fizzled (not targetable)", target_ref,
+        )
+
+    details = _apply_shields_up_protection(
+        state, actor, actor_pstate, card, intent.source_ref, source_oid, turn_seq,
+        is_artifact=is_artifact, is_creature=is_creature,
+    )
     _log_event(
         sink,
         actor,

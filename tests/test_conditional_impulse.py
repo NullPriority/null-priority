@@ -79,7 +79,7 @@ class ConditionalImpulseTests(unittest.TestCase):
             with self.subTest(zone=zone):
                 game = self.session(365211073)
                 engine = game.engine
-                self.register(engine, self.record.name)
+                self.register(engine, self.record)
                 self.clear_library(engine, "A")
                 cards = [self.add_card(engine, name=name, seat="A", zone="library", ref=f"price-{i}")
                          for i, name in enumerate(("Panharmonicon", "Island", "Island"))]

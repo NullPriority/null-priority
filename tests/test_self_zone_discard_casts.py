@@ -11,19 +11,18 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.self_graveyard_discard import (
     CAPABILITY,CAPABILITIES,HANDLER_ID,CONTEXT_FIELD,FINGERPRINT_FIELD,SelfGraveyardDiscardSpec,
     compiled_self_graveyard_discard_specs,validate_self_graveyard_discard_option,
 )
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class SelfZoneDiscardCastTests(unittest.TestCase):
@@ -82,8 +81,7 @@ class SelfZoneDiscardCastTests(unittest.TestCase):
             self.assertNotIn(first.ref,packet);self.assertNotIn(second.ref,packet)
         command={'action_id':action['id'],'cost_option':option['id'],'discard_cards':[first.ref,second.ref],
             'pay':'manual','payment':{'U':1,'B':2,'C':1}}
-        before=authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D',command).ok);self.assertEqual(before,authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result=session.act('pilot:A',command);self.assertTrue(result.ok,result.summary)
         self.assertEqual('stack',session.state.cards[source.object_id].zone)
         self.assertEqual(['graveyard','graveyard'],[session.state.cards[row.object_id].zone for row in (first,second)])
@@ -263,9 +261,7 @@ class SelfZoneDiscardCastTests(unittest.TestCase):
                 self.assertEqual(before,authoritative_state_hash(session.state))
         with patch.object(session.engine,'_effective_static_component_keys',return_value=()):
             self.assertFalse(compiled_self_graveyard_discard_specs(session.engine,'A',source))
-            before=authoritative_state_hash(session.state)
-            self.assertFalse(session.act('pilot:A',command).ok)
-            self.assertEqual(before,authoritative_state_hash(session.state))
+            assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
         self.assertIsNotNone(self.cast_action(session,source))
 
     def test_resolved_cost_contract_cannot_lose_payment_or_change_method(self):

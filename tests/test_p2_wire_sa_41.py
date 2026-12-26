@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 CREAM_OF_THE_CROP_CAPABILITY = 'trigger.creature_enter.look_top_power_one_top_rest_bottom'
 CREAM_OF_THE_CROP_CAPS: tuple[str, ...] = (
@@ -153,27 +154,20 @@ def _build_cap_entry(
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            _build_cap_entry(card_name, cap_id, deps, official_rules, status="trusted")
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=["quorune.compiler.p2_wire_sa_41", "quorune.rules.p2_sa_41"],
+        summary_template="Dedicated sa-41 lowering for {card_name}.",
+        inputs=["oracle text matching canonical sa-41 clause"],
+        positive_tests=["test_p2_wire_sa_41_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_sa_41_fail_closed_without_caps_or_none"],
+        interaction_tests=["test_p2_wire_sa_41_preserves_already_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_sa_41_ruling_eventides_shadow_any_player"],
+        privacy_tests=["test_p2_wire_sa_41_ruling_cream_of_the_crop_lki_and_edge_cases"],
+        replay_tests=["test_p2_wire_sa_41_generated_programs_contract"],
+        dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_41.",
+    )
 
 
 def _registry_with_untrusted_cap(
@@ -239,7 +233,7 @@ class P2WireSA41CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_41_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
             card = self.db.lookup(card_name)
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
             ir_missing = compile_oracle_card(
                 card,
                 capability_registry=reg_missing,

@@ -12,6 +12,7 @@ from .combat_keyword_share import (
     combat_keyword_share_program_dependencies, combat_keyword_share_result_dependencies,
 )
 from ..compiler.fixed_resolution_characteristic_queries import (
+    ATTACKING_FLYERS, CONTROLLED_MODIFIED_ATTACKERS, OTHER_MODIFIED_ATTACKERS, SOURCE_ATTACK_SET,
     CONTROLLED_FLYING_CREATURES_QUERY, fixed_resolution_characteristic_query_is_closed,
 )
 from ..keyword_abilities import (
@@ -228,7 +229,41 @@ def fixed_resolution_characteristic_set_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
 
+    if SOURCE_ATTACK_SET in mechanic_ids:
+        return source_attack_set_dependencies(effects, target_schema, mechanic_ids)
     return _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema)
+
+
+def source_attack_set_dependencies(effects, target_schema, mechanics):
+    """Pair an attacking snapshot with just its printed delta or keyword."""
+    if target_schema is not None or len(effects) != 1 or "cr-611-continuous-effects" not in mechanics:
+        return ()
+    effect = thaw_value(effects[0])
+    if (not isinstance(effect.get("predicate"), Mapping)
+            or type(effect.get("power")) is not int or type(effect.get("toughness")) is not int):
+        return ()
+    try:
+        query = ObjectQuerySpec.from_dict(effect.get("predicate"))
+    except (ObjectQueryError, TypeError, ValueError):
+        return ()
+    if query == CONTROLLED_MODIFIED_ATTACKERS:
+        keyword, bonus = "Double Strike", 0
+    elif query == OTHER_MODIFIED_ATTACKERS:
+        keyword, bonus = "Flying", 0
+    elif query == ATTACKING_FLYERS:
+        keyword, bonus = None, 1
+    else:
+        return ()
+    expected = {"op": "modify_all_matching_permanents_until_end_of_turn", "predicate": query.to_dict(),
+                "power": bonus, "toughness": bonus}
+    required = {FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY, "state_query.permanent.public_state_predicate",
+                "trigger.event.normalized_self_attack", "trigger.placement.apnap", *object_query_capabilities(query)}
+    if keyword:
+        if keyword.casefold() not in mechanics:
+            return ()
+        expected["keywords"] = [keyword]
+        required.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword])
+    return tuple(sorted(required)) if effect == expected else ()
 
 
 def _source_excluded_subtype_group(query):
@@ -420,6 +455,14 @@ def _targeted_chosen_type_result_runtime_dependencies(program):
 
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
+    if SOURCE_ATTACK_SET in program.coverage:
+        required = source_attack_set_dependencies(program.effects, program.target_schema, program.coverage)
+        if (not required or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or thaw_value(program.event_condition) != {"field": "card", "op": "eq", "value": "$source.ref"}):
+            raise ValueError("The attacking set requires one untargeted self-attack trigger")
+        return required
+
     from .attacking_target_ability_loss import program_dependencies as attack_suppression_dependencies
 
     if required := attack_suppression_dependencies(program):
@@ -663,4 +706,5 @@ __all__ = [
     "fixed_attached_stat_node_capabilities",
     "fixed_resolution_characteristic_set_node_capabilities",
     "fixed_resolution_characteristics_runtime_dependencies",
+    "source_attack_set_dependencies",
 ]

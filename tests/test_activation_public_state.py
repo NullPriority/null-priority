@@ -32,6 +32,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 
 
 def state_host():
@@ -81,22 +82,13 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", refused.status)
 
     def test_withdrawing_two_per_turn_authority_keeps_a_trusted_once_per_turn_activation(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ACTIVATION_TWICE_PER_TURN_CAPABILITY).update(
             status="blocked", blockers=["Two-use activation authority withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         body = "{B}: This creature gets +1/+0 until end of turn. "
         twice = compile_oracle_card(query_record(body + "Activate no more than twice each turn."),
                                   capability_registry=registry, capability_profile="commander_review")
@@ -207,15 +199,11 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         with patch.object(owner,'activation_public_state_status',return_value=('payable',None)),self.assertRaises(AssertionError):witness()
 
     def test_verified_shared_activation_withdrawal_keeps_existing_basic_mana(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         record=query_record("{T}: Target creature gets +4/+4 until end of turn. Activate only if this creature's power is 4 or greater.")
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['activation predicate owner withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(replace(record,oracle_text='{T}: Add {G}.'),capability_registry=registry).status)
 
@@ -312,23 +300,14 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.replay(game, load=True)
 
     def test_withdrawing_shared_land_name_authority_retains_sceptres_simple_mana(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         capability = SHARED_LAND_NAME_ACTIVATION_CAPABILITY
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Shared land name applicability withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in ("Sceptre of Eternal Glory", "Endless Atlas"):
             with self.subTest(name=name):
                 original = self.db.lookup(name, fuzzy=False)
@@ -589,6 +568,233 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.assertEqual("partial", refused.status)
         self.assertIn(EXILE_CAST_MANA_CAPABILITY, str(refused.material_residuals))
         self.assertTrue(any(node.exact and node.kind == "triggered_ability" for face in refused.faces for node in face.nodes))
+
+    def _use_catalog_for_activation_lands(self):
+        from common import DB_PATH
+
+        # Only these witnesses use the hub-selected catalog. The class fixture
+        # supplies synthetic predicate records for the other tests.
+        self.db = self.enterContext(CardDatabase(DB_PATH))
+        commander = "Isamaru, Hound of Konda"
+        self.deck = DeckDefinition("Land activation", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def _play_tapped_activation_land(self, name, oracle_id, subtype, color):
+        from common import keep_all, make_session
+        from runtime_assertion_support import advance_journey_until
+
+        game = make_session(self.db, self.deck, self.deck, players=2, seed=3056021)
+        keep_all(game)
+        source = self.add(game.engine, name, zone="hand", ref="threshold-land")
+        self.assertEqual(oracle_id, source.oracle_id)
+        programs = game.engine.semantics.programs_for_oracle(oracle_id)
+        self.assertCountEqual(
+            ["static:front:n2", f"static:front:intrinsic-mana-{subtype}", "ability:ab3"],
+            [program.ability_id for program in programs],
+        )
+        scenario.prepare_checkpoint(self, game, source)
+        self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
+        play, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                 if row["id"] == f"play-land:{source.ref}"]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
+        land = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", "A", True), (land.zone, land.controller, land.tapped))
+        self.assertFalse(game.state.stack)
+        types, subtypes, supertypes = game.engine._effective_type_parts(land)
+        self.assertEqual(({"land"}, {subtype}), (set(types), set(subtypes)))
+        self.assertNotIn("basic", supertypes)
+        self.assertFalse(game.engine._effective_card_data(land)["colors"])
+        intrinsic = f"intrinsic_{subtype}"
+        for ability in (intrinsic, "ab3"):
+            self.assertIsNone(self.offered(game, land, ability))
+            reject_unchanged(self, game, "pilot:A", {"action_id": f"activate:{land.ref}:{ability}"})
+        turn = game.state.turn_sequence
+        advance_journey_until(
+            self, game, lambda s: s.state.turn_sequence > turn and s.state.active_player == "A"
+            and s.state.phase == "precombat_main", decision_principal="pilot:A",
+        )
+        land = game.state.cards[source.object_id]
+        self.assertFalse(land.tapped)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row.get("source") == land.ref and row["action"] == "activate"]
+        self.assertEqual(intrinsic, offer["ability"])
+        self.assertTrue(offer["mana_ability"])
+        command = {"action_id": offer["id"]}
+        reject_unchanged(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        self.assertEqual({color: 1}, {k: v for k, v in game.state.players["A"].mana_pool.items() if v})
+        self.assertFalse(any(game.state.players["B"].mana_pool.values()))
+        reject_unchanged(self, game, "pilot:A", command)
+        self.replay(game, load=True)
+        return source.oracle_id, color
+
+    def _colored_permanent_activation(self, name, creatures, color, case):
+        # Both permanents count by current color. The nonbasic land and an
+        # opponent's matching permanent must never supply the missing second.
+        game = self.session(6023050 + ("unpaid", "before", "after", "exile", "counter").index(case))
+        engine = game.engine
+        land = self.add(engine, name, ref="threshold-source")
+        self.add(engine, creatures[0], ref="first-permanent")
+        second = self.add(engine, creatures[1], ref="second-permanent")
+        self.add(engine, creatures[0], seat="B", ref="foreign-permanent")
+        target = self.add(engine, "Grizzly Bears", zone="graveyard", ref="own-grave")
+        foreign = self.add(engine, "Grizzly Bears", zone="graveyard", seat="B", ref="foreign-grave")
+        response_name = {"exile": "Cremate", "counter": "Stifle"}.get(case, "Unsummon")
+        response = self.add(engine, response_name, seat="B", zone="hand")
+        if color == "B":
+            from quorune.damage_modifier_state import DamageModifierDuration, PreventionMode
+            from quorune.damage_prevention_creation import (
+                PreventionShieldCreationRequest, PreventionSubjectAllocation,
+                commit_prevention_shield_creation, plan_prevention_shield_creation,
+            )
+            shield = PreventionShieldCreationRequest(
+                source_id="fixture:opponent-shield", controller="B", mode=PreventionMode.AMOUNT,
+                duration=DamageModifierDuration.UNTIL_END_OF_TURN,
+                subjects=(PreventionSubjectAllocation("B", 1),), label="Prevent next point",
+            )
+            commit_prevention_shield_creation(engine, plan_prevention_shield_creation(engine, shield))
+        game.state.players["B"].mana_pool["B" if case == "exile" else "U"] = 1
+        scenario.prepare_checkpoint(self, game, land, mana={"C": 1} if case == "unpaid" else {color: 1})
+        self.assertNotIn(response.ref, json.dumps(game.packet("pilot:A", full=True)))
+        command = {"action_id": f"activate:{land.ref}:ab3", "pay": "auto"}
+        if color == "W":
+            command["targets"] = [target.ref]
+        if case == "unpaid":
+            reject_unchanged(self, game, "pilot:A", command)
+            self.assertFalse(game.state.cards[land.object_id].tapped)
+            self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+            self.replay(game, load=True)
+            return land.oracle_id, case
+
+        offer = self.offered(game, land, "ab3")
+        self.assertIsNotNone(offer)
+        self.assertEqual(command["action_id"], offer["id"])
+        self.assertFalse(offer.get("mana_ability"))
+        subtype = {"W": "plains", "B": "swamp", "G": "forest"}[color]
+        self.assertIsNotNone(self.offered(game, land, f"intrinsic_{subtype}"))
+        if color == "W":
+            self.assertEqual([target.ref], offer["target_schema"]["legal_refs"])
+            reject_unchanged(self, game, "pilot:A", {**command, "targets": [foreign.ref]})
+        else:
+            self.assertFalse(offer.get("target_schema"))
+        reject_unchanged(self, game, "pilot:B", command)
+        if case == "before":
+            self.cast(game, "B", response, [second.ref])
+            self.assertIsNone(self.resolve(game))
+            self.priority(game, "A")
+            self.assertEqual("hand", game.state.cards[second.object_id].zone)
+            self.assertIsNone(self.offered(game, land, "ab3"))
+            reject_unchanged(self, game, "pilot:A", command)
+            self.assertFalse(game.state.cards[land.object_id].tapped)
+            self.assertEqual(1, game.state.players["A"].mana_pool[color])
+            self.replay(game, load=True)
+            return land.oracle_id, case
+
+        life = {seat: player.life for seat, player in game.state.players.items()}
+        library = list(game.state.players["A"].zones["library"])
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        item, = game.state.stack
+        self.assertEqual(land.object_id, item.source_object_id)
+        if color != "W":
+            self.assertFalse(item.targets)
+        self.assertEqual(life, {seat: player.life for seat, player in game.state.players.items()})
+        self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        reject_unchanged(self, game, "pilot:A", command)
+        answer = {"counter": item.ref, "exile": target.ref}.get(case, second.ref)
+        self.cast(game, "B", response, [answer])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+        if case == "counter":
+            self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
+            self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+            self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        elif case == "exile":
+            self.assertEqual("exile", game.state.cards[target.object_id].zone)
+            self.assertEqual(library, game.state.players["A"].zones["library"])
+        else:
+            self.assertEqual("hand", game.state.cards[second.object_id].zone)
+            if color == "W":
+                self.assertEqual("library", game.state.cards[target.object_id].zone)
+                self.assertEqual([target.object_id, *library], game.state.players["A"].zones["library"])
+            elif color == "G":
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                life["A"] += 1
+            else:
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                self.assertEqual(1, len(game.state.damage_prevention_shields))
+                for seat in "BCD":
+                    life[seat] -= 1
+        self.assertEqual(life, {seat: player.life for seat, player in game.state.players.items()})
+        self.replay(game, load=True)
+        return land.oracle_id, case
+
+    def test_mistveil_plains_white_threshold_owner_bottom_and_intrinsic_mana(self):
+        oid = "bb5c1817-ac22-4779-9005-251bc354f181"
+        self._use_catalog_for_activation_lands()
+        exercised = {self._play_tapped_activation_land("Mistveil Plains", oid, "plains", "W")}
+        for case in ("unpaid", "before", "after", "exile"):
+            with self.subTest(case=case):
+                exercised.add(self._colored_permanent_activation(
+                    "Mistveil Plains", ("Savannah Lions", "Elite Vanguard"), "W", case,
+                ))
+        self.assertEqual({(oid, "W"), (oid, "unpaid"), (oid, "before"), (oid, "after"), (oid, "exile")}, exercised)
+
+    def test_leechridden_swamp_black_threshold_each_opponent_and_intrinsic_mana(self):
+        oid = "d83c86c1-126d-49e9-9b13-9e55784c49c5"
+        self._use_catalog_for_activation_lands()
+        exercised = {self._play_tapped_activation_land("Leechridden Swamp", oid, "swamp", "B")}
+        for case in ("unpaid", "before", "after"):
+            with self.subTest(case=case):
+                exercised.add(self._colored_permanent_activation(
+                    "Leechridden Swamp", ("Walking Corpse", "Scathe Zombies"), "B", case,
+                ))
+        self.assertEqual({(oid, "B"), (oid, "unpaid"), (oid, "before"), (oid, "after")}, exercised)
+
+    def test_sapseep_forest_green_threshold_life_gain_and_intrinsic_mana(self):
+        name, oid = "Sapseep Forest", "8d4dcab0-86e5-4ff8-a90f-78a062664e16"
+        self._use_catalog_for_activation_lands()
+        exercised = {self._play_tapped_activation_land(name, oid, "forest", "G")}
+        creatures = ("Grizzly Bears", "Runeclaw Bear")
+        for case in ("unpaid", "before", "after", "counter"):
+            with self.subTest(case=case):
+                exercised.add(self._colored_permanent_activation(name, creatures, "G", case))
+
+        # The Forest is colorless. Neither its own G production nor another
+        # player's green creature makes the controller's threshold one lower.
+        for count in (0, 1, 2):
+            with self.subTest(controlled_green=count):
+                game = self.session(6023060 + count)
+                land = self.add(game.engine, name, ref="sapseep")
+                for index, body in enumerate(creatures[:count]):
+                    self.add(game.engine, body, ref=f"green-{index}")
+                self.add(game.engine, "Grizzly Bears", seat="B", ref="other-green")
+                scenario.prepare_checkpoint(self, game, land, mana={"G": 1})
+                gain = {"action_id": f"activate:{land.ref}:ab3", "pay": "auto"}
+                life = game.state.players["A"].life
+                if count < 2:
+                    self.assertIsNone(self.offered(game, land, "ab3"))
+                    reject_unchanged(self, game, "pilot:A", gain)
+                else:
+                    self.assertIsNotNone(self.offered(game, land, "ab3"))
+                mana = self.offered(game, land, "intrinsic_forest")
+                self.assertTrue(mana["mana_ability"])
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"]})
+                self.assertEqual(2, game.state.players["A"].mana_pool["G"])
+                self.assertEqual(life, game.state.players["A"].life)
+                self.assertTrue(game.state.cards[land.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                reject_unchanged(self, game, "pilot:A", gain)
+                self.replay(game, load=True)
+                exercised.add((land.oracle_id, count))
+        self.assertEqual({(oid, branch) for branch in ("G", "unpaid", "before", "after", "counter", 0, 1, 2)},
+                         exercised)
 
     def test_actual_temple_fixed_mana_reuses_existing_control_count_after_land_play(self):
         session=self.session(603637060);source=self.add(session.engine,'Temple of the False God')

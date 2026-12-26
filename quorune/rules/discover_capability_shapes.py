@@ -28,6 +28,7 @@ from ..fixed_top_exile import (
     validate_fixed_top_exile,
     ANNOUNCED_OPPONENT_FREE_PLAY_MECHANIC,
     ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE,
+    DISTINCT_LANDS_CAPABILITY, DISTINCT_LANDS_DEPENDENCIES, DISTINCT_LANDS_MECHANIC, DISTINCT_LANDS_PREFIX,
 )
 
 
@@ -132,6 +133,7 @@ def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
                     OPPONENT_CHOSEN_IMPULSE_SCOPE: CHOSEN_IMPULSE_MECHANIC,
                     RESOLVING_TOP_PLAY_SCOPE: RESOLVING_TOP_PLAY_MECHANIC,
                     ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE: ANNOUNCED_OPPONENT_FREE_PLAY_MECHANIC,
+                    DISTINCT_LANDS_PREFIX: DISTINCT_LANDS_MECHANIC,
                     LAND_EXILE_RETURN_SCOPE: LAND_EXILE_RETURN_MECHANIC,
                     ELECTED_NONLAND_EXILE_SCOPE: ELECTED_NONLAND_EXILE_MECHANIC,
                     TARGETED_EXILE_LAND_ENTRY_SCOPE: TARGETED_EXILE_LAND_ENTRY_MECHANIC,
@@ -150,6 +152,7 @@ def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
             TARGETED_EXILE_LAND_ENTRY_SCOPE,
             OPPONENT_CHOSEN_IMPULSE_SCOPE,
             ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE,
+            DISTINCT_LANDS_PREFIX,
         }:
             return required if _original_opponent_target(target_schema) else ()
         return required if target_schema is None else ()
@@ -168,6 +171,8 @@ def is_closed_discover_program(program):
 
 
 def validate_exile_scan_program_scope(program, values, dependencies):
+    if DISTINCT_LANDS_CAPABILITY in program.capability_dependencies and DISTINCT_LANDS_CAPABILITY not in dependencies:
+        raise ValueError("The fixed opponent prefix lost its original instruction")
     from .zoyowas_justice import CAPABILITY as OWNER_DISCOVER, MARKER_FIELD, owner_discover_program
 
     if (OWNER_DISCOVER in program.capability_dependencies or any(MARKER_FIELD in e for e in program.effects)):
@@ -250,6 +255,52 @@ def _original_opponent_target(target_schema):
             and FrozenMap(target_schema) == QUALIFIED_SCAN_TARGET)
 
 
+def _four_and_tap(cost):
+    from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+
+    if not isinstance(cost, Mapping) or cost.get("text") != "{4}, {T}":
+        return False
+    mana = cost.get("mana")
+    return (isinstance(mana, Mapping) and type(mana.get("GENERIC")) is int and mana["GENERIC"] == 4
+            and plain_tap_activation_price_is_closed({**cost, "text": "{T}", "mana": {**mana, "GENERIC": 0}}))
+
+
+def distinct_land_activation_price(ability):
+    from ..compiler.activated_costs import activated_ability_cost
+
+    return (ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed
+            and not ability.activation_conditions and ability.activation_limit is None
+            and _four_and_tap(activated_ability_cost(ability)))
+
+
+def distinct_land_activation_dependencies(effects, target_schema, mechanics, active_zone, cost_schema):
+    if (active_zone != "battlefield" or DISTINCT_LANDS_MECHANIC not in mechanics or not _four_and_tap(cost_schema)
+            or not _original_opponent_target(target_schema) or len(effects) != 1):
+        return ()
+    try:
+        if validate_fixed_top_exile(effects[0]) == DISTINCT_LANDS_PREFIX:
+            return DISTINCT_LANDS_DEPENDENCIES
+    except (TypeError, ValueError, KeyError):
+        pass
+    return ()
+
+
+def validate_distinct_land_activation(program):
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    required = distinct_land_activation_dependencies(
+        program.effects, program.target_schema, program.coverage, program.active_zone, program.cost_schema,
+    )
+    if (not required or not set(required) <= set(program.capability_dependencies)
+            or program.event != "activate" or program.event_condition is not None
+            or program.trigger_limit is not None or len(program.handlers) != 1):
+        raise ValueError("The fixed opponent prefix requires one original targeted four-mana tap activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.builtin_semantic_key != program.key or program.ability_id != f"ability:{ability.ability_id}"
+            or not _original_opponent_target(ability.target_schema) or not distinct_land_activation_price(ability)):
+        raise ValueError("The fixed opponent prefix lost its original activation catalog price or target")
+
+
 def original_source_cast_condition():
     from ..compiler.spell_cast_predicates import FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject
 
@@ -316,6 +367,9 @@ def validate_fixed_top_exile_program_scope(program, values):
     if len(legacy) != 1 or len(program.effects) != 1 or legacy[0] != program.effects[0]:
         raise ValueError("Fixed top exile requires a single closed instruction")
     scope = validate_fixed_top_exile(legacy[0])
+    if scope == DISTINCT_LANDS_PREFIX:
+        validate_distinct_land_activation(program)
+        return
     from .wand_of_wonder import CAST_SCOPE, validate_activation
 
     if scope == CAST_SCOPE:

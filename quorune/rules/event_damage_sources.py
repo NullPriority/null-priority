@@ -4,14 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from _quorune_rules_native import (
-    native_combat_dealer_condition as combat_dealer_toughness_condition,
-    native_combat_dealer_effect as combat_dealer_toughness_effect,
-    native_combat_dealer_is_live, native_combat_dealer_life_instruction, native_combat_dealer_matches_condition,
-    native_combat_dealer_matches_effect, native_combat_dealer_occurrence, native_is_combat_dealer_creature,
-    native_equipped_attack_assignment, native_equipped_attack_damage_instruction, native_equipped_attacker_damage_closed,
-    native_equipped_attacker_damage_effect, native_live_equipped_attack_scope,
-)
+from .condition_schema_common import opponent_player_target_schema
+from .damage_capability_shapes import damageable_target_schema
+from ..native_rules import native
+combat_dealer_toughness_condition = native.native_combat_dealer_condition
+combat_dealer_toughness_effect = native.native_combat_dealer_effect
+native_combat_dealer_is_live = native.native_combat_dealer_is_live
+native_combat_dealer_life_instruction = native.native_combat_dealer_life_instruction
+native_combat_dealer_matches_condition = native.native_combat_dealer_matches_condition
+native_combat_dealer_matches_effect = native.native_combat_dealer_matches_effect
+native_combat_dealer_occurrence = native.native_combat_dealer_occurrence
+native_is_combat_dealer_creature = native.native_is_combat_dealer_creature
+native_equipped_attack_assignment = native.native_equipped_attack_assignment
+native_equipped_attack_damage_instruction = native.native_equipped_attack_damage_instruction
+native_equipped_attacker_damage_closed = native.native_equipped_attacker_damage_closed
+native_equipped_attacker_damage_effect = native.native_equipped_attacker_damage_effect
+native_live_equipped_attack_scope = native.native_live_equipped_attack_scope
 from ..event_damage_source_model import (EventDamageSourceReference, EventDamageSourceInformation,
     EVENT_DAMAGE_SOURCE_KIND, EVENT_DAMAGE_SOURCE_CONTEXT, EVENT_DAMAGE_SOURCE_CAPABILITY)
 from ..event_counter_reference import event_object_identity
@@ -478,7 +486,7 @@ def paired_receiving_damage_effect():
 
 
 def paired_receiving_damage_target():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def paired_receiving_damage_capabilities(effects, target_schema, mechanic_ids):
@@ -541,12 +549,7 @@ def _targeted_receiving_result(scope, prohibit_life):
 
 
 def _damageable_target_schema():
-    return {
-        "zones": ["player", "battlefield"],
-        "categories": ["player", "permanent"],
-        "predicate": "damageable",
-        "count": 1,
-    }
+    return damageable_target_schema()
 
 
 def controlled_permanent_receiving_damage_result():

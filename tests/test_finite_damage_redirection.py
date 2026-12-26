@@ -20,7 +20,6 @@ from quorune.damage_modifier_state import (
 from quorune.effect_runtime import damage_modifiers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.replacement.ordering import ReplacementChoiceRequired
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
@@ -28,6 +27,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.finite_damage_redirection import FINITE_DAMAGE_REDIRECTION_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Warrior en-Kor", "Outrider en-Kor", "Nomads en-Kor", "Lancers en-Kor", "Spirit en-Kor")
@@ -83,9 +83,7 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_each_printed_activation_is_trusted_and_requires_your_creature(self):
         game = self.session(6145001)
@@ -283,9 +281,7 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
     )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def offers(self, game, seat, card):
         self.priority(game, seat)

@@ -30,16 +30,25 @@ from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
 def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE
     from ..rules.landfall_plains_return import LANDFALL_DAMAGE_MANA_TEMPLATE
-    from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE
+    from ..rules.milled_creature_land_to_hand import MILL_ATTACK_ARTIFACT_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE
+    from ..rules.milled_creature_tokens import PUBLIC_CREATURE_TOKEN_TEMPLATE
     from ..rules.attachment_actions import ENTRY_AURA_REATTACHMENT_TEMPLATE
     from ..rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_TEMPLATE
     from ..rules.first_main_named_copy import TEMPLATE as FIRST_MAIN_NAMED_COPY
     from ..rules.owned_subtype_turn_death import CAPABILITY as OWNED_SUBTYPE_DEATH_DRAW
     from .bounded_hand_cast_templates import OWN_COMBAT_HAND_CAST_TEMPLATE
 
+    from ..named_search_model import BASIC_OR_NAMED_TEMPLATE
+    from ..next_spell_cost_model import UNDAUNTED_GRANT_TEMPLATE
+
+    if template == BASIC_OR_NAMED_TEMPLATE:
+        return binding.variant == "source_enters_or_attacks"
+    if template == UNDAUNTED_GRANT_TEMPLATE:
+        return True
     if OWNED_SUBTYPE_DEATH_DRAW in binding.public_capabilities:
         return True
     if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,
+                    MILL_ATTACK_ARTIFACT_TEMPLATE, PUBLIC_CREATURE_TOKEN_TEMPLATE,
                     FIRST_MAIN_NAMED_COPY, "end-step-poison-private-exile-v1",
                     "protected-target-counter-unless-pay-v2", LANDFALL_DAMAGE_MANA_TEMPLATE,
                     OWN_COMBAT_HAND_CAST_TEMPLATE, ENTRY_AURA_REATTACHMENT_TEMPLATE, LEGENDARY_ATTACK_TOKEN_TEMPLATE}:
@@ -61,9 +70,9 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
         DECLARED_ATTACK_DAMAGE_TEMPLATE, OPPONENT_DEATH_EXILE_COUNTER_TEMPLATE,
     }:
         return True
-    from ..rules.reflexive_payment_shapes import BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
+    from ..rules.reflexive_payment_shapes import BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
 
-    if template == BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE:
+    if template in {BOUND_DISCARD_DEFENDER_STAT_TEMPLATE, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE}:
         return True
     from ..rules.keep_three_sacrifice import KEEP_UP_TO_TWO_TEMPLATE
     from ..rules.combat_keyword_share import TEMPLATE as COMBAT_KEYWORD_SHARE_TEMPLATE
@@ -131,6 +140,11 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     values: list[str] = []
     from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, EQUIPPED_FIRST_COMBAT_TEMPLATE
 
+    if binding.variant == "controlled_permanent_turned_face_up":
+        from ..rules import turned_face_up_fight
+
+        if result_template_id == turned_face_up_fight.TEMPLATE:
+            values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", turned_face_up_fight.COVERAGE))
     if result_template_id in {EQUIPPED_FIRST_COMBAT_TEMPLATE, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE}:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     from ..rules.entry_and_death_characteristics import NONHAND_ENTRY_PUMP_COVERAGE, NONHAND_ENTRY_PUMP_VARIANT
@@ -230,8 +244,17 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
     if binding.event.value == "creature.dies.self" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
+    _extend_intervening_trigger_coverage(binding, effect_mechanics, values)
+    return _public_trigger_condition_mechanics(binding, effect_mechanics, values)
+
+
+def _extend_intervening_trigger_coverage(binding, effect_mechanics, values):
     from ..rules.spell_cast_events import source_kicked_cast_condition_matches
 
+    from ..source_damage_death import OPPOSING_DEATH_DRAW_CAPABILITY, OPPOSING_DEATH_DRAW_COVERAGE
+
+    if OPPOSING_DEATH_DRAW_CAPABILITY in binding.public_capabilities:
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", OPPOSING_DEATH_DRAW_COVERAGE))
     if source_kicked_cast_condition_matches(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if getattr(getattr(binding, "spell_subject", None), "requires_no_mana_spent", False):
@@ -287,7 +310,6 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
             if binding.public_state_condition == source_counter_upkeep_draw_condition():
                 values.append(SOURCE_COUNTER_UPKEEP_DRAW_COVERAGE)
-    return _public_trigger_condition_mechanics(binding, effect_mechanics, values)
 
 
 def _public_trigger_condition_mechanics(binding, effect_mechanics, values):

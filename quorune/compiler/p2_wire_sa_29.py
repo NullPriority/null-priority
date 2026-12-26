@@ -18,9 +18,9 @@ from ..rules.p2_sa_29 import (
     CAPABILITY_TYPHOID_MARY,
     CAPABILITY_VISION_SYNTHEZOID_AVENGER,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
 _MARKER_FIELD = "p2_sa_29_version"
@@ -50,63 +50,11 @@ _VISION_HEADER_TEXT = (
 )
 
 
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    target = normalize_line(expected_text)
-    return (
-        normalize_line(material_line_for(node.text)) == target
-        or normalize_line(node.text) == target
-    )
-
-
-def _make_wired_node(
-    *,
-    face: OracleFaceIR,
-    node_id: str,
-    span: SourceSpan,
-    kind: str,
-    event: str | None,
-    active_zone: str,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    residuals: list[Any],
-    capability_registry: Any,
-    capability_profile: str,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason=reason,
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        effects=({"op": operation, _MARKER_FIELD: 1},),
-        mechanics=mechanics,
-        residual_ids=blocked,
-        **gate.node_capabilities(),
-    )
-
-
+@register_face_handler(
+    frozenset({"Typhoid Mary, Fractured"}),
+    source="p2_wire_sa_29",
+    required_capabilities=TYPHOID_MARY_CAPS,
+)
 def compile_typhoid_mary_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -114,33 +62,38 @@ def compile_typhoid_mary_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
+    target = normalize_line(_TYPHOID_MARY_HEADER_TEXT)
     updated: list[OracleFaceIR] = []
     for face in faces:
         nodes = list(face.nodes)
         if (
             face.face_name != "Typhoid Mary, Fractured"
             or len(nodes) != 4
-            or not _node_matches(nodes[0], _TYPHOID_MARY_HEADER_TEXT, material_line_for)
+            or (
+                normalize_line(material_line_for(nodes[0].text)) != target
+                and normalize_line(nodes[0].text) != target
+            )
         ):
             updated.append(face)
             continue
         residuals: list[Any] = []
         full_span = SourceSpan(nodes[0].span.start, nodes[3].span.end, nodes[0].span.line)
-        modal_node = _make_wired_node(
-            face=face,
+        modal_node = build_gated_triggered_node(
             node_id=nodes[0].node_id,
+            line=face.oracle_text[full_span.start : full_span.end],
             span=full_span,
-            kind="triggered_ability",
-            event="creature.attacks",
-            active_zone="battlefield",
-            template_id="p2-sa-29-typhoid-mary-attack-v1",
-            operation="p2_sa_29_typhoid_mary_attack",
-            mechanics=("p2-sa-29-modal-random-or-discard-choice", "cr-700-2-modal", "cr-508-1-attacks"),
-            required_capabilities=TYPHOID_MARY_CAPS,
-            reason="Typhoid Mary requires modal attack trigger chosen at random unless controller discarded a card this turn.",
-            residuals=residuals,
+            dependencies=TYPHOID_MARY_CAPS,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
+            residuals=residuals,
+            active_zone="battlefield",
+            event="creature.attacks",
+            lowerable=False,
+            reason="Typhoid Mary requires modal attack trigger chosen at random unless controller discarded a card this turn.",
+            template_id="p2-sa-29-typhoid-mary-attack-v1",
+            effects=({"op": "p2_sa_29_typhoid_mary_attack", _MARKER_FIELD: 1},),
+            mechanics=("p2-sa-29-modal-random-or-discard-choice", "cr-700-2-modal", "cr-508-1-attacks"),
+            runtime_coverage=(),
         )
         updated.append(
             OracleFaceIR(
@@ -154,6 +107,11 @@ def compile_typhoid_mary_faces(
     return tuple(updated)
 
 
+@register_face_handler(
+    frozenset({"Vision, Synthezoid Avenger"}),
+    source="p2_wire_sa_29",
+    required_capabilities=VISION_CAPS,
+)
 def compile_vision_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -161,6 +119,7 @@ def compile_vision_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
+    target = normalize_line(_VISION_HEADER_TEXT)
     updated: list[OracleFaceIR] = []
     for face in faces:
         nodes = list(face.nodes)
@@ -168,27 +127,31 @@ def compile_vision_faces(
             face.face_name != "Vision, Synthezoid Avenger"
             or len(nodes) != 4
             or not nodes[0].exact
-            or not _node_matches(nodes[1], _VISION_HEADER_TEXT, material_line_for)
+            or (
+                normalize_line(material_line_for(nodes[1].text)) != target
+                and normalize_line(nodes[1].text) != target
+            )
         ):
             updated.append(face)
             continue
         residuals: list[Any] = []
         full_span = SourceSpan(nodes[1].span.start, nodes[3].span.end, nodes[1].span.line)
-        modal_node = _make_wired_node(
-            face=face,
+        modal_node = build_gated_triggered_node(
             node_id=nodes[1].node_id,
+            line=face.oracle_text[full_span.start : full_span.end],
             span=full_span,
-            kind="triggered_ability",
-            event="spell.cast",
-            active_zone="battlefield",
-            template_id="p2-sa-29-vision-off-turn-cast-v1",
-            operation="p2_sa_29_vision_off_turn_cast",
-            mechanics=("p2-sa-29-off-turn-cast-modal-phase-out", "cr-603-4-intervening-if", "cr-702-26-phasing"),
-            required_capabilities=VISION_CAPS,
-            reason="Vision requires off-turn spell-cast intervening-if modal trigger (+1/+1 counter or phase out).",
-            residuals=residuals,
+            dependencies=VISION_CAPS,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
+            residuals=residuals,
+            active_zone="battlefield",
+            event="spell.cast",
+            lowerable=False,
+            reason="Vision requires off-turn spell-cast intervening-if modal trigger (+1/+1 counter or phase out).",
+            template_id="p2-sa-29-vision-off-turn-cast-v1",
+            effects=({"op": "p2_sa_29_vision_off_turn_cast", _MARKER_FIELD: 1},),
+            mechanics=("p2-sa-29-off-turn-cast-modal-phase-out", "cr-603-4-intervening-if", "cr-702-26-phasing"),
+            runtime_coverage=(),
         )
         updated.append(
             OracleFaceIR(
@@ -202,23 +165,7 @@ def compile_vision_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        frozenset({"Typhoid Mary, Fractured"}),
-        compile_typhoid_mary_faces,
-        source="p2_wire_sa_29",
-        required_capabilities=TYPHOID_MARY_CAPS,
-    ),
-    P2FaceHandler(
-        frozenset({"Vision, Synthezoid Avenger"}),
-        compile_vision_faces,
-        source="p2_wire_sa_29",
-        required_capabilities=VISION_CAPS,
-    ),
-)
-
 __all__ = [
-    "P2_FACE_HANDLERS",
     "TYPHOID_MARY_CAPS",
     "TYPHOID_MARY_DEPS",
     "VISION_CAPS",

@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from ..attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceKind, AttachmentReferenceSpec
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import controller_step_condition
 from ..temporary_attack_requirement_model import (
     CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE,
     TEMPORARY_ATTACK_REQUIREMENT_KIND, TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY, TemporaryAttackRequirementSpec,
@@ -140,10 +141,7 @@ def temporary_attack_requirement_runtime_dependencies(program):
 
 
 def created_token_combat_attack_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "beginning_combat"},
-    ]}
+    return controller_step_condition("beginning_combat")
 
 
 def created_token_combat_attack_program_dependencies(program):
@@ -241,12 +239,11 @@ def goad_chapter_program_dependencies(program):
 
 
 def resolving_goad_chapter_source(host, effect, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..goad_instruction import HAND_COUNT_UNBLOCKABLE_FIELD, WATCHED_COMBAT_DRAW_FIELD
     from ..replacement.immutable import thaw_value
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     required = goad_chapter_program_dependencies(program) if program is not None else ()
     if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True

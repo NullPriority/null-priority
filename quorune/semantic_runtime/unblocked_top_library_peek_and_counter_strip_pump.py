@@ -10,18 +10,22 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+
+
+def _card_ref_or_id(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,29 +114,29 @@ UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES: tuple[type[Any],
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
+    eff_fn = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff_fn):
         try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
+            data = eff_fn(card)
         except Exception:
-            pass
+            data = None
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
     tl = _card_type_line(host_or_query, card)
     if tl:
-        return tl
+        return str(tl)
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl.strip():
+            return tl
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
     return ""
 
 
@@ -140,24 +144,10 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _effective_type_line(host_or_query, card)
-    if tl:
-        types, subtypes, supertypes = type_parts(tl)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
-        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
-        supertypes = frozenset(str(s).casefold() for s in (ann.get("supertypes") or ()) if s)
-        return types, subtypes, supertypes
-    return frozenset(), frozenset(), frozenset()
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_effective_type_line, ann_parts_fallback=True)
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:
@@ -225,17 +215,16 @@ def _resolve_card_obj(host_or_query: Any, ref: str) -> Any | None:
     return None
 
 
-def _card_ref_or_id(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-
-
 def _iter_battlefield_cards(host_or_query: Any) -> list[Any]:
     state = _resolve_state(host_or_query)
-    if state is None:
+    cards = getattr(state, "cards", None) if state is not None else None
+    if isinstance(cards, Mapping):
+        items = list(cards.values())
+    elif isinstance(cards, (list, tuple)):
+        items = list(cards)
+    else:
         return []
-    cards = getattr(state, "cards", None)
-    iterable = cards.values() if isinstance(cards, Mapping) else (cards or ())
-    return [c for c in iterable if str(getattr(c, "zone", "") or "") == "battlefield"]
+    return [c for c in items if str(getattr(c, "zone", "") or "") == "battlefield"]
 
 
 # ---------------------------------------------------------------------------
@@ -569,18 +558,9 @@ def bind_unblocked_top_library_peek_and_counter_strip_pump_effect(
     op = raw_effect.get("op")
     if op not in UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
 
     item_ctx = getattr(item, "context", None)
     if op == CORAL_FIGHTERS_OP:

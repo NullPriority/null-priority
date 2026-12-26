@@ -1,73 +1,98 @@
-import { useEffect, useState } from "react";
-import { api } from "./api";
-import { clearDiscordReturn, storeDiscordReturn } from "./tabletop/discordReturn";
+import { useEffect, useRef, useState } from "react";
+import { api, type Guest } from "./api";
+import {
+  callbackMessage, clearCallbackMessage, isConflict, linkedMethods, names, openProvider, problemText, providers,
+  type Availability, type IdentityProvider,
+} from "./account/auth";
+import { EmailVerification } from "./account/EmailVerification";
 
-const callbackProblems: Readonly<Record<string, string>> = {
-  unavailable: "Discord sign-in is unavailable. You can continue as a guest.",
-  invalid: "Discord returned an invalid sign-in response. Try again.",
-  expired: "This Discord sign-in has expired. Start a new sign-in.",
-  canceled: "Discord sign-in was canceled. Try again or continue as a guest.",
-  provider: "Discord couldn’t complete sign-in. Try again in a moment.",
-  account: "Couldn’t use that Discord account. Try again with the account you want to use.",
-};
+export function useSignInMethods() {
+  const [available, setAvailable] = useState<Availability | null>(null);
+  const [problem, setProblem] = useState(callbackMessage);
+  const [opening, setOpening] = useState<IdentityProvider | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const pending = useRef(false);
 
-export function DiscordSignIn({ linkCurrent = false, showButton = true, disabled, onOpeningChange }: {
-  linkCurrent?: boolean;
-  showButton?: boolean;
-  disabled?: boolean;
-  onOpeningChange?: (opening: boolean) => void;
-}) {
-  const [available, setAvailable] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState(() => {
-    const code = new URLSearchParams(window.location.search).get("discord_error");
-    return code && Object.hasOwn(callbackProblems, code) ? callbackProblems[code] : "";
-  });
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const failure = url.searchParams.get("discord_error");
-    if (failure === null) return;
-    url.searchParams.delete("discord_error");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, []);
-  useEffect(() => {
-    if (!showButton) return;
+    clearCallbackMessage();
     let current = true;
-    void api.authenticationProviders().then((providers) => {
-      if (current) setAvailable(providers.discord);
-    }).catch(() => undefined);
+    void api.authenticationProviders().then(
+      methods => { if (current) setAvailable(methods); },
+      () => { if (current) setAvailable({}); },
+    );
     return () => { current = false; };
-  }, [showButton]);
-  if (!available && !problem) return null;
+  }, []);
 
-  async function start() {
-    if (busy || disabled) return;
-    setBusy(true);
-    onOpeningChange?.(true);
+  async function start(key: IdentityProvider, link: boolean) {
+    if (pending.current || emailBusy || !available?.[key]) return;
+    pending.current = true;
+    setOpening(key);
     setProblem("");
-    clearDiscordReturn();
     try {
-      const result = await api.beginDiscordSignIn(linkCurrent);
-      storeDiscordReturn();
-      window.location.assign(result.authorization_url);
+      await openProvider(key, link);
     } catch (caught) {
-      clearDiscordReturn();
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t open Discord sign-in.");
-      setBusy(false);
-      onOpeningChange?.(false);
+      pending.current = false;
+      setOpening(null);
+      setProblem(problemText(caught));
     }
   }
 
-  return <div className={linkCurrent ? undefined : "discord-entry"}>
-    {available && showButton && <>
-      {!linkCurrent && <>
-        <h2>Discord account <small>Recommended</small></h2>
-        <p>Access your saved decks and settings across devices.</p>
-      </>}
-      <button type="button" className={linkCurrent ? "quiet-button" : "discord-primary"} disabled={busy || disabled} onClick={() => void start()}>
-        {busy ? "Opening Discord…" : linkCurrent ? "Link Discord account" : "Sign in with Discord"}
-      </button>
-    </>}
-    {problem && <p role="alert">{problem}</p>}
-  </div>;
+  return { available, problem, setProblem, opening, busy: emailBusy || Boolean(opening), setEmailBusy, start };
+}
+
+type Methods = ReturnType<typeof useSignInMethods>;
+
+export function DiscordSignIn({ methods, disabled }: { methods: Methods; disabled: boolean }) {
+  if (!methods.available?.discord) return null;
+  return <button type="button" className="quiet-button" disabled={disabled || methods.busy}
+    onClick={() => void methods.start("discord", true)}>Link Discord account</button>;
+}
+
+export function SignInMethods({ methods, guest, disabled = false }: {
+  methods: Methods;
+  guest?: Guest;
+  disabled?: boolean;
+}) {
+  const [email, setEmail] = useState(false);
+  const { available, opening, problem, busy } = methods;
+  const linked = guest ? linkedMethods(guest) : [];
+  const connected = Boolean(guest);
+  const enabled = providers.filter(key => available?.[key] === true);
+  const discordOnly = !guest && enabled.length === 1 && enabled[0] === "discord";
+
+  if (email) return <EmailVerification owner={guest?.guest_id} busy={busy || disabled}
+    onBusy={methods.setEmailBusy} onCancel={() => setEmail(false)} />;
+
+  return <section className={guest ? "account-methods" : "account-methods discord-entry"}
+    aria-label={guest ? "Sign-in methods" : "Sign in"}>
+    {!guest && <><h2>{discordOnly ? "Discord account" : "Sign in"}</h2>
+      <p>Use a linked method to recover your decks and settings.</p></>}
+    {problem && <p className="account-problem" role="alert"
+      data-testid={isConflict(problem) ? "account-conflict" : undefined}>{problem}</p>}
+    {!available ? <p role="status">Checking sign-in methods…</p>
+      : !guest && !enabled.length ? <p>No sign-in methods are available right now. You can still join as a guest.</p>
+        : <div className="account-options">
+          {providers.map(key => {
+            const name = names[key];
+            const active = linked.includes(key);
+            const ready = available[key] === true;
+            if (!guest && !ready) return null;
+            if (active) return <div key={key} className="account-linked" data-testid={"linked-" + key}>
+              <strong>{name}</strong><span>{ready ? "Linked" : "Linked · unavailable"}</span>
+            </div>;
+            const label = guest
+              ? key === "email" ? "Link verified email" : "Link " + name + " account"
+              : key === "email" ? "Sign in with email" : "Sign in with " + name;
+            return <button type="button" key={key} data-testid={(guest ? "link-" : "signin-") + key}
+              disabled={disabled || busy || !ready} className={!guest && key === "discord" ? "discord-primary" : "secondary-button"}
+              onClick={() => {
+                if (key === "email") { methods.setProblem(""); setEmail(true); }
+                else void methods.start(key, connected);
+              }}>
+              {opening === key ? "Opening " + name + "…" : ready ? label : name + " unavailable"}
+            </button>;
+          })}
+        </div>}
+    {guest && available?.apple && !linked.includes("apple") && <p>Apple’s Hide My Email works too. Use the same Apple Account next time.</p>}
+  </section>;
 }

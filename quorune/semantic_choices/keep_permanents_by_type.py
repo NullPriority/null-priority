@@ -10,8 +10,12 @@ from ..rules.keep_permanents_by_type import (
 )
 from .apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
 from .model import (
-    AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation
 

@@ -16,9 +16,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import (
+    card_record_for_str_oid_hasattr as _card_record_for,
+    card_type_line_ordered,
+)
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -59,25 +63,28 @@ P2_B6_43_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8 as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e4b918c3 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    from ..characteristic_evaluation import type_parts
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return frozenset()
@@ -110,12 +117,10 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -135,7 +140,7 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _player_mana_pool(state: Any, seat: str) -> dict[str, int]:
@@ -424,13 +429,4 @@ def execute_p2_b6_43_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_43_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_43_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_43_effect = make_op_guarded_effect_binder(P2_B6_43_OPS, _bind_source_fields)

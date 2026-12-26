@@ -11,9 +11,9 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState
+from quorune.model import CardInstance, GameState
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.block_burn_and_escalate_modes import (
     BlessedAllianceModesChoiceHandler,
@@ -45,6 +45,10 @@ from quorune.semantic_runtime.block_burn_and_escalate_modes import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only
+from capability_registry_support import registry_appending_fragment
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -56,44 +60,23 @@ CREATURE_TYPE_LINE = "Creature — Wolf"
 SMALL_CREATURE_TYPE_LINE = "Creature — Human Soldier"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase="combat",
-                step="declare_blockers",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _phase = "combat"
+    _step = "declare_blockers"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), seed: int = 7) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=40) for seat in seats}
-    state = GameState(
-        game_id="test-block-burn-escalate",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-block-burn-escalate",
+        seats=seats,
+        active_player=seats[0],
+        seed=seed,
+        turn_sequence=1,
+        life=40,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
 
 
 def _add_card(
@@ -110,52 +93,30 @@ def _add_card(
     tapped: bool = False,
     attacking: bool = False,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann: dict = {"type_line": type_line, "tapped": tapped}
     if attacking:
         ann["attacking"] = True
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
     card.tapped = tapped
     if attacking:
         card.attacking = True
-    state.cards[ref] = card
-    if zone == "battlefield":
-        bf = getattr(state.players[ctrl], "battlefield", None)
-        if isinstance(bf, list) and ref not in bf:
-            bf.append(ref)
-    return card
+    if zone == 'battlefield':
+        return place_attr_zone_card(state, card, seat=card.controller, dedup=True, key_by='ref')
+    else:
+        return place_card_only(state, card, key_by='ref')
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    doc = base.to_dict() if hasattr(base, "to_dict") else json.loads(
-        (Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8")
-    )
-    for k in ("capability_count", "format", "shard_count", "shards"):
-        doc.pop(k, None)
-    if "capabilities" not in doc:
-        doc["capabilities"] = base.capabilities()
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in doc["capabilities"]}
-    for cap in fragment["capabilities"]:
-        if cap["id"] not in existing:
-            doc["capabilities"].append(cap)
-            existing.add(cap["id"])
-    reg = CapabilityRegistry(doc)
-    ev_fp = base.evidence_fingerprint
-    if ev_fp:
-        reg.mark_evidence_verified(ev_fp)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, mark_verified=True)
 
 
 class BlockBurnAndEscalateModesTests(unittest.TestCase):

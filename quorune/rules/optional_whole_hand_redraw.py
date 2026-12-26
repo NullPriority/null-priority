@@ -6,6 +6,7 @@ from ..discard_result_model import (
     DISCARD_RESULT_CAPABILITY, ordered_selected_hand_discard_effect,
 )
 from ..replacement.immutable import FrozenMap
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 OPERATION = "offer_optional_whole_hand_redraw"
@@ -148,9 +149,7 @@ def table_damage_redraw_program_dependencies(program):
     required = optional_whole_hand_redraw_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (DAMAGE_CAPABILITY not in required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None):
+    if DAMAGE_CAPABILITY not in required or not is_unconditional_direct_spell_program(program):
         raise ValueError("Table redraw damage requires its original complete optional spell result")
     return required
 

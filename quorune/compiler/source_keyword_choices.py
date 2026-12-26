@@ -33,7 +33,8 @@ def attached_stat_choice_effect(deltas):
 def attached_stat_choice_template(text, *, source_attachment_relation):
     if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED or " or " not in text.casefold():
         return None
-    from _quorune_rules_native import TemporaryInteractionCompiler
+    from ..native_rules import native
+    TemporaryInteractionCompiler = native.TemporaryInteractionCompiler
 
     deltas = TemporaryInteractionCompiler.attached_stat_choice(" ".join(text.casefold().split()))
     if deltas is None:

@@ -11,10 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_temporary_cast_restrictions as controls
 import test_fixed_copy_type_exceptions as copy_controls
@@ -387,16 +384,14 @@ class ClassicFlashCastTests(unittest.TestCase):
 
     def test_canonically_verified_intrinsic_permission_withdrawal_keeps_complete_originals_residual(self):
         from quorune.cast_timing import CLASSIC_FLASH_CAPABILITY as cap
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.oracle_ir import compile_oracle_card
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for withdrawn in (cap,'trigger.placement.apnap'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==withdrawn).update(status='blocked',blockers=['withdrawn intrinsic timing/cleanup dependency'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             for name in ('Spider Climb','Lightning Reflexes','Armor of Thorns','Mystic Veil','Parapet','Grave Servitude','Soar','Ward of Lights'):
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 self.assertNotEqual('exact',ir.status,name);blockers=[b for r in ir.material_residuals for b in r.blockers]

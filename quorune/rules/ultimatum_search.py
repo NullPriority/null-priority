@@ -1,12 +1,16 @@
 """Original monocolored search receipts and resolving exile casts."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_ultimatum_search_body,native_distinct_monocolored_candidates
+from ..native_rules import native
+native_ultimatum_search_body = native.native_ultimatum_search_body
+native_distinct_monocolored_candidates = native.native_distinct_monocolored_candidates
 from ..discover_model import discover_zone_counter
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
 from .rdup_4_common import execute_free_cast,free_cast_pairs
+from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 CAPABILITY='library.search.distinct_monocolor_opponent_exclusion_free_cast'
 MECHANIC='distinct-monocolor-opponent-choice-free-casts'
@@ -35,10 +39,9 @@ def node_capabilities(effects,target_schema,mechanics):
 def runtime_dependencies(program):
     marked=CAPABILITY in getattr(program,'capability_dependencies',()) or any(e.get('op')==OPERATION for e in program.effects)
     if not marked:return ()
-    if ((program.event,program.active_zone)!=('resolve','stack') or not program.ability_id.startswith('spell:')
+    if (not is_unconditional_direct_spell_program(program)
             or len(program.effects)!=1 or FrozenMap(program.effects[0])!=FrozenMap(effect())
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.event_condition is not None or program.trigger_limit is not None
+            or program.target_schema is not None or program.trigger_limit is not None
             or program.destination!='exile' or MECHANIC not in program.coverage):
         raise ValueError('Ultimatum requires its complete original search, choice, free casts and terminal exile')
     return DEPENDENCIES
@@ -177,6 +180,4 @@ def execute_cast(host,intent):
 
 
 def is_closed_program(program):
-    try:required=runtime_dependencies(program)
-    except (KeyError,TypeError,ValueError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

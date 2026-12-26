@@ -16,11 +16,15 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
+from ..target_predicates import controlled_creature_refs_unsorted
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,40 +88,44 @@ P2_B4_53_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 def _next_timestamp(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_53_ts", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_53_ts", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_53_ts")
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a as _lookup_card_record
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
+from .card_type_queries import card_type_line_copied_ann_card_multi as _card_type_line
+from .effect_source_binding import bind_effect_player_and_source as shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .card_type_queries import card_type_line_copied_ann_card_multi as shared_card_type_line_1c3f39db
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_1c3f39db(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
+        return True
+    return False
+
 
 
 def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
@@ -130,46 +138,25 @@ def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        new_anns: dict[str, Any] = {}
+        setattr(card, "annotations", new_anns)
+        return new_anns
+    new_anns = dict(anns)
+    setattr(card, "annotations", new_anns)
+    return new_anns
+from .event_logging import emit_typed_event
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(event_type, payload)
-            return
-        except TypeError:
-            pass
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        actor = str(payload.get("controller") or payload.get("caster") or "system")
-        try:
-            log_fn(actor, event_type, event_type, dict(payload))
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=event_type,
-                    summary=event_type,
-                    details=dict(payload),
-                    turn_sequence=int(payload.get("turn_sequence", 0) or 0),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"code": event_type, "summary": event_type, "details": dict(payload)})
+    emit_typed_event(sink, event_type, payload)
 
 
 def normalize_direction(value: Any) -> str | None:
@@ -349,20 +336,13 @@ def legal_creatures_for_controller(
     """Return refs of all creatures currently on the battlefield controlled by
     ``controller_seat``.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller_seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return controlled_creature_refs_unsorted(
+        host_or_query,
+        controller_seat,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def next_player_in_order(seat_order: tuple[str, ...] | list[str], step_index: int) -> str | None:
@@ -576,37 +556,15 @@ def execute_p2_b4_53_intent(sink: Any, intent: Any) -> dict[str, Any]:
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_53_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_53_OPS:
-        return None
-    controller = str(raw_effect.get("player") or getattr(item, "controller", "") or "")
-    if controller == "$controller":
-        controller = str(getattr(item, "controller", "") or "")
-    source_oid = str(
-        raw_effect.get("_source_object_id")
-        or getattr(item, "source_object_id", "")
-        or ""
-    )
-    source_ref = str(raw_effect.get("_source_ref") or "")
-    if not source_ref and source_oid:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["player"] = controller
-    bound["_source_object_id"] = source_oid
-    bound["_source_ref"] = source_ref
-    ctx = getattr(item, "context", None)
-    if isinstance(ctx, Mapping):
-        for key in ("direction", "choices", "chosen_ref", "order", "step_index", "chosen_map"):
-            if key in ctx and key not in bound:
-                bound[key] = ctx[key]
-    return bound
+bind_p2_b4_53_effect = make_declarative_op_effect_binder(
+    P2_B4_53_OPS,
+    lambda host, item, raw_effect, _op: shared_bind_effect_player_and_source(
+        host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
+    )[-1],
+    default_rule=OpBindRule(
+        copy_context_keys=("direction", "choices", "chosen_ref", "order", "step_index", "chosen_map")
+    ),
+)
 
 
 __all__ = [

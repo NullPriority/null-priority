@@ -38,24 +38,19 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    shared_bind_continuation_source,
+    shared_resolve_controller_from_effect_or_item as _resolve_controller,
+    shared_resolve_source_ref as _resolve_source_ref,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
-    shared_extract_str_01e289f5 as _extract_str,
-)
-from .model import capability_choice_context
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 
 
-def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
-    raw = str(effect.get("controller") or getattr(item, "controller", "") or "")
-    if raw == "$controller":
-        return str(getattr(item, "controller", "") or "")
-    return raw
 
 
-def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
 
 
 @dataclass(frozen=True)
@@ -114,9 +109,7 @@ class EnshroudingMistChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(
@@ -244,9 +237,7 @@ class NightsnareTargetChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_opponents"] = opponents
 
         request = SemanticChoiceRequest(
@@ -376,9 +367,7 @@ class NightsnareChooseNonlandChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_opponent"] = target_opponent
         continuation["nonland_refs"] = nonland_refs
         continuation["hand_refs"] = all_hand_refs
@@ -513,9 +502,7 @@ class NightsnareOpponentDiscardTwoChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_opponent"] = target_opponent
         continuation["hand_refs"] = all_hand_refs
 

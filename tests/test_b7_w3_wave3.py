@@ -1,11 +1,6 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
@@ -26,43 +21,29 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
-    load_default_capability_registry,
 )
 from quorune.rules.connive_capability_shapes import fixed_connive_node_capabilities
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    registry_downgrading,
+    add_fixture_card,
+    assert_fail_closed_and_altered_non_exact,
+    setup_pinned_commander_fixture,
+    strict_bind_status,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
-
-
 class Batch7Wave3Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(PINNED_DB)
-        cls.deck = DeckDefinition(
-            "Batch 7 Wave 3 Deck",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 39),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_pinned_commander_fixture(
+            cls, PINNED_DB, "Batch 7 Wave 3 Deck",
+            card_db_cls=CardDatabase, deck_cls=DeckDefinition, entry_cls=DeckEntry,
         )
-        cls.caps = load_default_capability_registry()
-        cls.prepared = {}
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -77,28 +58,11 @@ class Batch7Wave3Tests(unittest.TestCase):
         )
 
     def _add_card(self, session, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
-        engine = session.engine
-        record = self.db.lookup(name)
-        register_current_fixture_programs(
-            self.db, engine.semantics, (record,),
-            capability_registry=self.caps,
-            profile=engine.state.config.review_profile,
+        return add_fixture_card(
+            self.db, session, self.caps, self.db.lookup(name),
+            seat=seat, zone=zone, ref=ref,
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone=zone,
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
 
     def _ready_mana(self, session, seat: str, mana: dict[str, int]) -> None:
         pool = session.engine.state.players[seat].mana_pool
@@ -125,16 +89,11 @@ class Batch7Wave3Tests(unittest.TestCase):
         self.fail("Stack did not finish resolving")
 
     def _strict_bind_ok(self, name: str, registry: CapabilityRegistry | None = None) -> tuple[bool, tuple[str, ...]]:
-        caps = registry if registry is not None else self.caps
-        record = self.db.lookup(name)
-        program = compile_best_available_card_program(
-            self.db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=caps,
-            capability_profile="commander_review",
+        return strict_bind_status(
+            self.db, registry if registry is not None else self.caps, self.db.lookup(name),
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
-        bound = bind_card_program_runtime(program, capability_registry=caps, profile="commander_review")
-        return bool(bound["strict_capability_ready"]), tuple(bound.get("blockers") or ())
 
     def _find_action(self, session, seat: str, prefix: str) -> str:
         actions = session.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -176,11 +135,11 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Trenchpost")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Trenchpost", _registry_downgrading("quantity_expression.public_query_effect_amount"),
+            "Trenchpost", registry_downgrading("quantity_expression.public_query_effect_amount"),
         )
         self.assertFalse(ok_missing)
         ok_mill, _ = self._strict_bind_ok(
-            "Trenchpost", _registry_downgrading("zone.mill.fixed"),
+            "Trenchpost", registry_downgrading("zone.mill.fixed"),
         )
         self.assertFalse(ok_mill)
 
@@ -279,7 +238,7 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Villainous Hideout")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Villainous Hideout", _registry_downgrading("hand.connive.fixed_count"),
+            "Villainous Hideout", registry_downgrading("hand.connive.fixed_count"),
         )
         self.assertFalse(ok_missing)
 
@@ -331,11 +290,11 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Westvale Abbey // Ormendahl, Profane Prince")
         self.assertTrue(ok, blockers)
         ok_no_xform, _ = self._strict_bind_ok(
-            "Westvale Abbey // Ormendahl, Profane Prince", _registry_downgrading("permanent.transform.face_change"),
+            "Westvale Abbey // Ormendahl, Profane Prince", registry_downgrading("permanent.transform.face_change"),
         )
         self.assertFalse(ok_no_xform)
         ok_no_untap, _ = self._strict_bind_ok(
-            "Westvale Abbey // Ormendahl, Profane Prince", _registry_downgrading("permanent.untap.effect"),
+            "Westvale Abbey // Ormendahl, Profane Prince", registry_downgrading("permanent.untap.effect"),
         )
         self.assertFalse(ok_no_untap)
 
@@ -386,20 +345,16 @@ class Batch7Wave3Tests(unittest.TestCase):
 
     def test_yuma_fail_closed_missing_capability_and_altered_text(self) -> None:
         ok, blockers = self._strict_bind_ok("Yuma, Proud Protector")
-        self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Yuma, Proud Protector", _registry_downgrading("trigger.event.normalized_anywhere_graveyard"),
+            "Yuma, Proud Protector", registry_downgrading("trigger.event.normalized_anywhere_graveyard"),
         )
-        self.assertFalse(ok_missing)
-
-        altered = replace(
-            self.db.lookup("Yuma, Proud Protector"),
+        assert_fail_closed_and_altered_non_exact(
+            self, self.db.lookup("Yuma, Proud Protector"), ok, blockers, ok_missing,
+            replace_fn=replace, compile_card_fn=compile_oracle_card,
             oracle_id="00000000-0000-4000-8000-000000b70304",
             name="Altered Yuma",
             oracle_text="Whenever a Bogusland card is put into your graveyard from anywhere, create a 4/2 green Plant Warrior creature token with reach.",
         )
-        ir = compile_oracle_card(altered, capability_registry=self.caps, capability_profile="commander_review")
-        self.assertNotEqual("exact", ir.status)
 
 
 if __name__ == "__main__":

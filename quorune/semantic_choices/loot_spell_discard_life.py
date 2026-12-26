@@ -1,9 +1,9 @@
 """One mandatory private discard followed by its committed life instruction."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_loot_discard_answer, native_loot_discard_stage
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.loot_spell_discard_life import CAPABILITY,OPERATION,LootSpellDiscardIntent
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 @dataclass(frozen=True,slots=True)
@@ -20,7 +20,7 @@ class LootSpellDiscardLifeChoice:
     replay_fixture:str='loot-spell-discard-life'
     test_modules:tuple[str,...]=('tests.test_vohar_c9',)
     def prepare(self,effect,context):
-        commit = native_loot_discard_stage(effect, context.actor, context.stack_controller, context.stack_ref)
+        commit = native.native_loot_discard_stage(effect, context.actor, context.stack_controller, context.stack_ref)
         if commit is None:
             raise SemanticChoiceError('Loot discard lost its original resolving controller')
         if commit:
@@ -48,7 +48,7 @@ class LootSpellDiscardLifeChoice:
         )
     def complete(self,continuation,response,query):
         effect = continuation.effect
-        selected = native_loot_discard_answer(effect, response, continuation.stack_ref)
+        selected = native.native_loot_discard_answer(effect, response, continuation.stack_ref)
         if selected is None:
             raise SemanticChoiceError('Choose exactly one original hand card')
         ref, identity = selected

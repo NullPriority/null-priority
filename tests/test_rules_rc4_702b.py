@@ -14,7 +14,6 @@ from quorune.ability_fragments import (
 from quorune.attack_counter_triggers import (
     TRAINING_PLACED_COUNTERS_FIELD,
     TRAINING_RESOLVED_EVENT,
-    AttackCounterTriggerOccurrence,
 )
 from quorune.beam_me_up import (
     BEAM_ME_UP_OPTION_ID,
@@ -41,9 +40,8 @@ from quorune.commander_pairing import (
     effective_partner_effect_matches,
     partner_effect_matches,
 )
-from quorune.errors import GameRuleError
 from quorune.face_up_effect_model import TURN_FACE_UP_EVENT
-from quorune.mentor import MENTOR_RESOLVED_EVENT, MentorTriggerOccurrence
+from quorune.mentor import MENTOR_RESOLVED_EVENT
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.morph import (
     DISGUISE_CAST_METHOD,
@@ -71,6 +69,8 @@ from quorune.rules.p2_morph_flip_triggers import (
 from quorune.stack_counter import counter_stack_item
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import clear_engine_priority
 
 
 def _combat_session(db, mishra, zimone, seed: int, *, prepared=None):
@@ -85,10 +85,7 @@ def _combat_session(db, mishra, zimone, seed: int, *, prepared=None):
     )
     keep_all(session)
     engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.priority_player = None
-    engine.state.priority_passes = []
+    clear_engine_priority(engine, clear_passes=True)
     engine.state.phase_index = 5
     engine.state.phase = "combat"
     engine.state.step = "declare_attackers"
@@ -134,17 +131,8 @@ def _db_permanent(engine, db, name: str, *, ref: str, seat: str = "A") -> CardIn
     register_current_fixture_programs(
         db, engine.semantics, (record,), profile=engine.state.config.review_profile
     )
-    card = CardInstance(
-        object_id=f"fixture:{ref}",
-        ref=ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone="battlefield",
-        zone_timestamp=engine.state.event_sequence + 1,
-        known_to=list(engine.seats),
-        revealed_to=list(engine.seats),
+    card = make_battlefield_card_instance(
+        engine, record, seat, ref, card_cls=CardInstance
     )
     engine.state.cards[card.object_id] = card
     engine.state.players[seat].zones["battlefield"].append(card.object_id)

@@ -24,9 +24,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -54,13 +53,7 @@ from quorune.semantic_runtime.draw_library_03_runtime import (
     bind_p2_b4_03_effect,
     greatest_owned_commander_mv,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(commander, 1, "commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(card_name, qty, "mainboard"))
-    return DeckDefinition(name, tuple(entries), (commander,))
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 def _make_engine(
@@ -73,7 +66,7 @@ def _make_engine(
 ) -> CommanderEngine:
     # Use legendary creatures from the pinned DB when available.
     decks = {
-        "p1": _make_deck(
+        "p1": make_deck(
             "d1",
             p1_cmd,
             [
@@ -84,18 +77,10 @@ def _make_engine(
                 ("Grizzly Bears", 27),
             ],
         ),
-        "p2": _make_deck(
-            "d2",
-            p2_cmd,
-            [("Forest", 50), ("Grizzly Bears", 49)],
-        ),
-        "p3": _make_deck(
-            "d3",
-            p3_cmd,
-            [("Mountain", 50), ("Hill Giant", 49)],
-        ),
+        "p2": make_deck("d2", p2_cmd, [("Forest", 50), ("Grizzly Bears", 49)]),
+        "p3": make_deck("d3", p3_cmd, [("Mountain", 50), ("Hill Giant", 49)]),
     }
-    return CommanderEngine.create(db, decks, first_player="p1", config=GameConfig(seed=seed))
+    return create_seeded_engine(db, decks, seed=seed, first_player="p1")
 
 
 def _place_on_top_of_library(engine: CommanderEngine, seat: str, card_name: str, db: CardDatabase) -> CardInstance:

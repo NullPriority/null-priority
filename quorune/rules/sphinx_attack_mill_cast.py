@@ -2,11 +2,12 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..attack_batch_model import ATTACK_BATCH_CONDITION, QualifiedAttackBatchSpec, attack_batch_conditions
+from ..attack_batch_model import ATTACK_BATCH_CONDITION, QualifiedAttackBatchSpec
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .dependency_validators import require_exact_trigger_effects
 from .rdup_4_common import execute_free_cast,free_cast_pairs
 
 CAPABILITY='zone.mill.sphinx_attack_each_player_free_cast'
@@ -34,13 +35,14 @@ def batch_condition():
 def runtime_dependencies(program):
     marked=CAPABILITY in getattr(program,'capability_dependencies',()) or any(isinstance(e.get('followup'),Mapping) and FIELD in e['followup'] for e in program.effects)
     if not marked:return ()
-    if ((program.event,program.active_zone)!=('creature.attacks','battlefield')
-            or FrozenMap(program.event_condition or {})!=FrozenMap(batch_condition())
-            or len(program.effects)!=1 or FrozenMap(program.effects[0])!=FrozenMap(effect())
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or not program.ability_id.startswith('trigger:')
-            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE,'one_or_more_event_batch',MECHANIC}<=set(program.coverage)):
-        raise ValueError('Sphinx Mill cast requires its exact controlled declaration and each-player result')
+    require_exact_trigger_effects(
+        program,
+        'creature.attacks',
+        batch_condition(),
+        (effect(),),
+        'Sphinx Mill cast requires its exact controlled declaration and each-player result',
+        required_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'one_or_more_event_batch', MECHANIC),
+    )
     return DEPENDENCIES
 
 

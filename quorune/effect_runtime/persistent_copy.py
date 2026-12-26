@@ -3,8 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from importlib import import_module
 
 from ..errors import GameRuleError
+
+_PERSISTENT_COPY_HANDLERS: tuple[tuple[str, str, str, str], ...] = (
+    ("..rules.first_main_named_copy", "is_instruction", "..rules.first_main_named_copy", "apply_named_next_turn_copy"),
+    ("..rules.persistent_self_copy_trigger", "is_persistent_self_copy_trigger", ".persistent_copy_handlers", "apply_persistent_self_copy_trigger"),
+    ("..rules.color_retaining_copy", "is_retained_color_upkeep_copy", ".persistent_copy_handlers", "apply_retained_color_upkeep_copy"),
+    ("..rules.announced_artifact_copy", "is_announced_artifact_copy_effect", ".persistent_copy_handlers", "apply_announced_artifact_copy"),
+    ("..rules.announced_graveyard_copy", "is_announced_graveyard_copy_effect", ".persistent_copy_handlers", "apply_announced_graveyard_copy"),
+    ("..rules.linked_exile_copy", "is_linked_exile_copy_effect", ".persistent_copy_handlers", "apply_linked_exile_copy"),
+    ("..rules.land_self_copy", "is_land_self_copy_effect", ".persistent_copy_handlers", "apply_land_self_copy"),
+    ("..rules.graveyard_exile_copy", "is_graveyard_exile_copy_effect", ".persistent_copy_handlers", "apply_graveyard_exile_copy"),
+    ("..rules.persistent_public_copy", "is_controlled_artifact_copy_effect", ".persistent_public_copy", "apply_controlled_artifact_copy"),
+    ("..rules.persistent_public_copy", "is_persistent_public_copy_effect", ".persistent_public_copy", "apply_persistent_public_copy"),
+)
 
 
 def resolving_persistent_copy_item(host, effect, *, actor, kinds):
@@ -36,52 +50,7 @@ def resolving_persistent_copy_source(host, effect, *, actor, kind, allow_copy=Fa
 
 
 def persistent_copy_effect_handler(effect):
-    from ..rules.first_main_named_copy import is_instruction, apply_named_next_turn_copy
-    if is_instruction(effect):
-        return apply_named_next_turn_copy
-    from ..rules.announced_artifact_copy import is_announced_artifact_copy_effect
-    from ..rules.announced_graveyard_copy import is_announced_graveyard_copy_effect
-    from ..rules.color_retaining_copy import is_retained_color_upkeep_copy
-    from ..rules.graveyard_exile_copy import is_graveyard_exile_copy_effect
-    from ..rules.land_self_copy import is_land_self_copy_effect
-    from ..rules.linked_exile_copy import is_linked_exile_copy_effect
-    from ..rules.persistent_public_copy import is_controlled_artifact_copy_effect, is_persistent_public_copy_effect
-    from ..rules.persistent_self_copy_trigger import is_persistent_self_copy_trigger
-
-    if is_persistent_self_copy_trigger(effect):
-        from .persistent_self_copy_trigger import apply_persistent_self_copy_trigger
-
-        return apply_persistent_self_copy_trigger
-    if is_retained_color_upkeep_copy(effect):
-        from .color_retaining_copy import apply_retained_color_upkeep_copy
-
-        return apply_retained_color_upkeep_copy
-    if is_announced_artifact_copy_effect(effect):
-        from .announced_artifact_copy import apply_announced_artifact_copy
-
-        return apply_announced_artifact_copy
-    if is_announced_graveyard_copy_effect(effect):
-        from .announced_graveyard_copy import apply_announced_graveyard_copy
-
-        return apply_announced_graveyard_copy
-    if is_linked_exile_copy_effect(effect):
-        from .linked_exile_copy import apply_linked_exile_copy
-
-        return apply_linked_exile_copy
-    if is_land_self_copy_effect(effect):
-        from .land_self_copy import apply_land_self_copy
-
-        return apply_land_self_copy
-    if is_graveyard_exile_copy_effect(effect):
-        from .graveyard_exile_copy import apply_graveyard_exile_copy
-
-        return apply_graveyard_exile_copy
-    if is_controlled_artifact_copy_effect(effect):
-        from .persistent_public_copy import apply_controlled_artifact_copy
-
-        return apply_controlled_artifact_copy
-    if is_persistent_public_copy_effect(effect):
-        from .persistent_public_copy import apply_persistent_public_copy
-
-        return apply_persistent_public_copy
+    for pred_mod, pred_attr, handler_mod, handler_attr in _PERSISTENT_COPY_HANDLERS:
+        if getattr(import_module(pred_mod, __package__), pred_attr)(effect):
+            return getattr(import_module(handler_mod, __package__), handler_attr)
     return None

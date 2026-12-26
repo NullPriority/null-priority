@@ -7,7 +7,6 @@ Cards covered:
 
 from __future__ import annotations
 
-from fixture_event_log import append_current_state_event
 import json
 import unittest
 from pathlib import Path
@@ -15,15 +14,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-    TurnHistory,
-)
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -53,56 +44,31 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     build_teamwork_declaration,
     validate_teamwork_payment,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_history_state as _make_history_state
+from stack_item_support import make_stack_item as _build_stack_item
+from fake_runtime_support import CurrentStateEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_33.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_current_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = CurrentStateEventSink
 
 
 def _make_state(*seats: str, active: str | None = None, turn_sequence: int = 1) -> GameState:
-    seat_list = list(seats) if seats else ["p1", "p2"]
-    active_seat = active or seat_list[0]
-    players = {}
-    for seat in seat_list:
-        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-213",
-        config=GameConfig(seed=42),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seat_list},
-        commander_oracle_ids={seat: [] for seat in seat_list},
-        turn_order=seat_list,
-        current_turn=None,
-        last_normal_turn_player=None,
+    seat_tuple = seats if seats else ("p1", "p2")
+    active_seat = active or seat_tuple[0]
+    return _make_history_state(
+        "test-p2-sb-213",
+        seats=seat_tuple,
+        seed=42,
+        turn_seq=turn_sequence,
+        life=40,
         active_player=active_seat,
         priority_player=active_seat,
         phase="main",
         step="precombat_main",
-        turn_sequence=turn_sequence,
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
     )
 
 
@@ -121,7 +87,6 @@ def _add_card(
     toughness: str | None = "2",
     tapped: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
     annotations: dict = {}
     if type_line:
         annotations["type_line"] = type_line
@@ -129,22 +94,18 @@ def _add_card(
         annotations["power"] = power
     if toughness is not None:
         annotations["toughness"] = toughness
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=str(object_id),
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=annotations,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=annotations,
         tapped=tapped,
     )
-    state.cards[str(object_id)] = card
-    if zone in state.players[ctrl].zones:
-        state.players[ctrl].zones[zone].append(str(object_id))
-    return card
+    return place_zone_card(state, card, seat=card.controller, if_present=True)
 
 
 def _stack_item(
@@ -154,14 +115,10 @@ def _stack_item(
     label: str,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
-        ref=f"stack_{source_object_id}",
-        stack_id=str(source_object_id),
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=str(source_object_id),
-        context=dict(context or {}),
+    return _build_stack_item(
+        ref=f"stack_{source_object_id}", stack_id=str(source_object_id),
+        label=label, kind="spell", controller=controller,
+        source_object_id=str(source_object_id), context=dict(context or {}),
     )
 
 

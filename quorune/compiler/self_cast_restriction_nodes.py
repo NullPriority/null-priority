@@ -9,7 +9,8 @@ from ..cast_timing import (
     OpponentUpkeepCastWindow, OpponentUpkeepWindow,
 )
 from ..continuous_conditions import (
-    FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
+    FixedPublicStateConditionKind,
+    FixedPublicStateConditionSpec,
     block_declaration_timing_condition,
 )
 from ..public_history_query_model import opponent_life_loss_including_departed_query
@@ -17,6 +18,7 @@ from ..rules.combat_window import combat_condition
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
 from ..semantic_runtime.context import SemanticNodeError
+from .descriptor_template_common import descriptor_envelope, history_count_condition
 from .public_state_queries import fixed_public_state_condition
 from .oracle_source_text import without_ability_word_label
 from .static_runtime_nodes import runtime_handler_node
@@ -31,10 +33,7 @@ def _opponent_life_loss_cast_condition(material, *, source_name):
         material, re.I,
     ):
         return None
-    return FixedPublicStateConditionSpec(
-        FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST, amount=1, schema_version=8,
-        history_query=opponent_life_loss_including_departed_query(),
-    )
+    return history_count_condition(opponent_life_loss_including_departed_query())
 
 
 def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_name,
@@ -48,8 +47,11 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
         from ..declare_attack_cast_model import DeclareAttackCastSpec
         from ..semantic_runtime.declare_attack_cast import DeclareAttackCastRestrictionHandler
         handler = DeclareAttackCastRestrictionHandler()
-        descriptor = {'handler_id': handler.handler_id, 'schema_version': 1,
-            'event': handler.event, 'restriction': DeclareAttackCastSpec(bool(combat['attacked'])).to_dict()}
+        descriptor = descriptor_envelope(
+            handler.handler_id,
+            handler.event,
+            restriction=DeclareAttackCastSpec(bool(combat['attacked'])).to_dict(),
+        )
         handler.validate(descriptor)
         return (runtime_handler_node(node_id=node_id, line=line, span=span,
             compiled=('declare-attackers-cast-restriction-v1', descriptor, handler.capability_dependencies),

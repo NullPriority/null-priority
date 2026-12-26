@@ -14,7 +14,7 @@ from unittest.mock import patch
 from common import ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardRecord
 from quorune.compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
@@ -28,7 +28,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -47,6 +46,11 @@ import test_bound_effect_programs as bound_witnesses
 from quorune.semantic_runtime import LibrarySelectionIntent
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    keep_all_and_clear_pending,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = (
@@ -532,10 +536,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None
@@ -689,9 +690,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         self.assertEqual({"hand", "graveyard"}, set(schema["partitions"]))
         selected = expected[1]
         remainder = (expected[0], expected[2])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -788,10 +787,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             ).known_to,
         )
 
-        random_engine.permissions.invalidate_current()
-        random_engine.state.pending_decision = None
-        random_engine.state.priority_player = None
-        random_engine.state.priority_passes = []
+        clear_engine_priority(random_engine, clear_passes=True)
 
         library_cards = [
             random_engine.state.cards[object_id]

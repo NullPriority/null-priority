@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 from quorune.compiler.query_characteristic_templates import query_characteristic_quantity
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
@@ -67,6 +69,8 @@ class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
             self.assertIsNone(query_characteristic_quantity(text, source_name='Generic'))
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class SharedCharacteristicQueryActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -74,28 +78,15 @@ class SharedCharacteristicQueryActionTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'shared-queries.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/shared-characteristic-query-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Shared queries', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Shared queries')
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
     action = _live.LiveBattlefieldQuantityActionTests.action
     register_fixture_cards_on_add = True
 

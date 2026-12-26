@@ -35,18 +35,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_target_resolution_flags,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
+    shared_optional_int as _optional_turn_sequence,
 )
-from .model import choice_source_binding
-
-
-def _optional_turn_sequence(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 def _extract_single_value(response: Any, field_name: str) -> str:
@@ -332,9 +330,7 @@ class StoneGiantChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         activated_during_end_step = bool(effect.get("activated_during_end_step", False))
         turn_seq = _optional_turn_sequence(effect.get("turn_sequence"))
 

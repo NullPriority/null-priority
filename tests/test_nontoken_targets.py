@@ -1,7 +1,6 @@
 """Token exclusion is a conjunctive public predicate, independent of copied text."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -13,13 +12,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_target_recipient_results as recipients
 import test_fixed_copy_type_exceptions as copies
 from test_bound_effect_programs import record
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 CAPABILITY = 'target.permanent.characteristic_predicate'
 
@@ -90,10 +88,7 @@ class NontokenTargetNativeTests(InheritedNativeFixture, unittest.TestCase):
         (folder/'basic.json').write_text(json.dumps(base), encoding='utf-8')
         path = folder/'nontoken.sqlite3'
         build_fixture_database([folder/'basic.json', ROOT/'tests/fixtures/nontoken-target-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Nontoken targets', [DeckEntry('Sliver Hivelord', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Nontoken targets', commander='Sliver Hivelord')
 
     def scene(self, name, *, zone='hand', before=None):
         s = self.session(1111009+len(name))

@@ -19,8 +19,6 @@ Covers 2 ``activation.tap_untap_cost`` cards (WHO):
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -30,7 +28,6 @@ from tests.common import register_current_fixture_programs, resolve_pinned_card_
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -42,20 +39,15 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.static_control_06_runtime import (
-    BEAST_CAPABILITY,
     BEAST_NAME,
     BEAST_ORACLE_ID,
-    BEAST_RUNTIME_DEPS,
     BEAST_TEMPLATE_ID,
     BEAST_UNTAP_OP,
-    DALEK_CAPABILITY,
     DALEK_CHOICE_OP,
     DALEK_NAME,
     DALEK_ORACLE_ID,
-    DALEK_RUNTIME_DEPS,
     DALEK_SACRIFICE_OP,
     DALEK_TEMPLATE_ID,
     P2_B2_26_CAPABILITIES,
@@ -65,6 +57,8 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.turn_history import roll_turn_history
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_mulligans_loop
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -90,19 +84,7 @@ def _build_session_p2_sb_43(db: CardDatabase, seed: int) -> tuple[CommanderSessi
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
     return session, trusted_reg
 
 
@@ -350,9 +332,7 @@ class RegisteredCombatTriggerTests(InheritedNativeFixture, unittest.TestCase):
             options = packet["decision"]["legal_actions"][0]["choice_schema"]["legal_values"]
             self.assertEqual(2, len(options))
             command = {"action_id": "choose", "value": options[1 if seat == "D" else 0]}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:A", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
             result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             if seat == "B":
                 game = self.replay(game, load=True)

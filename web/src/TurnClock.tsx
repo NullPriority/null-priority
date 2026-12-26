@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
+import { formatDurationSeconds } from "./formatLabel";
 import { QuantityField } from "./QuantityField";
 
 export type TurnClockSnapshot = {
@@ -15,8 +16,7 @@ export type TurnClockSnapshot = {
 type Operation = "configure" | "disable" | "pause" | "resume" | "extend";
 
 function timeLabel(remaining: number) {
-  const seconds = Math.ceil(remaining / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return formatDurationSeconds(Math.ceil(remaining / 1000));
 }
 
 export function TurnClockReadout({ clock }: { clock: TurnClockSnapshot }) {
@@ -61,7 +61,7 @@ export function TurnClockControls({ gameId, turnSequence, clock, meridian }: {
       });
       if (operation === "configure" || operation === "disable") setDuration(undefined);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t change the turn clock.");
+      setProblem(errorMessage(error, "Couldn’t change the turn clock."));
     } finally {
       setBusy(false);
     }

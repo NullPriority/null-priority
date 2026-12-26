@@ -10,7 +10,6 @@ from typing import Any, Literal, Mapping
 
 from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
 from quorune.native_rules import native as _native
-import _quorune_rules_native as _native_codecs
 
 
 _DECLARATION_DESCRIPTOR_READER = ContextVar("quorune_declaration_descriptor_reader", default=None)
@@ -147,7 +146,7 @@ class AttachedGoadSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttachedGoadSpec":
-        fields = _native_codecs.decode_attached_goad_spec(value)
+        fields = _native.decode_attached_goad_spec(value)
         if fields is None:
             raise ValueError('Attached goad has a closed schema')
         return cls(**fields)

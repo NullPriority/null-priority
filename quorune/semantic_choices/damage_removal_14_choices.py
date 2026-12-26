@@ -25,14 +25,20 @@ from ..semantic_runtime.damage_removal_valiant_vrondiss_runtime import (
     VrondissEnrageIntent,
     roll_valiant_endeavor_dice,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
 )
 from ..semantic_runtime.damage_removal_capricious_cruel_runtime import (
     CAPRICIOUS_EFREET_CAPABILITY,
@@ -50,9 +56,6 @@ from ..semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_opponents,
     legal_own_nonland_targets,
 )
-from .model import (
-    ObjectChoice,
-)
 from ..semantic_runtime.damage_removal_10_runtime import (
     BURN_CAPABILITY,
     BURN_CONTROLLER_DAMAGE,
@@ -68,15 +71,6 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     VenomConnoisseurIntent,
     legal_burn_the_accursed_targets,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.damage_removal_pestilent_redcap_runtime import (
     PESTILENT_HAZE_CAPABILITY,
     PESTILENT_HAZE_HANDLER_ID,
@@ -99,17 +93,10 @@ from ..semantic_runtime.damage_removal_pestilent_redcap_runtime import (
 
 # === p2_b4_18_choices ===
 def _extract_scalar(response: Any, field_name: str) -> Any:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return response[field_name]
-        if "value" in response:
-            return response["value"]
-        if "choice" in response:
-            return response["choice"]
-        raise SemanticChoiceError(
-            f"Response mapping missing expected field {field_name!r}: {dict(response)!r}"
-        )
-    return response
+    return shared_extract_mapping_scalar(
+        response, field_name, fallback_keys=("value", "choice"), allow_non_mapping=True, raise_on_missing=True,
+        error_template="Response mapping missing expected field {field!r}: {mapping!r}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -152,10 +139,7 @@ class ValiantEndeavorChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_18_version',
-                               'Unsupported p2_b4_18_version for Valiant Endeavor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_18_version', 'Unsupported p2_b4_18_version for Valiant Endeavor')
         if not actor:
             raise SemanticChoiceError("Valiant Endeavor requires an actor")
 
@@ -218,10 +202,7 @@ class ValiantEndeavorChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_18_version',
-                               'Unsupported p2_b4_18_version for Valiant Endeavor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_18_version', 'Unsupported p2_b4_18_version for Valiant Endeavor')
         raw_rolls = effect.get("_roll_results")
         if (
             not isinstance(raw_rolls, (list, tuple))
@@ -282,10 +263,7 @@ class VrondissEnrageChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_18_version',
-                               'Unsupported p2_b4_18_version for Vrondiss (Enrage)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_18_version', 'Unsupported p2_b4_18_version for Vrondiss (Enrage)')
         if not actor:
             raise SemanticChoiceError("Vrondiss (Enrage) requires an actor")
 
@@ -314,10 +292,7 @@ class VrondissEnrageChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_18_version',
-                               'Unsupported p2_b4_18_version for Vrondiss (Enrage)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_18_version', 'Unsupported p2_b4_18_version for Vrondiss (Enrage)')
         create_token = _extract_scalar(response, "create_token")
         if type(create_token) is not bool:
             raise SemanticChoiceError(
@@ -365,10 +340,7 @@ class VrondissDiceRollChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_18_version',
-                               'Unsupported p2_b4_18_version for Vrondiss (Dice Roll)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_18_version', 'Unsupported p2_b4_18_version for Vrondiss (Dice Roll)')
         if not actor:
             raise SemanticChoiceError("Vrondiss (Dice Roll) requires an actor")
 
@@ -396,10 +368,7 @@ class VrondissDiceRollChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_18_version',
-                               'Unsupported p2_b4_18_version for Vrondiss (Dice Roll)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_18_version', 'Unsupported p2_b4_18_version for Vrondiss (Dice Roll)')
         deal_damage = _extract_scalar(response, "deal_damage")
         if type(deal_damage) is not bool:
             raise SemanticChoiceError(
@@ -422,41 +391,13 @@ P2_B4_18_CHOICE_HANDLERS = (
 
 
 # === p2_b4_49_choices ===
-def _extract_optional_str(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_optional_str(response[key], *field_names)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .response_extraction import shared_extract_optional_str_recursive as _extract_optional_str
+from .response_extraction import shared_extract_mapping_scalar
+from .response_ref_lists import shared_extract_dedup_coerced_refs
 
 
 def _extract_ref_tuple(raw: Any) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        result: list[str] = []
-        seen: set[str] = set()
-        for item in raw:
-            if item is None:
-                continue
-            s = str(item)
-            if s and s not in seen:
-                seen.add(s)
-                result.append(s)
-        return tuple(result)
-    raise SemanticChoiceError(f"Unsupported ref list: {type(raw).__name__}")
+    return shared_extract_dedup_coerced_refs(raw)
 
 
 # ---------------------------------------------------------------------------
@@ -501,11 +442,7 @@ class CapriciousEfreetUpkeepChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_49_version',
-                               'Unsupported p2_b4_49_version for Capricious Efreet')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_49_version', 'Unsupported p2_b4_49_version for Capricious Efreet', _current_turn_sequence)
         raw_rand = effect.get("random_index")
         random_index = int(raw_rand) if raw_rand is not None else None
 
@@ -618,10 +555,7 @@ class CapriciousEfreetUpkeepChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_49_version',
-                               'Unsupported p2_b4_49_version for Capricious Efreet')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_49_version', 'Unsupported p2_b4_49_version for Capricious Efreet')
         raw_rand = effect.get("random_index")
         random_index = int(raw_rand) if raw_rand is not None else None
         legal_own = legal_own_nonland_targets(context, actor)
@@ -713,11 +647,7 @@ class CruelUltimatumChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_49_version',
-                               'Unsupported p2_b4_49_version for Cruel Ultimatum')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_49_version', 'Unsupported p2_b4_49_version for Cruel Ultimatum', _current_turn_sequence)
         sac_ref = str(effect["sacrifice_ref"]) if effect.get("sacrifice_ref") else None
         disc_refs = _extract_ref_tuple(effect.get("discard_refs"))
         ret_ref = str(effect["return_ref"]) if effect.get("return_ref") else None
@@ -820,10 +750,7 @@ class CruelUltimatumChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_49_version',
-                               'Unsupported p2_b4_49_version for Cruel Ultimatum')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_49_version', 'Unsupported p2_b4_49_version for Cruel Ultimatum')
         opps = legal_opponents(context, actor)
         target_opponent = _extract_optional_str(
             response, "target_opponent", "player_id", "player"
@@ -869,10 +796,9 @@ P2_B4_49_CHOICE_HANDLERS = (
 
 
 # === p2_b7_02_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 
 
 @dataclass(frozen=True)
@@ -1008,18 +934,7 @@ P2_B7_02_CHOICE_HANDLERS = (
 
 
 # === p2_b7_21_choices ===
-def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single value for '{field_name}', got {response!r}"
-    )
+from .response_extraction import shared_extract_single_text_value as _extract_single_value
 
 
 @dataclass(frozen=True)
@@ -1055,9 +970,7 @@ class PestilentHazeChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=(
                 f"{PESTILENT_HAZE_NAME}: Choose one — all creatures get -2/-2 "
@@ -1180,9 +1093,7 @@ class RedcapMeleeChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_ref"] = target_ref
         continuation["_stage"] = "sacrifice_land"
         request = SemanticChoiceRequest(
@@ -1238,9 +1149,7 @@ class RedcapMeleeChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["_stage"] = "target"
         request = SemanticChoiceRequest(
             prompt=(

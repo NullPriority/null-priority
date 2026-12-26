@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
 import unittest
@@ -12,22 +10,20 @@ from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.counter_placement import place_counters_on_refs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import linked_exile_counter_reanimate as rules
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_pinned_card_overlay_cls
+from engine_advance_support import clear_engine_priority
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -35,50 +31,14 @@ PINNED_DB = resolve_pinned_card_db()
 class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        pinned = CardDatabase(PINNED_DB)
-        try:
-            rec = pinned.lookup("Emperor of Bones", fuzzy=False)
-            extra = Path(cls.temporary.name) / "emperor-of-bones.json"
-            extra.write_text(json.dumps({
-                "schema_version": 1,
-                "fixture_kind": "public_exact_list_card_data",
-                "source": "candidate287/catalog/cards.sqlite3",
-                "cards": [{
-                    "oracle_id": rec.oracle_id,
-                    "name": rec.name,
-                    "mana_cost": rec.mana_cost,
-                    "cmc": rec.mana_value,
-                    "type_line": rec.type_line,
-                    "oracle_text": rec.oracle_text,
-                    "power": rec.power,
-                    "toughness": rec.toughness,
-                    "loyalty": rec.loyalty,
-                    "defense": rec.defense,
-                    "colors": list(rec.colors),
-                    "color_identity": list(rec.color_identity),
-                    "keywords": list(rec.keywords),
-                    "produced_mana": list(rec.produced_mana),
-                    "layout": rec.layout,
-                    "released_at": rec.released_at,
-                    "legalities": dict(rec.legalities),
-                }],
-            }), encoding="utf-8")
-        finally:
-            pinned.close()
-        path = Path(cls.temporary.name) / "fam-te-p1-emperor-of-bones.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            extra,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = cls.db
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_pinned_card_overlay_cls(
+            cls,
+            pinned_db_path=PINNED_DB,
+            card_name='Emperor of Bones',
+            extra_filename='emperor-of-bones.json',
+            db_filename='fam-te-p1-emperor-of-bones.sqlite3',
+            base_fixture=ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+        )
 
     tearDownClass = native_database_teardown()
 
@@ -188,9 +148,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
 
         # 1. Beginning of combat trigger exiles gy_body and records CR 607 link.
         self.prepare(game, active="A")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.state.phase_index = TURN_STEPS.index(("combat", "beginning_combat"))
         engine._enter_step()
@@ -225,9 +183,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
             engine, actor="A", object_refs=(emperor.ref,),
             counter_name="+1/+1", amount=1, reason="test counter", source_ref=emperor.ref,
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._grant_priority("A")
         engine.pump()
         reanim_triggers = [i for i in engine.state.stack if i.semantic_key == reanim_prog.key]
@@ -248,9 +204,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
         )
 
         # 3. Entering the next end step triggers delayed sacrifice -> finality counter exiles it instead of graveyard!
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
         engine._enter_step()
@@ -286,9 +240,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
         # Exile both creatures through the real beginning-of-combat linked trigger.
         for target in (gy_first, gy_second):
             self.prepare(game, active="A")
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine.state.stack.clear()
             engine.state.phase_index = TURN_STEPS.index(("combat", "beginning_combat"))
             engine._enter_step()
@@ -307,9 +259,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
             engine, actor="A", object_refs=(emperor.ref,),
             counter_name="+1/+1", amount=1, reason="test counter multi", source_ref=emperor.ref,
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._grant_priority("A")
         engine.pump()
         self.assertEqual(1, len([i for i in engine.state.stack if i.semantic_key == reanim_prog.key]))

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..card_programs.admission import program_has_declared_complete_source_admission
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..linked_ability_exile_model import LINKED_ABILITY_EXILE_CAPABILITY
 from ..linked_exile_return_model import ExiledObjectIdentity, validate_linked_ability_binding

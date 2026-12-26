@@ -14,23 +14,18 @@ def is_demonstrate_line(line):
 
 def demonstrate_keyword_node(*,node_id,line,material_line,span,capability_registry,
         capability_profile,residuals,mechanics=()):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.demonstrate import (
         DEMONSTRATE_DEPENDENCIES,demonstrate_instruction,demonstrate_condition,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode,append_residual
     if mechanics!=('demonstrate',) or not is_demonstrate_line(material_line) or not is_demonstrate_line(line):
         return None
-    gate=explicit_capabilities_gate(DEMONSTRATE_DEPENDENCIES,
-        capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Demonstrate requires its current cast snapshot, canonical copies and principal-bound copy choices',)
-    closure=gate.closure
-    return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,
-        active_zone='stack',event='spell.cast',event_condition=demonstrate_condition(),
-        lowerable=True,exact=not blocked,template_id='demonstrate-intrinsic-cast-v1',
-        effects=(demonstrate_instruction(),),target_schema=None,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=('demonstrate','trigger-event-normalized-spell-cast','cr-603-handling-triggered-abilities'),
-        residual_ids=blocked,**gate.node_capabilities(),)
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEMONSTRATE_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast',
+        reason='Demonstrate requires its current cast snapshot, canonical copies and principal-bound copy choices',
+        template_id='demonstrate-intrinsic-cast-v1', effects=(demonstrate_instruction(),), active_zone='stack',
+        event_condition=demonstrate_condition(),
+        mechanics=('demonstrate', 'trigger-event-normalized-spell-cast', 'cr-603-handling-triggered-abilities'),
+    )

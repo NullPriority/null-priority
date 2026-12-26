@@ -3,14 +3,12 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
-import tempfile
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_filtered_spec_registry, build_trusted_spec_row
 # Constants migrated from retired quorune.compiler.p2_wire_b47 to p2_wire_specs/sb_3.json.
 P2_B47_CAPABILITIES = {'Veteran Explorer': 'trigger.dies.veteran_explorer_apnap_basic_search', 'Villainous Wealth': 'spell.announced_x.villainous_wealth_exile_cast', 'Volcanic Offering': 'spell.opponent_chosen_targets.volcanic_offering', 'Volcanic Vision': 'spell.graveyard_return.volcanic_vision_sweep_exile', 'Wave of Vitriol': 'spell.mass_sacrifice.wave_of_vitriol_basic_search', 'Weathered Sentinels': 'combat.defender_override.weathered_sentinels', "Wolfcaller's Howl": 'trigger.upkeep.wolfcallers_howl_tokens'}
 P2_B47_ORACLE_IDS = {'Veteran Explorer': 'fa9677d2-1535-4c57-baa8-c0408e15da47', 'Villainous Wealth': 'f2fae95d-074b-4c0c-99cd-f9385a424c05', 'Volcanic Offering': '05e0a10d-532a-451c-a54e-27e64969fe0e', 'Volcanic Vision': 'fe3b4c74-2bf8-464a-8f55-9de401a8c4b9', 'Wave of Vitriol': '5b8b1f03-9e2e-40f2-97e0-c9fb8d780d56', 'Weathered Sentinels': '0903b941-82f1-4d3e-9717-29ab7d0c8cef', "Wolfcaller's Howl": 'e4383685-04e2-4516-b089-863c8d309250'}
@@ -50,6 +48,7 @@ from quorune.rules.p2_b47 import (
     validate_volcanic_offering_targets,
 )
 from common import resolve_pinned_card_db
+from runtime_assertion_support import build_p2_wire_reg_without_cap, setup_p2_wire_temp_registry_class
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -174,42 +173,7 @@ ALL_NEW_CAP_IDS: tuple[str, ...] = tuple(str(spec["id"]) for spec in _NEW_CAP_SP
 
 
 def _trusted_row(spec: dict[str, object]) -> dict[str, object]:
-    cap_id = str(spec["id"])
-    tests = list(spec["tests"])  # type: ignore[arg-type]
-    return {
-        "applicability": {
-            "summary": f"Dedicated P2 b47 capability {cap_id}.",
-            "inputs": ["pinned catalog oracle face IR and validated helper contract"],
-            "outputs": ["exact fail-closed OracleFaceIR lowering"],
-            "exclusions": ["unmatched oracle text or missing trusted dependencies"],
-        },
-        "blockers": [],
-        "dependencies": list(spec["dependencies"]),  # type: ignore[arg-type]
-        "dependency_fail_closed_rationale": f"Verified fail-closed gating in {tests[0]}.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": list(spec["implementation_components"]),  # type: ignore[arg-type]
-        "implementation_mutation_rationale": f"Verified ruling invariants in {tests[1]}.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": tests,
-        "multiplayer_tests": tests,
-        "negative_tests": [tests[0]],
-        "official_rules": list(spec["official_rules"]),  # type: ignore[arg-type]
-        "positive_tests": tests,
-        "privacy_tests": tests,
-        "replay_tests": tests,
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
+    return build_trusted_spec_row(spec, summary_label='b47')
 
 
 def _build_temp_registry(
@@ -221,51 +185,33 @@ def _build_temp_registry(
     omit_id: str | None = None,
     evidence_fingerprint: str | None = None,
 ) -> CapabilityRegistry:
-    payload = json.loads(json.dumps(base_data))
-    caps = list(payload["capabilities"])
-    drop = set(ALL_NEW_CAP_IDS) if omit_id is None else {omit_id}
-    if include_ids:
-        drop = {omit_id} if omit_id is not None else set()
-    caps = [row for row in caps if row["id"] not in drop]
-    existing = {row["id"] for row in caps}
-    for spec in _NEW_CAP_SPECS:
-        cid = str(spec["id"])
-        if cid in include_ids and cid != omit_id and cid not in existing:
-            caps.append(_trusted_row(spec))
-    payload["capabilities"] = caps
-    registry = CapabilityRegistry(payload)
-    if evidence_fingerprint is not None:
-        registry._evidence_fingerprint = evidence_fingerprint
-    return registry
+    return build_filtered_spec_registry(
+        base_data,
+        ALL_NEW_CAP_IDS,
+        _NEW_CAP_SPECS,
+        _trusted_row,
+        include_ids=include_ids,
+        omit_id=omit_id,
+        evidence_fingerprint=evidence_fingerprint,
+    )
 
 
 class P2WireB47Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls._tmp_path = Path(cls._tmp.name)
-        cls.base_data = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-        cls._evidence_fingerprint = load_default_capability_registry()._evidence_fingerprint
-        cls.reg_with_caps = _build_temp_registry(
-            cls.base_data,
-            cls._tmp_path,
-            "reg_with_caps.json",
-            include_ids=ALL_NEW_CAP_IDS,
-            evidence_fingerprint=cls._evidence_fingerprint,
-        )
         cls.db = CardDatabase(PINNED_DB)
-        cls.addClassCleanup(cls.db.close)
-        cls.addClassCleanup(cls._tmp.cleanup)
+        setup_p2_wire_temp_registry_class(
+            cls, registry_path=DEFAULT_CAPABILITY_REGISTRY,
+            load_default_fn=load_default_capability_registry,
+            read_doc_fn=read_capability_registry_document,
+            build_temp_registry_fn=_build_temp_registry,
+            card_db_cls=CardDatabase, pinned_db=PINNED_DB, include_ids=ALL_NEW_CAP_IDS,
+            db=cls.db,
+        )
 
     def _reg_without_cap(self, cap_id: str) -> CapabilityRegistry:
-        safe = cap_id.replace(".", "_")
-        return _build_temp_registry(
-            self.base_data,
-            self._tmp_path,
-            f"reg_without_{safe}.json",
-            include_ids=ALL_NEW_CAP_IDS,
-            omit_id=cap_id,
-            evidence_fingerprint=self._evidence_fingerprint,
+        return build_p2_wire_reg_without_cap(
+            self, cap_id, build_temp_registry_fn=_build_temp_registry, include_ids=ALL_NEW_CAP_IDS,
         )
 
     def _assert_wired_exact_and_fail_closed(

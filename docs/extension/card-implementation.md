@@ -2,7 +2,7 @@
 title: "Implement a card"
 status: "current"
 authoritative_source: "simctl card commands, compiler trust checks, and fixture workflow"
-verified: "2026-12-01"
+verified: "2026-12-25"
 audience: "card implementation contributors"
 maintenance: "hand-maintained"
 ---
@@ -39,9 +39,15 @@ Substitute the card you are working on. Read the outputs in this order.
 
 ## Find the implementation owner
 
-Use the tracked reusable-piece indexes after you have the card, an ability ID, a
-capability, or a residual. These commands describe the pinned report snapshot.
+Use the current generated reusable-piece indexes after you have the card, an
+ability ID, a capability, or a residual. Obtain artifact-delivered outputs through
+the existing workflow when absent. These commands describe their pinned report snapshot.
 Compare them with a fresh pinned-source compile and audit when working on changes.
+When consulting SpannerCG for callers or owners, follow
+[graph freshness](../../AGENTS.md#graph-freshness) and the
+[SpannerCG reference](../../.agents/skills/null-priority-card-family-consolidation/references/spannercg.md)
+to keep selected source, checkout/candidate SHA, indexed full SHA, verification
+time, index-build time, and local deltas distinct.
 
 ```powershell
 .\.venv\Scripts\python.exe simctl.py card pieces "Marionette Apprentice"
@@ -73,6 +79,52 @@ Compare them with a fresh pinned-source compile and audit when working on change
   passes and a legal command still behaves incorrectly, trace that command
   through its [rules owner](../architecture/rules-kernel.md#responsibility)
   and compare the result with pinned rules and a focused regression.
+
+## Prepare an ownership batch
+
+Every card—single-PR or campaign, regardless of provider or queue—follows the
+same neutral route:
+`explain → compile → audit → card pieces → mechanic owner → verify`.
+Legacy `P1`/`P2`/`P3` labels are strictly work-queue metadata, not
+implementation categories or module boundaries. For a campaign, keep the
+[throughput skill](../../.agents/skills/null-priority-card-throughput/SKILL.md)
+as the scheduling and acceptance authority. Group related clauses by expected
+production, test, helper and fixture writes, using existing piece IDs and typed
+owners. Shared reads stay pinned; each written file has one owner. Shared
+registration and deterministic generation belong to the integration hub.
+
+The assignment records the chosen route: extend existing parsing, compose
+existing typed pieces, add a missing reusable operation, or use a justified
+reviewed override. Include the owner's path/symbol, a working consumer, intentional
+semantic differences, exact source/graph identities, write claims, prerequisite
+contract and applicable impact-policy evidence. A graph or detector lead alone
+does not justify a new abstraction or prove an owner is unused.
+
+A new semantic operation needs a contract that existing owners cannot express.
+New helpers or files need a concrete ownership or maintainability reason; do not
+create wave-, priority-, or numbered helper buckets (`semantic_runtime_helpers_NN`,
+`p2_wire_*`, `p2_b*`, etc.) or duplicate existing behavior merely to separate
+workers. Migrate cards out of legacy buckets and consolidate broad switch-heavy
+functions into established mechanic-named owners; retire an old bucket module
+only after accounting for callers, registries, dynamic discovery, monkeypatch
+targets, and historical records.
+
+Face-handler registration uses the single neutral route in
+`quorune/compiler/p2_face_registry.py` via the neutral aliases `FaceHandler`,
+`register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`, and
+`load_face_spec_handlers` (`@register_face_handler(..., source="<stem>")`).
+The former card-specific finalizer calls in `card_face_finalization.py`
+(including the split DFC `Thousand Moons Smithy // Barracks of the Thousand`)
+have moved into `p2_face_registry.py` builtins, and
+`enforce_supported_effect_ops` runs strictly after `dispatch_face_handlers`.
+A separate `_MODULE_DECORATOR_HANDLERS` registry preserves the `face_index` fast
+path across registry resets. All existing `p2_wire_*.py` modules register via
+`@register_face_handler(..., source="<stem>")` (with `trample_menace` keeping
+its compatibility `P2_FACE_HANDLERS` metadata string). Reuse common builders
+and parameterized witnesses, preserving independent expected outcomes. Keep card-specific data in the established declaration path.
+Return all assigned cards and clauses, including blocked or unfinished work.
+Use the campaign hub for overlapping setup and combined checks; do not launch
+one broad suite per worker or alter acceptance criteria to complete an assignment.
 
 ## Implement the smallest reusable rule
 

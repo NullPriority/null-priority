@@ -1,20 +1,16 @@
 """P1 unlock owner tests for Static Prison (linked exile + {E}{E}, first-main sacrifice unless {E})."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import mock
 import unittest
 
-from common import ROOT, advance_fixture_turn
+from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.closed_effect_program_shapes import (
@@ -26,84 +22,52 @@ from quorune.semantic_choices.energy_source_maintenance import (
     instruction as energy_maintenance_instruction,
     requirements as energy_maintenance_requirements,
 )
-from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import (
+    make_extended_session,
+    setup_fixture_db_cls,
+)
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_linked = next(c for c in raw["capabilities"] if c["id"] == "resolution.effect_program.closed_components")
-    tpl_maint = next(c for c in raw["capabilities"] if c["id"] == "trigger.source.fixed_maintenance")
-    prison_ids = {LINKED_EXILE_ENERGY_CAPABILITY, ENERGY_SOURCE_MAINTENANCE_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in prison_ids]
-    raw["capabilities"].extend([
-        {
-            **tpl_linked,
-            "id": LINKED_EXILE_ENERGY_CAPABILITY,
-            "status": "implemented" if demote == LINKED_EXILE_ENERGY_CAPABILITY else "trusted",
-            "applicability": {
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (LINKED_EXILE_ENERGY_CAPABILITY, "resolution.effect_program.closed_components", {'applicability': {
                 "summary": "Resolve a closed linked-exile-until-source-leaves program followed by fixed controller energy counters.",
                 "inputs": ["single targeted opponent permanent", "paired linked_exile_return effects", "positive fixed energy gain"],
                 "outputs": ["linked exile until departure", "controller energy counter placement", "exact replay"],
                 "exclusions": ["non-energy counter suffixes", "mismatched binding ids", "variable amounts"],
-            },
-        },
-        {
-            **tpl_maint,
-            "id": ENERGY_SOURCE_MAINTENANCE_CAPABILITY,
-            "status": "implemented" if demote == ENERGY_SOURCE_MAINTENANCE_CAPABILITY else "trusted",
-            "applicability": {
+            }}),
+            (ENERGY_SOURCE_MAINTENANCE_CAPABILITY, "trigger.source.fixed_maintenance", {'applicability': {
                 "summary": "Sacrifice the original battlefield enchantment on your first main phase unless you pay fixed {E}.",
                 "inputs": ["step.begin first main phase trigger", "original battlefield source", "fixed positive energy cost"],
                 "outputs": ["optional energy payment or source sacrifice", "auto-sacrifice when energy is insufficient", "exact replay"],
                 "exclusions": ["variable energy costs", "non-source sacrifices", "non-main-phase triggers"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+            }}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-static-prison.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-static-prison.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 Static Prison fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-static-prison.json'],
+            db_filename='fam-p1-static-prison.sqlite3',
+            deck_name='FAM P1 Static Prison fixture',
+            fillers=(('Plains', 30),),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        game = self.session(seed)
-        game.engine.capabilities = self.extended_registry
-        game.state.config.semantic_policy = "trusted_only"
-        rec = self.db.lookup("Static Prison", fuzzy=False)
-        for program in generated_programs(
-            self.db,
-            rec,
-            capability_registry=self.extended_registry,
-            capability_profile="commander_duel",
-            trust_level="trusted",
-        ):
-            game.engine.semantics.put(program)
-        return game
+        return make_extended_session(self.session, self.db, self.db.lookup('Static Prison', fuzzy=False), seed=seed, extended_registry=self.extended_registry)
 
     def _advance_to_event(self, current_game, stop):
         commands = {

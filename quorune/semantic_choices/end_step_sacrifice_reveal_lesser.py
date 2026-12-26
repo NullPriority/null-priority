@@ -9,24 +9,18 @@ from ..rules.end_step_sacrifice_reveal_lesser import (
     DEPENDENCIES, OPERATION, REVEAL_FIELD, instruction,
 )
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    automatic_preparation,
+    requested_preparation,
+    shared_validate_frozen_instruction_optional_single_card,
 )
-from .model import automatic_preparation, requested_preparation
+from .public_selection import shared_eligible_creature_logical_mv_map
 
 
 def _eligible_creatures(query, player: str, *, exclude_object_id: str | None):
-    rows = {}
-    for row in query.objects(zones=("battlefield",)):
-        if (
-            row.phased_out
-            or row.controller != player
-            or "creature" not in row.types
-            or row.object_id == exclude_object_id
-        ):
-            continue
-        rows[row.ref] = (row.logical_object_id, row.mana_value if type(row.mana_value) is int else 0)
-    return FrozenMap(rows)
+    return shared_eligible_creature_logical_mv_map(query, player, exclude_object_id=exclude_object_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,21 +68,20 @@ class EndStepSacrificeRevealLesserHandler:
             key: value for key, value in effect.items()
             if key not in ("candidates", "source_object_id")
         })
-        if (
-            "candidates" not in effect
-            or type(base.get("schema_version")) is not int
-            or base != FrozenMap(instruction(player))
-            or player not in query.active_seats
-        ):
-            raise SemanticChoiceError("The original sacrifice choice is unavailable")
-        selected = response.get("cards")
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose up to one other creature to sacrifice")
-        if not selected:
+        ref = shared_validate_frozen_instruction_optional_single_card(
+            effect,
+            base,
+            player,
+            query,
+            response,
+            instruction_fn=instruction,
+            frozen_map_cls=FrozenMap,
+            unavailable_message="The original sacrifice choice is unavailable",
+            count_message="Choose up to one other creature to sacrifice",
+            illegal_message="Choose an offered creature",
+        )
+        if ref is None:
             return SemanticChoiceCompletion()
-        ref, = selected
-        if type(ref) is not str or ref not in effect["candidates"]:
-            raise SemanticChoiceError("Choose an offered creature")
         expected_identity, _ = effect["candidates"][ref]
         current = _eligible_creatures(query, player, exclude_object_id=effect.get("source_object_id")).get(ref)
         if current is None or current[0] != expected_identity:

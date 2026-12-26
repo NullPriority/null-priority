@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from quorune.compiler.public_state_queries import fixed_public_state_condition
-from quorune.state_trigger_model import PublicStateTriggerSpec,STATE_TRIGGER_EVENT,STATE_TRIGGER_FIELD,STATE_TRIGGER_IDENTITY
+from quorune.state_trigger_model import PublicStateTriggerSpec, STATE_TRIGGER_EVENT, STATE_TRIGGER_IDENTITY
 from quorune.rules.state_triggers import state_trigger_available,state_trigger_runtime_dependencies
 from quorune.semantics import SemanticProgram,SemanticRegistry
 from quorune.model import StackItem

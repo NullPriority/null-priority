@@ -9,14 +9,13 @@ from typing import Annotated, Callable, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
-from pydantic import Field, StringConstraints
+from pydantic import StringConstraints
 
 from quorune.card_printing import CardPrinting
 
 from . import artwork_type_policy as typography
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item
-from .request_auth import StrictModel, _csrf
+from .request_auth import HexId32, Sha256Hex, StrictModel, _csrf, private_json
 
 def _public_face(item: str, **fields) -> dict:
     oracle, number = recipe_destination(item)
@@ -66,7 +65,7 @@ CREATE TABLE IF NOT EXISTS art_recipe_run_printings (
 IngredientCategory = Literal["medium", "composition", "frame", "panel", "lettering", "overlap", "palette", "lighting", "surface"]
 RecipeScope = Literal["all", "creatures", "lands", "spells", "artifacts", "enchantments", "tokens"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Identifier = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
+Identifier = HexId32
 Brief = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
@@ -82,7 +81,7 @@ class SavedRecipeRequest(StrictModel):
 
 
 class RecipeAssignmentRequest(SavedRecipeRequest):
-    deck_revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    deck_revision: Sha256Hex
     scope: RecipeScope
     sample: Identifier | None = None
 
@@ -98,6 +97,60 @@ def recipe_matches(scope: RecipeScope, type_line: str) -> bool:
         "enchantments": "enchantment" in types and "creature" not in types and "token" not in types,
         "tokens": "token" in types,
     }[scope]
+
+
+class ArtworkAlreadyCovered(ArtworkConflict):
+    """The destination gained art while waiting for a worker."""
+
+
+@dataclass(frozen=True)
+class MissingArtwork:
+    """Match saved destinations independent of a proposed recipe or base printing."""
+
+    copies: dict[str, int]
+    shared: set[str]
+
+    def _key(self, oracle, face):
+        return oracle, 0 if oracle in self.shared else face
+
+    def covered(self, db, deck, faces):
+        # Restrict the worker's last check to the Oracle being reserved.
+        requested = recipe_destination(faces[0][0])[0] if len(faces) == 1 else None
+        rows = db.execute("""
+            SELECT f.oracle, f.face, NULL AS number
+              FROM art_profiles p JOIN art_revision_faces f ON f.revision=p.selected
+             WHERE (p.owner,p.deck,p.digest)=(?1,?2,?3) AND (?5 IS NULL OR f.oracle=?5)
+            UNION ALL
+            SELECT f.oracle, f.face, f.copy_number
+              FROM art_profiles p JOIN art_revision_copy_faces f ON f.revision=p.selected
+             WHERE (p.owner,p.deck,p.digest)=(?1,?2,?3) AND (?5 IS NULL OR f.oracle=?5)
+            UNION ALL
+            SELECT c.oracle, c.face, t.copy_number
+              FROM art_candidates c
+              LEFT JOIN art_candidate_copy_targets t ON t.candidate=c.id
+              LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
+              LEFT JOIN art_generation_progress g ON g.candidate=c.id
+             WHERE (c.owner,c.deck,c.digest)=(?1,?2,?3) AND (?5 IS NULL OR c.oracle=?5) AND (
+                   (c.status='pending' AND g.expires_at>?4)
+                OR (c.asset IS NOT NULL AND (
+                       c.approved OR (c.status='failed' AND g.failure IS NOT NULL
+                                      AND c.origin IN ('generation','feedback'))
+                    OR (c.status='ready' AND p.kind='full_card'
+                        AND NOT EXISTS(SELECT 1 FROM art_overart_blanks b WHERE b.candidate=c.id)
+                        AND NOT EXISTS(SELECT 1 FROM art_overart_sources s WHERE s.candidate=c.id))
+                ))
+             )
+        """, (*deck.key, time(), requested))
+        occupied = {}
+        for oracle, face, number in rows:
+            occupied.setdefault(self._key(oracle, face), set()).add(number)
+        covered = set()
+        for item, face in faces:
+            oracle, number = recipe_destination(item)
+            slots = occupied.get(self._key(oracle, face), set())
+            if None in slots or number in slots or (number is None and len(slots) >= self.copies[oracle]):
+                covered.add((item, face))
+        return covered
 
 
 @dataclass(frozen=True)
@@ -173,15 +226,20 @@ class ArtworkRecipeLibrary:
                     "active": leased and not bool(run["stopped"]), "stopping": leased and bool(run["stopped"])}
 
     def preview(self, deck: ArtworkDeck, faces: list[tuple[str, int]], brief: str,
-                sources: dict[tuple[str, int], CardPrinting], shared: set[str]) -> dict:
+                sources: dict[tuple[str, int], CardPrinting], shared: set[str], *,
+                missing: MissingArtwork | None = None) -> dict:
         """Use the queue planner without acquiring a lease or dispatching a render."""
         with self.store.connection() as db:
-            rows = self._plan(db, deck, faces, brief, sources, shared, "", brief)
+            rows = self._plan(db, deck, faces, brief, sources, shared, "", brief, missing)
         return {"faces": [_public_face(oracle, face=face, state=state,
                                        **({"candidate": candidate} if candidate else {}))
                           for _, oracle, face, candidate, state in rows]}
 
-    def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe):
+    def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe, missing=None):
+        if missing is not None:
+            covered = missing.covered(db, deck, faces)
+            return [(run, item, face, None, "skipped" if (item, face) in covered else "waiting")
+                    for item, face in faces]
         matching = set()
         drafts = {}
         shared = shared_prints or set()
@@ -229,7 +287,10 @@ class ArtworkRecipeLibrary:
     def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]], *,
               selected_recipe: str | None = None,
               source_printings: dict[tuple[str, int], CardPrinting] | None = None,
-              shared_prints: set[str] | None = None) -> tuple[str, str | None]:
+              shared_prints: set[str] | None = None,
+              missing: MissingArtwork | None = None) -> tuple[str, str | None]:
+        if missing is not None and not selected_recipe:
+            raise ArtworkConflict("Choose a recipe for the missing cards.")
         self.expire_if_needed(deck)
         with self.store.connection(write=True) as db:
             existing = self.current_run(db, deck)
@@ -261,7 +322,7 @@ class ArtworkRecipeLibrary:
             if not faces or len(faces) > 512:
                 raise ArtworkConflict("Choose a group with 1 to 512 available card faces.")
             run = uuid4().hex
-            planned = self._plan(db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe)
+            planned = self._plan(db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe, missing)
             if all(row[-1] != "waiting" for row in planned):
                 lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",
@@ -360,9 +421,18 @@ class ArtworkRecipeLibrary:
                        (run, row["oracle"], row["face"]))
             return current["brief"], row["oracle"], row["face"]
 
-    def settle_face(self, run: str, lease: str, oracle: str, face: int, candidate: str | None, ok: bool) -> None:
+    def require_missing(self, missing, deck, run, lease, item, face, db):
+        """Use the same write transaction that reserves the pending render."""
+        if not self.item_run_active(db, run, lease):
+            raise ArtworkConflict("This recipe run is no longer active.")
+        if missing.covered(db, deck, [(item, face)]):
+            raise ArtworkAlreadyCovered("This card already has artwork or a pending render.")
+
+    def settle_face(self, run: str, lease: str, oracle: str, face: int, candidate: str | None, ok: bool,
+                    *, skipped: bool = False) -> None:
+        state = "skipped" if skipped else "ready" if ok else "failed"
         with self.store.connection(write=True) as db:
-            self.settle_item(db, run, lease, oracle, face, candidate, "ready" if ok else "failed")
+            self.settle_item(db, run, lease, oracle, face, candidate, state)
 
     def stop(self, deck: ArtworkDeck, *, cancel_waiting: bool = False,
              expected: tuple[str, str] | None = None) -> None:
@@ -397,25 +467,22 @@ def register_recipe_library(router: APIRouter, store: ArtworkStore, owned_deck: 
     library = ArtworkRecipeLibrary(store)
     write = [Depends(_csrf)]
 
-    def response(payload: dict, status: int = 200) -> JSONResponse:
-        return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
-
     @router.get("/recipes")
     def read(owned=Depends(owned_deck)):
-        return response(library.read(owned.key))
+        return private_json(library.read(owned.key))
 
     @router.post("/recipes/ingredients", dependencies=write)
     def add_ingredient(body: IngredientRequest, owned=Depends(owned_deck)):
         identifier = library.ingredient(owned.key, body)
-        return response({**library.read(owned.key), "created_ingredient": identifier}, 201)
+        return private_json({**library.read(owned.key), "created_ingredient": identifier}, status=201)
 
     @router.post("/recipes/saved", dependencies=write)
     def save_recipe(body: SavedRecipeRequest, owned=Depends(owned_deck)):
         try:
             library.recipe(owned.key, body)
         except ValueError as exc:
-            return response({"detail": str(exc)}, 422)
-        return response(library.read(owned.key), 201)
+            return private_json({"detail": str(exc)}, status=422)
+        return private_json(library.read(owned.key), status=201)
 
     @router.put("/recipes/assignment", dependencies=write)
     def assign_recipe(body: RecipeAssignmentRequest, owned=Depends(owned_deck)):
@@ -424,10 +491,10 @@ def register_recipe_library(router: APIRouter, store: ArtworkStore, owned_deck: 
         except ValueError as exc:
             if isinstance(exc, (ArtworkConflict, ArtworkNotFound)):
                 raise
-            return response({"detail": str(exc)}, 422)
-        return response(library.read(owned.key))
+            return private_json({"detail": str(exc)}, status=422)
+        return private_json(library.read(owned.key))
 
     @router.delete("/recipes/{kind}/{item}", dependencies=write)
     def remove_item(kind: Literal["ingredients", "recipes"], item: Identifier, owned=Depends(owned_deck)):
         library.remove(owned.key, kind, item)
-        return response(library.read(owned.key))
+        return private_json(library.read(owned.key))

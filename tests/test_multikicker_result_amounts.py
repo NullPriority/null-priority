@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """CR 400.7d/702.33e/707.10: results consume the linked paid count."""
 
-from copy import deepcopy
 from dataclasses import replace
 import json
 from types import SimpleNamespace
@@ -15,12 +15,11 @@ from quorune.multikicker_model import FixedManaMultikickerSpec, MULTIKICKER_FIEL
 from quorune.multikicker_result_amounts import MULTIKICKER_AMOUNT_CAPABILITY, resolve_multikicker_amount
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
-from quorune.query_effect_amount_model import PublicQueryAmountError
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Spell Contortion', 'Deathforge Shaman', 'Wolfbriar Elemental',
          'Lightkeeper of Emeria')
@@ -72,19 +71,9 @@ class MultikickerResultValueTests(unittest.TestCase):
                 ScalarEffectAmountSpec.from_dict({**spec.to_dict(), **changed})
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class MultikickerResultRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    action = controls.CompoundDamageRuntimeTests.action
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='multikicker-results.sqlite3',
@@ -101,9 +90,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
         if count:
             command['cost_option'] = next(row['id'] for row in action['cost_options'] if '+multikicker:' in row['id'])
             command['multikicker_count'] = count
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def resolve_object(self, session, object_id):

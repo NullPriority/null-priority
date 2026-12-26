@@ -13,7 +13,8 @@ def next_turn_attack_payment_template(text, *, card_name):
     declaration = body[len(prefix):]
     cost = parse_declaration_cost_line(declaration, card_name=card_name).template
     if not closed_protected_cost(cost):
-        from _quorune_rules_native import native_player_only_attack_tax_amount
+        from ..native_rules import native
+        native_player_only_attack_tax_amount = native.native_player_only_attack_tax_amount
 
         amount = native_player_only_attack_tax_amount(declaration)
         if amount is None:

@@ -7,7 +7,6 @@ Cards covered:
 
 from __future__ import annotations
 
-from fixture_event_log import append_current_state_event
 import json
 import unittest
 from pathlib import Path
@@ -17,12 +16,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -31,7 +26,6 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.combat_triggers_05_runtime import (
-    MOKU_CAPABILITY,
     MOKU_EVENT,
     MOKU_NAME,
     MOKU_OP,
@@ -40,7 +34,6 @@ from quorune.semantic_runtime.combat_triggers_05_runtime import (
     MOKU_ORACLE_ID,
     P2_B5_50_INTENT_TYPES,
     P2_B5_50_OPS,
-    RECKLESS_BLAZE_CAPABILITY,
     RECKLESS_BLAZE_DAMAGE,
     RECKLESS_BLAZE_DEATH_MANA_EVENT,
     RECKLESS_BLAZE_EVENT,
@@ -56,54 +49,20 @@ from quorune.semantic_runtime.combat_triggers_05_runtime import (
     moku_eot_power_toughness_delta,
     trigger_reckless_blaze_death_mana,
 )
+from runtime_assertion_support import make_history_state as _make_history_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from fake_runtime_support import CurrentStateEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_50.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_current_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = CurrentStateEventSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-230",
-        config=GameConfig(seed=1),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        turn_sequence=turn_seq,
-        phase="main1",
-        step="main",
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
-    )
+    return _make_history_state("test-p2-sb-230", seats=seats, turn_seq=turn_seq, seed=1, phase="main1", step="main")
 
 
 def _add_card(
@@ -121,22 +80,20 @@ def _add_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=marked_damage,
-        annotations=dict(annotations) if annotations is not None else {},
         zone=zone,
         owner=owner,
         controller=ctrl,
-        tapped=tapped,
+        annotations=dict(annotations) if annotations is not None else {},
         counters={},
+        tapped=tapped,
+        marked_damage=marked_damage,
     )
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(
@@ -149,15 +106,9 @@ def _make_stack_item(
     source_object_id: str | None,
     effects: list[dict],
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context={"effects": effects},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, non_card_kind="trigger", effects=effects,
     )
 
 

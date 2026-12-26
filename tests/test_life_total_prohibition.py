@@ -22,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.life_prohibitions import collect_life_gain_permissions
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Platinum Emperion"
@@ -54,11 +55,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         cls.use_database(database)
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def actions(self, game, seat):
         self.priority(game, seat)
@@ -217,7 +214,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((44, 40, 40, 40), tuple(game.state.players[p].life for p in "ABCD"))
 
     def test_exchange_rejects_stale_permission_snapshot_before_commit(self):
-        from quorune.effect_runtime import life_effects, player_life_exchange
+        from quorune.effect_runtime import life_effects
         from quorune.errors import GameRuleError
         from quorune.life_gain_permission import LifeGainPermissionSnapshot
 
@@ -228,13 +225,19 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         # Model a lock becoming visible only to the ordinary batch preparer.
         # A per-event suppression would otherwise still debit A.
         locked = LifeGainPermissionSnapshot(("B",))
-        with patch.object(life_effects, "collect_life_gain_permissions", return_value=locked):
+        original_prepare = life_effects.prepare_life_effect_changes
+
+        def stale_prepare(host, changes, **kwargs):
+            with patch.object(life_effects, "collect_life_gain_permissions", return_value=locked):
+                return original_prepare(host, changes, **kwargs)
+
+        with patch.object(life_effects, "prepare_life_effect_changes", side_effect=stale_prepare):
             with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
-                player_life_exchange._resolve_pair(game.engine, ("A", "B"), effect={}, actor="A", reason="exchange")
+                life_effects._resolve_pair(game.engine, ("A", "B"), effect={}, actor="A", reason="exchange")
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_exchange_rejects_missing_or_repriced_instructions(self):
-        from quorune.effect_runtime import life_effects, player_life_exchange
+        from quorune.effect_runtime import life_effects
         from quorune.errors import GameRuleError
 
         game = self.session(119_700_706)
@@ -254,7 +257,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(alteration=altered.__name__):
                 with patch.object(life_effects, "prepare_life_effect_changes", side_effect=altered):
                     with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
-                        player_life_exchange._resolve_pair(
+                        life_effects._resolve_pair(
                             game.engine, ("A", "B"), effect={}, actor="A", reason="exchange",
                         )
                 self.assertEqual(before, authoritative_state_hash(game.state))
@@ -351,20 +354,13 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_current_authority_and_exact_scope_are_required(self):
         from quorune.life_gain_permission import LIFE_TOTAL_PROHIBITION_CAPABILITY
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         source = self.db.lookup(ORIGINAL)
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == LIFE_TOTAL_PROHIBITION_CAPABILITY).update(
             status="blocked", blockers=["The scoped life total prohibition has been withdrawn"])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(
             source, capability_registry=registry, capability_profile="commander_review").status)
         self.assertNotEqual("exact", compile_oracle_card(

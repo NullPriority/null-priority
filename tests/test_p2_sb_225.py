@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from fake_runtime_support import FakeStageBGameStateSink
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_10_choices import (
@@ -39,7 +40,6 @@ from quorune.semantic_runtime.damage_removal_combustion_joo_runtime import (
     JOO_DEE_SACRIFICE_OP,
     P2_B5_45_OPS,
     CombustionManIntent,
-    JooDeeSacrificeIntent,
     JooDeeSurveilCopyIntent,
     bind_p2_b5_45_effect,
     can_activate_sorcery_speed,
@@ -54,58 +54,22 @@ WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_4
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_225.json"
 
 
-class _FakeSink:
+class _FakeSink(FakeStageBGameStateSink):
     """Lightweight engine-shaped sink for Stage B unit tests."""
 
-    def __init__(self, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> None:
-        players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-        for p in players.values():
-            p.life = 40
-            p.zones = {
-                "library": [],
-                "hand": [],
-                "battlefield": [],
-                "graveyard": [],
-                "exile": [],
-                "command": [],
-            }
-        self.state = GameState(
-            game_id="test-p2-sb-225",
-            config=GameConfig(seed=1),
-            players=players,
-            cards={},
-            deck_names={seat: f"{seat}-deck" for seat in seats},
-            commander_oracle_ids={seat: [] for seat in seats},
-            turn_order=list(seats),
-            active_player=seats[0],
-            current_turn=None,
-            last_normal_turn_player=None,
-            turn_sequence=1,
-            phase="precombat_main",
-            step="main",
-            stack=[],
-            events=[],
-        )
-        self.card_db = None
-        self._event_seq = 0
-        self._records: dict[str, dict[str, Any]] = {}
+    _game_id = "test-p2-sb-225"
+    _default_seats = ("p1", "p2", "p3")
+    _event_id_prefix = None
+    _counter_attr = "_event_seq"
+    _counter_start = 0
+    _phase = "precombat_main"
+    _step = "main"
 
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    def __init__(self, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> None:
+        super().__init__(seats=seats)
+        self.state.phase = "precombat_main"
+        self.state.step = "main"
+        self._records: dict[str, dict[str, Any]] = {}
 
     def add_card(
         self,

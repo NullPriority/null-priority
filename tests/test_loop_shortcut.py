@@ -12,7 +12,6 @@ from unittest.mock import patch
 from common import DB_PATH, ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.loop_shortcut import LoopIntervention, LoopShortcut, _actions, _repeated_action_suffix
 from quorune.loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from quorune.record import authoritative_state_hash
@@ -21,10 +20,10 @@ from quorune.persistence import DirectoryGamePersistence
 from quorune.runtime import GameActor
 from quorune.service import GameService
 from quorune.session import CommanderSession
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from server.app import ServerRuntime
 from server.codex_seat_runner import _UnusableReply, _shortcut_decision, _validate_response
+from fixture_db_support import attach_fixture_db_deck
 
 
 def demonstrated_counter_token_cycle(fixture, *, observer_in_hand=False):
@@ -75,12 +74,13 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             "event-player-optional-entry-loss-cards.json", "urza-saga-pinned-cards.json",
             "temporary-keyword-removal-cards.json", "typed-trigger-participation-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Loop witnesses", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Loop witnesses',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def pass_table(self):
         game = self.session(330_921_023)

@@ -43,7 +43,6 @@ from ..semantic_runtime.damage_removal_druidic_faerie_runtime import (
     legal_battlefield_creatures,
     legal_graveyard_cards_of_type,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -51,38 +50,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_for_keys
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_creature_ref",
-            "creature_ref",
-            "land_ref",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_ref_for_keys(
+        response, field_name,
+        ('target_creature_ref', 'creature_ref', 'land_ref', 'target_ref', 'object_ref', 'selected_ref', 'selected_refs', 'target_refs', 'refs', 'value', 'choice', 'target'),
+        allow_empty_list=True,
+    )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:

@@ -11,17 +11,15 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.current_life_effect_amount_model import CURRENT_LIFE_AMOUNT_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.life_total_setting_model import (
     CONTROLLED_TOUGHNESS_LIFE_CAPABILITY as CAPABILITY, LifeTotalValueSpec, plan_life_total_setting,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 NAME = "Loxodon Lifechanter"
@@ -41,11 +39,12 @@ class OptionalToughnessLifeAndCurrentLifeGrowthTests(InheritedNativeFixture, uni
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "toughness-life.sqlite3"
         build_fixture_database([basic, FIXTURES / "optional-toughness-life-and-current-life-growth-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current creature toughness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Current creature toughness',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def programs(self):
         record = self.db.lookup(NAME, fuzzy=False)

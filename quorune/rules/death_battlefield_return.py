@@ -6,7 +6,8 @@ from ..value_codec import record_to_dict as _value_record_to_dict
 from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
+from .rdup_5_common import is_closed_native_program
 from ..counter_snapshot import permanent_counter_snapshot
 from ..delayed_object_model import DEATH_BATTLEFIELD_ARRIVALS, SOURCE_DEATH_HAND_CAPABILITY, SOURCE_DEATH_HAND_EVENT
 from ..entry_counter_model import EffectEntryCounter
@@ -158,6 +159,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
     from .minus_counter_death import CAPABILITY as MINUS_DEATH_CAPABILITY, capture_death_context as capture_minus_death
     from .revival_return import CAPABILITY as REVIVAL_CAPABILITY, capture_revival_death_count
+    from .haunt import HAUNT_CAPABILITY, HAUNT_EVENT
 
     minus_death = not permanent_graveyard and event_has_capability_subscriber(
         host, "creature.dies.self", MINUS_DEATH_CAPABILITY,
@@ -169,6 +171,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     )
     if permanent_graveyard and not (
         has_granted_self_death_return(host, occurrence.previous_characteristics)
+        or event_has_capability_subscriber(host, HAUNT_EVENT, HAUNT_CAPABILITY)
         or event_has_capability_subscriber(host, SOURCE_DEATH_HAND_EVENT, SOURCE_DEATH_HAND_CAPABILITY)
         or event_has_capability_subscriber(host, CONTROLLED_DEATH_DELAYED_RETURN_EVENT, CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY)
         or event_has_capability_subscriber(host, "permanent.graveyard", OTHER_DEATH_HAND_CAPABILITY)
@@ -280,11 +283,7 @@ def counterless_death_return_program_dependencies(program):
 
 
 def is_closed_counterless_death_return_program(program):
-    try:
-        required = counterless_death_return_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(counterless_death_return_program_dependencies, program)
 
 
 def death_battlefield_return_runtime_dependencies(program) -> tuple[str, ...]:
@@ -363,8 +362,7 @@ def apply_death_battlefield_return(host, effect, *, actor, reason):
     arrivals_field = DEATH_EQUIPMENT_ARRIVALS if equipment_return else DEATH_BATTLEFIELD_ARRIVALS
     try:
         arrivals = validate_death_battlefield_return(effect)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.controller != actor or item.context.get("event") != "creature.dies"
                 or item.context.get("currently_resolving") is not True or effect["source"] != item.ref
                 or decode_death_battlefield_arrivals(item.context.get(arrivals_field)) != arrivals):

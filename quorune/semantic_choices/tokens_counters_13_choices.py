@@ -15,13 +15,19 @@ from ..semantic_runtime.tokens_counters_09_runtime import (
     T45_UPKEEP_OP,
     T45UpkeepPayAndCounterIntent,
 )
-from .model import prepare_choice_request
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
 )
 from ..semantic_runtime.tokens_counters_09_runtime import (
     ROBOT_DOMINATION_GRAVEYARD_CAPABILITY,
@@ -41,9 +47,6 @@ from ..semantic_runtime.tokens_counters_09_runtime import (
     _current_turn_sequence,
     legal_defending_creatures,
 )
-from .model import (
-    ObjectChoice,
-)
 from ..semantic_runtime.tokens_counters_giant_heir_runtime import (
     GIANT_OPPORTUNITY_CAPABILITY,
     GIANT_OPPORTUNITY_HANDLER_ID,
@@ -60,15 +63,6 @@ from ..semantic_runtime.tokens_counters_giant_heir_runtime import (
     HeirOfTheAncientFangIntent,
     legal_food_refs,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_blood_burn_runtime import (
     BDTH_MODES,
     BLOOD_ON_THE_SNOW_CAPABILITY,
@@ -111,8 +105,8 @@ from ..semantic_runtime.tokens_counters_18_runtime import (
     extract_spell_target_idents,
     legal_angelic_intervention_targets,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import shared_extract_flat_single_ref_for_keys, shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_17_choices ===
@@ -136,6 +130,7 @@ class T45UpkeepPayAndCounterChoiceHandler:
         "player",
         "source_object_id",
         "source_logical_object_id",
+        "equipped_ref",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -161,6 +156,9 @@ class T45UpkeepPayAndCounterChoiceHandler:
             or type(source_object_id) is not str
             or not source_object_id
             or type(source_logical_object_id) is not str
+            or type(effect.get("p2_b1_17_version")) is not int or effect["p2_b1_17_version"] != 1
+            or "equipped_ref" not in effect
+            or (effect["equipped_ref"] is not None and not isinstance(effect["equipped_ref"], str))
             or not source_logical_object_id
         ):
             raise SemanticChoiceError("T-45 Power Armor upkeep effect is malformed")
@@ -193,9 +191,13 @@ class T45UpkeepPayAndCounterChoiceHandler:
         if (
             type(player) is not str
             or player not in query.active_seats
+            or player != continuation.semantic_frame.controller
             or type(source_object_id) is not str
             or not source_object_id
             or type(source_logical_object_id) is not str
+            or type(effect.get("p2_b1_17_version")) is not int or effect["p2_b1_17_version"] != 1
+            or "equipped_ref" not in effect
+            or (effect["equipped_ref"] is not None and not isinstance(effect["equipped_ref"], str))
             or not source_logical_object_id
         ):
             raise SemanticNodeChoiceError("T-45 Power Armor continuation is invalid")
@@ -216,10 +218,18 @@ class T45UpkeepPayAndCounterChoiceHandler:
             stack_ref=continuation.stack_ref,
             source_object_id=source_object_id,
             source_logical_object_id=source_logical_object_id,
+            equipped_ref=effect["equipped_ref"],
             counter_kind=selected,
             reason=reason,
         )
-        return intent_completion(intent=intent)
+        # A replacement-order choice must resume the placement alone. The
+        # preceding payment and untap are already committed at that point.
+        if intent.equipped_ref is None:
+            return intent_completion(intent=intent)
+        return intent_completion(intent=intent, prepend_effects=(FrozenMap({
+            "op": "place_counters", "card": intent.equipped_ref,
+            "counter": selected, "amount": 1, "source": "$source",
+        }),))
 
 
 # Avoid undefined name if malformed continuation hits that branch.
@@ -228,33 +238,15 @@ SemanticNodeChoiceError = SemanticChoiceError
 
 # === p2_b5_32_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:
-    if response is None or response == "" or response == [] or response == ():
-        return None
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] if response[0] else None
-        raise SemanticChoiceError(
-            f"Expected at most 1 ref for {field_name}, got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_optional_single_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Unsupported optional single-ref response: {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response,
+        field_name,
+        ("target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs"),
+        empty_seq_and_str_as_empty=True,
+        return_empty_on_miss=True,
+        raise_on_bad_list=True,
+        list_error="Expected at most 1 ref for {field}, got {length}",
+        error_template="Unsupported optional single-ref response: {type}",
     )
 
 
@@ -564,32 +556,22 @@ P2_B5_32_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_09_choices ===
 def _extract_choice_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "mode"):
-            if key in response:
-                return _extract_choice_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response,
+        field_name,
+        ("value", "choice", "option", "mode"),
+        recursive=True,
+        error_template="Unsupported scalar choice response: {type}",
+    )
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, (list, tuple)) and all(isinstance(x, str) for x in response):
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "sacrifice_food_refs",
-            "food_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported multi-ref response: {type(response).__name__}")
+    return shared_extract_recursive_strict_refs(
+        response,
+        field_name,
+        ("sacrifice_food_refs", "food_refs", "selected_refs", "target_refs", "refs", "value", "choice"),
+        elem_error="Unsupported multi-ref response: list",
+    )
 
 
 @dataclass(frozen=True)
@@ -793,27 +775,12 @@ P2_B6_09_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_13_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "mode",
-            "card_ref",
-            "target_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("mode", "card_ref", "target_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)
@@ -1064,34 +1031,17 @@ P2_B6_13_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_38_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "quality", "color"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(f"Expected scalar response for {field_name!r}, got {response!r}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'quality', 'color'),
+        error_template='Expected scalar response for {field!r}, got {response!r}',
+    )
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        val = response.get(field_name)
-        if isinstance(val, str):
-            return val
-        if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-            return val[0]
-        for key in ("refs", "selected_refs", "value"):
-            alt = response.get(key)
-            if isinstance(alt, str):
-                return alt
-            if isinstance(alt, (list, tuple)) and len(alt) == 1 and isinstance(alt[0], str):
-                return alt[0]
-    raise SemanticChoiceError(f"Expected single object ref for {field_name!r}, got {response!r}")
+    return shared_extract_flat_single_ref_for_keys(
+        response, field_name, ('refs', 'selected_refs', 'value'),
+        error_template='Expected single object ref for {field!r}, got {response!r}',
+    )
 
 
 @dataclass(frozen=True, slots=True)

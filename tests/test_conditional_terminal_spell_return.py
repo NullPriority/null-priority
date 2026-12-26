@@ -5,15 +5,14 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.spell_self_exile import CONDITIONAL_SPELL_RETURN_CAPABILITY
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -120,9 +119,7 @@ class ConditionalTerminalSpellReturnTests(InheritedNativeFixture, unittest.TestC
         game = self.replay(game, load=True)
         discard_id = game.state.players["A"].zones["hand"][0]
         command = {"action_id": "choose", "cards": [game.state.cards[discard_id].ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         discarded = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[discard_id].zone)

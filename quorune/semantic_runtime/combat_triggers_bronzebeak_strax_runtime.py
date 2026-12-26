@@ -29,6 +29,7 @@ from hashlib import sha256
 from typing import Any
 
 from .context import SemanticNodeError
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -95,17 +96,6 @@ P2_B2_39_ORACLE_IDS: dict[str, str] = {
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _current_resolving_item(sink: Any, stack_ref: str, actor: str, allowed_kinds: frozenset[str]) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if (
-                item.controller != actor
-                or item.kind not in allowed_kinds
-                or item.context.get("currently_resolving") is not True
-            ):
-                raise SemanticNodeError("Stack item is not currently resolving for this actor")
-            return item
-    raise SemanticNodeError(f"Resolving stack item not found: {stack_ref}")
 
 
 def _card_by_ref(host: Any, ref: str) -> Any | None:
@@ -140,7 +130,14 @@ def _is_nonland_permanent_on_battlefield(host: Any, card: Any | None) -> bool:
     return "land" not in types
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_on_battlefield_4c77e470 as _is_creature_on_battlefield
+
+
+def _is_creature_on_battlefield(host: Any, card: Any | None) -> bool:
+    if card is None or card.zone != "battlefield" or card.phased_out:
+        return False
+    eff = host._effective_card_data(card)
+    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
+    return "creature" in types
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
@@ -162,7 +159,7 @@ def _card_mana_value(host: Any, card: Any) -> int | None:
 
 
 def bronzebeak_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
-    """Return all cards currently in exile linked to this Bronzebeak Foragers incarnation."""
+    """Return current exiled cards linked to this exact source incarnation."""
     from ..conditional_exile_model import (
         conditional_return_objects,
         source_conditional_bindings,
@@ -183,6 +180,8 @@ def bronzebeak_linked_exiled_cards(host: Any, source_oid: str, source_logical: s
                 seen.add(exiled.object_id)
                 result.append(exiled)
     return result
+
+
 
 
 def is_legal_bronzebeak_etb_target(host: Any, card: Any | None, actor: str) -> bool:

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from . import regex_working_set as re
 from .combat_entry_activation_nodes import fixed_encore_keyword_node
+from .descriptor_template_common import descriptor_envelope
 from .static_runtime_nodes import runtime_handler_node
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..combat_entry_activations import ENCORE_MECHANIC_ID
@@ -81,14 +82,13 @@ def compile_graveyard_encore_nodes(
     if inner is None or not inner.exact:
         return None
     handler = GraveyardEncoreGrantHandler()
-    descriptor = {
-        "handler_id": GRAVEYARD_ENCORE_MV_GRANT_HANDLER,
-        "schema_version": 1,
-        "event": handler.event,
-        "predicate": predicate.to_dict(),
-        "cost_source": GRAVEYARD_ENCORE_MV_COST_SOURCE,
-        "child_semantic_key": f"{record.oracle_id}:{ability_id}",
-    }
+    descriptor = descriptor_envelope(
+        GRAVEYARD_ENCORE_MV_GRANT_HANDLER,
+        handler.event,
+        predicate=predicate.to_dict(),
+        cost_source=GRAVEYARD_ENCORE_MV_COST_SOURCE,
+        child_semantic_key=f"{record.oracle_id}:{ability_id}",
+    )
     try:
         handler.validate(descriptor)
     except (TypeError, ValueError):

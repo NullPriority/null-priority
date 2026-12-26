@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -8,6 +7,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from card_setup_support import compile_exact_card_and_programs
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 KANG_ATTACK_CAPABILITY = 'trigger.attack.goaded_creatures_plus_one_counter'
 KANG_ATTACK_CAPS = ('combat.goad.fixed_instruction', 'trigger.attack.goaded_creatures_plus_one_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -40,9 +41,9 @@ from quorune.rules.p2_sa_06 import (
     resolve_kes_end_step,
     resolve_kor_attack_trigger,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -59,44 +60,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "701.15"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_06",
-                ],
-                summary=f"Dedicated p2-sa-06 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-06 clause"],
-                positive_tests=["test_p2_wire_sa_06_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_06_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_06_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_06_ruling_goad_multiplayer"],
-                privacy_tests=["test_p2_wire_sa_06_all_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_sa_06_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '701.15'],
+        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_06'],
+        summary_template='Dedicated p2-sa-06 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-06 clause'],
+        positive_tests=['test_p2_wire_sa_06_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_06_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_06_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_06_ruling_goad_multiplayer'],
+        privacy_tests=['test_p2_wire_sa_06_all_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_sa_06_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
+    )
 
 
 class P2WireSa06CompilerTests(unittest.TestCase):
@@ -136,18 +114,9 @@ class P2WireSa06CompilerTests(unittest.TestCase):
         for card_name in (*FAMILY_CARDS, *ALREADY_EXACT_CARDS):
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for prog in programs:
@@ -205,31 +174,12 @@ class P2WireSa06CompilerTests(unittest.TestCase):
             self.assertEqual(len(progs), expected_count)
 
     def test_p2_wire_sa_06_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    b for res in ir_missing.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    b for res in ir_none.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+        assert_p2_wire_fail_closed_without_caps(
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
 
 from inherited_composition_fixture import InheritedNativeFixture
@@ -247,6 +197,33 @@ class AttackSacrificeSubtypeTests(InheritedNativeFixture, unittest.TestCase):
         ], ["Isamaru, Hound of Konda"])
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_attack_sacrifice_and_target_value_energy_share_version_without_sharing_ownership(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantic_choices import target_value_energy
+
+        game = self.session(50830603)
+        source = self.add(game.engine, KOR_NAME)
+        self.assertEqual("fc8d8c51-428c-4b2f-965d-c43ec94997c3", source.oracle_id)
+        self.assert_closed(game, source)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        offer, = program.effects
+        self.assertEqual(("player.attacks", "attack_sacrifice_draw_subtype_bonus", 64),
+                         (program.event, offer["action"], offer["schema_version"]))
+        self.assertEqual((), target_value_energy.runtime_dependencies(program))
+
+        def strict(candidate):
+            return bind_semantic_program_runtime(
+                candidate, capability_registry=self.registry, profile="commander_review",
+            )["strict"]
+
+        self.assertTrue(strict(program))
+        for delta in ({"action": "unknown"}, {"target_value_energy": "gain_control"},
+                      {"exclude": None}, {"schema_version": 65}):
+            with self.subTest(delta=delta):
+                self.assertFalse(strict(replace(program, effects=[{**offer, **delta}])))
 
     def test_one_declaration_sacrifice_draw_then_subtype_union_or_decline(self):
         from quorune.record import authoritative_state_hash

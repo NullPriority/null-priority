@@ -2,11 +2,20 @@
 
 import argparse
 import gzip
-from hashlib import file_digest
 import json
 from pathlib import Path
 import re
 import sqlite3
+
+if __package__:
+    from scripts.tooling_io import sha256_file as digest
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import sha256_file as digest
 
 
 # Outcome labels are editorial and nonexclusive. They support triage only.
@@ -63,11 +72,6 @@ CREATE TABLE alias (id TEXT PRIMARY KEY, variant TEXT REFERENCES variant);
 def read_export(path):
     with gzip.open(path, "rt", encoding="utf-8") as source:
         return json.load(source)
-
-
-def digest(path):
-    with path.open("rb") as source:
-        return file_digest(source, "sha256").hexdigest()
 
 
 def import_variants(db, export, census):

@@ -3,9 +3,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.compiler.amass_templates import (
     AMASSED_ARMY_RESULT_REF,
     AmassedArmyResultBinding,

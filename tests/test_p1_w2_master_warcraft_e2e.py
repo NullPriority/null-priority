@@ -7,7 +7,6 @@ import unittest
 
 from common import keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
-from quorune.errors import GameRuleError
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
 from quorune.rules.master_warcraft import (
@@ -18,6 +17,8 @@ from quorune.rules.master_warcraft import (
 from quorune.rules.opponent_block_control import RULES as OPPONENT_BLOCK_RULES_KEY
 from quorune.semantic_choices.master_warcraft import resolve_master_warcraft
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
+from engine_advance_support import clear_engine_priority
 
 
 class MasterWarcraftE2ETests(unittest.TestCase):
@@ -28,18 +29,15 @@ class MasterWarcraftE2ETests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.phase_index = 5
@@ -318,9 +316,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         engine.state.players["C"].stats[OPPONENT_BLOCK_RULES_KEY] = []
         self.assertEqual(effective_block_chooser(engine.state, "C"), "B")
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.step = "declare_blockers"
         engine._begin_blocker_decisions()
         pending = engine.state.pending_decision
@@ -356,9 +352,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
             session.act("pilot:A", {"action_id": "attack", "attackers": {a1.ref: "C"}}).ok
         )
         resolve_master_warcraft(engine, actor="B", source_object_id="mw-block-stale")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.step = "declare_blockers"
         engine._begin_blocker_decisions()
         self.assertEqual(engine.state.pending_decision.actors, ["B"])
@@ -386,9 +380,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         self.assertTrue(
             session.act("pilot:A", {"action_id": "attack", "attackers": {a1.ref: "B"}}).ok
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.step = "declare_blockers"
         engine._begin_blocker_decisions()
         pending_blk = engine.state.pending_decision
@@ -404,6 +396,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
@@ -446,9 +439,7 @@ class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
                 runtime_dependencies(replace(spell, effects=invalid))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_paid_off_turn_spell_delegates_both_declarations_then_expires(self):
         from common import advance_fixture_turn

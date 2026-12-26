@@ -38,7 +38,6 @@ from ..semantic_runtime.mana_casting_requiting_magical_runtime import (
     legal_requiting_hex_targets,
     requiting_hex_additional_cost_was_paid,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -46,8 +45,18 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    prepare_choice_request,
+    shared_actor_source_turn_seq,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .response_extraction import (
+    shared_extract_flat_single_ref_or_empty,
+    shared_extract_str_01e289f5 as _extract_str,
+)
 from ..semantic_runtime.mana_casting_05_runtime import (
     DEMILICH_ATTACK_CAPABILITY,
     DEMILICH_ATTACK_HANDLER_ID,
@@ -73,16 +82,6 @@ from ..semantic_runtime.mana_casting_05_runtime import (
     _legal_tendrils_victim_refs,
     demilich_blue_cost_reduction,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context, legal_refs_choice_context
-from .model import choice_source_binding
 
 
 # === p2_b5_36_choices ===
@@ -536,9 +535,7 @@ class MagicalHackChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_36_version for {MAGICAL_HACK_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_magical_hack_targets(context)
 
         if "target_ref" in effect:
@@ -656,9 +653,7 @@ class MagicalHackChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_36_version for {MAGICAL_HACK_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_magical_hack_targets(context)
 
         target_ref = _extract_str(response, "target_ref", "selected_refs", "refs")
@@ -983,34 +978,9 @@ P2_B5_36_CHOICE_HANDLERS = (
 
 # === p2_b7_09_choices ===
 def _extract_single_ref(response: Any, field_name: str, *, allow_empty: bool = False) -> str:
-    if response is None or response == "" or response == [] or response == ():
-        if allow_empty:
-            return ""
-        raise SemanticChoiceError(f"Expected non-empty ref for '{field_name}'")
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0 and allow_empty:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
-            if key not in response:
-                continue
-            val = response.get(key)
-            if val is None or val == "" or val == [] or val == ():
-                if allow_empty:
-                    return ""
-                continue
-            if isinstance(val, str):
-                return val
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-        if allow_empty:
-            return ""
-    raise SemanticChoiceError(
-        f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_flat_single_ref_or_empty(
+        response, field_name, ("target_ref", "selected_ref", "ref", "value", "choice"),
+        allow_empty=allow_empty, empty_value="",
     )
 
 

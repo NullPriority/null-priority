@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -15,6 +14,7 @@ from quorune.entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Nyxathid"
@@ -121,9 +121,7 @@ class LinkedOpponentLiveHandModifierTests(InheritedNativeFixture, unittest.TestC
 
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": [drawn[2], drawn[0]]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(6, len(game.state.players["B"].zones["hand"]))
         self.assertEqual(("battlefield", (1, 1)), (game.state.cards[source.object_id].zone, self.stats(game, source)))

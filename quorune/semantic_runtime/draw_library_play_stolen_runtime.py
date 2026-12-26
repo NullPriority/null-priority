@@ -17,9 +17,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .context import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -70,10 +73,10 @@ P2_B6_05_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _active_player_seat(host_or_query: Any) -> str:
@@ -90,19 +93,26 @@ def _active_player_seat(host_or_query: Any) -> str:
     return ""
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
+from .card_type_queries import card_type_line_ann_rec_name as shared_card_type_line_57c22133
+from ..characteristic_evaluation import type_parts
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -112,29 +122,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=_active_player_seat(sink),
-                phase="",
-                step="",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", active_player_fn=_active_player_seat)
 
 
 def _in_game_seats(host_or_query: Any) -> tuple[str, ...]:
@@ -182,8 +170,7 @@ def parse_any_target(host_or_query: Any, raw_target: str) -> tuple[str, str]:
 
 def legal_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -197,9 +184,7 @@ def legal_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def library_top_ref(host_or_query: Any, seat: str) -> str | None:
     """Return the ref of the top card of ``seat``'s library, or ``None`` if empty."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return None
     library = list(getattr(player, "zones", {}).get("library", ()) or ())
@@ -582,13 +567,4 @@ def execute_p2_b6_05_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_05_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_05_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_05_effect = make_op_guarded_effect_binder(P2_B6_05_OPS, _bind_source_fields)

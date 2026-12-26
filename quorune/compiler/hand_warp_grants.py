@@ -13,6 +13,7 @@ from ..semantic_runtime.hand_warp_grants import (
     HandWarpGrantHandler,
 )
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 _CLOSED_GRANTS = (
@@ -58,13 +59,12 @@ def compile_hand_warp_nodes(
         return None
     predicates, cost_text = matched
     handler = HandWarpGrantHandler()
-    descriptor = {
-        "handler_id": HAND_WARP_GRANT_HANDLER,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "predicates_any": [pred.to_dict() for pred in predicates],
-        "cost_text": cost_text,
-    }
+    descriptor = descriptor_envelope(
+        HAND_WARP_GRANT_HANDLER,
+        "characteristics.evaluate",
+        predicates_any=[pred.to_dict() for pred in predicates],
+        cost_text=cost_text,
+    )
     try:
         handler.validate(descriptor)
     except (TypeError, ValueError):

@@ -4,14 +4,14 @@ from copy import deepcopy
 from types import SimpleNamespace as NS
 import unittest
 
-from quorune.model import DecisionGroup, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import DecisionGroup, GameConfig, StackItem
 from quorune.opening_hand_model import OpeningOrder
-from quorune.permissions import CapabilityManager, PermissionDenied, current_turn_controller
+from quorune.permissions import CapabilityManager, current_turn_controller
 from quorune.rules.casting.commit import _PlacedSpell, _StackPayment, _validate_cast_targets
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import AnnouncementRole
 from quorune.rules.variant_spec import Attack, MeleeTurns, TurnRoster, Variant, VariantSpec
-from quorune.team import TeamLedger
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 class WaveB2jVariantSpecTests(unittest.TestCase):
@@ -57,21 +57,20 @@ class WaveB2jVariantSpecTests(unittest.TestCase):
 
 
 def _make_state(game_id: str, seats: str, *, started: bool = True):
-    players = {s: PlayerState(s, s, life=30) for s in seats}
-    return GameState(
-        game_id=game_id,
-        config=GameConfig(),
-        players=players,
-        cards={},
-        deck_names={s: "d" for s in seats},
-        commander_oracle_ids={s: [] for s in seats},
-        turn_order=list(seats),
-        current_turn=NS(player=seats[0]) if started else None,
-        last_normal_turn_player=seats[0],
+    state = _make_basic_state(
+        game_id,
+        seats=tuple(seats),
         active_player=seats[0],
+        turn_sequence=None,
+        life=30,
         priority_player=seats[0],
-        started=started,
+        deck_names={s: "d" for s in seats},
+        config=GameConfig(),
     )
+    state.current_turn = NS(player=seats[0]) if started else None
+    state.last_normal_turn_player = seats[0]
+    state.started = started
+    return state
 
 
 class WaveB2jTeamPermissionsTests(unittest.TestCase):

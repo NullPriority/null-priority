@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, Mesh, PlaneGeometry, Vector3, type Scene } from "three";
 import { screenToWorld, unprojectPoint, type Size, type Rect } from "../boardLayout";
 import { clearOf } from "./visitPath";
+import { clampRange } from "./motionMath.ts";
 
 type Ground=(x:number,z:number)=>number;
 type Sample={x:number;z:number;y:number;yaw:number};
@@ -9,7 +10,7 @@ export type FoxTrail = {
   at:(distance:number,side?:number)=>Sample;
 };
 
-const clamp=(x:number,hi:number)=>Math.max(0,Math.min(x,hi));
+const clamp=(x:number,hi:number)=>clampRange(x,0,hi);
 
 // PlaneGeometry splits each grid square on the top-right to bottom-left
 // diagonal. Read the triangle under each pad, including the sculpted bank.

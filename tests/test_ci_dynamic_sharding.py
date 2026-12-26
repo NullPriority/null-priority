@@ -243,6 +243,44 @@ class CiDynamicShardingTests(unittest.TestCase):
         assigned = [m for row in rows for m in row["modules"].split()]
         self.assertEqual(sorted(selected), sorted(assigned))
 
+    def test_affected_matrix_keeps_tied_placement_and_generated_routing(self):
+        timings = {
+            "test_alpha": 8.0,
+            "test_beta": 8.0,
+            "test_gamma": 8.0,
+            "test_delta": 3.0,
+            "test_epsilon": 0.0,
+            "test_zeta": 0.0,
+        }
+        rows, metadata = build_dynamic_python_matrix(
+            _synthetic_manifest(),
+            {*timings, "test_generated_only"},
+            high_risk=False,
+            observed_timings=timings,
+            target_shard_count=2,
+        )
+        self.assertEqual(
+            [
+                {
+                    "shard": "functional-01",
+                    "suite": "impact-functional-01",
+                    "modules": "test_alpha test_gamma",
+                    "backend": "pytest-xdist",
+                },
+                {
+                    "shard": "functional-02",
+                    "suite": "impact-functional-02",
+                    "modules": "test_beta test_delta test_epsilon test_zeta",
+                    "backend": "pytest-xdist",
+                },
+            ],
+            rows,
+        )
+        self.assertEqual("dynamic-lpt", metadata["mode"])
+        self.assertEqual(6, metadata["observed_modules"])
+        self.assertEqual(8.0, metadata["predicted_max_seconds"])
+        self.assertEqual(8.0, metadata["predicted_min_seconds"])
+
     def test_selected_test_plan_fallback_matches_deterministic_manifest(self):
         impact = classify_changes(["quorune/compiler/prevention_templates.py"])
         with patch("scripts.ci_plan.validate_partition"):

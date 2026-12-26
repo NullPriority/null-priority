@@ -1,6 +1,10 @@
 """Copy one revalidated low-mana-value instant or sorcery spell."""
-from _quorune_rules_native import native_bounded_stack_copy, native_closed_turn_result, native_turn_result_fields
+from ..native_rules import native
+native_bounded_stack_copy = native.native_bounded_stack_copy
+native_turn_result_fields = native.native_turn_result_fields
+from .dependency_validators import require_native_closed_turn_result
 from ..stack_spell_copy_model import FixedStackSpellCopySpec,STACK_SPELL_COPY_MECHANIC,STACK_SPELL_COPY_CAPABILITY
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='stack.copy.instant_sorcery_mana_value_four'
 MECHANIC='bounded-instant-sorcery-stack-copy'
 TEMPLATE='copy-instant-sorcery-mana-value-four-v1'
@@ -21,12 +25,11 @@ def node_dependencies(effects_,schema,mechanics):
 def runtime_dependencies(program):
     marked=MECHANIC in program.coverage or CAPABILITY in program.capability_dependencies
     if not marked:return ()
-    if not native_closed_turn_result(program, ('spell:', 'resolve', 'stack'),
-            (effects(), target_schema(), None), (MECHANIC,), None):
-        raise ValueError('Bounded stack copy requires one exact resolving spell and target')
+    require_native_closed_turn_result(
+        program, ('spell:', 'resolve', 'stack'), (effects(), target_schema(), None), (MECHANIC,), None,
+        'Bounded stack copy requires one exact resolving spell and target',
+    )
     return DEPENDENCIES
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

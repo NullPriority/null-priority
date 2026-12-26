@@ -10,14 +10,11 @@ import unittest
 from common import ROOT
 import test_fixed_reveal_additional_costs as reveal
 import test_self_public_zone_casting as actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import register_generated_programs
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.casting.spell_text import CAST_TEXT_FRAMES, SpellTextBody, compose_cast_text
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.selection.target_validation import CopyTargetValidation, validate_grouped_target_assignment
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.executor import prepare_stack_resolution_effect
@@ -27,6 +24,7 @@ from quorune.target_source import stack_targeting_source
 from quorune.targets import target_plan
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 PERMANENT = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
@@ -169,10 +167,7 @@ class ComposedSpellStackTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "composed-spell.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/composed-spell-text-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Composed spell witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Composed spell witness')
         donor = cls.db.lookup("Glacial Ray", fuzzy=False)
         isolated = replace(donor, oracle_text=donor.oracle_text.splitlines()[0], keywords=())
         semantics = SemanticRegistry()

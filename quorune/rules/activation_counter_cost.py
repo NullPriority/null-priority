@@ -74,7 +74,8 @@ def named_counter_x(source, cost, requested=None):
     if (type(available) is not int or available < 0
             or requested is not None and (type(requested) is not int or requested < 0)):
         raise SourceCounterRemovalCostError("Announced named-counter facts require nonnegative integers")
-    from _quorune_rules_native import named_counter_activation_x
+    from ..native_rules import native
+    named_counter_activation_x = native.named_counter_activation_x
 
     try:
         result = named_counter_activation_x(available, requested)

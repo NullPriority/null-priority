@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import freeze_value, thaw_value
+from .rdup_5_common import is_closed_typed_program
 
 
 GRAVEYARD_AURA_ENTRY_CAPABILITY = "zone.return.triggered_graveyard_aura_entry"
@@ -59,11 +60,7 @@ def graveyard_aura_entry_runtime_dependencies(program) -> tuple[str, ...]:
 def is_closed_graveyard_aura_entry_program(program) -> bool:
     if program.provenance.get("template_id") != GRAVEYARD_AURA_ENTRY_TEMPLATE:
         return False
-    try:
-        required = graveyard_aura_entry_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(graveyard_aura_entry_runtime_dependencies, program)
 
 
 def validate_bound_graveyard_aura_entry(effect: Mapping) -> tuple[str, str]:

@@ -46,14 +46,10 @@ class ReanimationEntryCounterCompilerTests(unittest.TestCase):
         self.assertFalse(result.errors,result.errors);self.assertTrue(result.failures)
 
     def test_verified_entry_counter_authority_withdrawal_preserves_ordinary_reanimation(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='zone.reanimate.entry_counters').update(status='blocked',blockers=['Entry counter authority withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         base='Return target creature card from your graveyard to the battlefield'
         self.assertNotEqual('exact',compile_oracle_card(record(base+' with two additional +1/+1 counters on it.','Sorcery'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(record(base+'.','Sorcery'),capability_registry=registry).status)

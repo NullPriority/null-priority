@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import dataclass, field
 import json
@@ -14,31 +13,26 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps, build_cap_entry
+from session_fixture_support import all_face_blockers as _all_blockers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
 BEST_CH3_TEMPLATE_ID = 'best-of-both-worlds-chapter-3-flicker-v1'
 BORG_QUEEN_TRIGGER_TEMPLATE_ID = 'borg-queen-etb-attack-assimilate-v1'
-COMMUNICATOR_GRANT_TEMPLATE_ID = 'starfleet-communicator-attack-draw-lands-v1'
-GUARDIAN_RETURN_TEMPLATE_ID = 'guardian-of-forever-sacrifice-return-v1'
+COMMUNICATOR_GRANT_TEMPLATE_ID = 'granted-attack-draw-and-tapped-lands-per-communicator-host-v1'
+GUARDIAN_RETURN_TEMPLATE_ID = 'paid-nontoken-sacrifice-next-end-step-owner-return-v1'
 SINS_CH2_TEMPLATE_ID = 'sins-of-the-father-chapter-2-v1'
 SINS_CH3_TEMPLATE_ID = 'sins-of-the-father-chapter-3-v1'
-TPRING_FIGHT_TEMPLATE_ID = 'tpring-kal-if-fee-fight-draw-v1'
+TPRING_FIGHT_TEMPLATE_ID = 'entry-optional-fight-watched-death-draw-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_09 import (
-    BEST_OF_BOTH_WORLDS_CAPABILITY,
     BEST_OF_BOTH_WORLDS_NAME,
-    BORG_QUEEN_CAPABILITY,
     BORG_QUEEN_NAME,
-    GUARDIAN_OF_FOREVER_CAPABILITY,
     GUARDIAN_OF_FOREVER_NAME,
     P2_SA_09_CAPABILITIES,
     P2_SA_09_ORACLE_IDS,
-    SINS_OF_THE_FATHER_CAPABILITY,
     SINS_OF_THE_FATHER_NAME,
-    STARFLEET_COMMUNICATOR_CAPABILITY,
     STARFLEET_COMMUNICATOR_NAME,
-    TPRING_CAPABILITY,
     TPRING_NAME,
     activate_guardian_of_forever,
     apply_assimilate_type_change,
@@ -65,55 +59,23 @@ _ALL_CAPS = tuple(sorted(set(P2_SA_09_CAPABILITIES.values())))
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["603.2", "603.7", "714.3"],
-        "dependencies": [],
-        "implementation_components": ["quorune.rules.p2_sa_09"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_sa_09_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_sa_09_sins_of_the_father_chapters_2_and_3"],
-        "privacy_tests": ["test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"],
-        "replay_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
-
-
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["603.2", "603.7", "714.3"],
+        dependencies=[],
+        implementation_components=["quorune.rules.p2_sa_09"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_sa_09_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_sa_09_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_sa_09_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_sa_09_sins_of_the_father_chapters_2_and_3"],
+        privacy_tests=["test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"],
+        replay_tests=["test_p2_wire_sa_09_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -153,21 +115,20 @@ class _State:
     _card_cls: type[_Card] = _Card
 
 
-def _all_blockers(ir: Any) -> set[str]:
-    return {b for f in ir.faces for r in f.residuals for b in r.blockers}
-
-
 class TestP2WireSa09Compiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(str(_DB_PATH))
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     def test_p2_wire_sa_09_all_handlers_autodiscovered(self) -> None:
         handlers = discover_p2_face_handlers()
         registered_faces = {name for h in handlers for name in h.face_names}
         self.assertNotIn(SINS_OF_THE_FATHER_NAME, registered_faces)
-        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME}:
+        self.assertNotIn(TPRING_NAME, registered_faces)
+        self.assertNotIn(GUARDIAN_OF_FOREVER_NAME, registered_faces)
+        self.assertNotIn(STARFLEET_COMMUNICATOR_NAME, registered_faces)
+        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME, TPRING_NAME, GUARDIAN_OF_FOREVER_NAME, STARFLEET_COMMUNICATOR_NAME}:
             self.assertIn(name, registered_faces)
 
     def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
@@ -175,6 +136,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             SINS_OF_THE_FATHER_NAME: {"ordinary-saga-chapter-1-v1", SINS_CH2_TEMPLATE_ID, SINS_CH3_TEMPLATE_ID},
             STARFLEET_COMMUNICATOR_NAME: {
                 "fixed-typed-effect-spell-cast-trigger-v1",
+                "continuous-attached-fixed-characteristics-granted-ability-v1",
                 COMMUNICATOR_GRANT_TEMPLATE_ID,
                 "printed-keyword-list-v1",
             },
@@ -190,6 +152,16 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             self.assertTrue(all(f.exact for f in ir.faces), f"{card_name} should compile exact")
             self.assertEqual({n.template_id for f in ir.faces for n in f.nodes}, templates)
             programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
+            if card_name == GUARDIAN_OF_FOREVER_NAME:
+                paid, = [p for p in programs if p.event == "activate" and p.effects]
+                self.assertIsNone(paid.target_schema)
+                self.assertIn(P2_SA_09_CAPABILITIES[card_name], paid.capability_dependencies)
+                self.assertEqual("schedule_fixed_object_action", paid.effects[0]["op"])
+            if card_name == TPRING_NAME:
+                fight, = programs
+                self.assertEqual(("permanent.enter.self", "battlefield"), (fight.event, fight.active_zone))
+                self.assertIn(P2_SA_09_CAPABILITIES[card_name], fight.capability_dependencies)
+                self.assertEqual("offer_optional_effect", fight.effects[0]["op"])
             for prog in programs:
                 self.assertTrue(prog.key)
                 self.assertEqual(prog.oracle_id, P2_SA_09_ORACLE_IDS[card_name])
@@ -204,7 +176,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
     def test_p2_wire_sa_09_fail_closed_missing_capability(self) -> None:
         for card_name, cap_id in P2_SA_09_CAPABILITIES.items():
             rec = self.db.lookup(card_name)
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
             ir = compile_oracle_card(rec, capability_registry=reg_missing)
             self.assertFalse(
                 all(f.exact for f in ir.faces),
@@ -215,6 +187,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
     def test_p2_wire_sa_09_generated_programs_preserve_existing_exact_nodes(self) -> None:
         for card_name in (
             SINS_OF_THE_FATHER_NAME,
+            TPRING_NAME,
             STARFLEET_COMMUNICATOR_NAME,
             BEST_OF_BOTH_WORLDS_NAME,
             BORG_QUEEN_NAME,

@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..target_controller_reference import TARGET_CONTROLLER_INFORMATION_CAPABILITY, target_controller_reference
 from .committed_mill_cards import MilledManaDamage, PUBLIC_MILLED_CARDS_CAPABILITY, uses_milled_mana_damage
 from .effect_shape_walkers import contains_nested_key, nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 OPTIONAL_SOURCE_DAMAGE_FIELD = "optional_source_damage"
@@ -296,11 +297,7 @@ def optional_source_damage_runtime_dependencies(program):
 
 
 def is_closed_optional_source_damage_program(program):
-    try:
-        required = optional_source_damage_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(optional_source_damage_runtime_dependencies, program)
 
 
 def require_optional_source_damage_choice(host, item, effect, *, resuming_actor=None):

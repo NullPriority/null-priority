@@ -21,6 +21,8 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 import uvicorn
 
+from .request_auth import NO_STORE
+
 
 RESTART_PATH = "/api/v1/system/restart"
 SUPERVISED = "NULL_PRIORITY_SUPERVISED_WORKER"
@@ -52,7 +54,7 @@ class RestartControl:
     def _response(self, status: int = 200) -> JSONResponse:
         return JSONResponse(
             {"generation": self.generation, "status": "restarting" if self.draining else "running"},
-            status_code=status, headers={"ETag": f'"{self.generation}"', "Cache-Control": "no-store"},
+            status_code=status, headers={"ETag": f'"{self.generation}"', "Cache-Control": NO_STORE},
         )
 
     async def status(self, request: Request) -> JSONResponse:

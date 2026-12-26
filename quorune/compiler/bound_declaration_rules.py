@@ -3,6 +3,7 @@ from __future__ import annotations
 """Compile source-owned rules separately from characteristic and keyword grants."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 
 from ..ability_fragments import ability_fragment_to_dict
 from ..declaration_fragments import DeclarationRestrictionTemplate
@@ -14,8 +15,7 @@ from ..object_predicate import ObjectQuerySpec
 def bound_rule_handler(*,scope,query,rules,controller=None,exclude_source=False,condition=None):
     try:spec=BoundStaticDeclarationRulesSpec(scope,query,tuple(rules),controller,exclude_source,condition)
     except (TypeError,ValueError):return None
-    return ('static-bound-declaration-rules-v1',{'handler_id':BOUND_DECLARATION_HANDLER,'schema_version':1,
-        'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(spec)},spec.required_capabilities())
+    return ('static-bound-declaration-rules-v1',descriptor_envelope(BOUND_DECLARATION_HANDLER, 'characteristics.evaluate', fragment=ability_fragment_to_dict(spec)),spec.required_capabilities())
 
 
 def bound_rule_for_target(target,rules,*,condition=None):

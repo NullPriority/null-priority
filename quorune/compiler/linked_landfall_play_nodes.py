@@ -1,7 +1,7 @@
 """Compile the two closed linked landfall play and end-step recipes."""
 
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from ..rules.linked_landfall_play import (
     EXPLORE_EXILE_CAPABILITY, EXPLORE_EXILE_MECHANIC, EXPLORE_SETTLE_CAPABILITY, EXPLORE_SETTLE_MECHANIC,
     exploration_end_step_condition, exploration_exile_effect, exploration_settlement_effect,

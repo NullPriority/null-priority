@@ -112,9 +112,9 @@ def trigger_attachment_context(
     }
 
 
-def trigger_result_source_information(host, *, source, program, event, stack_context, occurrence_context,
-        source_characteristics, active_zone):
-    """Collect typed result-source information after the occurrence has been sealed."""
+def _collect_entry_and_death_source_information(
+    host, *, source, program, event, stack_context, occurrence_context, source_characteristics,
+):
     from .entry_x_graveyard_target import entry_x_graveyard_trigger_context
     from .entry_x_support import entry_x_support_trigger_context
 
@@ -175,11 +175,17 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .upkeep_game_win import source_counter_upkeep_win_context
 
     result.update(source_counter_upkeep_win_context(source, program))
-    from ..phasing_model import phase_out_effect
+    return result
+
+
+def _collect_spell_cast_copy_source_information(
+    host, result, *, source, program, event, stack_context, occurrence_context, source_characteristics, active_zone,
+):
+    from ..phasing_model import phase_out_effect, source_entry_phase_out_effect
     from ..extra_combat_model import uses_other_creature_extra_combat
     from .source_counter_distribution import uses_source_counter_distribution
 
-    if (tuple(program.effects) == (phase_out_effect(),)
+    if (tuple(program.effects) in ((phase_out_effect(),), (source_entry_phase_out_effect(),))
             or any(uses_source_counter_distribution(effect) or uses_other_creature_extra_combat(effect)
                    for effect in program.effects)):
         result["source_logical_object_id"] = source.logical_object_id
@@ -229,6 +235,11 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
         from .spell_cast_events import shortfall_trigger_context
 
         result.update(shortfall_trigger_context(program, event, occurrence_context, source.controller))
+
+
+def _collect_targeting_and_event_source_information(
+    host, result, *, source, program, event, stack_context, occurrence_context, source_characteristics, active_zone,
+):
     from ..target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
     from ..ability_source_information import complete_ability_source_information
     from ..fixed_token_production import uses_source_bound_populate
@@ -276,6 +287,42 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     if any(ANY_NUMBER_SACRIFICE_FIELD in effect and effect.get("exclude_ref") == "$source.zone_object"
            for effect in program.effects):
         result["source_logical_object_id"] = source.logical_object_id
+
+
+def trigger_result_source_information(host, *, source, program, event, stack_context, occurrence_context,
+        source_characteristics, active_zone):
+    """Collect typed result-source information after the occurrence has been sealed."""
+    result = _collect_entry_and_death_source_information(
+        host,
+        source=source,
+        program=program,
+        event=event,
+        stack_context=stack_context,
+        occurrence_context=occurrence_context,
+        source_characteristics=source_characteristics,
+    )
+    _collect_spell_cast_copy_source_information(
+        host,
+        result,
+        source=source,
+        program=program,
+        event=event,
+        stack_context=stack_context,
+        occurrence_context=occurrence_context,
+        source_characteristics=source_characteristics,
+        active_zone=active_zone,
+    )
+    _collect_targeting_and_event_source_information(
+        host,
+        result,
+        source=source,
+        program=program,
+        event=event,
+        stack_context=stack_context,
+        occurrence_context=occurrence_context,
+        source_characteristics=source_characteristics,
+        active_zone=active_zone,
+    )
     return result
 
 

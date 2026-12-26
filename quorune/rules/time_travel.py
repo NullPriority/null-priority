@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from ..errors import GameRuleError
 from ..native_rules import native
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 CAPABILITY = "counter.producer.time_travel"
 DEPENDENCIES = (
@@ -36,6 +38,21 @@ def time_travel_node_capabilities(*, effects, target_schema, mechanic_ids, cost_
 def time_travel_program_dependencies(program):
     from .targeted_time import DAMAGE, DAMAGE_CAP, HAND, HAND_CAP
     from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+    from ..semantic_runtime.tokens_counters_girl_master_runtime import GIRL_CH3_CAPABILITY, GIRL_CH3_OP
+
+    # The chapter schedules a repeating watch. Only its child instruction
+    # travels, so never recognize the scheduler as direct time travel.
+    if (GIRL_CH3_CAPABILITY in program.capability_dependencies
+            or any(e.get("op") == GIRL_CH3_OP for e in program.effects)):
+        if ((program.event, program.active_zone) != ("saga.chapter.3", "battlefield")
+                or not program.ability_id.startswith("trigger:") or program.trigger_limit is not None
+                or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+                or program.handlers or program.cost_schema is not None or program.target_schema is not None
+                or tuple(program.effects) != ({"op": GIRL_CH3_OP, "p2_b2_18_version": 1},)
+                or type(program.effects[0]["p2_b2_18_version"]) is not int
+                or {HAND_CAP, DAMAGE_CAP}.intersection(program.capability_dependencies)):
+            raise ValueError("Delayed time travel needs its original third chapter and one controller watch")
+        return (GIRL_CH3_CAPABILITY, "counter.producer.saga_lore", "trigger.event.normalized_damage", *DEPENDENCIES)
     if (not {CAPABILITY, HAND_CAP, DAMAGE_CAP}.intersection(program.capability_dependencies)
             and not {"time-travel", "reciprocal-hand-suspend", "temporary-block-subtype",
                      "shared-creature-type-damage"}.intersection(program.coverage)
@@ -57,12 +74,7 @@ def time_travel_program_dependencies(program):
             required = (*first, "zone.draw.library_to_hand")
     if not required or program.event_condition is not None and program.event != "damage.dealt.self":
         raise ValueError("Expected a complete time travel instruction and its original target schema")
-    is_spell = (
-        (program.event, program.active_zone) == ("resolve", "stack")
-        and program.cost_schema is None
-        and not program.handlers
-        and program.ability_id.startswith("spell:")
-    )
+    is_spell = is_unconditional_direct_spell_program(program)
     is_activation = (
         (program.event, program.active_zone) == ("activate", "battlefield")
         and program.target_schema is None
@@ -96,11 +108,7 @@ def time_travel_program_dependencies(program):
 
 
 def is_closed_time_travel_program(program):
-    try:
-        required = time_travel_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(time_travel_program_dependencies, program)
 
 
 def time_subjects(host, actor):
@@ -155,6 +163,7 @@ def execute_time_travel(host, intent):
         CounterPlacementRequest, finish_counter_placement_commit,
         plan_prepared_counter_placement_commit, prepare_counter_placements,
     )
+    from ..counter_removal_events import capture_counter_removal_events, dispatch_counter_removal_events
     from ..counter_state import CounterChange, CounterStatePlan, commit_counter_changes, plan_counter_changes
     from ..suspend import suspend_last_counter_trigger_items
     from ..trigger_processing import enqueue_trigger_batch
@@ -179,9 +188,14 @@ def execute_time_travel(host, intent):
         return
     prepared = prepare_counter_placements(host, additions, selections=intent.replacement_selections)
     placement = plan_prepared_counter_placement_commit(host, prepared)
-    removed = plan_counter_changes(host, removals).transitions
+    removal = plan_counter_changes(host, removals)
+    if removal.ledger != placement.state_plan.ledger:
+        raise GameRuleError("Time travel counter plans disagree on the current teams")
+    removed = removal.transitions
     placed = placement.state_plan.transitions
-    commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
+    committed = commit_counter_changes(host, CounterStatePlan((*removed, *placed), ledger=removal.ledger))
+    # Observe battlefield removals after all simultaneous changes, before stabilization.
+    dispatch_counter_removal_events(host, capture_counter_removal_events(host, committed))
     finish_counter_placement_commit(host, placement, placed, reason="Time travel")
     from ..semantic_runtime.tokens_counters_07_runtime import exile_time_counter_removed_trigger_items
     triggers = (

@@ -17,8 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -136,37 +136,17 @@ def validate_fiery_justice_division(
 # State inspection helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("type_line"):
-        return str(anns["type_line"])
-    db = getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
-    if db is not None:
-        oid = getattr(card, "oracle_id", None)
-        name = getattr(card, "printed_name", None)
-        rec = None
-        if oid and hasattr(db, "lookup_oracle_id"):
-            rec = db.lookup_oracle_id(oid)
-        if rec is None and name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-            except Exception:
-                rec = None
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
@@ -219,7 +199,8 @@ def legal_damage_targets(host_or_query: Any) -> tuple[str, ...]:
     return tuple(player_targets + perm_targets)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -229,28 +210,15 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, event_type, message, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=event_type,
-                summary=message,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(
+        sink,
+        actor,
+        event_type,
+        message,
+        details,
+        turn_sequence_fn=_current_turn_sequence,
+        active_player_fallback_actor=False,
+    )
 
 
 def _apply_damage_to_target(
@@ -372,8 +340,7 @@ def bind_p2_b4_50_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_50_OPS:
         return None
-    if raw_effect.get("p2_b4_50_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_50_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_50_version", op)
 
     bound = dict(raw_effect)
     controller = str(

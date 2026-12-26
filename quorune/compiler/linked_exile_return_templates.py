@@ -95,6 +95,83 @@ def _owner_next_end_step_template(text):
     )
 
 
+def _station_link_gate(registry, profile, dependencies):
+    from dataclasses import replace
+
+    from ..rules.linked_graveyard_combat import legacy_owners
+    from .dependency_gate import explicit_capabilities_gate
+
+    gate = explicit_capabilities_gate(dependencies, capability_registry=registry, capability_profile=profile)
+    if gate.blockers:
+        return gate
+    stale = legacy_owners(registry, dependencies)
+    return replace(gate, blockers=tuple(f"capability:version:{owner}" for owner in stale)) if stale else gate
+
+
+def _station_graveyard_pair(fallback, record, rows, card_name, card_types):
+    """Own the two linked clauses only inside their complete Station striation."""
+    if len(rows) != 4 or "artifact" not in card_types or record.faces:
+        return fallback
+    from ..characteristic_evaluation import type_parts
+    from ..rules import linked_graveyard_combat as linked
+    from ..rules.linked_death_upkeep import SOURCE_COMBAT_DAMAGE
+    from .activated_costs import activated_ability_cost, parse_compiled_activation_line, plain_tap_activation_price_is_closed
+    from .gated_node import build_gated_activated_node, build_gated_triggered_node
+
+    first, station, symbol, last = rows
+    if (record.layout != "normal" or "spacecraft" not in type_parts(record.type_line)[1]
+            or (record.power, record.toughness) != ("3", "5")
+            or tuple(span.line for _, _, span in rows) != (1, 2, 3, 4)
+            or tuple(first[:2]) != (linked.LINE, linked.LINE) or tuple(station[:2]) != ("Station", "Station")
+            or tuple(symbol[:2]) != ("8+ | Flying", "Flying") or last[0] != last[1]):
+        return fallback
+    source = SourceReferenceSpec(card_name).regex_pattern
+    if not re.fullmatch(
+        rf"Whenever {source} deals combat damage to a player, return each creature card you own "
+        r"exiled with it to the battlefield\.", last[1],
+    ):
+        return fallback
+    abilities, timing = parse_compiled_activation_line(first[1], card_name=card_name, keywords=record.keywords)
+    if len(abilities) != 1 or timing is not None:
+        return fallback
+    cost = activated_ability_cost(abilities[0])
+    if not plain_tap_activation_price_is_closed(cost):
+        return fallback
+    from ..card_program_faces import printed_face_id
+
+    face = printed_face_id(record)
+    pair = linked.binding(record.oracle_id, face=face)
+    trigger_key = linked.return_key(record.oracle_id, face, last[2].line)
+
+    def compile_member(**values):
+        span = values["span"]
+        if (span.line not in (1, 4) or values["node_id"] != f"{face}:n{span.line}"
+                or values["line"] != rows[span.line - 1][0]
+                or values.get("material_line") != rows[span.line - 1][1]):
+            return fallback(**values)
+        activation = span.line == 1
+        dependencies = linked.ACTIVATION_DEPS if activation else linked.RETURN_DEPS
+        registry = values["capability_registry"]
+        common = dict(
+            node_id=values["node_id"], line=values["line"], span=span, residuals=values["residuals"],
+            capability_registry=registry, capability_profile=values["capability_profile"],
+            gate=_station_link_gate(registry, values["capability_profile"], dependencies),
+            reason="Linked graveyard choices and combat return require their complete registered execution owners",
+        )
+        if activation:
+            return build_gated_activated_node(
+                **common, template_id=linked.ACTIVATION_TEMPLATE, cost=cost,
+                effects=linked.activation_effects(pair, trigger_key), mechanics=("cr-602-activating-activated-abilities",),
+            )
+        return build_gated_triggered_node(
+            **common, template_id=linked.RETURN_TEMPLATE, event="damage.dealt",
+            event_condition=SOURCE_COMBAT_DAMAGE, effects=(linked.instruction(pair, "return"),),
+            mechanics=("cr-603-handling-triggered-abilities",),
+        )
+
+    return compile_member
+
+
 def linked_face_ability_compilers(record, material_rows, effect_template, compile_ability, *,
                                   card_name, card_types, permanent, trigger_node, match_source):
     """Assemble linked source abilities against the prepared face rows."""
@@ -125,6 +202,7 @@ def linked_face_ability_compilers(record, material_rows, effect_template, compil
         compile_ability, material_rows=material_rows, card_name=card_name, permanent=permanent,
         graveyard_pair_only=True,
     )
+    compile_ability = _station_graveyard_pair(compile_ability, record, material_rows, card_name, card_types)
     from .linked_library_imprint import linked_artifact_library_trigger_compiler, linked_library_imprint_trigger_compiler
 
     trigger_compiler = linked_library_imprint_trigger_compiler(
@@ -410,7 +488,8 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
                                       source_is_permanent: bool | None = None,
                                       allow_owner_transform: bool = False) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     normalized = " ".join(text.strip().removeprefix("• ").split())
-    from _quorune_rules_native import DestructionCompiler
+    from ..native_rules import native
+    DestructionCompiler = native.DestructionCompiler
     from ..rules.linked_return_subtype_counter import linked_subtype_counter_effects, linked_subtype_counter_target
 
     if source_is_permanent is not True and DestructionCompiler.linked_return_subtype_draw_text(normalized):

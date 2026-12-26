@@ -10,11 +10,9 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.oracle_ir import compile_oracle_card
 from test_granted_skulk import record
 from quorune.card_programs.binding import bind_semantic_program_runtime

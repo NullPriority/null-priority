@@ -18,13 +18,13 @@ from quorune.card_programs.runtime_requirements import program_dynamic_runtime_r
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
 from quorune.counter_snapshot import COUNTER_TOTAL_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.self_cost_public_counters import CAPABILITY
 from quorune.self_cast_reductions import CastReductionMetric, CastReductionMetricKind, SelfCastReductionError
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AllCounterSelfCostTests(unittest.TestCase):
@@ -73,9 +73,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         self.assertEqual({'+1/+1': 1}, session.state.cards[body.object_id].counters)
         self.assertEqual({'GENERIC': 4, 'G': 2}, self.price(session, source))
         command = {'action_id': 'cast:' + source.ref, 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         self.cast(session, 'A', source)
         self.assertEqual(7, session.state.players['A'].mana_pool['C'])
@@ -167,9 +165,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         scenario.prepare_checkpoint(self, session, mana={'G': 2})
         self.assertEqual({'G': 2}, self.price(session, source))
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'pay': {}}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', {'action_id': 'cast:' + source.ref, 'pay': {}})
         self.cast(session, 'A', source)
         self.assertEqual(0, session.state.players['A'].mana_pool['G'])
         session = self.replay(session, load=True)

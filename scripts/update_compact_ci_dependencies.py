@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 import sys
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -22,12 +24,54 @@ JSON_OUTPUT = ROOT / COMPACT_CI_REPORT_PATH
 MARKDOWN_OUTPUT = ROOT / COMPACT_CI_REPORT_MARKDOWN_PATH
 
 
+def _open_summary(report: dict[str, Any]) -> str:
+    """Use only the finished report. Never echo lookup values or free-form errors."""
+    counts = {
+        "dynamic": len(report["dynamic_unresolved_requirements"]),
+        "stale": len(report["stale_dynamic_declarations"]),
+        "cards": len(report["missing_cards"]),
+        "decks": len(report["missing_deck_entries"]),
+        "fixtures": len(report["missing_fixture_requirements"]),
+        "conflicts": len(report["conflicting_fixture_identities"]),
+        "discovery": len(report["discovery_errors"]),
+        "excluded": len(report["full_database_only_modules_assigned_to_compact_shards"]),
+        "open_shards": sum(not row["closed"] for row in report["closure_by_shard"]),
+    }
+    sites = []
+
+    def locations():
+        yield from report["dynamic_unresolved_requirements"]
+        for declaration in report["stale_dynamic_declarations"]:
+            source, _, symbol = declaration.partition("::")
+            yield {"source": source, "symbol": symbol}
+        # Conflicts skip resolution entirely, so those rows cannot identify missing inputs.
+        if not counts["conflicts"] and (counts["cards"] or counts["decks"] or counts["fixtures"]):
+            for row in report["requirement_provenance"]:
+                if row["resolution"] is None:
+                    yield row["provenance"]
+
+    for site in locations():
+        source, symbol, line = site["source"], site["symbol"], site.get("line")
+        if not (len(source) <= 96 and re.fullmatch(r"tests/(?:\w+/)*\w+\.py", source, re.ASCII)
+                and len(symbol) <= 128 and re.fullmatch(r"<module>|\w+(?:\.\w+)*", symbol, re.ASCII)):
+            continue
+        where = f":{line}" if type(line) is int and 0 < line < 1_000_000 else ""
+        label = f"{source}{where}::{symbol}"
+        if label not in sites:
+            sites.append(label)
+            if len(sites) == 4:
+                break
+    summary = " ".join(f"{key}={value}" for key, value in counts.items())
+    return summary + (" sites=" + ", ".join(sites) if sites else "")
+
+
 def render() -> tuple[bytes, str]:
     report = build_dependency_report(root=ROOT)
     if not report["closed"]:
         raise ValueError(
             "Compact CI card/deck dependency coverage is open; run "
             "scripts/build_test_database.py validate-ci-dependencies for details"
+            f" [{_open_summary(report)}]"
         )
     return dependency_report_bytes(report), report_markdown(report)
 

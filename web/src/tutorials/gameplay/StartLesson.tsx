@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "../../api";
+import { errorMessage, request } from "../../api";
 import "./liveLesson.css";
 import "../board/board.css";
 import {finished as courseDone} from "../courseProgress";
@@ -29,7 +29,7 @@ export default function StartLesson({guestId,onGame, onExit}: {
       });
       if (!controller.signal.aborted) onGame(response.game_id,response.room_id);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The practice table couldn’t open.");
+      if (!controller.signal.aborted) setError(errorMessage(reason, "The practice table couldn’t open."));
     } finally {
       if (!controller.signal.aborted) setPending("");
       running.current = null;

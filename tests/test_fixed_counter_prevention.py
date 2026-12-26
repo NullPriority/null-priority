@@ -32,6 +32,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 TEXT = 'If damage would be dealt to this creature, prevent that damage. Remove a +1/+1 counter from this creature.'
@@ -183,14 +184,9 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         one = self.add(session.engine, 'Generic Bound Body', seat='B', ref='phantom-blocker-one')
         two = self.add(session.engine, 'Generic Bound Body', seat='B', ref='phantom-blocker-two')
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_blockers'
+        set_phase_step(engine, 'A', 'combat', 'declare_blockers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_blockers'))
         attacker.attacking = 'B'
         engine.state.combat = CombatState(attackers_declared=True,
@@ -330,14 +326,9 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
             origin=ContinuousEffectOrigin.RESOLUTION, duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
             locked_objects=(ContinuousObjectIdentity(source.object_id, source.logical_object_id),)))
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_blockers'
+        set_phase_step(engine, 'A', 'combat', 'declare_blockers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_blockers'))
         source.attacking = 'B'
         engine.state.combat = CombatState(attackers_declared=True,
@@ -450,14 +441,9 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
             origin=ContinuousEffectOrigin.RESOLUTION, duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
             locked_objects=(ContinuousObjectIdentity(attacker.object_id, attacker.logical_object_id),)))
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_blockers'
+        set_phase_step(engine, 'A', 'combat', 'declare_blockers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_blockers'))
         attacker.attacking = 'B'
         engine.state.combat = CombatState(attackers_declared=True,

@@ -24,7 +24,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import ContinuousEffectDuration
 from ..continuous_effect_state import (
     ResolutionEffectSource,
@@ -32,7 +31,8 @@ from ..continuous_effect_state import (
 )
 from ..declaration_fragments import DeclarationRequirementTemplate
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from ..characteristic_evaluation import effective_type_line, type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -121,7 +121,7 @@ _DISALLOWED_CAST_STEPS = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _game_seed(host_or_query: Any) -> int:
@@ -149,71 +149,37 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=int(getattr(state, "turn_sequence", 0)),
-            )
-        )
+    log_minimal_event(sink, actor, code, summary, details, cast_turn_sequence=True)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        lookup = getattr(db, "lookup", None)
-        if callable(lookup):
-            rec = lookup(getattr(card, "printed_name", ""))
-            tl = getattr(rec, "type_line", None) if rec is not None else None
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    return ""
+    return effective_type_line(host_or_query, card)
+
+
+from .event_logging import log_minimal_event
+
+
+from .card_type_queries import is_creature_card_checked
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[Any, ...]:
     """Return all non-phased-out creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    result: list[Any] = []
-    for card in state.cards.values():
-        if card.zone != "battlefield" or getattr(card, "phased_out", False):
-            continue
-        if _is_creature(host_or_query, card):
-            result.append(card)
-    result.sort(key=lambda c: str(getattr(c, "ref", "")))
-    return tuple(result)
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        card for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+        and _is_creature(host_or_query, card)
+    ]
+    out.sort(key=lambda c: str(getattr(c, "ref", "")))
+    return tuple(out)
 
 
 def berserkers_frenzy_can_cast_now(host_or_query: Any) -> bool:
@@ -397,8 +363,7 @@ def bind_p2_b4_12_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_12_OPS:
         return None
-    if raw_effect.get("p2_b4_12_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_12_version for op={op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_12_version", op, op_label="op=", repr_op=True)
     controller = getattr(item, "controller", None) or raw_effect.get("_actor")
     if type(controller) is not str or not controller:
         raise SemanticNodeError(f"Missing controller when binding op={op!r}")

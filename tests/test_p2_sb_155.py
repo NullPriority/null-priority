@@ -25,7 +25,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -46,14 +45,12 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.static_control_wall_gyrus_runtime import (
     GYRUS_ATTACK_CAPABILITY,
     GYRUS_ATTACK_EVENT,
-    GYRUS_ATTACK_HANDLER_ID,
     GYRUS_ATTACK_OP,
     GYRUS_ATTACK_TEMPLATE_ID,
     GYRUS_DELAYED_EXILE_STATS_KEY,
     GYRUS_END_OF_COMBAT_EXILE_EVENT,
     GYRUS_ETB_CAPABILITY,
     GYRUS_ETB_EVENT,
-    GYRUS_ETB_HANDLER_ID,
     GYRUS_ETB_OP,
     GYRUS_ETB_TEMPLATE_ID,
     GYRUS_NAME,
@@ -63,7 +60,6 @@ from quorune.semantic_runtime.static_control_wall_gyrus_runtime import (
     WALL_OF_STOLEN_IDENTITY_CAPABILITY,
     WALL_OF_STOLEN_IDENTITY_DECLINED_EVENT,
     WALL_OF_STOLEN_IDENTITY_EVENT,
-    WALL_OF_STOLEN_IDENTITY_HANDLER_ID,
     WALL_OF_STOLEN_IDENTITY_LOCK_STATS_KEY,
     WALL_OF_STOLEN_IDENTITY_NAME,
     WALL_OF_STOLEN_IDENTITY_OP,
@@ -84,13 +80,8 @@ from quorune.semantic_runtime.static_control_wall_gyrus_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb155(unittest.TestCase):
@@ -146,9 +137,7 @@ class TestP2Sb155(unittest.TestCase):
             owner=owner,
             controller=ctrl,
         )
-        engine.state.cards[object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_wiring_and_registration_p2_sb_155(self) -> None:
         # Wire spec loads cleanly with expected handlers & no forbidden keys.

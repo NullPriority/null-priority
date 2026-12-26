@@ -17,9 +17,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
+from ..token_creation_identity import next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -78,28 +85,29 @@ P2_B4_42_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 
 
 def _is_token_card(card: Any) -> bool:
@@ -112,73 +120,48 @@ def _is_token_card(card: Any) -> bool:
 
 
 def _card_type_line(card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-        copied = annotations.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            ctl = copied.get("type_line")
-            if isinstance(ctl, str) and ctl:
-                return ctl
-    return ""
+    return effective_type_line(None, card)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
     tl = _card_type_line(card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
             return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get("is_creature") is True:
-            return True
-        copied = annotations.get("copied_characteristics")
+        copied = ann.get("copied_characteristics")
         if isinstance(copied, Mapping):
             ctl = str(copied.get("type_line") or "")
             if ctl and "creature" in type_parts(ctl)[0]:
                 return True
     rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = str(getattr(rec, "type_line", "") or "")
-        if rec_tl and "creature" in type_parts(rec_tl)[0]:
-            return True
-    return False
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
 
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
     raw = getattr(card, "power", None)
-    if raw is None:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            raw = annotations.get("power")
-    if raw is None:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping):
+        raw = ann.get("power")
+    if raw is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
     if raw is None:
         return None
     if isinstance(raw, int) and not isinstance(raw, bool):
         return raw
-    s = str(raw).strip()
-    if s.lstrip("-").isdigit():
-        return int(s)
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
     return 0
 
 
@@ -202,17 +185,30 @@ def _card_printed_toughness(host_or_query: Any, card: Any) -> int | None:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba8cda9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        created: dict[str, Any] = {}
+        setattr(card, "annotations", created)
+        return created
+    if isinstance(anns, Mapping):
+        created = dict(anns)
+        setattr(card, "annotations", created)
+        return created
+    return {}
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -291,56 +287,22 @@ def _append_granted_upkeep_text(oracle_text: str) -> str:
     return f"{text}\n{PROGENITOR_MIMIC_GRANTED_TEXT}"
 
 
-def _next_token_object_id(state: Any, prefix: str = "mimic_tok") -> str:
-    cards = getattr(state, "cards", None) or {}
-    seq = len(cards) + 1
-    while f"{prefix}_{seq}" in cards:
-        seq += 1
-    return f"{prefix}_{seq}"
-
-
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "graveyard")
-        return True
-    except Exception:
-        pass
-    # Fallback for minimal mock/test hosts without full ZoneTransitionOwner wiring.
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    card_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for pid in {card_owner, card_ctrl}:
-        pstate = players.get(pid)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x
-                    for x in src_zone
-                    if x != object_id and x != getattr(card, "ref", None)
-                ]
-    owner_pstate = players.get(card_owner)
-    if owner_pstate is not None:
-        zones = getattr(owner_pstate, "zones", None)
-        if isinstance(zones, dict):
-            gy = zones.get("graveyard")
-            if isinstance(gy, list) and object_id not in gy:
-                gy.append(object_id)
-    card.zone = "graveyard"
-    card.tapped = False
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            tapped=False,
+        ),
+    ).moved
 
 
 def _draw_cards_from_library(
@@ -352,9 +314,7 @@ def _draw_cards_from_library(
 
     Returns ``(drawn_refs, empty_draw_attempts)``.
     """
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None or count <= 0:
         return [], 0
     zones = getattr(pstate, "zones", None)
@@ -398,23 +358,15 @@ def legal_copy_targets_for_mimic(
     host_or_query: Any,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    """Return refs of all creatures on the battlefield excluding Mimic itself.
-
-    CR 707.5 / non-targeting replacement effect: includes hexproof/shroud
-    creatures since this choice does not target.
+    """Return refs of all creatures currently on the battlefield excluding
+    Progenitor Mimic itself (non-targeting replacement effect, CR 707.5).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref == source_ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+        exclude_ref=source_ref,
+    )
 
 
 def progenitor_mimic_copied_profile(
@@ -439,8 +391,7 @@ def legal_sacrifice_permanents(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all permanents on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -458,9 +409,7 @@ def legal_discard_cards(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all cards currently in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
     if pstate is not None:
@@ -495,7 +444,7 @@ def _create_mimic_token_copy(
     copied_profile["oracle_text"] = _append_granted_upkeep_text(
         copied_profile.get("oracle_text", "")
     )
-    token_oid = _next_token_object_id(state)
+    token_oid = next_token_object_id_from_len(state, "mimic_tok")
     token_ref = f"token:{token_oid}"
     source_oid = str(getattr(source, "object_id", "") or "")
     source_ref = str(getattr(source, "ref", "") or "")
@@ -686,40 +635,44 @@ P2_B4_42_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_42_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_42_OPS:
-        return None
-    if raw_effect.get("p2_b4_42_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_42_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == PROGENITOR_MIMIC_OP:
-            if "chosen_ref" not in bound and item_ctx.get("chosen_ref"):
-                bound["chosen_ref"] = str(item_ctx["chosen_ref"])
-        elif op == READ_THE_RUNES_OP:
-            if "x_value" not in bound:
-                for key in ("x_value", "x", "mana_x"):
-                    if key in item_ctx and item_ctx[key] is not None:
-                        bound["x_value"] = max(0, int(item_ctx[key]))
-                        break
-            if "sacrifice_refs" not in bound and "sacrifice_refs" in item_ctx:
-                bound["sacrifice_refs"] = tuple(
-                    str(r) for r in (item_ctx["sacrifice_refs"] or ())
-                )
-            if "discard_refs" not in bound and "discard_refs" in item_ctx:
-                bound["discard_refs"] = tuple(
-                    str(r) for r in (item_ctx["discard_refs"] or ())
-                )
+def _coerce_nonneg_int_any(value: Any) -> int:
+    return max(0, int(value))
 
-    return bound
+
+def _coerce_str_tuple(value: Any) -> tuple[str, ...]:
+    return tuple(str(r) for r in (value or ()))
+
+
+bind_p2_b4_42_effect = make_declarative_op_effect_binder(
+    P2_B4_42_OPS,
+    from_versioned_actor_source("p2_b4_42_version", shared_bind_actor_source_fields),
+    {
+        PROGENITOR_MIMIC_OP: OpBindRule(
+            context_fields=(ContextField("chosen_ref", when="truthy", coerce=str),)
+        ),
+        READ_THE_RUNES_OP: OpBindRule(
+            context_fields=(
+                ContextField(
+                    "x_value",
+                    keys=("x_value", "x", "mana_x"),
+                    when="not_none",
+                    coerce=_coerce_nonneg_int_any,
+                ),
+                ContextField("sacrifice_refs", when="present", coerce=_coerce_str_tuple),
+                ContextField("discard_refs", when="present", coerce=_coerce_str_tuple),
+            )
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

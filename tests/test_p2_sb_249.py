@@ -22,9 +22,9 @@ import json
 import pathlib
 import unittest
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -42,49 +42,29 @@ from quorune.semantic_runtime.tokens_counters_giant_heir_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 GIANT_OPPORTUNITY_OID = "395aa62e-0786-4bd8-a88f-998e4700742e"
 HEIR_OID = "6bcdbded-46f0-44b9-86ad-edd6414e7ef6"
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-class _Sink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=self._next_event,
-                revision=self._next_event,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-        self._next_event += 1
+class _Sink(ConfigurableEventSink):
+    _counter_attr = "_next_event"
+    _counter_start = 1
+    _active_player_mode = "state_or_actor"
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    return GameState(
-        game_id="test_p2_sb_249",
-        config=GameConfig(seed=249),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_249",
+        active_player=None,
+        seed=249,
+        turn_sequence=None,
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 
@@ -113,33 +93,26 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=controller,
         controller=controller,
+        annotations=ann,
         counters=dict(counters or {}),
         is_token=is_token,
     )
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _stack_item(ref: str, op: str, controller: str = "p1") -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=f"stack_{ref}",
-        label=op,
-        kind="spell",
-        controller=controller,
-        source_object_id=None,
-        context={"effects": [{"op": op, "controller": controller}]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=f"stack_{ref}", label=op, kind="spell",
+        controller=controller, source_object_id=None,
+        op=op, effect_fields={"controller": controller},
     )
 
 

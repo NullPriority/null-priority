@@ -13,6 +13,7 @@ from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 class SemanticChoiceCharacterizationTests(unittest.TestCase):
@@ -39,11 +40,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
 
     @staticmethod
     def _card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def _begin_choice(
         self,

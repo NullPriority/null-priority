@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
+from ..continuous_conditions import FixedPublicStateFact
+from .descriptor_template_common import public_fact_condition
 from .fixed_numbers import fixed_number
 
 
@@ -42,5 +43,4 @@ def public_zone_condition(text: str):
         if amount is None or not 0 <= amount <= 2147483647:
             return None
         parameter = str(amount)
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-        amount=1, fact=fact, fact_parameter=parameter, schema_version=4)
+    return public_fact_condition(fact, parameter=parameter)

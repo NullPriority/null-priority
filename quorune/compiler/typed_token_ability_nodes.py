@@ -292,10 +292,7 @@ def _spell_outer_node(
         effects=effects,
         target_schema=target_schema,
         mechanics=mechanics,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -784,7 +781,8 @@ def _empower_jace_token_nodes(
 def _restore_token_stats(shell, quoted_abilities):
     shell, missing_stats = _CREATURE_TOKEN_WITHOUT_STATS.subn(r"\g<1>0/0 ", shell, count=1)
     if not missing_stats and len(quoted_abilities) == 1:
-        from _quorune_rules_native import native_legendary_live_token_shell
+        from ..native_rules import native
+        native_legendary_live_token_shell = native.native_legendary_live_token_shell
         named_shell = native_legendary_live_token_shell(shell, quoted_abilities[0])
         if named_shell is not None:
             shell, missing_stats = named_shell, 1

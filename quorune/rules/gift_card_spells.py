@@ -10,6 +10,7 @@ from ..gift_card_model import (
 from ..replacement.immutable import thaw_value
 from .all_player_turn_rules import controller_and_permanents_turn_hexproof_effects as gift_protection_effects
 from .gift_counter_spells import gift_counter_effect, gift_counter_runtime_dependencies, gift_counter_target_schema
+from .rdup_5_common import is_closed_typed_program
 
 
 GIFT_DESTRUCTION_COST_FIELD = "gift_a_card_destruction_targets"
@@ -51,10 +52,19 @@ def _gift_destruction_dependencies(program, cost):
 
 def gift_card_runtime_dependencies(program):
     from .gift_extra_turn_spells import gift_extra_turn_runtime_dependencies
+    from .casting.gift_card_costs import _permanent_gift_kind
 
     from ..compiler.gift_card_spells import (
         GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_ENTRY_DESTROY_TEMPLATE, PERMANENT_GIFT_ETB_CONDITION,
     )
+
+    # The promise marker, recipient and delivery must describe the same gift.
+    if (kind := _permanent_gift_kind(program)) is not None:
+        if kind in (GiftKind.FISH, GiftKind.OCTOPUS):
+            return GIFT_CARD_CAPABILITY, "token.creation.fixed_definition"
+        if kind is GiftKind.CARD:
+            return GIFT_CARD_CAPABILITY, "zone.draw.library_to_hand"
+        return (GIFT_CARD_CAPABILITY,)
 
     if ((program.provenance or {}).get("template_id") == GIFT_ENTRY_DESTROY_TEMPLATE
             or GIFT_ENTRY_DESTROY_CAPABILITY in getattr(program, "capability_dependencies", ())):
@@ -98,11 +108,7 @@ def gift_card_runtime_dependencies(program):
 
 
 def is_closed_gift_card_spell(program):
-    try:
-        required = gift_card_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(gift_card_runtime_dependencies, program)
 
 
 def bind_gift_stack_schema(program, item, schema):

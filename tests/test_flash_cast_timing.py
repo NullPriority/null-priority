@@ -20,7 +20,6 @@ from quorune.oracle_ir import generated_programs
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     load_default_capability_registry,
@@ -33,13 +32,12 @@ from quorune.semantic_runtime.cast_permissions import (
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _two_face_record() -> CardRecord:
@@ -84,11 +82,7 @@ class FlashCastTimingTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def off_turn_fixture(self, *, players: int = 2, seed: int = 7020801):
         session = make_session(
@@ -102,9 +96,7 @@ class FlashCastTimingTests(unittest.TestCase):
         engine = session.engine
         endurance = self.card(engine, "B", "Endurance")
         engine.move_card(endurance.object_id, "hand", log=False)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -311,9 +303,7 @@ class FlashCastTimingTests(unittest.TestCase):
 
     def test_flash_cast_replays_exactly(self):
         session, endurance = self.off_turn_fixture(seed=7020806)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

@@ -25,7 +25,6 @@ from ..rules.departure_counter_transfer import (
     departure_counter_target_schema, departure_transfer_kinds, DEPARTURE_PREFIX as _DEPARTURE_PREFIX,
     source_departure_counter_condition, source_departure_counter_target_schema,
 )
-from ..rules.source_references import SourceReferenceSpec
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 from ..rules.fixed_counter_movement import (
     CONTROLLER_BEGINNING_COMBAT, FIXED_COUNTER_MOVEMENT_MECHANICS, SOURCE_COUNTERS_BEGINNING_COMBAT,
@@ -59,7 +58,8 @@ _DEPARTURE_MUTAGEN_BODY = "create a Mutagen token for each +1/+1 counter on it."
 
 
 def departure_counter_token_binding(text, *, binding_type, event_type):
-    from _quorune_rules_native import native_departure_plus_counter_mutagen_text
+    from ..native_rules import native
+    native_departure_plus_counter_mutagen_text = native.native_departure_plus_counter_mutagen_text
     from ..rules.departure_counter_copy import departure_counter_mutagen_condition
 
     if not native_departure_plus_counter_mutagen_text(text):

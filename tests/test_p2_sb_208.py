@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.model import CardInstance, Event, PlayerState
+from quorune.model import CardInstance, PlayerState
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.reanimate_graveyard_02_choices import (
@@ -32,51 +33,24 @@ from quorune.semantic_runtime.reanimate_graveyard_01_runtime import (
     HULKS_THUNDERCLAP_EVENT_DAMAGE,
     HULKS_THUNDERCLAP_EVENT_DESTROYED,
     HULKS_THUNDERCLAP_OP,
-    HULKS_THUNDERCLAP_ORACLE_ID,
     P2_B5_28_OPS,
     GrimReaperReanimateIntent,
-    HulksThunderclapBeholdIntent,
     HulksThunderclapResolveIntent,
     bind_p2_b5_28_effect,
     build_hulks_thunderclap_behold_cost,
     execute_p2_b5_28_intent,
 )
+from fake_runtime_support import ConfigurableEventSink
+from stub_state_support import StubMutableCardDB as _FakeCardDB
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_28.json"
 
 
-class _FakeCardDB:
-    def __init__(self) -> None:
-        self._by_oid: dict[str, SimpleNamespace] = {}
-        self._by_name: dict[str, SimpleNamespace] = {}
+class _FakeSink(ConfigurableEventSink):
+    _phase = "combat"
+    _step = "declare_attackers"
 
-    def register(
-        self,
-        oracle_id: str,
-        name: str,
-        type_line: str,
-        power: str | None = None,
-        toughness: str | None = None,
-    ) -> None:
-        rec = SimpleNamespace(
-            oracle_id=oracle_id,
-            name=name,
-            type_line=type_line,
-            power=power,
-            toughness=toughness,
-        )
-        self._by_oid[oracle_id] = rec
-        self._by_name[name] = rec
-
-    def get_by_oracle_id(self, oracle_id: str) -> SimpleNamespace | None:
-        return self._by_oid.get(oracle_id)
-
-    def lookup(self, name: str) -> SimpleNamespace | None:
-        return self._by_name.get(name)
-
-
-class _FakeSink:
     def __init__(self, state: SimpleNamespace) -> None:
         self.state = state
         self.card_db = getattr(state, "_fake_card_db", _FakeCardDB())
@@ -126,21 +100,6 @@ class _FakeSink:
             if name:
                 card.counters[name] = int(card.counters.get(name, 0)) + amount
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase="combat",
-            step="declare_attackers",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
-
 
 def _make_card(
     object_id: str,
@@ -154,50 +113,28 @@ def _make_card(
     power: str | None = None,
     toughness: str | None = None,
 ) -> tuple[CardInstance, tuple[str, str, str, str | None, str | None]]:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={},
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    card = build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, counters={},
     )
-    if getattr(card, "counters", None) is None:
-        card.counters = {}
     return card, (oracle_id, name, type_line, power, toughness)
 
 
 def _make_state() -> tuple[SimpleNamespace, PlayerState, PlayerState]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for z in ("battlefield", "graveyard", "hand", "library", "exile", "stack"):
-            p.zones.setdefault(z, [])
-        if not isinstance(getattr(p, "mana_pool", None), dict):
-            p.mana_pool = {}
-        if not isinstance(getattr(p, "stats", None), dict):
-            p.stats = {}
-    combat = SimpleNamespace(
-        attackers=[],
-        attacker_defenders={},
-        defending_player="p2",
-    )
-    state = SimpleNamespace(
-        players={"p1": p1, "p2": p2},
-        cards={},
-        events=[],
-        annotations=[],
-        turn_order=("p1", "p2"),
+    combat = SimpleNamespace(attackers=[], attacker_defenders={}, defending_player="p2")
+    state = make_namespace_state(
+        seats=("p1", "p2"),
+        mana_pools={"p1": {}, "p2": {}},
+        zone_names=("battlefield", "graveyard", "hand", "library", "exile", "stack"),
+        init_stats=True,
         active_player="p1",
         turn_sequence=1,
-        turn_history={"schema_version": 1},
         combat=combat,
-        _fake_card_db=_FakeCardDB(),
+        include_combat=True,
+        turn_order_as_tuple=True,
+        turn_history={"schema_version": 1},
+        extra={"_fake_card_db": _FakeCardDB()},
     )
-    return state, p1, p2
+    return state, state.players["p1"], state.players["p2"]
 
 
 def _add_card(

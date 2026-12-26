@@ -7,6 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CONDITION_OPERATION
 from ..target_controller_information import occurrence_controller_reference
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 COUNTER_RECIPIENT_CONTROL_FIELD = "counter_recipient_control_result"
@@ -80,8 +81,4 @@ def counter_recipient_control_effects(effect, *, actor, stack_controller, active
     raise ValueError("The counter control branch is unknown")
 
 def is_closed_counter_recipient_control_program(program):
-    try:
-        required = counter_recipient_control_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(counter_recipient_control_program_dependencies, program)

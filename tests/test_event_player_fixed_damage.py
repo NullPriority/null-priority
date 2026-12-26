@@ -25,6 +25,7 @@ from quorune.target_controller_information import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
@@ -125,20 +126,17 @@ class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),type_line='Enchantment'),capability_registry=registry).status)
 
     def test_verified_damage_withdrawal_keeps_existing_event_player_life_result(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         record=replace(query_record('Whenever an opponent draws a card, this enchantment deals 1 damage to that player.'),type_line='Enchantment')
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['bound damage result withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
         control=replace(record,oracle_text='Whenever an opponent draws a card, that player loses 1 life.')
         self.assertEqual('exact',compile_oracle_card(control,capability_registry=registry).status)
 
 
+@bind_witness_methods(InheritedNativeFixture, "resolve_top")
 class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=native.QualifiedSpellOrdinalNativeTests.session
@@ -153,7 +151,6 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     replay=native.QualifiedSpellOrdinalNativeTests.replay
     assert_closed=native.QualifiedSpellOrdinalNativeTests.assert_closed
     until=native.QualifiedSpellOrdinalNativeTests.until
-    resolve_top=InheritedNativeFixture.resolve_top
 
     @classmethod
     def setUpClass(cls):

@@ -3,9 +3,18 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sys
 from typing import Any, Iterable
 
 import pytest
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
 
 
 EXPECTED_COLLECTION_ENV = "QUORUNE_EXPECTED_UNITTEST_COLLECTION"
@@ -42,7 +51,7 @@ def canonical_collection(items: Iterable[Any]) -> tuple[str, ...]:
 
 
 def expected_collection(path: Path) -> tuple[str, ...]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = read_json(path)
     if (
         not isinstance(value, list)
         or not value

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.combat_triggers_10_choices import (
     MaeveInsidiousSingerChoiceHandler,
@@ -42,33 +42,21 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
     resolve_maeve_attack_draw_triggers,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_56.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> Event:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=self.state.turn_sequence,
-            active_player=actor,
-            phase="main1",
-            step="main",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
-        return ev
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
+    _return_event = True
 
     def draw_cards(self, seat: str, count: int) -> list[str]:
         player = self.state.players[seat]
@@ -87,26 +75,7 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), turn_sequence: int = 1) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("stack", [])
-    state = GameState(
-        game_id="test-p2-sb-296",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test-p2-sb-296', seats=seats, active_player=None, turn_sequence=turn_sequence, zones=('stack',))
 
 
 def _add_card(
@@ -121,20 +90,17 @@ def _add_card(
     controller: str | None = None,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=controller or owner,
+        annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 class TestP2Sb296(unittest.TestCase):

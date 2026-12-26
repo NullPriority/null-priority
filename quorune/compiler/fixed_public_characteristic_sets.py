@@ -47,7 +47,12 @@ def controller_subtype_stat_untap_template(oracle_line: str, *, spell=False):
 
 def fixed_public_characteristic_set_effect_template(oracle_line: str):
     normalized = " ".join(oracle_line.split())
-    if normalized.casefold().startswith("all non-") and " creatures get " in normalized.casefold():
+    folded = normalized.casefold()
+    # The public query grammar distinguishes the nonartifact type filter
+    # from hyphenated creature subtype exclusions. Both omit the quantifier.
+    if folded.startswith("all nonartifact creatures get ") or (
+        folded.startswith("all non-") and " creatures get " in folded
+    ):
         normalized = normalized[4:]
         oracle_line = normalized
     return native.compile_fixed_public_stat_set(

@@ -1,14 +1,12 @@
 """Lower a committed Landfall quest counter and its separately targeted result."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..reflexive_trigger_model import SOURCE_COUNTER_REFLEXIVE_FIELD
 from ..replacement.immutable import thaw_value
 from ..rules.quest_counter_reflexive import COUNTER, LAND_CONDITION, quest_counter_child
 from ..rules.source_counter_reflexive import (
     SOURCE_COUNTER_EFFECT, SOURCE_COUNTER_REFLEXIVE_MECHANICS, source_counter_reflexive_node_capabilities,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _PRINTED = (
@@ -28,12 +26,12 @@ def landfall_quest_counter_node(*, node_id, line, material_line, span, capabilit
     )
     if not required:
         return None
-    gate = explicit_capabilities_gate(required, capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The Landfall counter requires its original conditional reflexive result",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        template_id="landfall-quest-counter-reflexive-v1", active_zone="battlefield", event="land.enter",
-        event_condition=thaw_value(LAND_CONDITION), effects=(effect,), mechanics=SOURCE_COUNTER_REFLEXIVE_MECHANICS,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked, residual_ids=blocked,
-        **gate.node_capabilities(),)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=required, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        event="land.enter", event_condition=thaw_value(LAND_CONDITION),
+        reason="The Landfall counter requires its original conditional reflexive result",
+        template_id="landfall-quest-counter-reflexive-v1",
+        effects=(effect,), mechanics=SOURCE_COUNTER_REFLEXIVE_MECHANICS,
+    )

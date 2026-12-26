@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Resolution and target binding for combat-bound block requirements."""
 
-from collections.abc import Mapping
 
 from ..blocking_requirement_model import (
     BLOCKING_REQUIREMENT_CAPABILITY, BLOCKING_REQUIREMENT_OPERATION, ResolvedBlockingRequirement,

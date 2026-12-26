@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .counter_program_closure import (
+    _node_capabilities_close_program,
     _is_closed_fixed_counter_placement_program,
     _is_closed_fixed_counter_removal_program,
     _is_closed_all_counter_removal_program,
@@ -346,15 +347,9 @@ def _is_closed_fixed_draw_program(program: SemanticProgram) -> bool:
 def _is_closed_fixed_mill_program(program: SemanticProgram) -> bool:
     """Recognize only mandatory fixed-count single-player Mill effects."""
 
-    required = set(
-        fixed_mill_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_mill_node_capabilities,
     )
 
 
@@ -363,15 +358,9 @@ def _is_closed_fixed_library_search_program(
 ) -> bool:
     """Recognize one restrictive fixed library search to the battlefield."""
 
-    required = set(
-        fixed_library_search_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_library_search_node_capabilities,
     )
 
 
@@ -380,31 +369,9 @@ def _is_closed_fixed_type_to_hand_search_program(
 ) -> bool:
     """Recognize only the closed fixed Typecycling search instruction."""
 
-    required = set(
-        fixed_type_to_hand_search_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
-
-
-def _node_capabilities_close_program(
-    program: SemanticProgram,
-    resolver: Any,
-) -> bool:
-    required = set(
-        resolver(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_type_to_hand_search_node_capabilities,
     )
 
 
@@ -538,19 +505,10 @@ def _is_closed_fixed_counter_controller_effect_sequence_program(
 def _is_closed_single_explore_program(program: SemanticProgram) -> bool:
     """Recognize only one source or controlled target exploring once."""
 
-    required = set(
-        single_explore_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"explore", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        single_explore_node_capabilities,
+        allowed_mechanics={"explore", "cr-115-targets"},
     )
 
 
@@ -601,19 +559,10 @@ def _is_closed_targeted_counter_program(
 ) -> bool:
     """Recognize only the reviewed direct stack-counter effect family."""
 
-    required = set(
-        targeted_counter_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"counter", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        targeted_counter_node_capabilities,
+        allowed_mechanics={"counter", "cr-115-targets"},
     )
 
 
@@ -722,19 +671,10 @@ def _is_closed_fixed_player_counter_placement_program(
 ) -> bool:
     """Recognize only the reviewed fixed player-counter effect family."""
 
-    required = set(
-        fixed_player_counter_placement_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"cr-122-counters", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_player_counter_placement_node_capabilities,
+        allowed_mechanics={"cr-122-counters", "cr-115-targets"},
     )
 
 
@@ -873,17 +813,10 @@ def _is_closed_self_regeneration_program(
 ) -> bool:
     """Recognize only the reviewed fixed regeneration effect family."""
 
-    required = set(
-        self_regeneration_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value for value in program.coverage if value in {"regenerate", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        self_regeneration_node_capabilities,
+        allowed_mechanics={"regenerate", "cr-115-targets"},
     )
 
 
@@ -939,28 +872,11 @@ def _is_closed_targeted_return_to_hand_program(
 ) -> bool:
     """Recognize only the reviewed direct battlefield return family."""
 
-    required = set(
-        targeted_return_to_hand_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"return-to-owner-hand", "cr-115-targets"}
-            ),
-        )
+    return _node_capabilities_close_program(
+        program,
+        targeted_return_to_hand_node_capabilities,
+        allowed_mechanics={"return-to-owner-hand", "cr-115-targets"},
     )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
-
-
-def _is_closed_targeted_graveyard_return_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize only the reviewed own-graveyard card return family."""
-
-    return is_closed_graveyard_return_program(program)
 
 
 def _is_closed_public_graveyard_card_exile_program(
@@ -1139,7 +1055,7 @@ def _closed_effect_recognizers():
         _is_closed_targeted_return_to_hand_program,
         is_closed_chosen_attack_turn_program,
         is_closed_upkeep_game_win_program,
-        _is_closed_targeted_graveyard_return_program,
+        is_closed_graveyard_return_program,
         _is_closed_public_graveyard_card_exile_program,
         _is_closed_fixed_public_zone_move_set_program,
         is_closed_death_exile_return_program,
@@ -1496,11 +1412,6 @@ def register_generated_programs(
         if not named_records and any(is_closed_named_copy_program(program) for program in provisional_programs):
             named_records.extend(named_copy_records(db))
         existing_programs = registry.programs_for_oracle(record.oracle_id)
-        if (not provisional_programs and not existing_programs and ir is not None
-                and capability_registry is not None and promote_exact_capability_declarations):
-            from ..card_programs.adapters import retain_rules_only_card_program
-
-            retain_rules_only_card_program(db, record, ir, registry, **generation_parameters)
         _augment_existing_activation_catalog(registry, record, existing_programs, provisional_programs)
         program_key_counts = Counter(
             program.key for program in provisional_programs
@@ -1574,6 +1485,11 @@ def register_generated_programs(
                         promoted_exact_fixed_draw_programs += 1
             registry.put(program)
             generated += 1
+        if ir is not None and capability_registry is not None and promote_exact_capability_declarations:
+            from ..card_programs.adapters import retain_card_form_programs
+
+            retain_card_form_programs(db, record, ir, registry, runtime_programs,
+                                      existing_programs=existing_programs, **generation_parameters)
     return {
         "cards_considered": len(cards_seen),
         "programs_generated": generated,

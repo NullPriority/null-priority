@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.control_history import CONTROL_HISTORY_VERSION
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -36,8 +36,6 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     RETETHER_OP,
     RETETHER_ORACLE_ID,
     RETETHER_TEMPLATE_ID,
-    GylwainEtbRoleIntent,
-    RetetherReturnAurasIntent,
     bind_p2_b3_07_effect,
     execute_p2_b3_07_intent,
     is_aura_type_line,
@@ -47,6 +45,9 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     retether_can_enchant_creature,
     role_token_characteristics,
 )
+from session_fixture_support import create_direct_state_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from tests.fake_query_host_support import EngineQueryStub
 
 CARD_DB_PATH = os.environ.get(
     "MTG_CARD_DB",
@@ -55,28 +56,18 @@ CARD_DB_PATH = os.environ.get(
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
-    db = CardDatabase(CARD_DB_PATH)
-    config = GameConfig(seed=67)
-    players = {seat: PlayerState(seat=seat, name=f"Player {seat}") for seat in seats}
-    state = GameState(
+    return create_direct_state_engine(
+        CardDatabase(CARD_DB_PATH),
         game_id="p2-sb-67-test",
-        config=config,
-        players=players,
-        cards={},
-        deck_names={seat: f"Deck {seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0], extra=False),
-        last_normal_turn_player=seats[0],
-        control_history_version=CONTROL_HISTORY_VERSION,
-        active_player=seats[0],
-        priority_player=seats[0],
-        turn_sequence=1,
+        seed=67,
+        seats=seats,
+        player_name_fn=lambda seat: f"Player {seat}",
+        deck_name_fn=lambda seat: f"Deck {seat}",
         phase="main1",
         step="main1",
         started=True,
+        control_history_version=CONTROL_HISTORY_VERSION,
     )
-    return CommanderEngine(db, state)
 
 
 def _add_card(
@@ -93,31 +84,25 @@ def _add_card(
     is_token: bool = False,
     tapped: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
     visible = zone in {"battlefield", "graveyard", "exile"}
     seats = list(engine.state.turn_order)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id or f"test-{object_id}",
         printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
+        owner=owner,
+        controller=controller,
         is_token=is_token,
         tapped=tapped,
         zone_timestamp=1,
         entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else 0,
         known_to=seats if visible else [owner],
         revealed_to=seats if visible else [],
-        annotations={
-            "type_line": type_line,
-            "oracle_text": oracle_text,
-        },
+        annotations={"type_line": type_line, "oracle_text": oracle_text},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner if zone != "battlefield" else ctrl].zones[zone].append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _push_resolving_item(
@@ -149,18 +134,12 @@ def _push_resolving_item(
     return item
 
 
-class _MockQuery:
+class _MockQuery(EngineQueryStub):
     def __init__(self, engine: CommanderEngine) -> None:
-        self.state = engine.state
-        self.card_db = engine.card_db
-        self.active_seats = tuple(engine.state.turn_order)
+        super().__init__(engine, row_factory=self._make_row)
 
-    def object(self, ref: str, *, zones: tuple[str, ...] = ()) -> CardInstance | None:
-        card = self.state.cards.get(ref)
-        if card is None:
-            return None
-        if zones and card.zone not in zones:
-            return None
+    @staticmethod
+    def _make_row(card: CardInstance) -> SimpleNamespace:
         ann = getattr(card, "annotations", None) or {}
         tl = str(ann.get("type_line") or "")
         return SimpleNamespace(

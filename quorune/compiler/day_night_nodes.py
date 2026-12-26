@@ -109,17 +109,12 @@ def day_night_keyword_node(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        if gate.blockers:
-            residual_ids = (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=line,
-                    span=span,
-                    reason="Daybound/Nightbound requires its typed game-state owner",
-                    blockers=gate.blockers,
-                ),
-            )
+        residual_ids = gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Daybound/Nightbound requires its typed game-state owner",
+        )
     spec = DayNightBoundSpec(
         mode=mode or (
             DayNightBoundMode.DAYBOUND

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .rdup_5_common import is_closed_typed_program
+
 """A retained source creature type over two ordinary mandatory target slots."""
 
 from collections.abc import Mapping
@@ -92,8 +94,4 @@ def chosen_creature_type_target_runtime_dependencies(program):
 
 
 def is_closed_chosen_creature_type_target_program(program) -> bool:
-    try:
-        required = chosen_creature_type_target_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(chosen_creature_type_target_runtime_dependencies, program)

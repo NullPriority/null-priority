@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_saga_combat_loss_label, native_validate_saga_grant_structure
+from ..native_rules import native
+native_saga_combat_loss_label = native.native_saga_combat_loss_label
+native_validate_saga_grant_structure = native.native_validate_saga_grant_structure
 from ..ability_fragments import GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec, ability_fragment_from_dict, ability_fragment_to_dict
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
@@ -88,10 +90,9 @@ def saga_combat_loss_child_is_closed(child):
 
 
 def require_saga_combat_loss_grant(host, effect, source, fragment, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    runtime = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == runtime.stack_ref), None)
+    runtime, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
     child = host.semantics.get(fragment.semantic_key)
     if (item is None or program is None or child is None or not host.semantic_program_is_current_trusted(program)

@@ -63,6 +63,8 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_enum_from_mapping_or_attr
 
 
 # === p2_b3_13_choices ===
@@ -146,13 +148,8 @@ class ElvenFarsightResolveHandler:
             prepend_effects=tuple(followup),
         )
 
-    def complete(
-        self,
-        continuation: SemanticChoiceContinuation,
-        response: Mapping[str, Any],
-        query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("ElvenFarsightResolveHandler never waits for a choice response")
+    def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("ElvenFarsightResolveHandler never waits for a choice response")
 
 
 class ElvenFarsightRevealDrawHandler:
@@ -348,13 +345,8 @@ class ErestorVotingFinishedHandler:
             intents=intents,
         )
 
-    def complete(
-        self,
-        continuation: SemanticChoiceContinuation,
-        response: Mapping[str, Any],
-        query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("ErestorVotingFinishedHandler never waits for a choice response")
+    def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("ErestorVotingFinishedHandler never waits for a choice response")
 
 
 class ErestorDrawCardHandler:
@@ -401,13 +393,8 @@ class ErestorDrawCardHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: SemanticChoiceContinuation,
-        response: Mapping[str, Any],
-        query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("ErestorDrawCardHandler never waits for a choice response")
+    def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("ErestorDrawCardHandler never waits for a choice response")
 
 
 P2_B3_13_CHOICE_HANDLERS = (
@@ -420,20 +407,11 @@ P2_B3_13_CHOICE_HANDLERS = (
 
 # === p2_b3_16_choices ===
 def _extract_vote_value(response: Any, legal_values: tuple[str, ...], card_name: str) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get("vote")
-    else:
-        raw = getattr(response, "value", None)
-        if raw is None and hasattr(response, "values"):
-            vals = getattr(response, "values")
-            if isinstance(vals, Mapping):
-                raw = vals.get("vote")
-    if not isinstance(raw, str):
-        raise SemanticChoiceError(f"{card_name} vote must be one of {legal_values}")
-    val = raw.strip().casefold()
-    if val not in legal_values:
-        raise SemanticChoiceError(f"Illegal {card_name} vote choice: {raw!r}")
-    return val
+    return shared_extract_enum_from_mapping_or_attr(
+        response, "vote", legal_values,
+        type_error=f"{card_name} vote must be one of {legal_values}",
+        illegal_error=f"Illegal {card_name} vote choice: {{raw!r}}",
+    )
 
 
 def _graveyard_candidates(query: Any, seat: str) -> dict[str, str]:
@@ -653,149 +631,164 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
             "capability_dependencies": list(self.capability_dependencies),
         }
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_16_version") != 1:
-            raise SemanticChoiceError("Sail into the West effect version is invalid")
-        controller = str(effect.get("controller") or context.stack_controller)
-        stack_ref = str(effect.get("stack_ref") or context.stack_ref)
-        source_object_id = str(effect.get("source_object_id") or "")
-        stage = str(effect.get("_stage") or "vote")
-        active_seats = tuple(str(s) for s in context.query.active_seats)
-        raw_order = effect.get("_order")
-        order = tuple(str(s) for s in raw_order) if raw_order else apnap_order(active_seats, controller)
-        ballots = tuple((str(s), str(v)) for s, v in (effect.get("_ballots") or ()))
-
-        if stage == "return_choose":
-            idx = int(effect.get("_index") or 0)
-            if idx < 0 or idx >= len(order):
-                raise SemanticChoiceError("Sail into the West return index out of range")
-            seat = order[idx]
-            if context.actor != seat:
-                raise SemanticChoiceError(f"Expected returning player {seat!r}, got {context.actor!r}")
-            candidates = _graveyard_candidates(context.query, seat)
-            continuation = FrozenMap({
-                "op": self.operation,
-                "p2_b3_16_version": 1,
-                "controller": controller,
-                "player": seat,
-                "stack_ref": stack_ref,
-                "source_object_id": source_object_id,
-                "_stage": "return_choose",
-                "_order": order,
-                "_ballots": ballots,
-                "_index": idx,
-                "_candidates": candidates,
-            })
-            if not candidates:
-                prep_intents: list[Any] = [
-                    SailReturnGraveyardIntent(
-                        actor=seat,
-                        selected_refs=(),
-                        expected_logical_ids=(),
+    def _prepare_return_choose(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+        controller: str,
+        stack_ref: str,
+        source_object_id: str,
+        order: tuple[str, ...],
+        ballots: tuple[tuple[str, str], ...],
+    ) -> SemanticChoicePreparation:
+        idx = int(effect.get("_index") or 0)
+        if idx < 0 or idx >= len(order):
+            raise SemanticChoiceError("Sail into the West return index out of range")
+        seat = order[idx]
+        if context.actor != seat:
+            raise SemanticChoiceError(f"Expected returning player {seat!r}, got {context.actor!r}")
+        candidates = _graveyard_candidates(context.query, seat)
+        continuation = FrozenMap({
+            "op": self.operation,
+            "p2_b3_16_version": 1,
+            "controller": controller,
+            "player": seat,
+            "stack_ref": stack_ref,
+            "source_object_id": source_object_id,
+            "_stage": "return_choose",
+            "_order": order,
+            "_ballots": ballots,
+            "_index": idx,
+            "_candidates": candidates,
+        })
+        if not candidates:
+            prep_intents: list[Any] = [
+                SailReturnGraveyardIntent(
+                    actor=seat,
+                    selected_refs=(),
+                    expected_logical_ids=(),
+                    reason=SAIL_INTO_THE_WEST_NAME,
+                )
+            ]
+            prepend: tuple[FrozenMap, ...] = ()
+            if idx + 1 < len(order):
+                next_seat = order[idx + 1]
+                prepend = (
+                    FrozenMap({
+                        "op": self.operation,
+                        "p2_b3_16_version": 1,
+                        "controller": controller,
+                        "player": next_seat,
+                        "stack_ref": stack_ref,
+                        "source_object_id": source_object_id,
+                        "_stage": "return_choose",
+                        "_order": order,
+                        "_ballots": ballots,
+                        "_index": idx + 1,
+                    }),
+                )
+            else:
+                counts = tally_sail_votes(ballots)
+                prep_intents.append(
+                    SailExileSelfIntent(
+                        actor=controller,
+                        stack_ref=stack_ref,
+                        source_object_id=source_object_id or None,
+                        return_votes=counts["return"],
+                        embark_votes=counts["embark"],
+                        ballots=ballots,
                         reason=SAIL_INTO_THE_WEST_NAME,
                     )
-                ]
-                prepend: tuple[FrozenMap, ...] = ()
-                if idx + 1 < len(order):
-                    next_seat = order[idx + 1]
-                    prepend = (
-                        FrozenMap({
-                            "op": self.operation,
-                            "p2_b3_16_version": 1,
-                            "controller": controller,
-                            "player": next_seat,
-                            "stack_ref": stack_ref,
-                            "source_object_id": source_object_id,
-                            "_stage": "return_choose",
-                            "_order": order,
-                            "_ballots": ballots,
-                            "_index": idx + 1,
-                        }),
-                    )
-                else:
-                    counts = tally_sail_votes(ballots)
-                    prep_intents.append(
-                        SailExileSelfIntent(
-                            actor=controller,
-                            stack_ref=stack_ref,
-                            source_object_id=source_object_id or None,
-                            return_votes=counts["return"],
-                            embark_votes=counts["embark"],
-                            ballots=ballots,
-                            reason=SAIL_INTO_THE_WEST_NAME,
-                        )
-                    )
-                return automatic_preparation(
-                    continuation_effect=continuation,
-                    intents=tuple(prep_intents),
-                    reason=f"{seat} has no cards in graveyard to return.",
-                    prepend_effects=prepend,
                 )
-            legal_refs = tuple(sorted(candidates))
-            return requested_preparation(
-                prompt=(
-                    f"{SAIL_INTO_THE_WEST_NAME}: Return up to two cards "
-                    "from your graveyard to your hand."
-                ),
-                choice=ObjectChoice(
-                    field_name="cards",
-                    legal_refs=legal_refs,
-                    zones=("graveyard",),
-                    minimum=0,
-                    maximum=min(2, len(legal_refs)),
-                    optional=True,
-                ),
-                public_context=FrozenMap({
-                    "card_name": SAIL_INTO_THE_WEST_NAME,
-                    "stack": stack_ref,
-                    "stage": "return_choose",
-                    "player": seat,
-                    "ballots": [list(b) for b in ballots],
-                }),
+            return automatic_preparation(
                 continuation_effect=continuation,
+                intents=tuple(prep_intents),
+                reason=f"{seat} has no cards in graveyard to return.",
+                prepend_effects=prepend,
             )
-
-        if stage == "embark_choose":
-            idx = int(effect.get("_index") or 0)
-            if idx < 0 or idx >= len(order):
-                raise SemanticChoiceError("Sail into the West embark index out of range")
-            seat = order[idx]
-            if context.actor != seat:
-                raise SemanticChoiceError(f"Expected embark player {seat!r}, got {context.actor!r}")
-            continuation = FrozenMap({
-                "op": self.operation,
-                "p2_b3_16_version": 1,
-                "controller": controller,
+        legal_refs = tuple(sorted(candidates))
+        return requested_preparation(
+            prompt=(
+                f"{SAIL_INTO_THE_WEST_NAME}: Return up to two cards "
+                "from your graveyard to your hand."
+            ),
+            choice=ObjectChoice(
+                field_name="cards",
+                legal_refs=legal_refs,
+                zones=("graveyard",),
+                minimum=0,
+                maximum=min(2, len(legal_refs)),
+                optional=True,
+            ),
+            public_context=FrozenMap({
+                "card_name": SAIL_INTO_THE_WEST_NAME,
+                "stack": stack_ref,
+                "stage": "return_choose",
                 "player": seat,
-                "stack_ref": stack_ref,
-                "source_object_id": source_object_id,
-                "_stage": "embark_choose",
-                "_order": order,
-                "_ballots": ballots,
-                "_index": idx,
-            })
-            return requested_preparation(
-                prompt=(
-                    f"{SAIL_INTO_THE_WEST_NAME}: Discard your hand and draw "
-                    "seven cards (discard_and_draw), or decline?"
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=SAIL_EMBARK_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "card_name": SAIL_INTO_THE_WEST_NAME,
-                    "stack": stack_ref,
-                    "stage": "embark_choose",
-                    "player": seat,
-                    "ballots": [list(b) for b in ballots],
-                }),
-                continuation_effect=continuation,
-            )
+                "ballots": [list(b) for b in ballots],
+            }),
+            continuation_effect=continuation,
+        )
 
-        # Default stage: "vote"
+    def _prepare_embark_choose(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+        controller: str,
+        stack_ref: str,
+        source_object_id: str,
+        order: tuple[str, ...],
+        ballots: tuple[tuple[str, str], ...],
+    ) -> SemanticChoicePreparation:
+        idx = int(effect.get("_index") or 0)
+        if idx < 0 or idx >= len(order):
+            raise SemanticChoiceError("Sail into the West embark index out of range")
+        seat = order[idx]
+        if context.actor != seat:
+            raise SemanticChoiceError(f"Expected embark player {seat!r}, got {context.actor!r}")
+        continuation = FrozenMap({
+            "op": self.operation,
+            "p2_b3_16_version": 1,
+            "controller": controller,
+            "player": seat,
+            "stack_ref": stack_ref,
+            "source_object_id": source_object_id,
+            "_stage": "embark_choose",
+            "_order": order,
+            "_ballots": ballots,
+            "_index": idx,
+        })
+        return requested_preparation(
+            prompt=(
+                f"{SAIL_INTO_THE_WEST_NAME}: Discard your hand and draw "
+                "seven cards (discard_and_draw), or decline?"
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=SAIL_EMBARK_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap({
+                "card_name": SAIL_INTO_THE_WEST_NAME,
+                "stack": stack_ref,
+                "stage": "embark_choose",
+                "player": seat,
+                "ballots": [list(b) for b in ballots],
+            }),
+            continuation_effect=continuation,
+        )
+
+    def _prepare_vote(
+        self,
+        context: Any,
+        controller: str,
+        stack_ref: str,
+        source_object_id: str,
+        active_seats: tuple[str, ...],
+        order: tuple[str, ...],
+        ballots: tuple[tuple[str, str], ...],
+    ) -> SemanticChoicePreparation:
         if not order or controller not in active_seats:
             return automatic_preparation(
                 continuation_effect=FrozenMap({
@@ -849,6 +842,24 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
             }),
             continuation_effect=continuation,
         )
+
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
+        if effect.get("p2_b3_16_version") != 1:
+            raise SemanticChoiceError("Sail into the West effect version is invalid")
+        controller = str(effect.get("controller") or context.stack_controller)
+        stack_ref = str(effect.get("stack_ref") or context.stack_ref)
+        source_object_id = str(effect.get("source_object_id") or "")
+        stage = str(effect.get("_stage") or "vote")
+        active_seats = tuple(str(s) for s in context.query.active_seats)
+        raw_order = effect.get("_order")
+        order = tuple(str(s) for s in raw_order) if raw_order else apnap_order(active_seats, controller)
+        ballots = tuple((str(s), str(v)) for s, v in (effect.get("_ballots") or ()))
+
+        if stage == "return_choose":
+            return self._prepare_return_choose(effect, context, controller, stack_ref, source_object_id, order, ballots)
+        if stage == "embark_choose":
+            return self._prepare_embark_choose(effect, context, controller, stack_ref, source_object_id, order, ballots)
+        return self._prepare_vote(context, controller, stack_ref, source_object_id, active_seats, order, ballots)
 
     def complete(
         self,

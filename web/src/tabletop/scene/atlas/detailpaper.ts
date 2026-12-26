@@ -1,6 +1,7 @@
 import { Group, Vector3 } from "three";
 import { Sculpt, brass, enamel, gold, ink, shine, sides, type Paint, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
+import { ease } from "./ease.ts";
 
 const { sin, cos, sqrt, PI } = Math;
 const vermilion = "#b53a26";
@@ -40,11 +41,6 @@ function fan(m: Sculpt, opening: number) {
     band(vermilion, 46, 49);
     band(gold, 49, 50);
   }
-}
-
-function ease(t: number) {
-  const x = Math.min(1, Math.max(0, t));
-  return x * x * (3 - 2 * x);
 }
 
 // The folio is bound through the outer margin. Bow the leaves away from

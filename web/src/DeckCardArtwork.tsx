@@ -4,6 +4,7 @@ import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkFrameSpec } from "./artwork-frame";
 import { artworkPreviewSource, type ArtworkPixels } from "./artworkPreview";
 import { useArtworkHover } from "./ArtworkHover";
+import { fetchSameOriginBlob } from "./fetchSameOriginBlob";
 import "./deck-card-artwork.css";
 
 export type SharedArtworkFace = {
@@ -21,14 +22,13 @@ function artworkKey(source: DeckCardArtSource) {
   return "privatePath" in source ? source.privatePath : source.image_url;
 }
 
-function readImage(response: Response): Promise<string> {
-  if (!response.ok) return Promise.reject(new Error("Artwork unavailable"));
-  return response.blob().then((blob) => new Promise((resolve, reject) => {
+function readImage(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = reject;
     reader.readAsDataURL(blob);
-  }));
+  });
 }
 
 function makeArtworkCache(readArtworkPreview: ReturnType<typeof useArtworkSession>["preview"]) {
@@ -58,7 +58,12 @@ function makeArtworkCache(readArtworkPreview: ReturnType<typeof useArtworkSessio
         if (!src) throw new Error("Artwork unavailable");
         return { src, card: { ...card, crop }, frame };
       })
-      : fetch(source.image_url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "image/webp" } }).then(readImage)
+      : fetchSameOriginBlob(source.image_url, {
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { Accept: "image/webp" },
+        errorMessage: "Artwork unavailable",
+      }).then(readImage)
         .then((src) => ({ src, card: source.card, frame: source.frame }));
     const promise = read.then((art) => {
       bytes -= assets.get(key)?.art.src.length ?? 0;

@@ -4,6 +4,7 @@ from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+from .descriptor_template_common import descriptor_envelope
 
 
 def fixed_counter_prevention_handler(text: str, *, source_name: str
@@ -23,6 +24,9 @@ def fixed_counter_prevention_handler(text: str, *, source_name: str
             and not refs.matches(match['recipient'])):
         return None
     return ('fixed-self-counter-prevention-v1',
-        {'handler_id': 'prevention.damage.fixed-self-counter.v1', 'schema_version': 1,
-         'event': 'damage', 'require_counter': bool(match['conditional'])},
+        descriptor_envelope(
+            'prevention.damage.fixed-self-counter.v1',
+            'damage',
+            require_counter=bool(match['conditional']),
+        ),
         ('damage.prevention.fixed_self_counter_removal', 'counter.removal.fixed_effect'))

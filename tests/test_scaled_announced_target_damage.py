@@ -14,8 +14,8 @@ from test_declared_effect_amounts import generic_spell
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec, SCALED_ANNOUNCED_TARGET_DAMAGE_CAPABILITY
-from quorune.record import authoritative_state_hash
 from quorune.rules.announced_x_damage_sets import scaled_announced_target_damage_schema
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Crackle with Power"
@@ -123,9 +123,7 @@ class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase
         return next(row for row in actions if row["id"] == "cast:" + source.ref)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def cast_at_x(self, game, action, x, refs):
         command = {"action_id": action["id"], "x": x, "targets": refs, "pay": "auto"}

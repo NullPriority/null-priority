@@ -25,6 +25,7 @@ from quorune.rules.activation.proposal import build_activation_offer, build_acti
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -131,9 +132,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
         return [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
 
     def _reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _wrong_window(self, game, actor, source):
         self.priority(game, actor)
@@ -292,19 +291,14 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
                 self._wrong_window(game, "A", well)
 
     def test_genuine_public_step_withdrawal_keeps_priority_and_sorcery_permissions(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         target = next(row for row in raw["capabilities"] if row["id"] == PUBLIC_TIMED_ACTIVATION_CAPABILITY)
         target.update(status="blocked", blockers=["Scoped public step permission withdrawal"])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((PUBLIC_TIMED_ACTIVATION_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + PUBLIC_TIMED_ACTIVATION_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

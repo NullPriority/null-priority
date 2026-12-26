@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import contextlib
 import io
 import json
@@ -25,6 +24,8 @@ from quorune.deck import DeckDefinition
 from quorune.profiles import DeckProfileCache
 from quorune.record import ENGINE_VERSION
 from quorune.session import CommanderSession
+from engine_advance_support import set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class CodexArenaBoundaryTests(unittest.TestCase):
@@ -35,8 +36,7 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_runtime_and_distribution_versions_match(self):
         project = tomllib.loads(
@@ -247,9 +247,7 @@ class CodexArenaBoundaryTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.started = True
         engine.state.turn_sequence = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine.state.players["A"].land_plays_remaining = 1
         engine.state.stack = []

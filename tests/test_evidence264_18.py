@@ -12,6 +12,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.rules.resolving_cast_payments import resolving_price_requires_cast
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PaymentBoundaries(unittest.TestCase):
@@ -69,9 +70,7 @@ class SpecialActionPriority(unittest.TestCase):
         for observer in ("pilot:A", "pilot:C"):
             self.assertNotIn(card.printed_name, json.dumps(game.packet(observer, full=True)))
         command = {"action_id": f"turn-face-up:{card.ref}", "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = game.act("pilot:B", command)
         self.assertTrue(result.ok, result.summary)
         self.assertFalse(game.state.cards[card.object_id].face_down)

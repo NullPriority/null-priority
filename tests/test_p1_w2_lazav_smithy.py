@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
-import tempfile
+from stack_item_support import make_semantic_choice_continuation
+
 from types import SimpleNamespace
 import unittest
 
@@ -43,33 +41,24 @@ from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.lazav_dimir_mastermind import LazavCopyChoiceHandler
 from quorune.semantic_choices.model import (
-    SemanticChoiceContinuation,
     SemanticChoiceError,
-    SemanticChoiceFrame,
 )
 from quorune.semantic_choices.thousand_moons_smithy import ThousandMoonsSmithyTransformChoiceHandler
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
 def _make_continuation(handler, eff):
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler.handler_id,
-        handler_version=1,
         stack_ref="S:P113",
         effect=eff,
-        remaining=(),
-        destination=None,
+        semantic_program_id="prog:p113",
+        controller="A",
         note="P1-13",
-        semantic_frame=SemanticChoiceFrame(
-            semantic_program_id="prog:p113",
-            semantic_program_version=1,
-            stack_object="S:P113",
-            instruction_pointer=0,
-            controller="A",
-        ),
     )
 
 
@@ -131,9 +120,7 @@ class P1W2LazavSmithyTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
             revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
         )
-        engine.state.cards[oid] = card
-        engine.state.players[seat].zones[zone].append(oid)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     # ------------------------------------------------------------------
     # Lazav, Dimir Mastermind (#39)

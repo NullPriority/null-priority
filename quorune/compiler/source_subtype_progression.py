@@ -8,8 +8,8 @@ from . import regex_working_set as re
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities, parse_compiled_activation_line
 from .activation_mana_costs import fixed_complex_activation_mana_cost
 from .attached_granted_ability_nodes import attached_granted_ability_plan
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_activated_node
+from .ir_model import SourceSpan
 
 
 _SCOUT = re.compile(
@@ -85,14 +85,20 @@ def source_subtype_progression_nodes(*, record, face_id, node_id, line, material
     effect = progression_effect(stage, fragment)
     deps = tuple(sorted({*progression_dependencies(effect), *activated_ability_cost_capabilities(ability),
                          *(dep for child in children for dep in child.capability_dependencies)}))
-    gate = explicit_capabilities_gate(deps, capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Subtype progression requires its exact characteristic and granted ability owners.",)
-    outer = OracleNode(
-        node_id=node_id, kind="activated_ability", text=line, span=span, active_zone="battlefield", event="activate",
-        lowerable=True, exact=not gate.blockers, template_id=f"source-subtype-{stage}-progression-v1",
-        cost=activated_ability_cost(ability), effects=(effect,), mechanics=("cr-611-continuous-effects",),
-        residual_ids=ids, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),
+    outer = build_gated_activated_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=deps,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        reason="Subtype progression requires its exact characteristic and granted ability owners.",
+        template_id=f"source-subtype-{stage}-progression-v1",
+        cost=activated_ability_cost(ability),
+        effects=(effect,),
+        mechanics=("cr-611-continuous-effects",),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        exact_uses_blockers=True,
     )
     return (outer, *children)

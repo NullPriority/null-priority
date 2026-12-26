@@ -1,5 +1,6 @@
 """Join independently validated player, cast, and trigger rule requirements."""
 
+from ..rules.attachment_action_capability_shapes import equipped_trigger_dependencies
 from ..rules.targeted_greatest_mana_sacrifice import runtime_dependencies as targeted_greatest_mana_sacrifice_dependencies
 from ..rules.first_main_named_copy import runtime_dependencies as first_main_named_copy_dependencies
 from ..rules.opponent_total_free_cast import runtime_dependencies as opponent_total_free_cast_dependencies
@@ -27,6 +28,8 @@ from ..rules.bounty_target_and_death import runtime_dependencies as bounty_depen
 from ..rules.fight_block_group_draw import runtime_dependencies as fight_block_dependencies
 from ..rules.hybrid_combat_payment import runtime_dependencies as hybrid_combat_dependencies
 from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
+from ..rules.floating_shield import runtime_dependencies as sacrificed_color_dependencies
+from ..rules.quakebringer import runtime_dependencies as multizone_upkeep_dependencies
 from ..rules.dragon_attack_hand_entry import runtime_dependencies as dragon_attack_hand_entry_dependencies
 from ..rules.optional_hand_plot import runtime_dependencies as optional_hand_plot_dependencies
 from ..rules.optional_saga_death_returns import runtime_dependencies as optional_saga_return_dependencies
@@ -40,6 +43,7 @@ from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakene
 from ..rules.tribal_sacrifice import dependencies as tribal_sacrifice_dependencies
 
 _DECODERS = (
+    (equipped_trigger_dependencies, "equipped_trigger"),
     (tribal_sacrifice_dependencies, "tribal_sacrifice"),
     (combat_ending_dependencies, "optional_combat_ending"),
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
@@ -67,6 +71,8 @@ _DECODERS = (
     (fight_block_dependencies, "controlled_fight_or_block_group"),
     (hybrid_combat_dependencies, "hybrid_combat_payment"),
     (inheritance_dependencies, "sacrificed_source_inheritance"),
+    (sacrificed_color_dependencies, "sacrificed_source_color_protection"),
+    (multizone_upkeep_dependencies, "multizone_upkeep_damage"),
     (dragon_attack_hand_entry_dependencies, 'dragon_attack_hand_entry'),
     (optional_hand_plot_dependencies, 'optional_hand_plot'),
     (optional_saga_return_dependencies, 'optional_saga_death_returns'),

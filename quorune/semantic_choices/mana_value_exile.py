@@ -6,7 +6,7 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..discover_model import discover_zone_counter
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

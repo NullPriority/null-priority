@@ -7,10 +7,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_query_host_support import RowsQueryStub
+
 from quorune.carddb import CardDatabase
 from quorune.entity_models import StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -35,7 +36,6 @@ from quorune.semantic_runtime.defending_hand_sneak_attack import (
     ZARA_RECIPIENT_OP,
     ZARA_RETURN_HANDLER_ID,
     ZARA_RETURN_OP,
-    ZaraDelayedReturnHandler,
     ZaraDelayedReturnIntent,
     ZaraSneakAttackEntryIntent,
     bind_zara_attack_trigger,
@@ -110,29 +110,9 @@ class _FakeRow:
         self.phased_out = phased_out
 
 
-class _FakeQuery:
+class _FakeQuery(RowsQueryStub):
     def __init__(self, rows: list[_FakeRow], active_seats: tuple[str, ...] = ("p1", "p2", "p3")) -> None:
-        self._rows = list(rows)
-        self.active_seats = active_seats
-
-    def objects(self, *, zones: tuple[str, ...] = (), owner: str | None = None, controller: str | None = None):
-        for row in self._rows:
-            if zones and row.zone not in zones:
-                continue
-            if owner is not None and row.owner != owner:
-                continue
-            if controller is not None and row.controller != controller:
-                continue
-            yield row
-
-    def object(self, ref: str, *, zones: tuple[str, ...] = ()):
-        for row in self._rows:
-            if row.ref != ref:
-                continue
-            if zones and row.zone not in zones:
-                continue
-            return row
-        return None
+        super().__init__(rows, active_seats=active_seats)
 
 
 class _FakeGameState:

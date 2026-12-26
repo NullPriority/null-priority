@@ -20,11 +20,12 @@ from quorune.rules.named_sacrifice_cost_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.named_sacrifice_costs import named_sacrifice_payload_dependencies
 from quorune.semantics import SemanticRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
@@ -48,9 +49,7 @@ class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
                     if action["id"].startswith(f"activate:{source.ref}:"))
 
     def _reject(self, session, principal, response):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, principal, response)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, principal, response)
 
     def _search(self, session, demon, decoy):
         self.assertIsNotNone(self.resolve(session))

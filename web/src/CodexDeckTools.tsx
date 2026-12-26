@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { bracketNames } from "./commanderBracket";
+import { bytesToHex } from "./formatLabel";
 import type { DeckAdviceAccess } from "./useDeckAdviceAccess";
 import { CodexDeckReviewView } from "./CodexDeckReview";
-import { api, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
+import { api, errorMessage, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
   type DeckBracket, type GeneratedDeckPrimer, type ReviewDecision, type ReviewRowTags,
   type SavedDeckReview, type StagedDeckReview, type WorkspaceDeckInput } from "./api";
 
@@ -11,7 +12,7 @@ type AdviceChoices = Partial<Record<DeckAdvicePurpose, DeckAdviceSettings>>;
 
 async function primerDraftKey(snapshot: string) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(hash);
 }
 
 function readAdviceChoices(key: string): AdviceChoices {
@@ -140,7 +141,7 @@ export function CodexDeckTools({
             }
           } catch (caught) {
             if (!controller.signal.aborted) setProblems((previous) => ({ ...previous, [job.purpose]:
-              caught instanceof Error ? caught.message : "Codex could not complete the request." }));
+              errorMessage(caught, "Codex could not complete the request.") }));
           } finally {
             if (running.current[job.purpose] === controller) delete running.current[job.purpose];
             if (!controller.signal.aborted) setBusy((previous) => ({ ...previous, [job.purpose]: false }));
@@ -248,7 +249,7 @@ export function CodexDeckTools({
       }
     } catch (caught) {
       if (!controller.signal.aborted) setProblems((previous) => ({ ...previous, [purpose]:
-        caught instanceof Error ? caught.message : "Codex could not complete the request." }));
+        errorMessage(caught, "Codex could not complete the request.") }));
     } finally {
       delete running.current[purpose];
       if (!controller.signal.aborted) setBusy((previous) => ({ ...previous, [purpose]: false }));
@@ -276,7 +277,7 @@ export function CodexDeckTools({
       const { decisions } = await api.decideDeckReview(report.revision, report.id, index, choice);
       setHistory((items) => items.map((item) => item.id === report.id ? { ...item, decisions } : item));
     } catch (error) {
-      setDecisionProblem(error instanceof Error ? error.message : "Could not save the decision.");
+      setDecisionProblem(errorMessage(error, "Could not save the decision."));
     } finally {
       setDecisionBusy(false);
     }
@@ -299,7 +300,7 @@ export function CodexDeckTools({
     try {
       useChanges(await api.stageDeckReview(report.revision, report.id, applyAll), snapshot, applyAll);
     } catch (error) {
-      setDecisionProblem(error instanceof Error ? error.message : "Could not apply the review changes.");
+      setDecisionProblem(errorMessage(error, "Could not apply the review changes."));
     } finally {
       setDecisionBusy(false);
     }

@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -30,6 +30,10 @@ from quorune.semantic_runtime.static_control_05_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 UGLUK_ORACLE_ID = "ebd6a3a0-ae8d-44e6-8d0b-048da6dd1f03"
 YOU_CANNOT_PASS_ORACLE_ID = "8e94ccdb-5978-440b-b7cd-11c7ca6b2c98"
@@ -38,48 +42,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_33.json"
 
 
-class _MockSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_counter += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_counter,
-                revision=self._event_counter,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _MockSink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_273",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test_p2_sb_273', active_player=None, turn_sequence=turn_sequence, deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(
@@ -99,20 +70,17 @@ def _add_card(
     ann: dict = {"type_line": type_line}
     if keywords:
         ann["keywords"] = list(keywords)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(
@@ -125,15 +93,10 @@ def _make_stack_item(
     source_object_id: str,
     context: dict,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
+    return _build_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
         source_object_id=source_object_id,
-        card_object_id=None if kind == "triggered_ability" else source_object_id,
-        context=context,
+        card_object_id=None if kind == "triggered_ability" else source_object_id, context=context,
     )
 
 

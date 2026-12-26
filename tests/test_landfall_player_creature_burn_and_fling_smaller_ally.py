@@ -8,6 +8,8 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 import pytest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -41,6 +43,12 @@ from quorune.semantic_runtime.landfall_player_creature_burn_and_fling_smaller_al
     stone_giant_flying_evasion_applies,
     stone_giant_target_has_flying_this_turn,
 )
+from stub_state_support import (
+    StubTurnState,
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
+)
+from stub_state_support import StubCard
 
 
 @dataclass
@@ -52,63 +60,15 @@ class _StubRecord:
     keywords: tuple[str, ...] = ()
 
 
-@dataclass
-class _StubCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
-    tapped: bool = False
-    phased_out: bool = False
-    marked_damage: int = 0
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    eliminated: bool = False
-    lost: bool = False
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_sequence: int = 1
+class _StubState(StubTurnState):
     phase: str = "main1"
     step: str = "main1"
-    annotations: list[dict[str, Any]] = field(default_factory=list)
 
 
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    kind: str = "spell"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
-
-
-class _StubCardDb:
+class StubCardDb:
     def __init__(self, records: dict[str, _StubRecord]) -> None:
         self._records = records
 
@@ -116,14 +76,11 @@ class _StubCardDb:
         return self._records.get(name)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState, records: dict[str, _StubRecord]) -> None:
-        self.state = state
-        self._records = records
-        self.card_db = _StubCardDb(records)
-        self.logs: list[dict[str, Any]] = []
+        super().__init__(state, card_db=StubCardDb(records), records=records, log_mode="dict")
 
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
+    def _effective_card_data(self, card: StubCard) -> dict[str, Any]:
         rec = self._records.get(card.printed_name)
         if rec is None:
             return {"name": card.printed_name, "type_line": card.annotations.get("type_line", "")}
@@ -135,13 +92,8 @@ class _StubHost:
             "keywords": rec.keywords,
         }
 
-    def card_record(self, card: _StubCard) -> _StubRecord | None:
+    def card_record(self, card: StubCard) -> _StubRecord | None:
         return self._records.get(card.printed_name)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append(
-            {"actor": actor, "code": code, "summary": summary, "details": dict(details)}
-        )
 
 
 def _base_records() -> dict[str, _StubRecord]:
@@ -160,7 +112,7 @@ def _base_records() -> dict[str, _StubRecord]:
 def _make_host(
     *,
     seats: tuple[str, ...] = ("p1", "p2"),
-    cards: list[_StubCard] | None = None,
+    cards: list[StubCard] | None = None,
     turn_sequence: int = 1,
     step: str = "main1",
 ) -> _StubHost:
@@ -191,7 +143,7 @@ def _case_test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry() ->
 
 
 def _case_test_searing_blaze_base_damage_and_landfall_replacement_at_resolution() -> None:
-    bear = _StubCard("c1", "obj:c1", "Bear", "p2", "p2")
+    bear = StubCard(object_id="c1", ref="obj:c1", printed_name="Bear", owner="p2", controller="p2")
     host = _make_host(cards=[bear])
 
     # No land entered this turn: deals 1 to player and 1 to creature.
@@ -213,7 +165,7 @@ def _case_test_searing_blaze_base_damage_and_landfall_replacement_at_resolution(
     assert bear.marked_damage == 1
 
     # Land entered earlier this turn and left the battlefield: still counts (ruling 2024-11-08).
-    mountain = _StubCard("m1", "obj:m1", "Mountain", "p1", "p1", zone="graveyard")
+    mountain = StubCard(object_id="m1", ref="obj:m1", printed_name="Mountain", owner="p1", controller="p1", zone="graveyard")
     host.state.cards["m1"] = mountain
     record_land_entered_this_turn(host, "p1", land_ref="obj:m1")
     # Second land provides no additional benefit.
@@ -239,8 +191,8 @@ def _case_test_searing_blaze_base_damage_and_landfall_replacement_at_resolution(
 
 
 def _case_test_searing_blaze_planeswalker_and_partial_illegal_target_resolution() -> None:
-    pw = _StubCard("pw1", "obj:pw1", "Jace", "p2", "p2", counters={"loyalty": 4})
-    goblin = _StubCard("g1", "obj:g1", "Goblin", "p2", "p2")
+    pw = StubCard(object_id="pw1", ref="obj:pw1", printed_name="Jace", owner="p2", controller="p2", counters={"loyalty": 4})
+    goblin = StubCard(object_id="g1", ref="obj:g1", printed_name="Goblin", owner="p2", controller="p2")
     host = _make_host(seats=("p1", "p2", "p3"), cards=[pw, goblin])
     record_land_entered_this_turn(host, "p1")
 
@@ -292,8 +244,8 @@ def _case_test_searing_blaze_requires_two_targets_and_rejects_illegal_choices() 
     empty_host = _make_host(cards=[])
     assert can_cast_searing_blaze(empty_host, "p1") is False
 
-    seat_two_bear = _StubCard("c2", "obj:c2", "Bear", "p2", "p2")
-    seat_three_goblin = _StubCard("c3", "obj:c3", "Goblin", "p3", "p3")
+    seat_two_bear = StubCard(object_id="c2", ref="obj:c2", printed_name="Bear", owner="p2", controller="p2")
+    seat_three_goblin = StubCard(object_id="c3", ref="obj:c3", printed_name="Goblin", owner="p3", controller="p3")
     host = _make_host(seats=("p1", "p2", "p3"), cards=[seat_two_bear, seat_three_goblin])
     assert can_cast_searing_blaze(host, "p1") is True
     assert legal_creature_targets_for_primary(host, "p1", "p2") == ("obj:c2",)
@@ -317,7 +269,7 @@ def _case_test_searing_blaze_requires_two_targets_and_rejects_illegal_choices() 
 
 
 def _case_test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy() -> None:
-    bear = _StubCard("c1", "obj:c1", "Bear", "p2", "p2")
+    bear = StubCard(object_id="c1", ref="obj:c1", printed_name="Bear", owner="p2", controller="p2")
     host = _make_host(cards=[bear])
     host.state.players["p2"].stats["hexproof"] = True
     bear.zone = "graveyard"
@@ -349,11 +301,11 @@ def _case_test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy() ->
 
 
 def _case_test_stone_giant_targeting_and_self_target_when_pumped() -> None:
-    giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
-    goblin = _StubCard("g1", "obj:g1", "Goblin", "p1", "p1")
-    bear = _StubCard("b1", "obj:b1", "Bear", "p1", "p1")
-    hill = _StubCard("h1", "obj:h1", "Hill Giant", "p1", "p1")
-    opp_goblin = _StubCard("og", "obj:og", "Goblin", "p2", "p2")
+    giant = StubCard(object_id="sg", ref="obj:sg", printed_name="Stone Giant", owner="p1", controller="p1")
+    goblin = StubCard(object_id="g1", ref="obj:g1", printed_name="Goblin", owner="p1", controller="p1")
+    bear = StubCard(object_id="b1", ref="obj:b1", printed_name="Bear", owner="p1", controller="p1")
+    hill = StubCard(object_id="h1", ref="obj:h1", printed_name="Hill Giant", owner="p1", controller="p1")
+    opp_goblin = StubCard(object_id="og", ref="obj:og", printed_name="Goblin", owner="p2", controller="p2")
     host = _make_host(cards=[giant, goblin, bear, hill, opp_goblin])
 
     # Base Stone Giant is 3/4: can target Goblin (1/1) and Bear (2/2), NOT Hill Giant (3/3), NOT self, NOT opponent's Goblin.
@@ -368,8 +320,8 @@ def _case_test_stone_giant_targeting_and_self_target_when_pumped() -> None:
 
 
 def _case_test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings() -> None:
-    giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
-    goblin = _StubCard("g1", "obj:g1", "Goblin", "p1", "p1")
+    giant = StubCard(object_id="sg", ref="obj:sg", printed_name="Stone Giant", owner="p1", controller="p1")
+    goblin = StubCard(object_id="g1", ref="obj:g1", printed_name="Goblin", owner="p1", controller="p1")
     host = _make_host(cards=[giant, goblin], turn_sequence=2, step="main1")
 
     res = execute_landfall_player_creature_burn_and_fling_smaller_ally_intent(
@@ -398,8 +350,8 @@ def _case_test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings()
 
 
 def _case_test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible() -> None:
-    giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
-    bear = _StubCard("b1", "obj:b1", "Bear", "p1", "p1", annotations={"indestructible": True})
+    giant = StubCard(object_id="sg", ref="obj:sg", printed_name="Stone Giant", owner="p1", controller="p1")
+    bear = StubCard(object_id="b1", ref="obj:b1", printed_name="Bear", owner="p1", controller="p1", annotations={"indestructible": True})
     host = _make_host(cards=[giant, bear], turn_sequence=3, step="end_step")
 
     res = execute_landfall_player_creature_burn_and_fling_smaller_ally_intent(
@@ -427,8 +379,8 @@ def _case_test_stone_giant_activated_during_end_step_schedules_next_turn_and_res
 
 
 def _case_test_stone_giant_illegal_target_fizzles_and_choice_validation() -> None:
-    giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
-    hill = _StubCard("h1", "obj:h1", "Hill Giant", "p1", "p1")
+    giant = StubCard(object_id="sg", ref="obj:sg", printed_name="Stone Giant", owner="p1", controller="p1")
+    hill = StubCard(object_id="h1", ref="obj:h1", printed_name="Hill Giant", owner="p1", controller="p1")
     host = _make_host(cards=[giant, hill])
 
     # Hill Giant (3/3) is not smaller than Stone Giant (3/4).
@@ -442,7 +394,7 @@ def _case_test_stone_giant_illegal_target_fizzles_and_choice_validation() -> Non
     assert res["delayed_destroy_turn"] is None
 
     handler = StoneGiantChoiceHandler()
-    goblin = _StubCard("g1", "obj:g1", "Goblin", "p1", "p1")
+    goblin = StubCard(object_id="g1", ref="obj:g1", printed_name="Goblin", owner="p1", controller="p1")
     host.state.cards["g1"] = goblin
     item = _StubStackItem("a1", "stack:a1", "p1", STONE_GIANT_NAME, kind="ability")
     prep = handler.prepare(host, item, {"op": STONE_GIANT_OP, "controller": "p1", "source_ref": "obj:sg"})

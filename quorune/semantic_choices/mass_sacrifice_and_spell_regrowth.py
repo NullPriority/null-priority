@@ -27,22 +27,22 @@ from ..semantic_runtime.mass_sacrifice_and_spell_regrowth import (
     legal_graveyard_sorcery_refs,
     legal_other_non_eldrazi_creature_refs,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_continuation_phase_controller_source,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 
 
 # ---------------------------------------------------------------------------
@@ -126,9 +126,7 @@ class EmrakulsEvangelChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(
@@ -433,9 +431,7 @@ class ShredsOfSanityChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
 
         if phase == "select_instant":
             legal = {str(r) for r in (continuation_effect.get("legal_instant_refs") or ())}

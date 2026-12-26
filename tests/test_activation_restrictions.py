@@ -13,7 +13,7 @@ from quorune.compiler.activation_restriction_templates import (
     static_activation_restriction_handler,
 )
 from quorune.errors import GameRuleError
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.activation_restrictions import (
     ACTIVATION_PERMISSION_EVENT,
@@ -25,6 +25,13 @@ from quorune.semantic_runtime.activation_restrictions import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from stub_state_support import NoRulingsDatabase
 
 
 _RESTRICTION_TEXT = (
@@ -33,11 +40,7 @@ _RESTRICTION_TEXT = (
 )
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(
@@ -333,22 +336,13 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     @staticmethod
     def prepare_main(session, seat: str) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, seat)
         engine.state.started = True
         engine._grant_priority(seat)
         engine.pump()
@@ -483,9 +477,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
         session = self.session(116_403_004)
         engine = session.engine
         needle = self.prepare_named_choice(session)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         result = session.act(
             "pilot:A",

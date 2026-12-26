@@ -38,17 +38,15 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.ability_fragments import fragments_from_descriptors
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
+from engine_advance_support import grant_priority_and_reset_checkpoint
+from stub_state_support import NoRulingsDatabase
 
 
 HANDLER_ID = "ability.static.query-power-toughness-definition.v1"
 CAPABILITY_ID = "continuous.characteristics.query_power_toughness_definition"
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def permanent(text: str, *, suffix: int, name: str = "Definition Source") -> CardRecord:
@@ -706,11 +704,7 @@ class QueryPowerToughnessDefinitionRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         for principal in ("pilot:A", "pilot:B"):
             result = session.act(principal, {"a": "pass"})
             self.assertTrue(result.ok, result.summary)

@@ -3,9 +3,17 @@ from __future__ import annotations
 """Observe CR603.8 through ordinary trigger discovery and pending occurrences."""
 
 from collections.abc import Mapping
-from ..state_trigger_model import (PublicStateTriggerSpec,STATE_TRIGGER_EVENT,STATE_TRIGGER_FIELD,
-    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION,
-    SOURCE_CHARGE_WIN_CAPABILITY,SOURCE_CHARGE_WIN_VERSION,NO_LEGENDARY_VAMPIRE_EXILE_VERSION)
+from ..state_trigger_model import (
+    PublicStateTriggerSpec,
+    STATE_TRIGGER_EVENT,
+    STATE_TRIGGER_FIELD,
+    STATE_TRIGGER_IDENTITY,
+    SOURCE_COUNTER_EXILE_CAPABILITY,
+    SOURCE_COUNTER_EXILE_VERSION,
+    SOURCE_CHARGE_WIN_CAPABILITY,
+    SOURCE_CHARGE_WIN_VERSION,
+    NO_LEGENDARY_VAMPIRE_EXILE_VERSION,
+)
 from ..source_maintenance import SourceMaintenanceSpec
 from ..state_trigger_model import PAGE_EXILE_VERSION
 from .page_counter_cost import PAGE_CAPABILITY, page_exile_effect

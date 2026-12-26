@@ -1223,49 +1223,6 @@
       ]
     },
     {
-      "handler_id": "sa-75-assaultron-dominator",
-      "card_name": "Assaultron Dominator",
-      "face_name": "Assaultron Dominator",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Whenever an artifact creature you control attacks, you may pay {E}"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-sa-75-assaultron-dominator-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_75_assaultron_dominator_attack",
-              "p2_sa_75_version": 1
-            }
-          ],
-          "capability_deps": [
-            "activation.energy.fixed_payment",
-            "counter.producer.fixed_permanent_set_effect",
-            "trigger.attack.artifact_creature_may_pay_energy_choice_counter",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Assaultron Dominator triggers for each attacking artifact creature you control with an optional {E} payment to place a choice of +1/+1, first strike, or trample counter.",
-          "event": "creature.attacks",
-          "mechanics": [
-            "p2-sa-75",
-            "cr-118-12-if-you-do",
-            "cr-122-1b-keyword-counter"
-          ],
-          "node_index": 1,
-          "event_condition": {
-            "field": "controller",
-            "op": "eq",
-            "value": "$source.controller"
-          }
-        }
-      ]
-    },
-    {
       "handler_id": "sa-76-battle-of-hoover-dam",
       "card_name": "Battle of Hoover Dam",
       "face_name": "Battle of Hoover Dam",

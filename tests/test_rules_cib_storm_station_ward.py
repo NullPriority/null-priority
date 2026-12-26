@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -39,10 +38,11 @@ from quorune.station import (
 )
 from quorune.storm import STORM_SEMANTIC_KEY
 from quorune.trigger_participation import (
-    WARD_EXPERIENCE_CAPABILITY,
     WardSpec,
 )
 from scripts.build_test_database import build_fixture_database
+from card_setup_support import place_source_on_battlefield
+from engine_advance_support import set_phase_step
 
 
 class StormCibTests(unittest.TestCase):
@@ -357,19 +357,12 @@ class StationCibTests(unittest.TestCase):
             known_to=list(engine.seats),
             revealed_to=list(engine.seats),
         )
-        engine.state.cards[source.object_id] = source
-        engine.state.players["A"].zones["battlefield"].append(source.object_id)
-
-        worker_ref = engine.create_token(
-            "A",
-            name="Station Worker",
-            characteristics={
-                "type_line": "Token Creature — Construct",
-                "power": str(power),
-                "toughness": str(toughness),
-            },
-        )[0]
-        worker = engine._resolve_object("A", worker_ref, zones={"battlefield"})
+        worker = place_source_on_battlefield(
+            engine,
+            source,
+            power=power,
+            toughness=toughness,
+        )
 
         warden = None
         if with_warden:
@@ -390,9 +383,7 @@ class StationCibTests(unittest.TestCase):
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine._grant_priority("A")
         engine.pump()

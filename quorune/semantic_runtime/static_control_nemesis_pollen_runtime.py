@@ -16,11 +16,13 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -77,70 +79,37 @@ P2_B4_59_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a as _lookup_card_record
+from .card_type_queries import lookup_card_record_multi as _lookup_card_record
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(event_type, payload)
-            return
-        except TypeError:
-            pass
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            actor = str(payload.get("controller") or getattr(sink, "actor", "") or "")
-            log_fn(actor, event_type, event_type, dict(payload))
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=event_type,
-                    summary=event_type,
-                    details=dict(payload),
-                    turn_sequence=int(payload.get("turn_sequence") or _current_turn_sequence(sink)),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"kind": event_type, "type": event_type, "payload": payload})
+    emit_typed_event(sink, event_type, payload, use_sink_actor=True, turn_sequence_fn=_current_turn_sequence, dict_fallback_kind=True)
 
 
 def _move_card(
@@ -152,118 +121,76 @@ def _move_card(
     exiling_controller: str | None = None,
     reason: str = "",
 ) -> bool:
+    if not object_id:
+        return False
     state = _resolve_state(sink)
     card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    if dest.lower() == "exile" and exiling_controller is not None:
-        owner = getattr(sink, "zone_transition_owner", None)
-        if owner is None:
-            try:
-                from ..zone_transitions import ZoneTransitionOwner
-
-                engine = getattr(sink, "engine", None)
-                if engine is not None and hasattr(ZoneTransitionOwner, "move_card"):
-                    try:
-                        owner = ZoneTransitionOwner(engine)
-                    except Exception:
-                        owner = None
-            except Exception:
-                owner = None
-        if owner is not None and callable(getattr(owner, "move_card", None)):
-            try:
-                owner.move_card(
-                    object_id,
-                    dest,
-                    exiling_controller=exiling_controller,
-                )
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller, reason=reason)
-            else:
-                move_fn(object_id, dest, reason=reason)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except TypeError:
-            try:
-                if controller is not None:
-                    move_fn(object_id, dest, controller=controller)
-                else:
-                    move_fn(object_id, dest)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    engine = getattr(sink, "engine", None)
-    if engine is not None:
-        eng_move = getattr(engine, "move_card", None)
-        if callable(eng_move):
-            try:
-                eng_move(object_id, dest, controller=controller)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    if prev_zone == dest.lower():
+    dest_l = dest.lower()
+    if str(getattr(card, "zone", "") or "").lower() == dest_l:
         return False
-    setattr(card, "zone", dest.lower())
-    if controller is not None:
-        setattr(card, "controller", controller)
-    return True
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    engine = getattr(sink, "engine", None)
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            not _is_zone_transition_host(sink)
+            and not callable(getattr(sink, "move_card", None))
+            and not callable(getattr(sink_zto, "move_card", None))
+            and engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
+    )
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest_l,
+            controller=controller or None,
+            exiling_controller=(exiling_controller or None) if dest_l == "exile" else None,
+            reason=str(reason or ""),
+        ),
+    ).moved
 
 
 def _next_token_id(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_59_token_seq", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_59_token_seq", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_59_token_seq")
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
+from .card_type_queries import card_type_line_copied_ann_card_multi as _card_type_line
+from .effect_source_binding import bind_effect_player_and_source as shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .card_type_queries import card_type_line_copied_ann_card_multi as shared_card_type_line_1c3f39db
+from ..characteristic_evaluation import type_parts
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_1c3f39db(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
+        return True
+    return False
+
+from .event_logging import emit_typed_event
+from .card_value_helpers import card_colors_with_mana_fallback as _card_colors_with_mana_fallback
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return _card_colors_with_mana_fallback(
+        host_or_query, card, lookup_card_record_fn=_lookup_card_record,
+    )
 
 
 def _is_white_card(host_or_query: Any, card: Any) -> bool:
@@ -296,20 +223,12 @@ def _is_attacking_card(host_or_query: Any, card: Any, attacker_refs: Iterable[st
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    kw_lower = keyword.lower()
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
     anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get(kw_lower) is True:
-            return True
-        kws = anns.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in kws):
-                return True
-    kws_attr = getattr(card, "keywords", None)
-    if isinstance(kws_attr, (list, tuple, set, frozenset)):
-        if any(str(k).lower() == kw_lower for k in kws_attr):
-            return True
-    return False
+    if isinstance(anns, Mapping) and (anns.get(needle) is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _is_legal_spell_target(card: Any, caster: str) -> bool:
@@ -389,28 +308,15 @@ def _build_copiable_profile(host_or_query: Any, target: Any) -> dict[str, Any]:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        mv = anns.get("mana_value")
-        if mv is not None:
-            try:
-                return int(mv)
-            except (TypeError, ValueError):
-                pass
-    mv_attr = getattr(card, "mana_value", None)
-    if mv_attr is not None:
-        try:
-            return int(mv_attr)
-        except (TypeError, ValueError):
-            pass
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if rec_mv is not None:
-            try:
-                return int(rec_mv)
-            except (TypeError, ValueError):
-                pass
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    for obj in (ann if isinstance(ann, Mapping) else None, card, _lookup_card_record(host_or_query, card)):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
     return 0
 
 
@@ -496,8 +402,7 @@ def nemesis_trap_can_use_alt_cost(
     """Return True iff at least one white creature is currently attacking
     (allowing Nemesis Trap to be cast for ``{B}{B}``).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if not _is_creature_card(host_or_query, card):
             continue
@@ -514,8 +419,7 @@ def legal_targets_for_nemesis_trap(
     attacker_refs: Iterable[str] | None = None,
 ) -> tuple[str, ...]:
     """Return refs of all legal attacking creature targets for Nemesis Trap."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_creature_card(host_or_query, card):
@@ -1004,32 +908,13 @@ def execute_p2_b4_59_intent(sink: Any, intent: Any) -> dict[str, Any]:
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_59_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_59_OPS:
-        return None
-    controller = str(raw_effect.get("player") or getattr(item, "controller", "") or "")
-    if controller == "$controller":
-        controller = str(getattr(item, "controller", "") or "")
-    source_oid = str(
-        raw_effect.get("_source_object_id") or getattr(item, "source_object_id", "") or ""
-    )
-    source_ref = str(raw_effect.get("_source_ref") or "")
-    if not source_ref and source_oid:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["player"] = controller
-    bound["_source_object_id"] = source_oid
-    bound["_source_ref"] = source_ref
-    ctx = getattr(item, "context", None)
-    if isinstance(ctx, Mapping):
-        for key in (
+bind_p2_b4_59_effect = make_declarative_op_effect_binder(
+    P2_B4_59_OPS,
+    lambda host, item, raw_effect, _op: shared_bind_effect_player_and_source(
+        host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
+    )[-1],
+    default_rule=OpBindRule(
+        copy_context_keys=(
             "target_ref",
             "target_object_id",
             "attacker_refs",
@@ -1038,10 +923,9 @@ def bind_p2_b4_59_effect(
             "opponent_seat",
             "controller_placement",
             "opponent_placement",
-        ):
-            if key in ctx and key not in bound:
-                bound[key] = ctx[key]
-    return bound
+        )
+    ),
+)
 
 
 __all__ = [

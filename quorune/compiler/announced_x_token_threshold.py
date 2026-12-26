@@ -5,7 +5,8 @@ from ..rules.announced_x_token_threshold import TEMPLATE, announced_x_token_thre
 
 
 def announced_x_token_threshold_template(text):
-    from _quorune_rules_native import native_announced_token_threshold_match
+    from ..native_rules import native
+    native_announced_token_threshold_match = native.native_announced_token_threshold_match
 
     if not native_announced_token_threshold_match(text):
         return None

@@ -14,8 +14,6 @@ from common import ROOT
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
-from quorune.card_programs import bind_card_program_runtime
-from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.entry_type_scopes import EntryTypeScope, entry_type_scopes
 from quorune.external_entry_state_model import ExternalEntryStateSpec
 from quorune.object_predicate import ObjectQuerySpec
@@ -165,10 +163,9 @@ class QualifiedEntryStateCompilerTests(unittest.TestCase):
             self.assertIsNone(qualified_entry_state_handler(text, source_name='Archelos, Lagoon Mystic'), text)
 
     def test_missing_qualified_entry_dependency_fails_closed_with_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
@@ -178,9 +175,7 @@ class QualifiedEntryStateCompilerTests(unittest.TestCase):
             value = deepcopy(raw)
             next(row for row in value['capabilities'] if row['id'] == omitted).update(
                 status='blocked', blockers=['qualified entry owner omitted'])
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertEqual(omitted == 'variant.monarch.designate',
                 compile_oracle_card(record, capability_registry=registry).status == 'exact', omitted)
 

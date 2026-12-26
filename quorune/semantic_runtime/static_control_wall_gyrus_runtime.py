@@ -21,9 +21,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
+from ..token_creation_identity import next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -82,94 +88,74 @@ P2_B4_35_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .state_access import in_graveyard as _in_graveyard
 
 
 def _card_type_line(card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, dict):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    return ""
+    return effective_type_line(None, card)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
     tl = _card_type_line(card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
             return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, dict):
-        if annotations.get("is_creature") is True:
-            return True
-        copied = annotations.get("copied_characteristics")
+        copied = ann.get("copied_characteristics")
         if isinstance(copied, Mapping):
             ctl = str(copied.get("type_line") or "")
             if ctl and "creature" in type_parts(ctl)[0]:
                 return True
     rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = str(getattr(rec, "type_line", "") or "")
-        if rec_tl and "creature" in type_parts(rec_tl)[0]:
-            return True
-    return False
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
 
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
     """Parse a card's printed power (works in graveyard and other non-battlefield zones)."""
     raw = getattr(card, "power", None)
-    if raw is None:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, dict):
-            raw = annotations.get("power")
-    if raw is None:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), dict):
+        raw = ann.get("power")
+    if raw is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
     if raw is None:
         return None
     if isinstance(raw, int) and not isinstance(raw, bool):
         return raw
-    s = str(raw).strip()
-    if s.lstrip("-").isdigit():
-        return int(s)
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
     return 0
 
 
@@ -216,17 +202,29 @@ def _card_printed_toughness(host_or_query: Any, card: Any) -> int | None:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba8cda9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        created: dict[str, Any] = {}
+        setattr(card, "annotations", created)
+        return created
+    if isinstance(anns, Mapping):
+        created = dict(anns)
+        setattr(card, "annotations", created)
+        return created
+    return {}
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields as shared_bind_actor_source_fields
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -328,23 +326,15 @@ def legal_copy_targets_for_wall(
     host_or_query: Any,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    """Return refs of all creatures on the battlefield excluding Wall itself.
-
-    CR 707.5 / non-targeting replacement effect: includes hexproof/shroud
-    creatures since this choice does not target.
+    """Return refs of all creatures currently on the battlefield excluding
+    Wall of Stolen Identity itself (non-targeting replacement effect, CR 707.5).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref == source_ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+        exclude_ref=source_ref,
+    )
 
 
 def legal_gyrus_graveyard_targets(
@@ -359,8 +349,7 @@ def legal_gyrus_graveyard_targets(
     if gyrus is None:
         return ()
     gyrus_power = _card_effective_power(host_or_query, gyrus)
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -531,14 +520,6 @@ def _exile_card_safe(
     return True
 
 
-def _next_token_object_id(state: Any, prefix: str = "gyrus_tok") -> str:
-    cards = getattr(state, "cards", None) or {}
-    seq = len(cards) + 1
-    while f"{prefix}_{seq}" in cards:
-        seq += 1
-    return f"{prefix}_{seq}"
-
-
 def resolve_gyrus_end_of_combat_exile(
     sink: Any,
     *,
@@ -644,39 +625,55 @@ P2_B4_35_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_35_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
+
+
+def _p2_b4_35_post_bind(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_35_OPS:
-        return None
-    if raw_effect.get("p2_b4_35_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_35_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
+    op: Any,
+    bound: dict[str, Any],
+) -> dict[str, Any]:
     item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == GYRUS_ETB_OP and "mana_spent" not in bound:
-            for key in ("mana_spent_to_cast", "mana_spent", "total_mana_spent"):
-                if key in item_ctx and item_ctx[key] is not None:
-                    bound["mana_spent"] = int(item_ctx[key])
-                    break
-            else:
-                if "x_value" in item_ctx and item_ctx["x_value"] is not None:
-                    bound["mana_spent"] = max(0, 3 + int(item_ctx["x_value"]))
-        if op == GYRUS_ATTACK_OP:
-            if "defending_player" not in bound and item_ctx.get("defending_player"):
-                bound["defending_player"] = str(item_ctx["defending_player"])
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        if op == WALL_OF_STOLEN_IDENTITY_OP:
-            if "chosen_ref" not in bound and item_ctx.get("chosen_ref"):
-                bound["chosen_ref"] = str(item_ctx["chosen_ref"])
-
+    if isinstance(item_ctx, Mapping) and op == GYRUS_ETB_OP and "mana_spent" not in bound:
+        if "x_value" in item_ctx and item_ctx["x_value"] is not None:
+            bound["mana_spent"] = max(0, 3 + int(item_ctx["x_value"]))
     return bound
+
+
+bind_p2_b4_35_effect = make_declarative_op_effect_binder(
+    P2_B4_35_OPS,
+    from_versioned_actor_source("p2_b4_35_version", shared_bind_actor_source_fields),
+    {
+        GYRUS_ETB_OP: OpBindRule(
+            context_fields=(
+                ContextField(
+                    "mana_spent",
+                    keys=("mana_spent_to_cast", "mana_spent", "total_mana_spent"),
+                    when="not_none",
+                    coerce=int,
+                ),
+            )
+        ),
+        GYRUS_ATTACK_OP: OpBindRule(
+            context_fields=(
+                ContextField("defending_player", when="truthy", coerce=str),
+                ContextField("target_ref", when="truthy", coerce=str),
+            )
+        ),
+        WALL_OF_STOLEN_IDENTITY_OP: OpBindRule(
+            context_fields=(ContextField("chosen_ref", when="truthy", coerce=str),)
+        ),
+    },
+    coerce_op_str=True,
+    post_bind=_p2_b4_35_post_bind,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -870,100 +867,28 @@ def _execute_gyrus_etb_counters(
     return controller, record
 
 
-def _execute_gyrus_attack_reanimate(
+def _gyrus_decline(
     sink: Any,
-    intent: GyrusAttackReanimateIntent,
+    actor: str,
+    details: dict[str, Any],
+    message: str,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    gyrus = _card_by_ref(sink, intent.source_ref)
-    if gyrus is None or not _on_battlefield(gyrus):
-        details = {
-            "source_ref": intent.source_ref,
-            "target_ref": intent.target_ref,
-            "reanimated": False,
-            "reason": "source_not_on_battlefield",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: attack trigger resolved with no source on battlefield",
-            details,
-        )
-        return intent.actor, details
+    _log_event(sink, actor, GYRUS_ATTACK_DECLINED_EVENT, message, details)
+    return actor, details
 
-    controller = _card_controller(gyrus) or intent.actor
-    if not intent.target_ref:
-        details = {
-            "source_ref": str(gyrus.ref),
-            "target_ref": None,
-            "reanimated": False,
-            "reason": "declined_or_no_legal_target",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            controller,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: player declined or had no legal graveyard creature to exile",
-            details,
-        )
-        return controller, details
 
-    target = _card_by_ref(sink, intent.target_ref)
-    gyrus_power = _card_effective_power(sink, gyrus)
-    target_power = _card_printed_power(sink, target) if target is not None else None
-    if (
-        target is None
-        or not _in_graveyard(target)
-        or _card_owner(target) != controller
-        or not _is_creature_card(sink, target)
-        or target_power is None
-        or target_power >= gyrus_power
-    ):
-        details = {
-            "source_ref": str(gyrus.ref),
-            "target_ref": intent.target_ref,
-            "gyrus_power": gyrus_power,
-            "target_power": target_power,
-            "reanimated": False,
-            "reason": "target_no_longer_legal",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            controller,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: target creature card in graveyard is no longer legal",
-            details,
-        )
-        return controller, details
-
-    # Snapshot copiable profile before exiling.
-    copied_profile = _extract_copiable_profile(sink, target)
-
-    # Exile the target creature card via ZoneTransitionOwner.move_card.
-    exiled_ok = _exile_card_safe(sink, target, exiling_controller=controller)
-    if not exiled_ok:
-        details = {
-            "source_ref": str(gyrus.ref),
-            "target_ref": str(target.ref),
-            "reanimated": False,
-            "reason": "exile_failed",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            controller,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: failed to exile target creature card",
-            details,
-        )
-        return controller, details
-
-    # Create a token that's a copy of that card, tapped and attacking.
-    token_oid = _next_token_object_id(state)
+def _create_gyrus_attack_token(
+    sink: Any,
+    state: Any,
+    gyrus: Any,
+    target: Any,
+    controller: str,
+    actor: str,
+    copied_profile: dict[str, Any],
+    copied_oracle_text: Any,
+    intent: GyrusAttackReanimateIntent,
+) -> tuple[str, str, CardInstance, str]:
+    token_oid = next_token_object_id_from_len(state, "gyrus_tok")
     token_ref = f"token:{token_oid}"
     defending_player = intent.defending_player
     if not defending_player:
@@ -990,7 +915,7 @@ def _execute_gyrus_attack_reanimate(
             "mana_cost": copied_profile["mana_cost"],
             "colors": list(copied_profile["colors"]),
             "keywords": list(copied_profile["keywords"]),
-            "oracle_text": copied_profile["oracle_text"],
+            "oracle_text": copied_oracle_text,
             "attacking": True,
             "defending_player": defending_player,
             "created_by_source_ref": str(gyrus.ref),
@@ -1008,7 +933,7 @@ def _execute_gyrus_attack_reanimate(
     if isinstance(cards, dict):
         cards[token_oid] = token
     players = getattr(state, "players", None) or {}
-    pstate = players.get(controller) or players.get(intent.actor)
+    pstate = players.get(controller) or players.get(actor)
     if pstate is not None:
         zones = getattr(pstate, "zones", None)
         if isinstance(zones, dict):
@@ -1016,7 +941,6 @@ def _execute_gyrus_attack_reanimate(
             if isinstance(bf, list) and token_oid not in bf:
                 bf.append(token_oid)
 
-    # Register CR 400.7-aware delayed trigger to exile the token at end of combat.
     delayed_rider = {
         "source_object_id": str(getattr(gyrus, "object_id", "") or ""),
         "source_ref": str(gyrus.ref),
@@ -1034,7 +958,88 @@ def _execute_gyrus_attack_reanimate(
             **delayed_rider,
         }
     )
+    return token_oid, token_ref, token, defending_player
 
+
+def _execute_gyrus_attack_reanimate(
+    sink: Any,
+    intent: GyrusAttackReanimateIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    gyrus = _card_by_ref(sink, intent.source_ref)
+    if gyrus is None or not _on_battlefield(gyrus):
+        return _gyrus_decline(
+            sink,
+            intent.actor,
+            {
+                "source_ref": intent.source_ref,
+                "target_ref": intent.target_ref,
+                "reanimated": False,
+                "reason": "source_not_on_battlefield",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: attack trigger resolved with no source on battlefield",
+        )
+
+    controller = _card_controller(gyrus) or intent.actor
+    if not intent.target_ref:
+        return _gyrus_decline(
+            sink,
+            controller,
+            {
+                "source_ref": str(gyrus.ref),
+                "target_ref": None,
+                "reanimated": False,
+                "reason": "declined_or_no_legal_target",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: player declined or had no legal graveyard creature to exile",
+        )
+
+    target = _card_by_ref(sink, intent.target_ref)
+    gyrus_power = _card_effective_power(sink, gyrus)
+    target_power = _card_printed_power(sink, target) if target is not None else None
+    if (
+        target is None
+        or not _in_graveyard(target)
+        or _card_owner(target) != controller
+        or not _is_creature_card(sink, target)
+        or target_power is None
+        or target_power >= gyrus_power
+    ):
+        return _gyrus_decline(
+            sink,
+            controller,
+            {
+                "source_ref": str(gyrus.ref),
+                "target_ref": intent.target_ref,
+                "gyrus_power": gyrus_power,
+                "target_power": target_power,
+                "reanimated": False,
+                "reason": "target_no_longer_legal",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: target creature card in graveyard is no longer legal",
+        )
+
+    copied_profile = _extract_copiable_profile(sink, target)
+    if not _exile_card_safe(sink, target, exiling_controller=controller):
+        return _gyrus_decline(
+            sink,
+            controller,
+            {
+                "source_ref": str(gyrus.ref),
+                "target_ref": str(target.ref),
+                "reanimated": False,
+                "reason": "exile_failed",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: failed to exile target creature card",
+        )
+
+    token_oid, token_ref, token, defending_player = _create_gyrus_attack_token(
+        sink, state, gyrus, target, controller, intent.actor, copied_profile, copied_profile["oracle_text"], intent
+    )
     details = {
         "source_ref": str(gyrus.ref),
         "source_object_id": str(getattr(gyrus, "object_id", "") or ""),

@@ -1,6 +1,7 @@
 """Complete paid-Surge spell and self-entry results through existing owners."""
 from copy import deepcopy
 from . import regex_working_set as re
+from .linked_exile_play_templates import _normalize as _normalized
 from ..paid_alternative_cast_model import (
     PAID_ALTERNATIVE_CAST_CAPABILITY as CAP,PAID_ALTERNATIVE_CAST_MECHANIC as MECHANIC,
     PAID_ALTERNATIVE_RESULT_VERSION as VERSION,PAID_ALTERNATIVE_ENTRY_CONDITION,PaidAlternativeCastRequirement,
@@ -11,10 +12,6 @@ from ..paid_alternative_cast_model import (
 _MASTERY_SOURCE_PRICE = "You may pay {1}{B} rather than pay this spell's mana cost."
 _MASTERY_DRAW = "If the {1}{B} cost was paid, an opponent draws a card."
 _MASTERY_EXILE = "Exile target creature or planeswalker."
-
-
-def _normalized(text):
-    return " ".join(text.casefold().split()).replace("’", "'")
 
 
 def has_paid_opponent_draw_exile_source(text):
@@ -89,12 +86,9 @@ def paid_alternative_entry_trigger_node(*,node_id,line,material_line,span,card_n
     gate=dependency_gate(mechanics=mechanics,effects=effects,target_schema=target_schema,
         trusted_mechanics=trusted_mechanics,capability_registry=capability_registry,
         capability_profile=capability_profile,explicit_capabilities=(CAP,))
-    from .ir_model import OracleNode,append_residual
-    residual_ids=()
-    if gate.blockers:
-        residual_ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-            reason='Paid alternative entry needs its sealed cast fact and complete existing result owners',blockers=gate.blockers),)
-    closure=gate.closure
+    from .ir_model import OracleNode
+    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Paid alternative entry needs its sealed cast fact and complete existing result owners')
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,
         active_zone='battlefield',event='permanent.enter.self',event_condition={'field':PAID_ALTERNATIVE_ENTRY_CONDITION,'op':'eq','value':'surge'},
         lowerable=True,exact=not residual_ids,template_id='fixed-paid-alternative-entry-v1',effects=effects,

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import (
@@ -57,9 +57,11 @@ from quorune.semantic_runtime.counter_keyword_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session, pass_session_until
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,16 +73,7 @@ SOURCE_COST_CAPABILITY = "activation.source_zone_change.fixed"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-keyword-activations.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-keyword-activations.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', FIXTURE_PATH))
 
 
 class FixedCounterKeywordModelTests(unittest.TestCase):
@@ -424,22 +417,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_card(
         self,
@@ -535,16 +516,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 48):
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not converge")
+        pass_session_until(session, predicate, limit=limit, timeout_message="Resolution did not converge")
 
     @staticmethod
     def choose_replacements(session, *, limit: int = 8):
@@ -802,9 +774,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         self.assertIn(action_id, self.action_ids(session))
         mana_before = sum(engine.state.players["A"].mana_pool.values())
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -932,9 +902,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                     source_zone=zone,
                     ref=f"A-counter-keyword-{index}",
                 )
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 response = {
                     "action_id": (
                         f"activate:{source.ref}:{ability.ability_id}"
@@ -1060,9 +1028,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             source_zone="graveyard",
             ref="A-scavenge-replay",
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -1173,9 +1139,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             phase="ending",
             step="end",
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before_mana = sum(engine.state.players["A"].mana_pool.values())
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1234,9 +1198,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             zone="battlefield",
         )
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},

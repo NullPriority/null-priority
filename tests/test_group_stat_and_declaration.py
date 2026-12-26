@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import json
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
 from common import load_assets, make_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase

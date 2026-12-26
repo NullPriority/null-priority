@@ -193,6 +193,8 @@ def generated_ability_id(
             return f"{base}:cycle-and-dies:{parts[-1]}"
         if len(parts) >= 2 and parts[-2] == "cast-and-attack" and parts[-1] in {"cast", "attack"}:
             return f"{base}:cast-and-attack:{parts[-1]}"
+        if len(parts) >= 2 and parts[-2] == "active-zone" and parts[-1] in {"battlefield", "graveyard", "exile", "command"}:
+            return f"{base}:active-zone:{parts[-1]}"
         if (len(parts) >= 3 and parts[-3] == 'soulbond' and parts[-2].isdigit()
                 and parts[-1] in {'self', 'other'}):
             return f'{base}:soulbond:{parts[-2]}:{parts[-1]}'

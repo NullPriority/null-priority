@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..errors import GameRuleError
 from ..model import CardInstance, StackItem
 from ..replacement.immutable import thaw_value
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 PREDICATE = "spell_targets_only_one_permanent_or_player"
@@ -54,9 +55,7 @@ def dependencies(program):
             and not contains_nested_key((program.effects, program.handlers), MARKER_FIELD)
             and not (isinstance(schema, Mapping) and schema.get("predicate") == PREDICATE)):
         return ()
-    if ((program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None
+    if (not is_unconditional_direct_spell_program(program)
             or MECHANIC not in program.coverage or thaw_value(schema) != target_schema()
             or type(schema["count"]) is not int or thaw_value(program.effects) != [effect_spec()]
             or type(program.effects[0][MARKER_FIELD]) is not int):

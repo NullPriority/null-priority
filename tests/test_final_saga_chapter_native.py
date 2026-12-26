@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all
+from common import assert_fixture_replays, keep_all
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, GameConfig
@@ -97,12 +97,7 @@ class FinalSagaChapterNativeTests(unittest.TestCase):
                 if item.context.get("event") == FINAL_SAGA_CHAPTER_RESOLVED_EVENT]
 
     def replay(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "final-saga-chapter-record"
-            self.session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(authoritative_state_hash(self.engine.state), replay["final_state_hash"])
+        assert_fixture_replays(self, self.session, self.db, "final-saga-chapter-record")
 
     def test_tom_bombadil_final_chapter_reveals_first_saga_once_and_replays(self):
         self.start()

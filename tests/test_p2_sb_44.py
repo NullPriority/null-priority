@@ -25,12 +25,11 @@ Covers 2 ``activation.loyalty`` planeswalkers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
+from stack_item_support import push_resolving_stack_item
+
 
 import copy
-from dataclasses import replace
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -38,41 +37,29 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.permissions import CapabilityManager
 from quorune.semantic_runtime.tokens_counters_05_runtime import (
-    ARTIFACT_ACTIVATIONS_TURN_STATS_KEY,
     P2_B2_29_CAPABILITIES,
     P2_B2_29_OPS,
     SORIN_NAME,
     SORIN_ORACLE_ID,
     SORIN_ULTIMATE_CAPABILITY,
-    SORIN_ULTIMATE_HANDLER_ID,
     SORIN_ULTIMATE_OP,
-    SORIN_ULTIMATE_RUNTIME_DEPS,
-    SORIN_ULTIMATE_TEMPLATE_ID,
     TEZZERET_ANIMATE_CAPABILITY,
-    TEZZERET_ANIMATE_HANDLER_ID,
     TEZZERET_ANIMATE_OP,
-    TEZZERET_ANIMATE_RUNTIME_DEPS,
-    TEZZERET_ANIMATE_TEMPLATE_ID,
     TEZZERET_DISCOUNT_CAPABILITY,
     TEZZERET_DISCOUNT_HANDLER_ID,
     TEZZERET_DISCOUNT_PROGRAM_KEY,
-    TEZZERET_DISCOUNT_RUNTIME_DEPS,
-    TEZZERET_DISCOUNT_TEMPLATE_ID,
     TEZZERET_NAME,
     TEZZERET_ORACLE_ID,
     TezzeretArtifactDiscountHandler,
@@ -86,8 +73,13 @@ from quorune.semantic_runtime.tokens_counters_05_runtime import (
     tezzeret_artifact_activation_generic_discount,
     tezzeret_discount_descriptor,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import (
+    create_uniform_commander_session,
+    register_and_promote_records,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -100,12 +92,6 @@ _TEZZERET_PLUS_ONE_MECHANICS = frozenset({
     "cr-402-hand",
     "fixed-affected-player-discard",
 })
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb44_program(prog) -> bool:
@@ -122,60 +108,38 @@ def _is_sb44_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 4401) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB44 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _provenance(prog, _closure):
+        prov = dict(prog.provenance or {})
+        prov.setdefault("source_oracle_hash", "p2-b2-29-oracle")
+        prov.setdefault("source_rulings_hash", "p2-b2-29-rulings")
+        prov.setdefault("authored_by", "p2-sb-44")
+        prov["review_status"] = "trusted"
+        return prov
+
+    sem, target_keys = register_and_promote_records(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        pre_promote=lambda sem: ensure_tezzeret_discount_program(
+            sem, db.by_oracle_id(TEZZERET_ORACLE_ID), trust_level="provisional"
+        ),
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb44_program(prog),
+        promote_provenance_updater=_provenance,
+        promote_default_tests=["tests.test_p2_sb_44"],
+        preserve_none_closure=True,
     )
-    ensure_tezzeret_discount_program(sem, db.by_oracle_id(TEZZERET_ORACLE_ID), trust_level="provisional")
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb44_program(prog):
-                prov = dict(prog.provenance or {})
-                prov.setdefault("source_oracle_hash", "p2-b2-29-oracle")
-                prov.setdefault("source_rulings_hash", "p2-b2-29-rulings")
-                prov.setdefault("authored_by", "p2-sb-44")
-                prov["review_status"] = "trusted"
-                if prog.capability_dependencies and prog.capability_closure is not None:
-                    closure = dict(prog.capability_closure)
-                    closure["trusted"] = True
-                    closure["blockers"] = []
-                else:
-                    closure = None
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        provenance=prov,
-                        tests=list(prog.tests) if prog.tests else ["tests.test_p2_sb_44"],
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
-    p2_session.advance_to_a_precombat_main(engine, session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB44 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+        opening_mode="keep_and_advance_a_main",
+    )
     return session, trusted_reg
 
 
@@ -189,32 +153,19 @@ def _attach_card(
     is_token: bool = False,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb44_seq"):
-        engine._p2_sb44_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb44_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb44obj{engine._p2_sb44_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb44_seq",
+        id_format="sb44obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        zone_timestamp=engine._next_zone_timestamp(),
-        counters=dict(counters or {}),
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        counters=counters,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -240,7 +191,8 @@ def _push_resolving_stack_item(
     targets: list[str],
     stack_id: str,
 ) -> StackItem:
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=stack_id,
         ref=f"S-{stack_id}",
         kind="activated_ability",
@@ -249,13 +201,8 @@ def _push_resolving_stack_item(
         source_object_id=source_card.object_id,
         label=label,
         targets=list(targets),
-        context={
-            "currently_resolving": True,
-            "source_logical_object_id": source_card.logical_object_id,
-        },
+        context={"source_logical_object_id": source_card.logical_object_id},
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _make_handler_context(

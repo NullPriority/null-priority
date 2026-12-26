@@ -9,7 +9,7 @@ from ..rules.commander_return_choice import (
 from ..rules.selected_commander_entry import selected_commander_entry_effect
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .commander_choice import CommanderOffer
-from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
 from .model import automatic_preparation, intent_completion
 
 

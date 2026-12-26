@@ -53,20 +53,13 @@ class AttackingTokenResultCompilerTests(unittest.TestCase):
     def test_withdrawn_attacking_owner_does_not_withdraw_ordinary_fixed_tokens(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id'] == 'token.creation.fixed_attacking_definition').update(
             status='blocked', blockers=['Attacking entry owner withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text, exact in (("Whenever this creature attacks, create a 1/1 white Soldier creature token that's tapped and attacking.", False),
                 ("Whenever this creature attacks, create a 1/1 white Soldier creature token.", True)):
             with self.subTest(text=text):
@@ -228,6 +221,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -675,9 +669,7 @@ class OtherAttackerTokenModeNativeTests(InheritedNativeFixture, unittest.TestCas
         return game, source, attackers, bounce, walker, battle, hidden
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose_mode(self, game, mode):
         command = {"action_id": "choose", "modes": [mode]}

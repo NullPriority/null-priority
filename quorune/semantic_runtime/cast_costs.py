@@ -50,7 +50,7 @@ from ..multikicker_model import FixedManaMultikickerSpec
 from ..emerge_model import FixedManaEmergeSpec
 from ..offering_model import OfferingSpec
 from ..disturb_model import FixedManaDisturbSpec
-from ..replicate_model import FixedManaReplicateSpec
+from ..replicate_model import ArtifactReplicateGrant, FixedManaReplicateSpec
 from ..conspire_model import FixedConspireSpec
 from ..casualty_model import FixedCasualtySpec
 from .component_registry import RuntimeComponentRegistry, exact_fields
@@ -60,7 +60,7 @@ from .paid_entry_copy import PaidEntryCopyCostHandler
 from .multikicker import FixedManaMultikickerHandler
 from .emerge import FixedManaEmergeHandler
 from .disturb import FixedManaDisturbHandler, MoreThanMeetsTheEyeHandler
-from .replicate import FixedManaReplicateHandler
+from .replicate import ArtifactReplicateGrantHandler, FixedManaReplicateHandler
 from .conspire import FixedConspireHandler
 from .casualty import FixedCasualtyHandler
 from .bargain import BargainCostHandler
@@ -645,6 +645,7 @@ class CastCostComponentRegistry(
         | OfferingSpec
         | FixedManaDisturbSpec
         | FixedManaReplicateSpec
+        | ArtifactReplicateGrant
         | FixedConspireSpec
         | FixedCasualtySpec
         | FixedBargainSpec
@@ -706,6 +707,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             FixedManaDisturbHandler(),
             MoreThanMeetsTheEyeHandler(),
             FixedManaReplicateHandler(),
+            ArtifactReplicateGrantHandler(),
             SpliceCostHandler(),
             FixedConspireHandler(),
             FixedCasualtyHandler(),
@@ -725,20 +727,20 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
         )
     )
     capabilities = load_default_capability_registry()
-    if any(row["id"] == CHOSEN_NAME_CAST_COST_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(CHOSEN_NAME_CAST_COST_CAPABILITY) is not None:
         registry.register(ChosenNameSpellCostIncreaseHandler())
     from ..rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
-    if any(row["id"] == TURN_CAST_SERRA_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(TURN_CAST_SERRA_CAPABILITY) is not None:
         from .turn_cast_grants import death_exile_life_turn_grant_handler
 
         registry.register(death_exile_life_turn_grant_handler())
     from ..rules.turn_cast_grant_model import TURN_CAST_SUBTYPE_RETRACE_CAPABILITY
-    if any(row["id"] == TURN_CAST_SUBTYPE_RETRACE_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(TURN_CAST_SUBTYPE_RETRACE_CAPABILITY) is not None:
         from .turn_cast_grants import subtype_retrace_turn_grant_handler
 
         registry.register(subtype_retrace_turn_grant_handler())
     from ..rules.optional_life_cost_model import BLACK_PHYREXIAN_LIFE_CAPABILITY
-    if any(row["id"] == BLACK_PHYREXIAN_LIFE_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(BLACK_PHYREXIAN_LIFE_CAPABILITY) is not None:
         from .optional_life_costs import BlackToPhyrexianLifeHandler
 
         registry.register(BlackToPhyrexianLifeHandler())

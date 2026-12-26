@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.combat_evasion import (
     CombatantEvasionCharacteristics,
     combat_evasion_verdict,
@@ -21,10 +21,12 @@ from quorune.model import CombatState
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class BasicLandwalkTests(unittest.TestCase):
@@ -146,25 +148,10 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True, combat_step="declare_blockers",
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def permanent(engine, controller: str, name: str, type_line: str, *, keywords=()):
@@ -271,6 +258,8 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
         self.assertEqual(1, replay["commands"])
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "ready", "resolve")
 class QualifiedLandwalkRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -290,13 +279,6 @@ class QualifiedLandwalkRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
-    ready=_bound.BoundEffectProgramRuntimeTests.ready
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
 
     def test_actual_snow_forestwalker_is_completely_admitted(self):
         from quorune.card_programs import bind_card_program_runtime
@@ -535,6 +517,7 @@ class QualifiedLandwalkValueTests(unittest.TestCase):
             CombatantEvasionCharacteristics(frozenset(),frozenset(),frozenset({'creature'}),2),mixed).reason)
 
 
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "resolve", "checkpoint", "replay")
 class LandwalkAsThoughRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -547,20 +530,11 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'landwalk-as-though.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/landwalk-as-though-cards.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json',ROOT/'tests/fixtures/bound-effect-program-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Landwalk permissions',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Landwalk permissions')
 
     tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    ready=_bound.BoundEffectProgramRuntimeTests.ready
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_staff_is_fully_admitted_for_native_landwalk_permissions(self):
         from quorune.card_programs import bind_card_program_runtime

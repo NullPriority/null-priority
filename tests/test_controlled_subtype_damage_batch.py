@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.controlled_subtype_damage_batch import (
     CAPABILITY, COMBAT_CAPABILITY, COMBAT_EVENT, COMBAT_MECHANIC, EVENT,
     controlled_subtype_combat_occurrences, controlled_subtype_damage_occurrences,

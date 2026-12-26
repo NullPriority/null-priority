@@ -31,19 +31,14 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_targeted_program_capability_closed
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "targeted-counter.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "targeted-counter.sqlite3", ('scryfall-exact-lists.json', 'targeted-counter-cards.json'))
 
 
 class StackControllerPaymentCompilerTests(unittest.TestCase):
@@ -353,12 +348,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         from quorune.session import CommanderSession
         session = CommanderSession.create(self.db, {seat:deepcopy(self.deck) for seat in "ABCD"},
             first_player="B", seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         register_generated_programs(self.db, engine.semantics, tuple(self.db.iter_cards()),
             capability_registry=load_default_capability_registry(),
             capability_profile="commander_review", promote_exact_runtime_handlers=True,
@@ -432,10 +422,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         self.assert_trusted(engine, victim)
         for index in range(mana_lands):
             self.add(engine, "Generic Payment Island", f"PAYER-MANA-{index}", seat="B", zone="battlefield")
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.players["B"].mana_pool.update(U=victim_blue, C=resources)
         engine.state.players["A"].mana_pool.update(U=1, C=controller_generic if controller_generic is not None else x or 0)
         if arrange is not None:
@@ -804,10 +791,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, "Countervailing Winds", "CYCLER")
         self.assert_trusted(engine, source)
-        session.state.active_player = "A"
-        session.state.started = True
-        session.state.phase = "precombat_main"
-        session.state.step = "main"
+        start_precombat_main(engine)
         session.state.players["A"].mana_pool["C"] = 2
         engine._grant_priority("A")
         engine.pump()
@@ -919,10 +903,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                 engine = session.engine
                 source = self.add(engine,"Memory Lapse","LAPSE")
                 victim = session.state.cards[session.state.players["B"].zones["command"][0]]
-                engine.state.active_player = "B"
-                engine.state.started = True
-                engine.state.phase = "precombat_main"
-                engine.state.step = "main"
+                start_precombat_main(engine, "B")
                 engine.state.players["B"].mana_pool["U"] = 1
                 engine.state.players["A"].mana_pool.update(U=1,C=1)
                 engine._grant_priority("B")
@@ -989,10 +970,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine,"Defabricate","MODE-COUNTER")
         cycler = self.add(engine,"Countervailing Winds","MODE-CYCLER",seat="B")
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.players["B"].mana_pool["C"] = 2
         engine.state.players["A"].mana_pool.update(U=1,C=1)
         engine._grant_priority("B")
@@ -1523,24 +1501,10 @@ class TargetedCounterCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
     def test_generated_targeted_counter_program_is_capability_closed(self):
-        registry = SemanticRegistry(include_builtin_packs=False)
-        result = register_generated_programs(
-            self.db,
-            registry,
-            (self.db.lookup("Counterspell"),),
-            capability_registry=self.capabilities,
-            capability_profile="commander_review",
-            promote_exact_effect_programs=True,
-        )
-        programs = [program for program in registry.programs() if program.effects]
-        self.assertEqual(1, result["exact_effect_programs_promoted"])
-        self.assertEqual(1, len(programs))
-        self.assertEqual("trusted", programs[0].trust_level)
-        self.assertTrue(
-            {
-                "stack.counter.effect",
-                "target.revalidate_resolution",
-            }.issubset(programs[0].capability_dependencies)
+        assert_targeted_program_capability_closed(
+            self, self.db, self.capabilities, self.db.lookup("Counterspell"),
+            {"stack.counter.effect", "target.revalidate_resolution"},
+            semantic_registry_cls=SemanticRegistry, register_fn=register_generated_programs,
         )
 
     def test_generated_intrinsic_prohibition_is_a_trusted_static_declaration(
@@ -1637,10 +1601,7 @@ class FixedManaValueCounterRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "fixed-stack-mana-value.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-stack-mana-value-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed stack mana value", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Fixed stack mana value', land_count=99)
 
     tearDownClass = native_database_teardown()
 

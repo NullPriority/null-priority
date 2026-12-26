@@ -25,9 +25,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -42,17 +41,14 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.tokens_counters_13_runtime import (
     BEAST_TOKEN_NAME,
     FRACTAL_TOKEN_NAME,
-    GEOMETRIC_NEXUS_CHARGE_CAPABILITY,
     GEOMETRIC_NEXUS_CHARGE_EVENT,
     GEOMETRIC_NEXUS_CHARGE_OP,
-    GEOMETRIC_NEXUS_FRACTAL_CAPABILITY,
     GEOMETRIC_NEXUS_FRACTAL_EVENT,
     GEOMETRIC_NEXUS_FRACTAL_OP,
     GEOMETRIC_NEXUS_NAME,
     GEOMETRIC_NEXUS_ORACLE_ID,
     P2_B4_19_INTENT_TYPES,
     P2_B4_19_OPS,
-    WILD_ENDEAVOR_CAPABILITY,
     WILD_ENDEAVOR_DIE_ROLLED_EVENT,
     WILD_ENDEAVOR_DIE_ROLL_ANNOTATION,
     WILD_ENDEAVOR_EVENT,
@@ -64,10 +60,11 @@ from quorune.semantic_runtime.tokens_counters_13_runtime import (
     WildEndeavorIntent,
     activate_geometric_nexus_cost,
     bind_p2_b4_19_effect,
-    legal_basic_land_library_refs,
     roll_wild_endeavor_two_d4,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_19.json"
@@ -75,30 +72,15 @@ WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_1
 
 def _make_engine(seed: int = 139) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Alpha",
-        entries=[
-            DeckEntry("Wild Endeavor", 1, "mainboard"),
-            DeckEntry("Geometric Nexus", 1, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Mountain", 4, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ],
-        commanders=["Isamaru, Hound of Konda"],
-    )
-    deck_b = DeckDefinition(
-        name="Beta",
-        entries=[
-            DeckEntry("Plains", 15, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ],
-        commanders=["Isamaru, Hound of Konda"],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b},
+        [
+            ("P1", "Alpha", "Isamaru, Hound of Konda", (("Wild Endeavor", 1), ("Geometric Nexus", 1), ("Forest", 10), ("Mountain", 4))),
+            ("P2", "Beta", "Isamaru, Hound of Konda", (("Plains", 15),)),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
     return db, engine
 
@@ -114,7 +96,8 @@ def _place_on_battlefield(
 ) -> CardInstance:
     rec = db.lookup(card_name)
     assert rec is not None, f"Missing card in pinned DB: {card_name}"
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=rec.oracle_id,
@@ -122,12 +105,8 @@ def _place_on_battlefield(
         owner=owner,
         controller=owner,
         zone="battlefield",
-        marked_damage=0,
-        annotations={},
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[owner].zones["battlefield"].append(card.object_id)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _add_basic_lands_to_library(

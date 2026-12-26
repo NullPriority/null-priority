@@ -5,6 +5,7 @@ import {obstructions} from "./visitPath";
 import {copperFox} from "./CopperFox";
 import {foxGround,foxTrail,patrol,type FoxTrail} from "./FoxTrail";
 import {disposeRelic} from "./RelicStage";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props={size:Size;layout:BoardLayout;perspective:boolean;enabled:boolean};
 
@@ -13,7 +14,7 @@ export function FoxWalker({size,layout,perspective,enabled}:Props){
   const scene=useThree(s=>s.scene),canvas=useThree(s=>s.gl.domElement);
   const invalidate=useThree(s=>s.invalidate);
   const doc=canvas.ownerDocument,owner=doc.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const {width,height}=size;
   const now=useRef({start:0,time:0,paused:true,attention:-100,alarm:0});
   const route=useRef<FoxTrail|undefined>(undefined);

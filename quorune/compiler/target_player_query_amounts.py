@@ -1,9 +1,10 @@
 """Complete results with one independently bound public query player."""
 from dataclasses import replace
 from . import regex_working_set as re
+from .descriptor_template_common import player_target_schema
 from .fixed_numbers import FIXED_COUNT_PATTERN,fixed_number
 from .query_characteristic_templates import query_characteristic_quantity
-from ..query_effect_amount_model import PublicQueryAmountSpec,PublicQueryAmountError
+from ..query_effect_amount_model import PublicQueryAmountSpec
 from ..target_player_query_amount_model import (
     TARGET_PLAYER_QUERY_AMOUNT_MECHANIC, TargetPlayerQueryAmountSpec, target_player_creature_count_amount,
 )
@@ -37,7 +38,7 @@ def target_player_creature_count_tokens(text, *, compile_fixed):
     if effect.get("op") != "create_token" or effect.get("quantity") != 2:
         return None
     effect = {**effect, "quantity": target_player_creature_count_amount().to_dict()}
-    target = {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+    target = player_target_schema()
     return ("target-player-creature-count-tokens-v1", (effect,), target,
             (TARGET_PLAYER_QUERY_AMOUNT_MECHANIC, "cr-115-targets", *mechanics))
 
@@ -62,6 +63,6 @@ def target_player_query_amount_template(text,*,compile_fixed,source_name):
     effect=dict(compiled[1][0]);slot='count' if effect.get('op')=='draw' else 'delta'
     if effect.get(slot)!=1:return None
     effect[slot]=amount.to_dict()
-    schema={'zones':['player'],'categories':['player'],'player_relation':'opponent' if opponent else 'any','count':1}
+    schema=player_target_schema('opponent' if opponent else 'any')
     mechanics=tuple(dict.fromkeys((TARGET_PLAYER_QUERY_AMOUNT_MECHANIC,'cr-115-targets',*compiled[3])))
     return 'target-player-public-query-result-v1',(effect,),schema,mechanics

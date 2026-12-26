@@ -17,10 +17,10 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.life_gain_permission import TEMPORARY_LIFE_TOTAL_PROHIBITION_CAPABILITY
 from quorune.life_state import available_life_for_payment, prepare_life_payment
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.life_prohibitions import life_payment_prohibited
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Flare of Fortitude"
@@ -58,11 +58,7 @@ class TemporaryLifeTotalAndPermanentProtectionTests(InheritedNativeFixture, unit
         return {row["id"]: row for row in game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def keywords(self, game, card):
         current = game.state.cards[card.object_id]
@@ -156,21 +152,14 @@ class TemporaryLifeTotalAndPermanentProtectionTests(InheritedNativeFixture, unit
         self.replay(game, load=True)
 
     def test_complete_temporary_duration_fails_closed_when_authority_or_scope_changes(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         card = self.db.lookup(ORIGINAL)
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == TEMPORARY_LIFE_TOTAL_PROHIBITION_CAPABILITY).update(
             status="blocked", blockers=["The exact compound temporary life authority was withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-                            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry,
                                                        capability_profile="commander_review").status)
         for text in (card.oracle_text.replace("end of turn", "your next turn"),

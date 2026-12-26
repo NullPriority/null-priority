@@ -1,12 +1,30 @@
-"""One controlled creature's committed Connive offers a fixed token payment."""
-from _quorune_rules_native import native_controlled_creature_connive_payment
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..replacement.immutable import FrozenMap
+"""A completed connive can offer a Robot or place mandatory counters on controlled Villains."""
+from ..native_rules import native
+native_controlled_creature_connive_payment = native.native_controlled_creature_connive_payment
+from .dependency_validators import require_exact_trigger_effects
 
 CAPABILITY='trigger.event.controlled_creature_connive_optional_token'
 TEMPLATE='controlled-creature-connive-optional-robot-token-v1'
 DEPENDENCIES=(CAPABILITY,'hand.connive.fixed_count','effect.choice.optional_fixed_mana_payment',
               'token.creation.fixed_definition','trigger.effect.fixed_event','trigger.placement.apnap')
+
+
+VILLAIN_CAPABILITY = "trigger.connive.controlled_creature_counters_each_villain"
+VILLAIN_TEMPLATE = "controlled-creature-connive-counter-each-villain-v1"
+VILLAIN_DEPENDENCIES = (
+    VILLAIN_CAPABILITY, "hand.connive.fixed_count", "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "counter.producer.fixed_permanent_set_effect",
+)
+
+
+def villain_counter_effect():
+    from ..counter_placement_sets import controlled_counter_subtype_subjects
+
+    # The creature restriction belongs only to the event. A Kindred permanent
+    # with the Villain subtype is also a recipient at resolution.
+    return {"op": "place_counters_on_set", "source": "$source",
+            "set": controlled_counter_subtype_subjects("villain").to_dict(),
+            "counter": "+1/+1", "amount": 1}
 
 
 def condition():return {'all':[{'field':'controller','op':'eq','value':'$source.controller'},
@@ -26,14 +44,31 @@ def payment_template():
 
 def runtime_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
-    marked=(CAPABILITY in getattr(program,'capability_dependencies',())
-            or program.event=='permanent.connives' or contains_nested_key(program.event_condition,'conniver_is_creature'))
-    if not marked:return ()
+    declared = set(getattr(program, "capability_dependencies", ()))
+    template = (getattr(program, "provenance", None) or {}).get("template_id")
+    if not ({CAPABILITY, VILLAIN_CAPABILITY} & declared or program.event == "permanent.connives"
+            or template == VILLAIN_TEMPLATE or contains_nested_key(program.event_condition, "conniver_is_creature")):
+        return ()
+    if (VILLAIN_CAPABILITY in declared or template == VILLAIN_TEMPLATE
+            or any(effect.get("op") == "place_counters_on_set" for effect in program.effects)):
+        from ..replacement.immutable import thaw_value
+        from ..util import stable_json
+
+        expected = villain_counter_effect()
+        require_exact_trigger_effects(
+            program, "permanent.connives", condition(), (expected,),
+            "Connive counters require a controlled creature and the entire untargeted Villain set",
+        )
+        if (CAPABILITY in declared or template != VILLAIN_TEMPLATE
+                or {"one_or_more_event_batch", "intervening_condition"}.intersection(program.coverage)
+                or stable_json(thaw_value(program.event_condition)) != stable_json(condition())
+                or stable_json(thaw_value(program.effects[0])) != stable_json(expected)):
+            raise ValueError("A mandatory Villain placement cannot be grouped, paid or retargeted")
+        return VILLAIN_DEPENDENCIES
     _,effects,target,_=payment_template()
-    if ((program.event,program.active_zone)!=('permanent.connives','battlefield')
-            or not program.ability_id.startswith('trigger:') or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-            or tuple(FrozenMap(e) for e in program.effects)!=tuple(FrozenMap(e) for e in effects)
-            or FrozenMap(program.target_schema or {})!=FrozenMap(target or {}) or program.cost_schema is not None
-            or program.handlers or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('Controlled-creature connive payment requires its exact original event and result')
+    require_exact_trigger_effects(
+        program, 'permanent.connives', condition(), effects,
+        'Controlled-creature connive payment requires its exact original event and result',
+        target_schema=target,
+    )
     return DEPENDENCIES

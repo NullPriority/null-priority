@@ -15,7 +15,7 @@ from ..rad_counter_model import (
     validate_rad_two_or_proliferate_effect,
 )
 from ..replacement.immutable import FrozenMap
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

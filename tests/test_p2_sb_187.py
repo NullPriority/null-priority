@@ -15,9 +15,8 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.static_control_dominion_first_choices import (
@@ -45,26 +44,18 @@ from quorune.semantic_runtime.static_control_dominion_first_runtime import (
     legal_dominion_saboteur_copy_targets,
     top_library_refs,
 )
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card
 
 
 def _make_engine(seed: int = 187) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="Test Deck",
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 99, "mainboard"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        {
-            "p1": deck,
-            "p2": deck,
-        },
-        first_player="p1",
-        config=GameConfig(seed=seed),
+        deck_name="Test Deck",
+        fillers=[("Plains", 99)],
+        seats=("p1", "p2"),
+        seed=seed,
     )
 
 
@@ -82,25 +73,19 @@ def _add_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
-        controller=ctrl,
-        tapped=tapped,
+        controller=controller,
+        annotations=annotations,
         counters=dict(counters or {}),
+        tapped=tapped,
     )
-    engine.state.cards[object_id] = card
-    zone_list = engine.state.players[owner].zones.get(zone)
-    if isinstance(zone_list, list) and object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_attr_zone_card(engine.state, card, seat=card.owner, use_zones_get=True, dedup=True)
 
 
 def _make_context(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

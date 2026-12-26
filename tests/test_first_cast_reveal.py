@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
@@ -39,10 +39,12 @@ class FirstCastRevealTests(InheritedNativeFixture,unittest.TestCase):
         finish_bound_native_database(cls, database, deck_name='First spell reveal')
 
     def test_original_source_and_native_complete_clause(self):
-        record=self.db.lookup('Rashmi, Eternities Crafter',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.first_cast_reveal.native_first_cast_reveal',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Rashmi, Eternities Crafter", fuzzy=False),
+            "quorune.compiler.first_cast_reveal.native_first_cast_reveal",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_first_spell_reveal_free_cast_decline_equal_and_land_fallback(self):
         scenarios=(('Cheap Revealed Spell','cast'),('Cheap Revealed Spell','decline'),

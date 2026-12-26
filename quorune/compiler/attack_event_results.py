@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_EVENT, QUALIFIED_ATTACK_BATCH_VARIANT
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
@@ -18,12 +18,9 @@ from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_MECHAN
 from . import regex_working_set as re
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+from .procedure_variants import _regex_compile
 from .public_event_closure_variants import ATTACHED_CREATURE_ATTACK_VARIANTS
 from .public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
-
-
-def _regex_compile(pattern, flags):
-    return re.compile(pattern, flags)
 
 
 def _public_event_spec(*args, **kwargs):
@@ -191,6 +188,33 @@ def _equipped_first_combat_result(body):
     return None
 
 
+def _source_attacking_set(body):
+    from .fixed_resolution_characteristic_queries import (
+        ATTACKING_FLYERS, CONTROLLED_MODIFIED_ATTACKERS, OTHER_MODIFIED_ATTACKERS, SOURCE_ATTACK_SET,
+    )
+
+    text = " ".join(body.casefold().split()).removesuffix(
+        " (equipment, auras you control, and counters are modifications.)"
+    ).removesuffix(".")
+    if text == "attacking modified creatures you control gain double strike until end of turn":
+        scope, bonus, keyword = CONTROLLED_MODIFIED_ATTACKERS, 0, "Double Strike"
+    elif text == "other attacking modified creatures gain flying until end of turn":
+        scope, bonus, keyword = OTHER_MODIFIED_ATTACKERS, 0, "Flying"
+    elif text == "attacking creatures with flying get +1/+1 until end of turn":
+        scope, bonus, keyword = ATTACKING_FLYERS, 1, None
+    else:
+        return None
+    effect = {
+        "op": "modify_all_matching_permanents_until_end_of_turn",
+        "predicate": scope.to_dict(), "power": bonus, "toughness": bonus,
+    }
+    mechanics = ["cr-611-continuous-effects"]
+    if keyword:
+        effect["keywords"] = [keyword]
+        mechanics.append(keyword.casefold())
+    return SOURCE_ATTACK_SET, (effect,), None, tuple(mechanics)
+
+
 def qualified_attack_characteristic_result(binding, body, *, effect_template, card_name):
     from .. import attached_defender as attached
 
@@ -279,6 +303,9 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
             return damage
     if ((binding.event.value, binding.active_zone, binding.variant) == ("creature.attacks", "battlefield", "source_attacks")
             and body == binding.body):
+        if binding.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"}:
+            if result := _source_attacking_set(body):
+                return result, False
         flying_match = re.fullmatch(
             r"Other attacking creatures you control with flying get "
             r"(?P<power>[+-][0-9]+)/(?P<toughness>[+-][0-9]+) until end of turn\.?",

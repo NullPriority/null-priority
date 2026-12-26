@@ -1453,49 +1453,6 @@
       ]
     },
     {
-      "handler_id": "b39-oros-the-avenger",
-      "card_name": "Oros, the Avenger",
-      "face_name": "Oros, the Avenger",
-      "source": "p2_wire_b39",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Oros deals combat damage to a player, you may pay {2}{W}. If you do, Oros deals 3 damage to each nonwhite creature."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b39-oros-the-avenger-v1",
-          "effects": [
-            {
-              "op": "p2_b39_oros_trigger",
-              "p2_b39_version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.combat_damage.optional_pay_nonwhite_creature_sweep",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Oros, the Avenger requires a combat-damage-to-player trigger with an optional {2}{W} payment dealing 3 damage to each nonwhite creature.",
-          "event": "damage.dealt.self",
-          "mechanics": [
-            "p2-b39-oros-combat-damage-optional-sweep",
-            "cr-120-3-damage",
-            "cr-603-2-triggered-ability",
-            "cr-603-5-optional-cost-on-resolution"
-          ],
-          "node_id": "front:n2",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "b39-parapet-thrasher",
       "card_name": "Parapet Thrasher",
       "face_name": "Parapet Thrasher",
@@ -3781,58 +3738,6 @@
             "cr-101-4-apnap-decisions",
             "cr-122-counters"
           ],
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "b45-temur-war-shaman",
-      "card_name": "Temur War Shaman",
-      "face_name": "Temur War Shaman",
-      "source": "p2_wire_b45",
-      "require_siblings_exact": true,
-      "require_all_specs_matched": false,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever a permanent you control is turned face up, if it's a creature, you may have it fight target creature you don't control."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b45-temur-war-shaman-fight-v1",
-          "effects": [
-            {
-              "op": "p2_b45_temur_war_shaman_fight",
-              "p2_b45_version": 1,
-              "optional": true
-            }
-          ],
-          "capability_deps": [
-            "keyword_action.manifest.card",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "trigger.turned_face_up.optional_creature_fight"
-          ],
-          "reason": "Temur War Shaman requires a turned-face-up creature trigger with an optional fight against target creature you don't control.",
-          "event": "permanent.turned_face_up",
-          "mechanics": [
-            "p2-b45-temur-war-shaman",
-            "cr-701-34-manifest",
-            "cr-701-12-fight"
-          ],
-          "node_id": "front:n2",
-          "target_schema": {
-            "count": 1,
-            "zone": "battlefield",
-            "controller": "not_controller",
-            "card_types": [
-              "creature"
-            ]
-          },
           "preserve_fields": [
             "cost",
             "event_condition",

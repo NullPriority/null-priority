@@ -81,6 +81,8 @@ from quorune.semantic_runtime.zone_replacement_model import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import start_precombat_main
 
 
 def card_record(
@@ -1753,10 +1755,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             engine.move_card(card.object_id, "graveyard", log=False)
             graveyard_cards.append(card)
 
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.append(
             StackItem(
                 stack_id="jirina-entry-trigger",
@@ -3052,12 +3051,11 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
             and action.get("target_schema", {}).get("zones") == [zone])
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name), semantic_registry=session.engine.semantics,
-            capability_registry=self.registry, capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def test_original_footbottom_feast_orders_survivors_before_draw(self):
         self.register_fixture_cards_on_add = True
@@ -4332,12 +4330,12 @@ class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
         database = directory / "end-step-owner-shuffle.sqlite3"
         build_fixture_database(fixture, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Original marsh owner shuffle",
-            [DeckEntry("Synthetic Marsh Captain", 1, "commander"), DeckEntry("Synthetic Marsh Country", 30)],
-            ["Synthetic Marsh Captain"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Original marsh owner shuffle',
+            commander='Synthetic Marsh Captain',
+            land='Synthetic Marsh Country',
         )
 
     def _off_turn_source(self, game):
@@ -4467,11 +4465,7 @@ class OptionalCreatureSpareDestructionTests(InheritedNativeFixture, unittest.Tes
         fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
         path = directory/'original-optional-spare.sqlite3'
         build_fixture_database([fixture],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Independent optional creature-spare destruction',
-                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+        attach_fixture_db_deck(cls, path, 'Independent optional creature-spare destruction')
 
     def test_distinct_v2_zero_or_one_creature_preserves_v1_mandatory_choice_authority(self):
         from quorune.rules.permanent_resolution_choices import (
@@ -4587,11 +4581,13 @@ class MissingColorDestructionTests(InheritedNativeFixture, unittest.TestCase):
         payload.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "original-missing-color-destruction.sqlite3"
         build_fixture_database([payload], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Independent color-deficient set", [
-            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent color-deficient set',
+            commander=commander,
+            land=plains,
+        )
 
     def test_missing_color_recipe_denies_old_wire_versions_and_other_set_subjects(self):
         from unittest.mock import patch

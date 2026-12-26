@@ -46,7 +46,40 @@ def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed:
     )
 
 
+def _first_x_source_counters(text, binding, source_name):
+    """Use the X captured at the cast, not the trigger's own X or the spell's mana value."""
+    if not source_name or not text.casefold().startswith("put x +1/+1 counters on "):
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC, ScalarAmountOrigin
+    from .counter_placement_templates import CounterPlacementSubject, FixedCounterPlacementTemplate
+    from .spell_cast_predicates import FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject
+
+    subject = FixedSpellCastSubject(
+        controller=FixedSpellCastController.SOURCE, quality=FixedSpellCastQuality.ANY,
+        requires_x_cost=True, x_cost_spell_number=1,
+    )
+    if (getattr(binding, "spell_subject", None) != subject or binding.active_zone != "battlefield"
+            or binding.event.value != "spell.cast" or binding.event_condition != subject.event_condition
+            or text != binding.body):
+        return None
+    match = re.fullmatch(r"put X \+1/\+1 counters on (?P<subject>.+?)\.", text, re.I)
+    if match is None or not SourceReferenceSpec(source_name).matches(match["subject"]):
+        return None
+
+    placement = FixedCounterPlacementTemplate(
+        count=1, counter_name="+1/+1", subject=CounterPlacementSubject.SOURCE,
+    )
+    amount = ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_SPELL_X_VALUE).to_dict()
+    return (
+        "first-x-spell-source-counters-v1", ({**placement.effects[0], "amount": amount},), None,
+        (*placement.mechanics, "fixed-public-event-source-counter", SCALAR_AMOUNT_MECHANIC),
+    )
+
+
 def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: str, compile_fixed: Callable):
+    if counters := _first_x_source_counters(text, binding, source_name):
+        return counters
     return _compiler.trigger_scalar_effect_amount_template(
         text, binding, source_name, compile_fixed, scalar_effect_amount_template, _compiler_bindings(),
     )

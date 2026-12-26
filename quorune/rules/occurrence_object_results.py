@@ -3,11 +3,14 @@ from __future__ import annotations
 """Runtime minimum and event compatibility for sealed occurrence results."""
 
 from collections.abc import Mapping
+from importlib import import_module
 from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION
 from ..phasing_model import (
     PHASE_OUT_ANY_NUMBER_SET_CAPABILITY, PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION,
     PHASE_OUT_TARGET_SET_CAPABILITY, PHASE_OUT_TARGET_SET_SUBJECT, PHASING_CAPABILITY,
     OPTIONAL_ENTRY_PHASE_OUT_CAPABILITY, OPTIONAL_ENTRY_PHASE_OUT_VERSION,
+    SOURCE_ENTRY_PHASE_OUT_CAPABILITY, SOURCE_ENTRY_PHASE_OUT_TEMPLATE, SOURCE_ENTRY_PHASE_OUT_VERSION,
+    source_entry_phase_out_schema,
     any_number_phase_out_schema, optional_entry_phase_out_schema, validate_phase_out_effect,
 )
 from ..replacement.immutable import FrozenMap
@@ -17,6 +20,7 @@ from ..source_control_phase_in_model import (
 from .equipped_attack_die import equipped_attack_die_runtime_dependencies
 from .event_subscriptions import FixedEventSubscriptionSet
 from .tap_state_capability_shapes import event_next_untap_node_capabilities
+from .rdup_4_common import is_closed_redirection_program
 
 
 def _permanent_receiving_condition(value):
@@ -137,13 +141,20 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if subject == PHASE_OUT_TARGET_SET_SUBJECT:
         from .casting_additional_cost_groups import fixed_additional_cost_node_capabilities
 
-        if effect["schema_version"] == OPTIONAL_ENTRY_PHASE_OUT_VERSION:
+        if effect["schema_version"] in (OPTIONAL_ENTRY_PHASE_OUT_VERSION, SOURCE_ENTRY_PHASE_OUT_VERSION):
             from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
+            with_source = effect["schema_version"] == SOURCE_ENTRY_PHASE_OUT_VERSION
+            schema = source_entry_phase_out_schema() if with_source else optional_entry_phase_out_schema()
             if (not isinstance(target_schema, Mapping) or type(target_schema.get("up_to")) is not int
-                    or FrozenMap(target_schema) != FrozenMap(optional_entry_phase_out_schema())
+                    or FrozenMap(target_schema) != FrozenMap(schema)
                     or cost_schema is not None):
                 return ()
+            if with_source:
+                return (SOURCE_ENTRY_PHASE_OUT_CAPABILITY, PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
+                        "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                        "target.revalidate_resolution", *direct_target_predicate_capabilities(
+                            {**_PHASE_OUT_CREATURE, "controller_relation": "you"}))
             return (OPTIONAL_ENTRY_PHASE_OUT_CAPABILITY, PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
                     "target.revalidate_resolution", *direct_target_predicate_capabilities(_PHASE_OUT_CREATURE))
         if effect["schema_version"] == 3:
@@ -242,6 +253,18 @@ def phase_out_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effect_operations
     from .next_personal_turn_protection import next_personal_turn_protection_runtime_dependencies
 
+    if (SOURCE_ENTRY_PHASE_OUT_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or getattr(program, "provenance", {}).get("template_id") == SOURCE_ENTRY_PHASE_OUT_TEMPLATE
+            or any(isinstance(effect, Mapping) and effect.get("op") == PHASE_OUT_OPERATION
+                   and effect.get("schema_version") == SOURCE_ENTRY_PHASE_OUT_VERSION
+                   for effect in program.effects)):
+        required = phase_out_node_capabilities(program.effects, program.target_schema, cost_schema=program.cost_schema)
+        if (SOURCE_ENTRY_PHASE_OUT_CAPABILITY not in required
+                or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or not program.ability_id.startswith("trigger:") or program.handlers
+                or program.event_condition is not None or program.trigger_limit is not None):
+            raise ValueError("Source and optional controlled creature phasing requires its original entry trigger")
+        return required
     if required := next_personal_turn_protection_runtime_dependencies(program):
         return required
     if len(program.effects) == 2:
@@ -322,11 +345,7 @@ def phase_out_runtime_dependencies(program):
 def is_closed_phase_out_program(program):
     if not any(effect.get("op") == PHASE_OUT_OPERATION for effect in program.effects):
         return False
-    try:
-        required = phase_out_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, phase_out_runtime_dependencies)
 
 
 def controlled_attacker_delayed_phase_out_runtime_dependencies(program):
@@ -431,138 +450,136 @@ def _bound_occurrence_result_dependencies(program):
             or attached_block_growth_runtime_dependencies(program))
 
 
-def occurrence_object_runtime_dependencies(program):
-    from .entry_explore import entry_explore_program_dependencies
+_OCCURRENCE_LEADING_RESOLVERS = (
+    (".entry_explore", "entry_explore_program_dependencies"),
+    (".attacking_entry_copy", "runtime_dependencies"),
+    (".proliferate_phase_out", "proliferate_phase_out_program_dependencies"),
+    (".mill_capability_shapes", "attacker_controller_mill_program_dependencies"),
+    (".unpaid_creature_entry", "runtime_dependencies"),
+    (".trigger_source_information", "untapped_damage_draw_runtime_dependencies"),
+    (None, "controlled_attacker_delayed_phase_out_runtime_dependencies"),
+    (".attachment_actions", "created_entry_aura_attachment_runtime_dependencies"),
+    (".attachment_actions", "entry_attachment_runtime_dependencies"),
+    (".attachment_action_capability_shapes", "targeted_equipment_attachment_runtime_dependencies"),
+    ("..event_card_return", "event_hand_return_runtime_dependencies"),
+    ("..event_card_return", "event_library_move_runtime_dependencies"),
+    (".creature_power_damage_capability_shapes", "occurrence_power_damage_runtime_dependencies"),
+    (None, "phase_out_runtime_dependencies"),
+    (".combat_removal_shapes", "combat_removal_runtime_dependencies"),
+    (".damage_permanent_recipients", "damage_permanent_runtime_dependencies"),
+)
 
-    if required := entry_explore_program_dependencies(program):
-        return required
-    from .attacking_entry_copy import runtime_dependencies as attacking_entry_copy_dependencies
 
-    if required := attacking_entry_copy_dependencies(program):
-        return required
-    from .proliferate_phase_out import proliferate_phase_out_program_dependencies
+def _first_occurrence_dependency(program, resolvers):
+    local_globals = globals()
+    for module_name, attr_name in resolvers:
+        if module_name is None:
+            resolver = local_globals[attr_name]
+        else:
+            resolver = getattr(import_module(module_name, __package__), attr_name)
+        if required := resolver(program):
+            return required
+    return ()
 
-    if required := proliferate_phase_out_program_dependencies(program):
-        return required
-    from .mill_capability_shapes import attacker_controller_mill_program_dependencies
 
-    if required := attacker_controller_mill_program_dependencies(program):
-        return required
-    from .unpaid_creature_entry import runtime_dependencies as unpaid_creature_entry_dependencies
+def _contains_value(value, target):
+    if isinstance(value, Mapping):
+        return any(_contains_value(child, target) for child in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_value(child, target) for child in value)
+    return value == target
 
-    if required := unpaid_creature_entry_dependencies(program):
-        return required
-    from .trigger_source_information import untapped_damage_draw_runtime_dependencies
 
-    if draw := untapped_damage_draw_runtime_dependencies(program):
-        return draw
+def _block_counterpart_runtime_dependencies(program):
+    from .node_capability_shapes import fixed_source_characteristics_node_capabilities
+    from .damage_capability_shapes import fixed_damage_node_capabilities
+    from ..delayed_object_model import delayed_object_node_capabilities
 
-    if required := controlled_attacker_delayed_phase_out_runtime_dependencies(program):
-        return required
-    from .attachment_action_capability_shapes import targeted_equipment_attachment_runtime_dependencies
-    from .attachment_actions import created_entry_aura_attachment_runtime_dependencies, entry_attachment_runtime_dependencies
-    from ..event_card_return import event_hand_return_runtime_dependencies, event_library_move_runtime_dependencies
+    subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
+    pairs = tuple((child.event, child.condition) for child in subscriptions.subscriptions) if subscriptions else ((program.event, program.event_condition),)
 
-    if required := (created_entry_aura_attachment_runtime_dependencies(program)
-                    or entry_attachment_runtime_dependencies(program)
-                    or targeted_equipment_attachment_runtime_dependencies(program)
-                    or event_hand_return_runtime_dependencies(program)
-                    or event_library_move_runtime_dependencies(program)):
-        return required
-    from .creature_power_damage_capability_shapes import occurrence_power_damage_runtime_dependencies
-    if required := occurrence_power_damage_runtime_dependencies(program):
-        return required
-    if required := phase_out_runtime_dependencies(program):
-        return required
-    from .combat_removal_shapes import combat_removal_runtime_dependencies
-    combat_removal = combat_removal_runtime_dependencies(program)
-    if combat_removal:
-        return combat_removal
-    from .damage_permanent_recipients import damage_permanent_runtime_dependencies
-    damaged=damage_permanent_runtime_dependencies(program)
-    if damaged:return damaged
-    def counterpart(value):
-        if isinstance(value, Mapping):return any(counterpart(child) for child in value.values())
-        if isinstance(value, (list, tuple)):return any(counterpart(child) for child in value)
-        return value == '$event.block_counterpart'
-    if counterpart(program.effects):
-        from .node_capability_shapes import fixed_source_characteristics_node_capabilities
-        from .damage_capability_shapes import fixed_damage_node_capabilities
-        from ..delayed_object_model import delayed_object_node_capabilities
-        subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
-        pairs=tuple((child.event,child.condition) for child in subscriptions.subscriptions) if subscriptions else ((program.event,program.event_condition),)
-        def guarantees(condition, field, operation, value):
-            if not isinstance(condition, Mapping):return False
-            if condition.get('field') == field and condition.get('op') == operation and condition.get('value') == value:
-                return True
-            if isinstance(condition.get('all'), (list, tuple)):
-                return any(guarantees(child, field, operation, value) for child in condition['all'])
+    def guarantees(condition, field, operation, value):
+        if not isinstance(condition, Mapping):
             return False
-        if (program.event not in {'creature.blocks','creature.becomes_blocked_by'} or program.active_zone != 'battlefield'
-                or program.target_schema is not None or not pairs
-                or {event for event,_condition in pairs} not in ({'creature.blocks'},{'creature.becomes_blocked_by'},{'creature.blocks','creature.becomes_blocked_by'})
-                or any(not guarantees(condition,'card','eq','$source.ref') for _event,condition in pairs)
-                or any(event=='creature.blocks' and not guarantees(condition,'blocked_attacker','truthy',True) for event,condition in pairs)):
-            raise ValueError('Block counterpart requires the closed source-specific per-creature subscriptions')
-        required = (fixed_source_characteristics_node_capabilities(effects=program.effects,
-            target_schema=None, mechanic_ids=program.coverage)
-            or fixed_damage_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=program.coverage)
-            or delayed_object_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=program.coverage))
+        if condition.get('field') == field and condition.get('op') == operation and condition.get('value') == value:
+            return True
+        if isinstance(condition.get('all'), (list, tuple)):
+            return any(guarantees(child, field, operation, value) for child in condition['all'])
+        return False
+
+    if (program.event not in {'creature.blocks', 'creature.becomes_blocked_by'} or program.active_zone != 'battlefield'
+            or program.target_schema is not None or not pairs
+            or {event for event, _condition in pairs} not in ({'creature.blocks'}, {'creature.becomes_blocked_by'}, {'creature.blocks', 'creature.becomes_blocked_by'})
+            or any(not guarantees(condition, 'card', 'eq', '$source.ref') for _event, condition in pairs)
+            or any(event == 'creature.blocks' and not guarantees(condition, 'blocked_attacker', 'truthy', True) for event, condition in pairs)):
+        raise ValueError('Block counterpart requires the closed source-specific per-creature subscriptions')
+    required = (fixed_source_characteristics_node_capabilities(effects=program.effects,
+        target_schema=None, mechanic_ids=program.coverage)
+        or fixed_damage_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=program.coverage)
+        or delayed_object_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=program.coverage))
+    if not required:
+        required = block_counterpart_zone_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
+    if not required:
+        required = event_next_untap_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=program.coverage)
+        if required:
+            from .block_characteristics import qualified_block_runtime_dependencies
+            if any(not guarantees(condition, BLOCK_CHARACTERISTIC_CONDITION, 'eq', True) for _event, condition in pairs):
+                raise ValueError('Next-untap block counterparts require sealed counterpart characteristics')
+            required = (*required, *qualified_block_runtime_dependencies(program))
+    if not required:
+        raise ValueError('Block counterpart requires one independently closed untargeted result')
+    return tuple(sorted(set(required) | {'trigger.event.block_pair_counterpart', 'trigger.event.normalized_public_action'}
+        | ({'trigger.subscription.fixed_multi_event'} if subscriptions else set())))
+
+
+def _occurrence_controller_runtime_dependencies(program):
+    if program.event == 'creature.attacks':
+        from .event_player_result_shapes import attack_occurrence_controller_runtime_dependencies
+        required = attack_occurrence_controller_runtime_dependencies(program)
         if not required:
-            required=block_counterpart_zone_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
+            raise ValueError('Attack controller information requires a closed life instruction')
+        return required
+    if program.event in {'creature.blocks', 'creature.becomes_blocked_by'}:
+        from .event_player_result_shapes import blocking_controller_runtime_dependencies
+        required = blocking_controller_runtime_dependencies(program)
         if not required:
-            required = event_next_untap_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=program.coverage)
-            if required:
-                from .block_characteristics import qualified_block_runtime_dependencies
-                if any(not guarantees(condition, BLOCK_CHARACTERISTIC_CONDITION, 'eq', True) for _event, condition in pairs):
-                    raise ValueError('Next-untap block counterparts require sealed counterpart characteristics')
-                required = (*required, *qualified_block_runtime_dependencies(program))
+            raise ValueError('Blocking controller information requires one closed untargeted result')
+        return required
+    from ..received_damage_model import RECEIVED_DAMAGE_EVENTS
+    from ..target_controller_information import OCCURRENCE_CONTROLLER_ENTRY_EVENTS
+    if program.event in OCCURRENCE_CONTROLLER_ENTRY_EVENTS | RECEIVED_DAMAGE_EVENTS:
+        from .event_player_result_shapes import event_player_damage_runtime_dependencies
+        required = event_player_damage_runtime_dependencies(program) if len(program.effects) == 1 else ()
         if not required:
-            raise ValueError('Block counterpart requires one independently closed untargeted result')
-        return tuple(sorted(set(required) | {'trigger.event.block_pair_counterpart','trigger.event.normalized_public_action'}
-            | ({'trigger.subscription.fixed_multi_event'} if subscriptions else set())))
-    attached=any(e.get('op')=='destroy' and isinstance(e.get('card'),Mapping) and e['card'].get('kind')=='source_attachment' for e in program.effects)
+            raise ValueError('Occurrence controller information requires one closed untargeted damage result')
+        return required
+    if len(program.effects) == 1 and program.effects[0].get('op') in {'life', 'lose_life', 'mill', 'damage'}:
+        from .tap_state_event_capability_shapes import tap_state_event_player_node_capabilities
+        required = tap_state_event_player_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+            mechanic_ids=program.coverage)
+    else:
+        required = occurrence_object_node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=('cr-122-counters',))
+    if program.event not in {'permanent.tap', 'permanent.untap'} or not required:
+        raise ValueError('Occurrence controller result requires a closed untargeted tap-state instruction')
+    return required
+
+
+def occurrence_object_runtime_dependencies(program):
+    if required := _first_occurrence_dependency(program, _OCCURRENCE_LEADING_RESOLVERS):
+        return required
+    if _contains_value(program.effects, '$event.block_counterpart'):
+        return _block_counterpart_runtime_dependencies(program)
+    attached = any(e.get('op') == 'destroy' and isinstance(e.get('card'), Mapping) and e['card'].get('kind') == 'source_attachment' for e in program.effects)
     if attached:
         from ..attachment_references import AttachmentReferenceSpec
-        if program.target_schema is not None or len(program.effects)!=1 or set(program.effects[0])!={'op','card'}:
+        if program.target_schema is not None or len(program.effects) != 1 or set(program.effects[0]) != {'op', 'card'}:
             raise ValueError('Attached destruction requires one closed untargeted relation')
         AttachmentReferenceSpec.from_dict(program.effects[0]['card'])
-        return ('permanent.destroy.effect','attachment.reference.current_or_lki')
-    def contains(value):
-        if isinstance(value,Mapping):return any(contains(v) for v in value.values())
-        if isinstance(value,(list,tuple)):return any(contains(v) for v in value)
-        return value=='$event.permanent_object'
-    controller=any(isinstance(e.get(field),Mapping) and e[field].get('kind')=='occurrence_controller_information'
-        for e in program.effects for field in ('target','player'))
+        return ('permanent.destroy.effect', 'attachment.reference.current_or_lki')
+    controller = any(isinstance(e.get(field), Mapping) and e[field].get('kind') == 'occurrence_controller_information'
+        for e in program.effects for field in ('target', 'player'))
     if controller:
-        if program.event == 'creature.attacks':
-            from .event_player_result_shapes import attack_occurrence_controller_runtime_dependencies
-            required = attack_occurrence_controller_runtime_dependencies(program)
-            if not required:
-                raise ValueError('Attack controller information requires a closed life instruction')
-            return required
-        if program.event in {'creature.blocks', 'creature.becomes_blocked_by'}:
-            from .event_player_result_shapes import blocking_controller_runtime_dependencies
-            required = blocking_controller_runtime_dependencies(program)
-            if not required:
-                raise ValueError('Blocking controller information requires one closed untargeted result')
-            return required
-        from ..received_damage_model import RECEIVED_DAMAGE_EVENTS
-        from ..target_controller_information import OCCURRENCE_CONTROLLER_ENTRY_EVENTS
-        if program.event in OCCURRENCE_CONTROLLER_ENTRY_EVENTS | RECEIVED_DAMAGE_EVENTS:
-            from .event_player_result_shapes import event_player_damage_runtime_dependencies
-            required = event_player_damage_runtime_dependencies(program) if len(program.effects) == 1 else ()
-            if not required:
-                raise ValueError('Occurrence controller information requires one closed untargeted damage result')
-            return required
-        if len(program.effects)==1 and program.effects[0].get('op') in {'life','lose_life','mill','damage'}:
-            from .tap_state_event_capability_shapes import tap_state_event_player_node_capabilities
-            required=tap_state_event_player_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-                mechanic_ids=program.coverage)
-        else:required=occurrence_object_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-122-counters',))
-        if program.event not in {'permanent.tap','permanent.untap'} or not required:
-            raise ValueError('Occurrence controller result requires a closed untargeted tap-state instruction')
-        return required
+        return _occurrence_controller_runtime_dependencies(program)
     from .optional_counter_capability_shapes import (
         opponent_damage_source_counter_runtime_dependencies, recipient_damage_source_counter_runtime_dependencies,
     )
@@ -594,7 +611,8 @@ def occurrence_object_runtime_dependencies(program):
         if not required:
             raise ValueError("Entrant conditional exile requires its closed linked source-departure pair")
         return (LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY, "resolution.event_object.fixed_result")
-    if not contains(program.effects):return ()
+    if not _contains_value(program.effects, '$event.permanent_object'):
+        return ()
     return _attack_and_tap_occurrence_dependencies(program)
 
 

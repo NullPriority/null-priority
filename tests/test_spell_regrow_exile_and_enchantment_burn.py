@@ -3,15 +3,13 @@ and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -52,6 +50,10 @@ from quorune.semantic_runtime.spell_regrow_exile_and_enchantment_burn import (
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from stack_item_support import make_stack_item
+from runtime_assertion_support import make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, seat_for_zone
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -70,45 +72,12 @@ def _open_card_db() -> CardDatabase:
     return db
 
 
-class _FakeHost:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.active_seats = tuple(state.turn_order)
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
-
-
 def _make_state(
     seats: tuple[str, ...] = ("p1", "p2", "p3"),
     *,
     life: int = 40,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-spell-regrow-enchant-burn",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 2
-    return state
+    return make_basic_state('test-spell-regrow-enchant-burn', seats=seats, active_player=seats[0], seed=None, turn_sequence=2, life=life)
 
 
 def _add_card(
@@ -122,34 +91,20 @@ def _add_card(
     type_line: str = "Creature — Human",
     phased_out: bool = False,
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
         oracle_id=f"oid-{ref}",
         printed_name=name,
-        marked_damage=0,
         owner=owner,
-        controller=ctrl,
+        controller=owner if controller is None else controller,
         zone=zone,
-        tapped=False,
         phased_out=phased_out,
         annotations={"type_line": type_line},
     )
-    state.cards[ref] = card
+    place_attr_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
     if hasattr(state, "oracle_cache") and isinstance(state.oracle_cache, dict):
         state.oracle_cache[ref] = {"name": name, "type_line": type_line}
-    player = state.players[owner]
-    if zone == "graveyard" and hasattr(player, "graveyard") and isinstance(player.graveyard, list):
-        player.graveyard.append(ref)
-    elif zone == "hand" and hasattr(player, "hand") and isinstance(player.hand, list):
-        player.hand.append(ref)
-    elif zone == "library" and hasattr(player, "library") and isinstance(player.library, list):
-        player.library.append(ref)
-    elif zone == "exile" and hasattr(player, "exile") and isinstance(player.exile, list):
-        player.exile.append(ref)
-    elif zone == "battlefield" and hasattr(state.players[ctrl], "battlefield") and isinstance(state.players[ctrl].battlefield, list):
-        state.players[ctrl].battlefield.append(ref)
     return card
 
 
@@ -158,10 +113,9 @@ def _make_stack_item(
     name: str,
     controller: str,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=name,
         card_object_id=ref,

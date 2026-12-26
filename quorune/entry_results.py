@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, Sequence
 
-from _quorune_rules_native import EntryCharacteristicPlans, EntryCopyIdentity, EntryTransitionResults
+from .native_rules import native
+EntryCharacteristicPlans = native.EntryCharacteristicPlans
+EntryCopyIdentity = native.EntryCopyIdentity
+EntryTransitionResults = native.EntryTransitionResults
 
 from .counter_placement import CounterPlacementResult
 from .entry_keyword_grants import EntryKeywordGrant

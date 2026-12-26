@@ -5,12 +5,11 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.target_announcements import ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AttackOrOpponentSpellModalTests(InheritedNativeFixture, unittest.TestCase):
@@ -38,9 +37,7 @@ class AttackOrOpponentSpellModalTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda state: state.state.pending_decision is not None
                    and state.state.pending_decision.kind == "semantic.target")
         command = {"action_id": "choose", "modes": [mode], "targets": []}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         outcome = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_attack_damages_each_opponent_but_own_spell_targeting_does_not_trigger(self):
@@ -78,9 +75,7 @@ class AttackOrOpponentSpellModalTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
         self.assertEqual({chosen.ref, unchosen.ref}, {row["id"] for row in choices})
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "objects": [lapsed.ref]}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "objects": [lapsed.ref]})
         game = self.replay(game, load=True)
         outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [chosen.ref]})
         self.assertIsNone(self.resolve(game))

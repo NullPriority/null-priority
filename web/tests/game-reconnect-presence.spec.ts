@@ -1,6 +1,7 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { clickMove, projectedPacket, startRulesPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { clickMove, projectedPacket, startRulesPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle an authenticated seat reconnects after a dropped browser tab", async ({ browser }) => {
   test.skip(process.env.VITE_TABLETOP_ENABLED !== "0" && process.env.VITE_TABLETOP_DUAL_RENDERER === "0",
@@ -22,12 +23,7 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
   ], 67267, { width: 1440, height: 820 }, undefined, async (page) => {
     await page.context().route("**/api/v1/cards/*/image?*", (route) => route.abort());
   }, async (owner) => {
-    await owner.evaluate(async () => {
-      const module = "/src/api.ts";
-      const { api } = await import(module);
-      const { guest_id: guest } = await api.tableSettings();
-      await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-    });
+    await disableAutoPass(owner);
   }, [path, path]);
   try {
     const board = host.getByTestId("meridian-field");

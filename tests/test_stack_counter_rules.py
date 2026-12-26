@@ -13,11 +13,10 @@ from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 import test_life_gain_prohibitions as native
 from quorune import stack_counter as stack_counter_module
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.projection import StateProjector
@@ -44,20 +43,14 @@ from quorune.stack_counter import (
 )
 from quorune.stack_resolution import trusted_generic_empty_resolution
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import bound_native_database_setup
 from native_database_fixture import finish_bound_native_database
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "stack-counter-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "stack-counter-rules.sqlite3", ('scryfall-exact-lists.json', 'targeted-counter-cards.json'))
 
 
 class StackCounterRuleTests(unittest.TestCase):
@@ -204,9 +197,7 @@ class StackCounterRuleTests(unittest.TestCase):
         self.assertEqual([target.ref], decision["ctx"]["counterable_spells"])
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
         self.assertIsNone(session.packet("spectator", full=True)["decision"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -409,9 +400,7 @@ class StackCounterRuleTests(unittest.TestCase):
         spell = self.card(engine, "B", "Unanswerable Test Spell")
         counter = self.card(engine, "A", "Counterspell")
         engine.move_card(spell.object_id, "hand", log=False)
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine.state.players["B"].mana_pool["U"] = 1
 
@@ -437,9 +426,7 @@ class StackCounterRuleTests(unittest.TestCase):
         self.assertEqual([item.ref], action["target_schema"]["legal_refs"])
         engine._issue_priority("A", hints)
         self.assertNotIn("counterable_spells", session.packet("pilot:A", full=True)["decision"]["ctx"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -704,9 +691,7 @@ class StackCounterRuleTests(unittest.TestCase):
         engine = session.engine
         spell = self.card(engine, "B", "Unanswerable Test Spell")
         engine.move_card(spell.object_id, "hand", log=False)
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine.state.players["B"].mana_pool["U"] = 1
 

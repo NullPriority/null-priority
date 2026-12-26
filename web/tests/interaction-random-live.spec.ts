@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { captureResult, recordOffer, withGame, openResults, publicEvents, submitOnce } from "./support/liveInteractions";
-import { readOutcomes } from "../src/outcomes";
+import { projectedPacket } from "./support/playtest.ts";
+import { captureResult, recordOffer, withGame, openResults, publicEvents, submitOnce } from "./support/liveInteractions.ts";
+import { readOutcomes } from "../src/outcomes.ts";
 
 test.describe("@interaction-live random results", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires the isolated server with native scenes");

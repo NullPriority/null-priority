@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_cards
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -61,53 +63,40 @@ P2_B5_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _current_turn_sequence(host_or_query: Any) -> int:
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    seq = current_turn_sequence(host_or_query, resolve_state_fn=_resolve_state, default=None)
+    if isinstance(seq, int) and not isinstance(seq, bool):
+        return seq
     state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    current_turn = getattr(state, "current_turn", None)
-    seq = getattr(current_turn, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
+    if state is not None:
+        for obj_attr in ("current_turn", "turn_history"):
+            nested = getattr(state, obj_attr, None)
+            nested_seq = getattr(nested, "turn_sequence", None)
+            if isinstance(nested_seq, int) and not isinstance(nested_seq, bool):
+                return nested_seq
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    record = _card_record_for(host_or_query, card)
-    type_line = getattr(record, "type_line", None) if record is not None else None
-    if not type_line:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            type_line = annotations.get("type_line")
-    if not type_line:
-        return set(), set(), set()
-    types, subtypes, supertypes = type_parts(str(type_line))
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("rec", "ann"), type_parts_fn=type_parts, record_for_fn=_card_record_for, container="set", normalize="none")
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
 
 
 def _is_equipment_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
@@ -119,8 +108,7 @@ def _is_equipment_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
 
 def legal_creature_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -133,8 +121,7 @@ def count_controlled_equipment(host_or_query: Any, controller: str) -> int:
     """Count Equipment permanents on the battlefield controlled by ``controller``."""
     if not controller:
         return 0
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return sum(
         1
         for card in cards.values()
@@ -143,10 +130,11 @@ def count_controlled_equipment(host_or_query: Any, controller: str) -> int:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .op_guarded_effect_binder import OpBindRule, make_declarative_op_effect_binder
+from .event_logging import log_sink_event as _log_event
 
 
 def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> bool:
@@ -154,7 +142,7 @@ def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> bool:
         return False
     state = _resolve_state(sink)
     pstate = getattr(state, "players", {}).get(seat)
-    if pstate is None:
+    if pstate is None or amount <= 0:
         return False
     life_before = int(getattr(pstate, "life", 0) or 0)
     pstate.life = life_before - amount
@@ -243,10 +231,8 @@ def is_sahagin_unblockable(
     state = _resolve_state(host_or_query)
     controller = str(getattr(card, "controller", "") or "")
     pstate = getattr(state, "players", {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(SAHAGIN_STATS_KEY)
     if not isinstance(riders, list):
@@ -440,38 +426,23 @@ def execute_p2_b5_58_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_58_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_58_OPS:
-        return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+def _post_bind_p2_b5_58(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any],
+) -> dict[str, Any]:
     if op == SAHAGIN_OP:
         bound["mana_spent"] = _extract_mana_spent(raw_effect, item)
-        if "spell_ref" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_ref" in item.context:
-                bound["spell_ref"] = item.context["spell_ref"]
-        if "spell_type_line" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_type_line" in item.context:
-                bound["spell_type_line"] = item.context["spell_type_line"]
-        if "spell_is_noncreature" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_is_noncreature" in item.context:
-                bound["spell_is_noncreature"] = item.context["spell_is_noncreature"]
-        if "spell_controller" not in bound and isinstance(getattr(item, "context", None), Mapping):
-            if "spell_controller" in item.context:
-                bound["spell_controller"] = item.context["spell_controller"]
     return bound
+
+
+bind_p2_b5_58_effect = make_declarative_op_effect_binder(
+    P2_B5_58_OPS,
+    lambda host, item, raw_effect, op: shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
+    )[2],
+    rules={
+        SAHAGIN_OP: OpBindRule(
+            copy_context_keys=("spell_ref", "spell_type_line", "spell_is_noncreature", "spell_controller"),
+        ),
+    },
+    post_bind=_post_bind_p2_b5_58,
+)

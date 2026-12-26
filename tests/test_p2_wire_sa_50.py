@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -10,6 +9,10 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_50 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from wire_assertion_support import (
+    assert_expected_node_capability_dependencies,
+    assert_missing_and_none_registry_fail_closed,
+)
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 STEWARD_STATIC_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-50-steward-of-the-harvest"]["nodes"][0]["capability_deps"])
@@ -44,8 +47,8 @@ from quorune.rules.p2_sa_50 import (
     rewrite_self_reference_name,
     validate_delve_exile_count,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -87,69 +90,38 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_50",
-                    "quorune.rules.p2_sa_50",
-                ],
-                summary=f"Dedicated p2-sa-50 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-50 clause"],
-                positive_tests=["test_p2_wire_sa_50_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_50_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_50_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_50_rulings_tasigur"],
-                privacy_tests=["test_p2_wire_sa_50_rulings_stormbreath_dragon"],
-                replay_tests=["test_p2_wire_sa_50_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_50.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_50', 'quorune.rules.p2_sa_50'],
+        summary_template='Dedicated p2-sa-50 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-50 clause'],
+        positive_tests=['test_p2_wire_sa_50_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_50_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_50_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_50_rulings_tasigur'],
+        privacy_tests=['test_p2_wire_sa_50_rulings_stormbreath_dragon'],
+        replay_tests=['test_p2_wire_sa_50_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_50.',
+    )
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_50",
-                    "quorune.rules.p2_sa_50",
-                ],
-                summary=f"Dedicated p2-sa-50 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-50 clause"],
-                positive_tests=["test_p2_wire_sa_50_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_50_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_50_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_50_rulings_tasigur"],
-                privacy_tests=["test_p2_wire_sa_50_rulings_stormbreath_dragon"],
-                replay_tests=["test_p2_wire_sa_50_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_50.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_50', 'quorune.rules.p2_sa_50'],
+        summary_template='Dedicated p2-sa-50 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-50 clause'],
+        positive_tests=['test_p2_wire_sa_50_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_50_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_50_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_50_rulings_tasigur'],
+        privacy_tests=['test_p2_wire_sa_50_rulings_stormbreath_dragon'],
+        replay_tests=['test_p2_wire_sa_50_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_50.',
+        exclude=missing_cap,
+    )
 
 
 class P2WireSA50Tests(unittest.TestCase):
@@ -177,15 +149,9 @@ class P2WireSA50Tests(unittest.TestCase):
             "Tip the Scales": (0, TIP_THE_SCALES_SPELL_CAPS),
             "Transcendent Dragon": (2, TRANSCENDENT_DRAGON_TRIGGER_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
 
         # Temple of the Dragon Queen remains exact with default registry untouched.
         temple = self._compile("Temple of the Dragon Queen", self.default_reg)
@@ -231,18 +197,9 @@ class P2WireSA50Tests(unittest.TestCase):
             ("Tip the Scales", CAPABILITY_TIP_THE_SCALES_SPELL),
             ("Transcendent Dragon", CAPABILITY_TRANSCENDENT_DRAGON_TRIGGER),
         )
-        for name, missing_cap in checks:
-            ir_missing = self._compile(name, _registry_without_cap(missing_cap))
-            face_missing = ir_missing.faces[0]
-            self.assertFalse(face_missing.exact, f"{name} must fail closed when {missing_cap} is missing")
-            blockers = {b for r in face_missing.residuals for b in r.blockers}
-            self.assertIn(f"capability:missing:{missing_cap}", blockers)
-
-            ir_none = self._compile(name, None)
-            face_none = ir_none.faces[0]
-            self.assertFalse(face_none.exact, f"{name} must fail closed when registry is None")
-            none_blockers = {b for r in face_none.residuals for b in r.blockers}
-            self.assertIn(f"capability:{missing_cap}", none_blockers)
+        assert_missing_and_none_registry_fail_closed(
+            self, self._compile, _registry_without_cap, checks
+        )
 
     def test_p2_wire_sa_50_generated_programs_contract(self) -> None:
         for name in FAMILY_CARDS:

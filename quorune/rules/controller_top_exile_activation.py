@@ -6,15 +6,36 @@ from ..replacement.immutable import thaw_value
 from ..util import stable_json
 from .effect_shape_walkers import nested_effects
 from .owner_library_position_shapes import has_exact_tap_price
+from .rdup_5_common import is_closed_typed_program
 
 
 CONTROLLER_TOP_EXILE_CAPABILITY = "activation.resolution.controller_top_exile"
 CONTROLLER_TOP_EXILE_MECHANIC = "activation-controller-top-exile"
 _TOP_EXILE_OPERATION = "exile_top_library_card"
+LATEST_EXILE_TEMPLATE = "tap-energy-exile-until-next-linked-exile-v1"
+LATEST_EXILE_FIELD = "play_until_next_exile_by_actor"
+LATEST_EXILE_CAPABILITY = "activation.energy.exile_top_play_until_next_exile"
+LATEST_PLAY_CAPABILITY = "zone.exile.latest_linked_normal_play"
+LATEST_EXILE_REQUIRED = (
+    LATEST_EXILE_CAPABILITY, LATEST_PLAY_CAPABILITY, "activation.energy.fixed_payment",
+    "activation.tap_untap_cost.haste", "zone.exile.linked_ability_pair", "zone.change.destination_replacement",
+)
 
 
 def controller_top_exile_effect():
     return {"op": _TOP_EXILE_OPERATION, "player": "$controller"}
+
+
+def latest_exile_effect():
+    return {**controller_top_exile_effect(), LATEST_EXILE_FIELD: 1}
+
+
+def _latest_exile_price(cost):
+    if (not isinstance(cost, Mapping) or cost.get("text") != "{T}, Pay {E}{E}"
+            or type(cost.get("energy_payment")) is not int or cost["energy_payment"] != 2):
+        return False
+    # Delegate every other cost fact, including tap, to the ordinary closed price.
+    return has_exact_tap_price({**cost, "text": "{T}", "energy_payment": 0})
 
 
 def _has_exact_controller_exile_price(cost):
@@ -37,6 +58,11 @@ def _has_exact_controller_exile_price(cost):
 
 
 def controller_top_exile_activation_dependencies(effects, target_schema, active_zone, cost_schema):
+    if len(effects) == 1 and LATEST_EXILE_FIELD in effects[0]:
+        if (target_schema is not None or active_zone != "battlefield" or not _latest_exile_price(cost_schema)
+                or stable_json(thaw_value(effects)) != stable_json([latest_exile_effect()])):
+            return ()
+        return LATEST_EXILE_REQUIRED
     if (
         active_zone != "battlefield" or target_schema is not None
         or not _has_exact_controller_exile_price(cost_schema)
@@ -64,7 +90,11 @@ def controller_top_exile_runtime_dependencies(program):
         )
         for effect in nested_effects((program.effects, program.handlers))
     )
-    if not carries_result and CONTROLLER_TOP_EXILE_CAPABILITY not in program.capability_dependencies:
+    latest = ((getattr(program, "provenance", None) or {}).get("template_id") == LATEST_EXILE_TEMPLATE
+              or LATEST_EXILE_CAPABILITY in program.capability_dependencies
+              or LATEST_PLAY_CAPABILITY in program.capability_dependencies
+              or any(LATEST_EXILE_FIELD in e for e in nested_effects((program.effects, program.handlers))))
+    if not carries_result and not latest and CONTROLLER_TOP_EXILE_CAPABILITY not in program.capability_dependencies:
         return ()
 
     from ..compiler.activated_costs import activated_ability_cost
@@ -73,6 +103,9 @@ def controller_top_exile_runtime_dependencies(program):
     required = controller_top_exile_activation_dependencies(
         program.effects, program.target_schema, program.active_zone, program.cost_schema,
     )
+    if latest and (required != LATEST_EXILE_REQUIRED or program.provenance.get("template_id") != LATEST_EXILE_TEMPLATE
+                   or CONTROLLER_TOP_EXILE_MECHANIC not in program.coverage):
+        raise ValueError("Latest-exile play requires the complete paid top-card instruction")
     if (
         not required or program.event != "activate" or program.event_condition is not None
         or program.trigger_limit is not None or program.provenance.get("granted_only")
@@ -93,11 +126,7 @@ def controller_top_exile_runtime_dependencies(program):
 
 
 def is_closed_controller_top_exile_program(program):
-    try:
-        required = controller_top_exile_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(controller_top_exile_runtime_dependencies, program)
 
 
 PAID_TOP_EXILE_COUNTER_CAPABILITY = "activation.library_top_exile.source_mana_value_counters"
@@ -197,11 +226,7 @@ def paid_top_exile_runtime_dependencies(program):
 
 
 def is_closed_paid_top_exile_counter_program(program):
-    try:
-        required = paid_top_exile_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(paid_top_exile_runtime_dependencies, program)
 
 
 def lower_paid_top_exile_counters(handler, effect, context):

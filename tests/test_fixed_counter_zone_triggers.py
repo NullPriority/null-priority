@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from copy import deepcopy
-from dataclasses import FrozenInstanceError, replace
 import json
-from pathlib import Path
 import tempfile
 from typing import Mapping
 import unittest
@@ -12,8 +9,7 @@ from unittest.mock import patch
 
 from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
-from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -23,78 +19,35 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.counter_placement import place_counters_on_refs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.damage_modifier_state import (
-    DamageModifierDuration,
-    DamagePreventionShield,
-    DamageSubject,
-    GainLifePreventionAftermath,
-    PreventionMode,
-)
-from quorune.effect_runtime import dispatch_effect
 from quorune.compiler.fixed_counter_trigger_nodes import (
-    FIXED_COUNTER_EVENT_TRIGGER_MECHANIC,
     FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS,
-    FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC,
-    FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
     FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS,
-    OPTIONAL_COUNTER_PLACEMENT_OPERATION,
-    OPTIONAL_FIXED_COUNTER_EVENT_TRIGGER_MECHANIC,
-    FixedCounterTriggerBinding,
-    FixedCounterTriggerEvent,
-    FixedCounterZoneController,
-    FixedCounterZoneSubject,
-    FixedSpellCastController,
-    FixedSpellCastCharacteristicKind,
-    FixedSpellCastCharacteristicQuery,
-    FixedSpellCastCharacteristicTerm,
-    FixedSpellCastQuality,
-    FixedSpellCastSubject,
-    fixed_counter_trigger_binding,
 )
-from quorune.compiler.target_effect_corpus_assurance import (
-    TargetEffectCorpusCollector,
-)
-from quorune.kicker import KICKER_CAST_OPTION_ID
-from quorune.model import CardInstance, CombatState
+from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import (
-    compile_oracle_card,
     generated_programs,
     register_generated_programs,
-)
-from quorune.player_result_events import (
-    CardDrawEvent,
-    LifeGainEvent,
-    PlayerResultEventError,
 )
 from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
-    CapabilityRegistry,
     load_default_capability_registry,
 )
-from quorune.rules.entry_return_capability_shapes import (
-    fixed_entry_return_node_capabilities,
-)
-from quorune.semantic_choices.context import (
-    SemanticChoiceContext,
-    SnapshotSemanticChoiceQuery,
-)
-from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.optional_counter_placement import (
-    OptionalCounterPlacementHandler,
-)
-from quorune.semantic_runtime import LifeChangeIntent
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.turn_history import record_creature_attack_history
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -110,28 +63,7 @@ FIXED_TYPED_EVENT_TEMPLATE_IDS = set(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-event-triggers.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "damage-result-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-event-trigger-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-typed-event-trigger-cards.json",
-            ROOT / "tests" / "fixtures" / "typecycling-cards.json",
-            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
-            ROOT / "tests" / "fixtures" / "mill-cards.json",
-            ROOT / "tests" / "fixtures" / "regeneration-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-event-triggers.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'damage-result-cards.json', 'fixed-counter-event-trigger-cards.json', 'fixed-typed-event-trigger-cards.json', 'typecycling-cards.json', 'kicker-rules-cards.json', 'mill-cards.json', 'regeneration-cards.json'))
 
 
 class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
@@ -145,9 +77,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -278,15 +208,11 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def prepare_noncreature_cast(self, engine) -> CardInstance:
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.priority_player = "A"
@@ -797,9 +723,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(source.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
 
         self.assertIn(source.counters.get("+1/+1"), {3, 4})
@@ -928,9 +852,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         engine.move_card(source.object_id, "graveyard", log=False)
         engine.state.priority_player = engine.state.active_player
         engine._issue_priority(engine.state.active_player)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -957,14 +879,9 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         setup = self.deck_card(engine, "A", "Sol Ring")
         engine.move_card(setup.object_id, "hand", log=False)
         engine.state.turn_history.events.clear()
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].mana_pool.update({"C": 3, "U": 1})
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority("A")
         engine.pump()
 
@@ -994,9 +911,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         self.assertIn(f"cast:{setup.ref}", action_ids())
         library_before = len(engine.state.players["A"].zones["library"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         cast_setup = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1371,14 +1286,9 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         ):
             engine.semantics.put(generated)
         engine.state.turn_history.events.clear()
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].mana_pool.update({"C": 2, "W": 2})
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority("A")
         engine.pump()
         decision = session.packet("pilot:A", full=True)["decision"]
@@ -1390,9 +1300,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             if value.get("card") == wrath.ref
         )
         library_before = len(engine.state.players["A"].zones["library"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -1655,10 +1563,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.register_trigger(engine, source)
 
         def begin_choice() -> None:
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
-            engine.state.priority_passes = []
+            clear_engine_priority(engine, clear_passes=True)
             engine._dispatch_semantic_event(
                 "step.begin",
                 self.step_context(player="C"),
@@ -1685,9 +1590,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(source.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "choice": "put"},
@@ -1790,9 +1693,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(source.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
 
         self.assertIn(source.counters.get("charge"), {5, 6})
@@ -1884,9 +1785,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(source.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selected = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "targets": [target.ref]},
@@ -2241,9 +2140,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             )
         )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         expected_hash = authoritative_state_hash(engine.state)
         replay = assert_saved_fixture_replay(self, session, "subtype-graveyard-apnap-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
@@ -2339,9 +2236,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         engine.state.priority_player = engine.state.active_player
         engine._issue_priority(engine.state.active_player)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -2429,9 +2324,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         engine.state.priority_player = engine.state.active_player
         engine._issue_priority(engine.state.active_player)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(12):
             if not engine.state.stack:
                 break

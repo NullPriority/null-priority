@@ -19,8 +19,9 @@ from .activated_costs import (
     activated_ability_cost, activated_ability_cost_capabilities, parse_compiled_activation_line,
 )
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_activated_node, build_gated_spell_node
 from .direct_target import direct_permanent_target_spec
-from .ir_model import OracleNode, SourceSpan, append_residual
+from .ir_model import SourceSpan
 from .oracle_source_text import without_ability_word_label
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
 from .fixed_resolution_characteristic_queries import fixed_resolution_characteristic_query_is_closed
@@ -81,10 +82,7 @@ def _life_loss_self_death_grant_inner(inner, *, capability_registry, capability_
     return replace(inner, event="permanent.graveyard.self", effects=(granted_self_death_return_effect(),),
                    template_id="granted-self-death-tapped-owner-return-v1",
                    mechanics=tuple(value for value in inner.mechanics if value != EVENT_BATTLEFIELD_RETURN_MECHANIC),
-                   capability_dependencies=gate.capabilities,
-                   capability_closure=gate.closure.reachable if gate.closure else (),
-                   capability_profile=gate.closure.profile if gate.closure else None,
-                   capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+                   **gate.node_capabilities())
 
 
 _LAND_MANA_MODE = re.compile(
@@ -203,19 +201,16 @@ def _compose_life_loss_self_death_grant(loss_text, grant, mechanics, line, quote
 def _temporary_grant_outer_node(*, node_id, line, span, paid, template, cost, effects,
                                 schema, mechanics, dependencies, capability_registry,
                                 capability_profile, residuals):
-    gate = explicit_capabilities_gate(dependencies,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason='Temporary quoted grant requires its complete independent ability and duration owners.',)
-    outer = OracleNode(node_id=node_id, kind='activated_ability' if paid else 'spell_ability',
-        text=line, span=span, active_zone='battlefield' if paid else 'stack',
-        event='activate' if paid else 'resolve', lowerable=True, exact=not gate.blockers,
-        template_id=template,
-        cost=cost, effects=effects,
-        target_schema=schema, mechanics=mechanics, residual_ids=ids,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),)
-    return outer
+    builder = build_gated_activated_node if paid else build_gated_spell_node
+    return builder(
+        node_id=node_id, line=line, span=span,
+        dependencies=dependencies, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        reason='Temporary quoted grant requires its complete independent ability and duration owners.',
+        template_id=template, cost=cost, effects=effects, target_schema=schema,
+        mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        exact_uses_blockers=True,
+    )
 
 
 _PAID_FIREBENDING_GRANT = re.compile(

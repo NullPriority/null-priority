@@ -1,5 +1,6 @@
 """Source-bound first-main optional mixed-zone copy ingress."""
-from _quorune_rules_native import native_first_main_named_copy_body
+from ..native_rules import native
+native_first_main_named_copy_body = native.native_first_main_named_copy_body
 from ..replacement.immutable import FrozenMap
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.first_main_named_copy import MECHANIC,TEMPLATE,condition,effect,target_schema

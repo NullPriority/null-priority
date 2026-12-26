@@ -338,7 +338,9 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
 
     entry = re.fullmatch(r"Whenever another creature you control enters, (?P<body>.+)", material_line, re.I)
     if entry is not None and card_name:
-        from _quorune_rules_native import native_entrant_current_power_counters_text, native_entrant_power_counter_text
+        from ..native_rules import native as _native_rules_mod
+        native_entrant_current_power_counters_text = _native_rules_mod.native_entrant_current_power_counters_text
+        native_entrant_power_counter_text = _native_rules_mod.native_entrant_power_counter_text
 
         if native_entrant_current_power_counters_text(entry["body"]):
             return _spec("creature.enter", ENTRANT_CURRENT_POWER_COUNTERS_VARIANT, entry["body"],
@@ -412,6 +414,84 @@ def _paid_death_equipment_return(binding, body):
         return None
     return ("fixed-paid-death-equipment-return-v1", (death_equipment_return_effect(),),
             None, (DEATH_EQUIPMENT_RETURN_MECHANIC,))
+
+
+def _enchanted_creature_dies_template(body: str, *, card_name: str):
+    from ..attachment_source_return_model import compile_attachment_source_return_body, MECHANIC
+    from ..rules.attachment_source_return import ATTACHMENT_DEATH_TRANSFORM_MECHANIC, attachment_death_transform_effects
+
+    if " ".join(body.split()).casefold() == (
+        "return it to the battlefield under your control, "
+        "then return this card to the battlefield transformed under your control."
+    ):
+        return ("attachment-death-return-and-transform-v1", attachment_death_transform_effects(), None,
+                (EVENT_BATTLEFIELD_RETURN_MECHANIC, MECHANIC, ATTACHMENT_DEATH_TRANSFORM_MECHANIC))
+    from .enchanted_departure_return_templates import attached_death_reattachment_template
+
+    if reattach := attached_death_reattachment_template(body, card_name=card_name):
+        return reattach
+    spec = compile_attachment_source_return_body(body)
+    if spec is not None:
+        return ('attachment-source-return-v1', (spec.effect(),), None, (MECHANIC,))
+    and_token = re.fullmatch(
+        r"(?P<ret>return this card to its owner['’]s hand) and (?:you )?(?P<tok>create .+\.)",
+        " ".join(body.split()), re.I,
+    )
+    if and_token is not None:
+        from .token_templates import fixed_token_creation_effect_template
+        from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+
+        ret_spec = compile_attachment_source_return_body(and_token["ret"] + ".")
+        tok = fixed_token_creation_effect_template(and_token["tok"])
+        if (ret_spec is not None and ret_spec.returns_to_owner_hand
+                and tok is not None and tok.target_schema is None):
+            return ("attachment-source-return-and-token-v1", (ret_spec.effect(), tok.effect), None,
+                    (MECHANIC, *tok.mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
+    return None
+
+
+def _departed_event_return_template(binding, body: str, *, card_name: str, effect_template):
+    if binding.variant in {"source_departure_hand_return", OTHER_LEGENDARY_HAND_RETURN_VARIANT} and body == binding.body:
+        return (binding.template_id, (event_hand_return_effect(),), None, (EVENT_HAND_RETURN_MECHANIC,))
+    if binding.variant == CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT:
+        if body != binding.body:
+            return None
+        return (binding.template_id, (event_library_move_effect(position="bottom", shuffle=False),),
+                None, (FIXED_OWNER_ZONE_MOVE_MECHANIC,))
+    if binding.variant == "source_library_departure":
+        return event_library_move_template(binding, body, card_name=card_name, effect_template=effect_template)
+    attached_graveyard = (binding.event.value == 'permanent.graveyard'
+                          and binding.variant == 'enchanted_permanent_graveyard')
+    if binding.event.value not in {'creature.dies.self', 'permanent.graveyard.self', 'creature.dies'} and not attached_graveyard:
+        return None
+    source_event = binding.event.value.endswith('.self') or binding.variant in {'source_creature_dies', 'source_dies'}
+    attached = binding.variant in {'enchanted_creature_dies', 'equipped_creature_dies'}
+    if not (source_event or attached or attached_graveyard):
+        return None
+    if (attached_graveyard or attached and body.casefold().startswith('return it ')) and body != binding.body:
+        return None
+    subject = r'it|this card|' + SourceReferenceSpec(card_name).regex_pattern if source_event else r'it|that card'
+    if (source_event and binding.event.value == "creature.dies.self" and re.fullmatch(
+            r'return (?:' + subject + r") to the battlefield tapped and transformed under its owner['’]s control[.]?",
+            body, re.I)):
+        return ("fixed-own-death-tapped-transformed-return-v1",
+                (event_battlefield_return_effect(tapped=True, transformed_entry=True),),
+                None, (EVENT_BATTLEFIELD_RETURN_MECHANIC,))
+    battlefield = re.fullmatch(r'return (?:' + subject + r") to the battlefield "
+        r"(?P<tapped>tapped )?under (?P<controller>its owner['’]s|your) control"
+        r"(?P<counter> with a \+1/\+1 counter on it)?\.?", body, re.I)
+    if battlefield is not None:
+        return_to_controller = battlefield['controller'].casefold() == 'your'
+        if attached_graveyard or return_to_controller and (not attached or body != binding.body):
+            return None
+        return ('fixed-departed-event-battlefield-return-v1',
+            (event_battlefield_return_effect(tapped=battlefield['tapped'] is not None,
+                entry_counter='+1/+1' if battlefield['counter'] else None,
+                controller='$controller' if return_to_controller else '$context.owner'),), None,
+            (EVENT_BATTLEFIELD_RETURN_MECHANIC,))
+    if not re.fullmatch(r'return (?:' + subject + r") to its owner['’]s hand\.?", body, re.I):
+        return None
+    return ('fixed-departed-event-card-return-v1', (event_card_return_effect(),), None, (EVENT_CARD_RETURN_MECHANIC,))
 
 
 def event_card_return_template(binding, body: str, *, card_name: str, effect_template):
@@ -509,74 +589,6 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
     if binding.variant == "source_death_land_exile":
         return _source_death_land_exile_result(body) if body == binding.body else None
     if binding.variant == 'enchanted_creature_dies' and body == binding.body:
-        from ..attachment_source_return_model import compile_attachment_source_return_body, MECHANIC
-        from ..rules.attachment_source_return import ATTACHMENT_DEATH_TRANSFORM_MECHANIC, attachment_death_transform_effects
-
-        if " ".join(body.split()).casefold() == (
-            "return it to the battlefield under your control, "
-            "then return this card to the battlefield transformed under your control."
-        ):
-            return ("attachment-death-return-and-transform-v1", attachment_death_transform_effects(), None,
-                    (EVENT_BATTLEFIELD_RETURN_MECHANIC, MECHANIC, ATTACHMENT_DEATH_TRANSFORM_MECHANIC))
-        from .enchanted_departure_return_templates import attached_death_reattachment_template
-
-        if reattach := attached_death_reattachment_template(body, card_name=card_name):
-            return reattach
-        spec = compile_attachment_source_return_body(body)
-        if spec is not None:
-            return ('attachment-source-return-v1', (spec.effect(),), None, (MECHANIC,))
-        and_token = re.fullmatch(
-            r"(?P<ret>return this card to its owner['’]s hand) and (?:you )?(?P<tok>create .+\.)",
-            " ".join(body.split()), re.I,
-        )
-        if and_token is not None:
-            from .token_templates import fixed_token_creation_effect_template
-            from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
-
-            ret_spec = compile_attachment_source_return_body(and_token["ret"] + ".")
-            tok = fixed_token_creation_effect_template(and_token["tok"])
-            if (ret_spec is not None and ret_spec.returns_to_owner_hand
-                    and tok is not None and tok.target_schema is None):
-                return ("attachment-source-return-and-token-v1", (ret_spec.effect(), tok.effect), None,
-                        (MECHANIC, *tok.mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
-    if binding.variant in {"source_departure_hand_return", OTHER_LEGENDARY_HAND_RETURN_VARIANT} and body == binding.body:
-        return (binding.template_id, (event_hand_return_effect(),), None, (EVENT_HAND_RETURN_MECHANIC,))
-    if binding.variant == CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT:
-        if body != binding.body:
-            return None
-        return (binding.template_id, (event_library_move_effect(position="bottom", shuffle=False),),
-                None, (FIXED_OWNER_ZONE_MOVE_MECHANIC,))
-    if binding.variant == "source_library_departure":
-        return event_library_move_template(binding, body, card_name=card_name, effect_template=effect_template)
-    attached_graveyard = (binding.event.value == 'permanent.graveyard'
-                          and binding.variant == 'enchanted_permanent_graveyard')
-    if binding.event.value not in {'creature.dies.self', 'permanent.graveyard.self', 'creature.dies'} and not attached_graveyard:
-        return None
-    source_event = binding.event.value.endswith('.self') or binding.variant in {'source_creature_dies', 'source_dies'}
-    attached = binding.variant in {'enchanted_creature_dies', 'equipped_creature_dies'}
-    if not (source_event or attached or attached_graveyard):
-        return None
-    if (attached_graveyard or attached and body.casefold().startswith('return it ')) and body != binding.body:
-        return None
-    subject = r'it|this card|' + SourceReferenceSpec(card_name).regex_pattern if source_event else r'it|that card'
-    if (source_event and binding.event.value == "creature.dies.self" and re.fullmatch(
-            r'return (?:' + subject + r") to the battlefield tapped and transformed under its owner['’]s control[.]?",
-            body, re.I)):
-        return ("fixed-own-death-tapped-transformed-return-v1",
-                (event_battlefield_return_effect(tapped=True, transformed_entry=True),),
-                None, (EVENT_BATTLEFIELD_RETURN_MECHANIC,))
-    battlefield = re.fullmatch(r'return (?:' + subject + r") to the battlefield "
-        r"(?P<tapped>tapped )?under (?P<controller>its owner['’]s|your) control"
-        r"(?P<counter> with a \+1/\+1 counter on it)?\.?", body, re.I)
-    if battlefield is not None:
-        return_to_controller = battlefield['controller'].casefold() == 'your'
-        if attached_graveyard or return_to_controller and (not attached or body != binding.body):
-            return None
-        return ('fixed-departed-event-battlefield-return-v1',
-            (event_battlefield_return_effect(tapped=battlefield['tapped'] is not None,
-                entry_counter='+1/+1' if battlefield['counter'] else None,
-                controller='$controller' if return_to_controller else '$context.owner'),), None,
-            (EVENT_BATTLEFIELD_RETURN_MECHANIC,))
-    if not re.fullmatch(r'return (?:' + subject + r") to its owner['’]s hand\.?", body, re.I):
-        return None
-    return ('fixed-departed-event-card-return-v1', (event_card_return_effect(),), None, (EVENT_CARD_RETURN_MECHANIC,))
+        if result := _enchanted_creature_dies_template(body, card_name=card_name):
+            return result
+    return _departed_event_return_template(binding, body, card_name=card_name, effect_template=effect_template)

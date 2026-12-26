@@ -1,4 +1,5 @@
 """CR 708.2a and 708.3 across private snapshots and live entry listeners."""
+from quorune.carddb import CardDatabase
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,26 +9,20 @@ from common import ROOT
 import test_bound_effect_programs as bound
 import test_entry_keyword_counter_choices as choices
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity as Identity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import COPIABLE_ORACLE_FIELD
 from quorune.face_down_copy import ANONYMOUS_FACE_DOWN_SOURCE
 from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.composition_merge import prepare_composition_merge
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "replay", "resolve", "checkpoint", "ready")
 class FaceDownEntryTests(InheritedNativeFixture, unittest.TestCase):
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    replay = bound.BoundEffectProgramRuntimeTests.replay
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    ready = bound.BoundEffectProgramRuntimeTests.ready
 
     @classmethod
     def setUpClass(cls):
@@ -39,11 +34,7 @@ class FaceDownEntryTests(InheritedNativeFixture, unittest.TestCase):
             "entry-keyword-counter-choice-cards.json", "announced-populate-cards.json",
         )], database)
         cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Face-down entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Face-down entry', db=cls.db)
 
     def assert_private(self, game, card):
         self.assertIn("A", card.known_to)

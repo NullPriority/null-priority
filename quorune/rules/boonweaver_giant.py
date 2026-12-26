@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import re
 
 from ..errors import GameRuleError
-from .effect_shape_walkers import nested_effects
 from .rdup_2_common import (
+    clause_matches,
     clean_effect,
-    normalize_clause,
     shuffle_and_clear_knowledge,
+    validate_op_trigger_program,
     validate_resolving_trigger,
-    validate_trigger_program,
 )
 
 
@@ -39,30 +37,24 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = normalize_clause(text)
-    return re.fullmatch(
+    return clause_matches(
+        text,
         r"when this creature enters, you may search your graveyard, hand, and/or library "
         r"for an aura card and put it onto the battlefield attached to this creature\. "
         r"if you search your library this way, shuffle\.",
-        normalized,
-        re.IGNORECASE,
-    ) is not None
+    )
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(
-        effect.get("op") == OPERATION or APPLY_FIELD in effect
-        for effect in nested_effects((program.effects, program.handlers))
-    ):
-        return ()
-    return validate_trigger_program(
+    return validate_op_trigger_program(
         program,
+        ops=(OPERATION,),
+        fields=(APPLY_FIELD,),
         event=EVENT,
         event_condition=EVENT_CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
         error="Boonweaver Giant requires its exact ETB Aura search trigger",
-        check_schema_version_index=0,
     )
 
 

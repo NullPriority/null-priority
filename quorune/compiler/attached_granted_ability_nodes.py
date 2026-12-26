@@ -45,7 +45,7 @@ from .public_query_effect_amounts import (
 from .granted_program_bounds import granted_effect_values_are_closed
 from .granted_static_costs import compile_static_cost_or_ordinary_inner
 from .granted_characteristic_nodes import granted_characteristic_reference_is_closed
-from .ir_model import OracleNode, OracleResidual, SourceSpan
+from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .static_runtime_nodes import runtime_handler_node
 
 
@@ -373,12 +373,13 @@ def _compile_granted_ability_pair(
     source_counter_removal_cost: SourceCounterRemovalCost | None = None,
     attachment_count: bool = False,
     allow_loyalty: bool = False,
+    precompiled_inner: OracleNode | None = None,
 ) -> tuple[OracleNode, OracleNode] | None:
     """Compile one accepted grant shell and one independent inner ability."""
 
     inner_residuals: list[OracleResidual] = []
     inner_text = compiled_quote or quoted
-    inner = compile_static_cost_or_ordinary_inner(compile_inner,
+    inner = precompiled_inner or compile_static_cost_or_ordinary_inner(compile_inner,
         node_id=f"{node_id}:granted",
         line=inner_text,
         material_line=material_line_for(inner_text),
@@ -394,6 +395,13 @@ def _compile_granted_ability_pair(
         trigger_effect_template=trigger_effect_template,
     )
     if inner is None or not inner.exact or inner_residuals:
+        # A recognized fixed query still depends on its quoted ability. Keep
+        # its dependency failures when the outer grant cannot be constructed.
+        if runtime_coverage == "fixed_query_typed_ability_grant":
+            for issue in inner_residuals:
+                if issue.kind == "dependency_contract" and issue.blockers:
+                    append_residual(residuals, kind=issue.kind, text=line, span=span,
+                                    reason=issue.reason, blockers=issue.blockers)
         return None
     if attachment_count:
         if (inner.event != 'creature.attacks' or inner.target_schema is not None
@@ -587,7 +595,31 @@ def compile_attached_granted_ability_nodes(
     normalized_name = source_name.casefold().strip()
     if normalized_name and normalized_name in compiled_quote.casefold():
         return None
+    inner = None
+    if (source_attachment_relation is AttachmentReferenceKind.EQUIPPED
+            and material_line == f'Equipped creature has "{quoted}"'
+            and quoted == (
+                "Whenever this creature attacks, draw X cards, then you may put up to X land cards "
+                "from your hand onto the battlefield tapped, where X is the number of other creatures "
+                "you control with a Communicator attached to them."
+            )):
+        from ..rules.communicator_attack import MECHANICS, TEMPLATE, attack_dependencies, attack_effects
+        from .dependency_gate import explicit_capabilities_gate
+
+        gate = explicit_capabilities_gate(attack_dependencies(), capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+        if gate.blocked_residuals(residuals, text=line, span=span,
+                                  reason="The equipped attack requires its entire draw and land-entry sequence"):
+            return None
+        inner = OracleNode(
+            node_id=f"{node_id}:granted", kind="triggered_ability", text=quoted, span=span,
+            active_zone="battlefield", event="creature.attacks", lowerable=True, exact=True,
+            template_id=TEMPLATE, effects=attack_effects(), mechanics=MECHANICS,
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+            **gate.node_capabilities(),
+        )
     return _compile_granted_ability_pair(
+        precompiled_inner=inner,
         record=record,
         face_id=face_id,
         node_id=node_id,
@@ -1017,6 +1049,15 @@ def compile_early_material_nodes(
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     if cast_linked is not None:
         return cast_linked
+
+    from .eminence_event_sources import trigger_node as dual_zone_event
+
+    views = dual_zone_event(
+        node_id=node_id, line=line, span=span, source_name=source_name, printed_card_types=printed_card_types,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if views is not None:
+        return views
 
     split_zone = split_zone_trigger_nodes(
         node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,

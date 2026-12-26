@@ -2,7 +2,6 @@
 
 import unittest
 
-import common  # Configure repository imports.
 from quorune.state_based_actions import (
     PermanentSnapshot,
     StateBasedActionBatch,

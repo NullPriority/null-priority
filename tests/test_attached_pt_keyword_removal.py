@@ -1,9 +1,9 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 613.1f/613.7: fixed attached P/T and removal retain independent layers."""
 
-from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -14,7 +14,7 @@ from common import ROOT
 from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from test_attached_static_characteristics import attached_grant_record
@@ -69,19 +69,9 @@ class AttachedPtRemovalCompilerTests(unittest.TestCase):
         self.assertIn('semantic_source_hash_drift',status['unresolved'])
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class AttachedPtRemovalRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=controls.CompoundDamageRuntimeTests.session
-    add=controls.CompoundDamageRuntimeTests.add
-    prepare=controls.CompoundDamageRuntimeTests.prepare
-    checkpoint=controls.CompoundDamageRuntimeTests.checkpoint
-    cast=controls.CompoundDamageRuntimeTests.cast
-    resolve=controls.CompoundDamageRuntimeTests.resolve
-    replay=controls.CompoundDamageRuntimeTests.replay
-    binding=controls.CompoundDamageRuntimeTests.binding
-    actions=controls.CompoundDamageRuntimeTests.actions
-    action=controls.CompoundDamageRuntimeTests.action
-    private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
     @classmethod
     def setUpClass(cls):

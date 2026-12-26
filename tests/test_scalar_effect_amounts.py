@@ -34,6 +34,7 @@ import test_bound_effect_programs as bound_actions
 import test_resolution_public_conditions as combat_actions
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import start_precombat_main
 
 
 def scalar_record(text: str, *, type_line: str = "Creature — Goblin") -> CardRecord:
@@ -1315,10 +1316,7 @@ class EventPlayerSubjectActionTests(unittest.TestCase):
             offered = self.ready(session, observer, {'U': 1})
         else:
             # A constructed public board isolates three distinct player roles.
-            engine.state.active_player = active
-            engine.state.started = True
-            engine.state.phase = 'precombat_main'
-            engine.state.step = 'main'
+            start_precombat_main(engine, active)
             engine._grant_priority(active)
             engine.pump()
         engine.state.phase_index = 3
@@ -1473,10 +1471,7 @@ class EventPlayerSubjectActionTests(unittest.TestCase):
                 self.assertTrue(program.residuals)
                 self.assertFalse(any(engine.semantic_program_is_current_trusted(value)
                     for value in engine.semantics.programs_for_oracle(observer.oracle_id)))
-                engine.state.active_player = 'A'
-                engine.state.started = True
-                engine.state.phase = 'precombat_main'
-                engine.state.step = 'main'
+                start_precombat_main(engine)
                 engine.state.phase_index = 3
                 engine.state.players['A'].mana_pool['U'] = 1
                 engine._grant_priority('A')

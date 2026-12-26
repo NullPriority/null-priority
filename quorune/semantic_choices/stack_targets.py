@@ -313,6 +313,10 @@ class StackTargetChoiceHandler:
                     or effect.get("player") not in query.active_seats or effect.get("player") != effect.get("_choice_actor")
                     or not _expected_resolving_copy_target(effect, target, effect.get("player"))):
                 raise SemanticChoiceError("The resolving spell copy continuation changed its source or affected player")
+        # CR 707.10. Copy targets may change. All other casting choices
+        # come from the original spell, including its mode, X and divisions.
+        if self.mode == "copy" and set(response) - {"action", "action_id", "choice_schema", "targets"}:
+            raise SemanticChoiceError("Only targets may be submitted for this copy")
         submitted = response.get("targets")
         mandatory = is_mandatory_single_stack_target_change(effect)
         optional_reselection = is_optional_stack_target_change(effect)

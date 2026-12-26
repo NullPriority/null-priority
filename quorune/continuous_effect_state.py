@@ -231,6 +231,8 @@ class ContinuousEffectStateHost(Protocol):
 
     def _effective_card_data(self, card: Any) -> Mapping[str, Any]: ...
 
+    def _attachment_public_state(self, card: Any) -> tuple[bool, bool, bool]: ...
+
     def _type_parts(
         self, type_line: str
     ) -> tuple[set[str], set[str], set[str]]: ...
@@ -347,6 +349,8 @@ def matching_battlefield_objects(
         raise ContinuousEffectStateError(
             "Represented resolution-created characteristic effects use the battlefield"
         )
+    state = predicate.state_predicate
+    needs_modified = state is not None and state.modified is not None
     matches: list[Any] = []
     for seat in host.active_seats:
         for object_id in tuple(
@@ -369,6 +373,9 @@ def matching_battlefield_objects(
                     if card.attached_to in host.state.cards
                     else None
                 ),
+                # CR 700.9. Resolve equipment and controller-relative Auras
+                # through the same live attachment owner as targeting.
+                modified=host._attachment_public_state(card)[2] if needs_modified else None,
                 entered_this_turn=(
                     predicate.state_predicate is not None and predicate.state_predicate.entered_this_turn
                     and host.state.turn_sequence > 0

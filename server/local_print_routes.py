@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from ipaddress import ip_address
-import json
 import os
 from pathlib import Path
 import secrets
@@ -52,7 +51,8 @@ def configured_print_profile() -> PrintProfile | None:
         return None
     config = Path(local) / "NullPriority" / "local-print.json"
     try:
-        raw = json.loads(config.read_text(encoding="utf-8"))
+        from .json_io import read_json
+        raw = read_json(config)
         executable = Path(raw["executable"])
         printer, tray, port = raw["printer"], raw["tray"], raw.get("port", 8000)
     except (OSError, ValueError, TypeError, KeyError):

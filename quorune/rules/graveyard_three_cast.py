@@ -1,7 +1,10 @@
 """Source-own-turn graveyard creature permission with three other exile costs."""
-from collections.abc import Mapping
-from _quorune_rules_native import (native_graveyard_cast_three_others,native_distinct_cost_groups,
-    native_available_unreserved_references,native_exact_three_references,native_collect_cost_references)
+from ..native_rules import native
+native_graveyard_cast_three_others = native.native_graveyard_cast_three_others
+native_distinct_cost_groups = native.native_distinct_cost_groups
+native_available_unreserved_references = native.native_available_unreserved_references
+native_exact_three_references = native.native_exact_three_references
+native_collect_cost_references = native.native_collect_cost_references
 from ..additional_cost_vocabulary import EXILE_ONE_FROM_GRAVEYARD_COST
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap

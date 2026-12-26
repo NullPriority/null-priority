@@ -13,7 +13,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.shared_type_library import mandatory_shared_type_cast_program_dependencies
 from quorune.rules.shared_type_library_model import SHARED_TYPE_REVEAL_CAST_CAPABILITY
 from scripts.compact_ci_dependencies import read_card_fixture

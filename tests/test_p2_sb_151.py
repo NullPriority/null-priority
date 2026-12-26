@@ -22,9 +22,8 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.morph import MORPH_TURN_UP_X_ANNOTATION, current_morph_turn_up_x
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap
@@ -49,27 +48,23 @@ from quorune.semantic_runtime.damage_removal_bane_boneyard_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
 from common import resolve_pinned_card_db
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 PINNED_DB_PATH = resolve_pinned_card_db()
 
 
 def _make_engine(seed: int = 151) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(PINNED_DB_PATH)
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=[DeckEntry("Island", 99, "mainboard"), DeckEntry("Tromokratis", 1, "commander")],
-        commanders=["Tromokratis"],
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=[DeckEntry("Island", 99, "mainboard"), DeckEntry("Tromokratis", 1, "commander")],
-        commanders=["Tromokratis"],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "DeckA", "Tromokratis", (("Island", 99),)),
+            ("p2", "DeckB", "Tromokratis", (("Island", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
     return engine, db
 
@@ -87,21 +82,18 @@ def _add_card(
     type_line: str = "Creature — Zombie",
     face_down: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations={'type_line': type_line},
     )
+    card = place_zone_card(engine.state, card, seat=card.owner, if_present=True)
     card.face_down = face_down
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[owner].zones:
-        engine.state.players[owner].zones[zone].append(object_id)
     return card
 
 

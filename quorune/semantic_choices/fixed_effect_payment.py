@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from _quorune_rules_native import FixedPaymentChoice
+from ..native_rules import native
+FixedPaymentChoice = native.FixedPaymentChoice
 
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from .context import SemanticChoiceContext, SemanticChoiceQuery

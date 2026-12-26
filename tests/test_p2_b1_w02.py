@@ -1,6 +1,7 @@
 """Declarative compiler wiring, fail-closed gating, and Scryfall ruling tests for p2-w02 (p2-b1-08)."""
 
 from __future__ import annotations
+from capability_registry_support import promote_new_fragment_capabilities
 
 import json
 from pathlib import Path
@@ -23,7 +24,6 @@ from quorune.rules.p2_b1_w02 import (
     breeches_can_play_exiled,
     breeches_damage_event_triggers,
     davros_qualifying_opponents,
-    fathom_fleet_captain_intervening_if,
     fathom_fleet_captain_should_trigger,
     resolve_breeches_trigger,
     resolve_davros_end_step,
@@ -45,45 +45,10 @@ PROFILE = "commander_review"
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REPO_ROOT / "quorune" / "rules" / "capability-registry.json")
     if not FRAGMENT_PATH.exists():
         raise unittest.SkipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted"
-    )
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if entry["id"] in existing_ids:
-            continue
-        if isinstance(caps, list):
-            caps.append(promoted)
-        else:
-            caps[entry["id"]] = promoted
-        existing_ids.add(entry["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    raw = read_capability_registry_document(REPO_ROOT / "quorune" / "rules" / "capability-registry.json")
+    return promote_new_fragment_capabilities(base, raw, FRAGMENT_PATH)
 
 
 class P2B1W02Tests(unittest.TestCase):

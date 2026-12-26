@@ -1,7 +1,5 @@
-import { Component, lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProjectedFocus } from "./scene/ProjectedFocus";
-import { interfaceSound } from "./audio/interfaceSound";
-import { CommanderDamage, SeatManaPool } from "../TableStatus";
 import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
 import { useMatchBoardPrints, type BoardPrint } from "../MatchArtwork";
@@ -9,15 +7,15 @@ import type { JsonValue } from "../generated/protocol";
 import { withEnteringCreatures } from "./EnteringAttackers";
 import { useCombatDrag, type CombatGuide } from "./MeridianCombat";
 import type { TableObjectSelection } from "../PublicActionDraft";
-import { OpponentZones } from "./OpponentZones";
 import { CompactStack, type StackOverview } from "./CompactStack";
 import { CompactTableControls, CompactZones, useMeridianDisplay } from "./CompactTableControls";
 import { SceneCardAnchor } from "./SceneCardAnchor";
-import { liveBattlefieldGroup, selectBattlefieldGroup, type BattlefieldGroupSelection } from "./battlefieldGroup.ts";
+import { liveBattlefieldGroup, selectBattlefieldGroup } from "./battlefieldGroup.ts";
 import { combatHitCuesEnabled } from "./renderingOptions";
-import { LanePager } from "./LanePager";
 import { choiceOpponent, type ChoiceNavigation, type LaneBrowse } from "./scene/choiceNavigation";
 import { MeridianBattlefieldGroup, type GroupManaAction } from "./MeridianBattlefieldGroup";
+import { applyVolleySeatPreview, SceneBoundary, YourTurn, type CapturedBoard, type OpenGallery } from "./meridianFrameParts";
+import { boardWellsKey, MeridianSeatSection } from "./meridianFrameSeat";
 import { useHitReadout } from "./motion/useHitReadout";
 import type { useLoopPlayback } from "../useLoopPlayback";
 import { useSeatReflow } from "./useSeatReflow";
@@ -28,8 +26,7 @@ import { useMeridianAudio } from "./audio/useMeridianAudio";
 import type { CombatMotion } from "./renderingOptions";
 import type { Loadout } from "./motion/effectLibrary";
 import { worlds, type World } from "./scene/worlds";
-import { captions, defaultFigure, isFigure } from "./motion/figureCatalog";
-import type { SeatAvatarObservation, SeatEmote } from "./motion/seatAvatarMotion";
+import type { SeatAvatarObservation } from "./motion/seatAvatarMotion";
 import CueLayer from "./motion/CueLayer";
 import { StackMotionLayer } from "./motion/StackMotionLayer";
 import { TerrainBridge } from "./scene/TerrainBridge";
@@ -39,19 +36,17 @@ import { usePermanentArrivals } from "./motion/usePermanentArrivals";
 import type { ArrivalStyle } from "./arrivalAppearance";
 import { OutcomeMotionLayer } from "./motion/OutcomeMotionLayer";
 import { useSeatDepartures } from "./useSeatDepartures";
-import { boardSeatKey, boardWellsKey, useBattlefieldKeyboard } from "./useBattlefieldKeyboard";
+import { useBattlefieldKeyboard } from "./useBattlefieldKeyboard";
 import type { OutSeat } from "./seatDeparture";
 import type { BoardMotion } from "./motion/planCues";
 import type { CombatContactDriver } from "./scene/CombatContacts";
-import { OpponentHand } from "./OpponentHand";
-import { evolves, sleevesFor, stockSleeve, type Sleeve, type SleeveStyle } from "./sleeveArt";
+import { evolves, sleevesFor, type Sleeve, type SleeveStyle } from "./sleeveArt";
 import { useLibraryHistory } from "./LibraryWitness";
 import { dropOutline } from "./handDrop";
 import {crossTable} from "./scene/atlas/livingPlacement";
-import { guideHeight, laneLabelHeight, layoutBoard, mapPlayWidth, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
+import { guideHeight, layoutBoard, mapPlayWidth, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
 import styles from "./meridianFrame.module.css";
 import "./boardGallery.css";
-import feedback from "./seatFeedback.module.css";
 import "./desktopScale.css";
 import "./compactPayment.css";
 import atmosphere from "./atmosphere.module.css";
@@ -107,68 +102,6 @@ type Props = Readonly<{
   openEmotes?: (anchor: HTMLElement) => void;
 }>;
 
-type OpenGallery = { key: string; group?: BattlefieldGroupSelection; origin: Rect; anchor?: DOMRect; scope?: string };
-type CapturedBoard = {
-  pointerId: number; motion: BoardMotion; size: RectSize; compact: boolean; pair: boolean; ultrawide: boolean;
-  opponent?: string; handClearance: number; pages: Readonly<Record<string, number>>;
-};
-type RectSize = Pick<Rect, "width" | "height">;
-
-class SceneBoundary extends Component<{ failure: () => void; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { this.props.failure(); }
-  render() { return this.state.failed ? null : this.props.children; }
-}
-
-function position(rect: Rect, origin: { x: number; y: number } = { x: 0, y: 0 }) {
-  return { left: rect.x - origin.x, top: rect.y - origin.y, width: rect.width, height: rect.height };
-}
-
-// Expiring a text bubble must not re-render the 3D table.
-function SeatName({ seat, emote }: { seat: SceneSeat; emote?: SeatEmote }) {
-  const [visible, setVisible] = useState<string>();
-  useLayoutEffect(() => {
-    const remaining = (emote?.captionUntil ?? 0) - performance.now();
-    if (!emote?.preset || remaining <= 0 || document.hidden) { setVisible(undefined); return; }
-    setVisible(emote.id);
-    const clear = () => setVisible(undefined);
-    const timer = window.setTimeout(clear, remaining);
-    document.addEventListener("visibilitychange", clear);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", clear);
-    };
-  }, [emote]);
-  const speech = emote?.preset && visible === emote.id ? captions[emote.preset] : undefined;
-  return <strong data-default-name={!speech && seat.name === "Seat " + seat.id || undefined} data-emote-seat={speech ? seat.id : undefined}>{speech ?? seat.name}</strong>;
-}
-
-// Listen to the turn boundary independently of the audio renderer. A full
-// snapshot after reconnect establishes the baseline, never a second chime.
-function YourTurn({ observation, active, motion }: {
-  observation?: SeatAvatarObservation; active: boolean; motion: boolean;
-}) {
-  const scope = observation?.online ? observation.scope : undefined;
-  const turn = observation?.turn;
-  const previous = useRef<{scope?: string; turn?: number}>({});
-  const [visible, setVisible] = useState(false);
-  useLayoutEffect(() => {
-    const last = previous.current;
-    previous.current = { scope, turn };
-    if (!scope || last.scope !== scope || !active || !turn || last.turn === undefined || turn <= last.turn) {
-      setVisible(false);
-      return;
-    }
-    interfaceSound("turn");
-    setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [scope, turn, active]);
-  return visible ? <div className={feedback.yourTurn} data-motion={motion || undefined}
-    role="status" data-testid="your-turn-banner">Your turn</div> : null;
-}
-
 export default function MeridianFrame({ finished, seats: currentSeats, playback, ownSeat, out, openingSeats, reconnectingSeats, watching = false, watchFocus, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, choiceStep, choiceSource, fieldAbility, combatSelection, combatGuide, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
   directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, openEmotes, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
   // Keep the previously visible battlefield while an approved prefix is
@@ -179,26 +112,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     if (!boardMotion || preview) before.current = null;
     else if (!volley) before.current = { scope: boardMotion.scope, rows: currentSeats };
   }, [currentSeats, boardMotion, preview, volley]);
-  const prior = before.current;
-  const seats = !volley || !prior || prior.scope !== boardMotion?.scope ? currentSeats : currentSeats.map(seat => {
-    const previous = prior.rows.find(item => item.id === seat.id);
-    if (!previous || !playback) return seat;
-    if (playback.lives.has(seat.id)) return { ...seat, lanes: previous.lanes, hand: previous.hand,
-      zones: { ...previous.zones, lib: { count: previous.zones.lib.count } } };
-    const original = previous.lanes.creatures.find(card => card.id === volley.feeder);
-    if (!original || original.faceDown) return seat;
-    const count = (card: typeof original) => card.counters?.find(([kind]) => kind === "+1/+1")?.[1] ?? 0;
-    // Only interpolate a confirmed one-per-repeat change, never guess a buff.
-    const creatures = seat.lanes.creatures.map(card => {
-      if (card.id !== original.id || card.faceDown || count(card) - count(original) !== playback.total) return card;
-      const start = original.stats?.split("/").map(Number);
-      const end = card.stats?.split("/").map(Number);
-      const linear = start?.length === 2 && end?.length === 2 && start.every((n,i) => end[i] - n === playback.total);
-      return { ...card, stats: linear ? start.map(n => n + playback.played).join("/") : card.stats,
-        counters: card.counters?.map(([name, n]) => [name, name === "+1/+1" ? count(original) + playback.played : n] as const) };
-    });
-    return { ...seat, lanes: { ...seat.lanes, creatures } };
-  });
+  const seats = applyVolleySeatPreview(currentSeats, before.current, boardMotion, playback);
   const target = volley && playback ? volley.hits[Math.max(0, playback.played - 1)]?.seat : undefined;
   const field = useRef<HTMLDivElement>(null);
   const display = useMeridianDisplay(field);
@@ -716,125 +630,42 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
             stroke={guide.tone === "brass" ? "#edc88b" : "#a2b9bd"} strokeOpacity=".36" />;
         })}
       </svg>}
-      {layout.seats.map(({ seat, avatar, header, local, zoneDock, ...rect }) => {
-        const visibleAvatar = projectRect(avatar, 2);
-        const visibleHeader = projectRect(header);
-        const choosingHand = openingSeats?.includes("pilot:" + seat.id);
-        const targetable = combatSelection?.refs.includes(seat.id) === true;
-        const spellTarget = spellTargets?.includes(seat.id);
-        const avatarCenter = visibleAvatar.y + visibleAvatar.height / 2;
-        const headerCenter = visibleHeader.y + visibleHeader.height / 2;
-        const hitArea = {
-          "--seat-target-left": Math.max(0, visibleHeader.x - visibleAvatar.x) + "px",
-          "--seat-avatar-width": visibleAvatar.width + "px",
-          "--seat-name-half": Math.max(14, visibleHeader.height / 2) + "px",
-          minHeight: visibleAvatar.height + 2 * Math.abs(avatarCenter - headerCenter),
-        } as CSSProperties;
-        const choice = seatObservation?.figures?.[seat.id];
-        const model = isFigure(choice) ? choice : defaultFigure(seat.id);
-        const portrait = `url(/assets/figures/${model}.webp)`;
-        if (seat.retiring) return <div className={styles.retiringSeat} key={seat.id}
-          style={position(rect)} aria-hidden="true" data-retiring-seat={seat.id}>
-          {flat && <span className={styles.portrait}
-            style={{ ...position(visibleAvatar, rect), backgroundImage: portrait }} />}
-          <strong style={{ left: visibleAvatar.x - rect.x, top: visibleAvatar.y + visibleAvatar.height - rect.y - 4,
-            width: visibleAvatar.width }}>Out</strong>
-        </div>;
-        const label = [`Seat ${seat.id}, ${seat.name}, ${seat.life} life, ${seat.hand} in hand`,
-          seat.active ? "Active turn" : "", seat.priority ? "Priority" : "", targetable ? "Eligible combat target" : spellTarget ? "Eligible target" : ""]
-          .filter(Boolean).join(", ");
-        const permanentCount = Object.values(seat.lanes).reduce((sum, lane) => sum + lane.length, 0);
-        const seatKey = boardSeatKey(seat.id);
-        const gesture = !watching && !preview && seat.id === ownSeat && !selectingOnBoard && !targetable
-          && !combatSelection && !captured && !spellTarget ? openEmotes : undefined;
-        const wells = keyboard.cardsByGroup.get(boardWellsKey(seat.id));
-        return <section className={styles.seat} key={seat.id} style={{ ...position(rect), "--seat": seat.accent } as CSSProperties}
-          data-seat={seat.id} data-has-priority={seat.priority || undefined} data-local-seat={local || undefined} aria-label={"Seat " + seat.id + ", " + seat.name} data-testid={"player-" + seat.id}>
-          <div className={styles.header} style={position(visibleHeader, rect)}>
-            <button className={styles.seatName} type="button" style={hitArea}
-              onClick={event => {
-                if (gesture) gesture(event.currentTarget.querySelector<HTMLElement>("[data-meridian-avatar]") ?? event.currentTarget);
-                else targetSeat?.(seat.id);
-              }} aria-haspopup={gesture ? "dialog" : undefined}
-              data-board-nav-key={seatKey} tabIndex={keyboard.tabIndex(seatKey)}
-              ref={node => { if (node) anchors.current.set(seatKey, node); else anchors.current.delete(seatKey); }}
-              aria-label={label} aria-description={[choosingHand && "Choosing hand", seat.counterSummary, gesture && "Table emotes"].filter(Boolean).join(". ") || undefined}
-              data-seat-target={seat.id} data-spell-target={spellTarget || undefined} data-combat-choice={targetable ? "available" : undefined}>
-              <span aria-hidden="true" className={styles.avatarTarget} data-meridian-avatar={seat.id} data-figure-model={model} data-fan-occluder
-                title={gesture ? "Table emotes" : seat.counterSummary || undefined} style={position(visibleAvatar, visibleHeader)}>
-                {flat && <span className={styles.portrait} data-avatar-portrait={seat.id}
-                  style={{ backgroundImage: portrait }} />}
-              </span>
-              <span data-seat-letter className={styles.seatLetter}>{seat.id}</span>
-              <SeatName seat={seat} emote={seatObservation?.online
-                ? seatObservation.emotes?.find(event => event.seat === seat.id) : undefined} />
-              {choosingHand && <small data-choosing-hand>Choosing hand</small>}
-              {seat.priority && <small>◆ Priority</small>}
-              {!seat.priority && seat.active && <small>Active turn</small>}
-            </button>
-            {seat.id !== ownSeat && !preview && <small className={styles.seatConnection} role="status"
-              aria-label={"Seat " + seat.id + " connection"}>{reconnectingSeats?.includes(seat.id) ? "Reconnecting" : null}</small>}
-            <span className={styles.plinth} data-meridian-plinth data-player-ref={seat.id}
-              data-volley-target={seat.id === target || undefined}
-              onClick={event=>{if(!(event.target as Element).closest("[data-known-hand]"))targetSeat?.(seat.id);}}
-              data-stack-source={sourceSeat === seat.id || undefined} style={{
-                left: visibleAvatar.x - visibleHeader.x, top: visibleAvatar.y + visibleAvatar.height - visibleHeader.y + 1, width: visibleAvatar.width,
-              }}>
-              <strong aria-label={`${seat.life} life`}>{seat.life}</strong>
-              {watching || ownSeat !== seat.id
-                ? <OpponentHand count={seat.hand} seat={seat.id} aiming={Boolean(selectingOnBoard||combatSelection||captured)}
-                    known={list(record(record(boardMotion?.view.state.players)[seat.id]).known_hand)}
-                    onKnown={onKnownHand} motion={motionEnabled} image={(sleeves.get(seat.id) ?? stockSleeve("Meridian")).image} />
-                : <small aria-label={`${seat.hand} cards in hand`}>{seat.hand} in hand</small>}
-            </span>
-            {Boolean(seat.playerCounters?.length) && <span className={feedback.playerCounters}
-              data-player-counters={seat.id} title={seat.counterSummary} role="group" aria-label="Player counters"
-              data-animate={motionEnabled || undefined}>
-              {seat.playerCounters!.map(({ kind, amount }) => {
-                const label = `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`;
-                return <span className={feedback.playerCounter} key={kind} data-player-counter={kind}
-                  role="img" aria-label={label} title={label}>
-                  <span>{kind === "experience" ? "XP" : kind}</span>
-                  <b key={amount}>{amount}</b>
-                </span>;
-              })}
-            </span>}
-            {seat.mana && Object.keys(seat.mana).length > 0 && (
-              <SeatManaPool seat={seat.id} pool={seat.mana} detail={seat.manaDetail} compact />
-            )}
-            <CommanderDamage seat={seat.id} value={(seat.damage ?? []).map(entry =>
-              ({ cid: entry.ref, owner: entry.seat, n: entry.name, amount: entry.amount }))} />
-          </div>
-          <span aria-hidden="true" className={styles.faceSocket} data-meridian-face={seat.id}
-            style={{ left: visibleAvatar.x - rect.x + visibleAvatar.width / 2,
-              top: visibleAvatar.y - rect.y + visibleAvatar.height * .42 }} />
-          <div className={styles.battlefield} data-testid={local ? "own-battlefield" : "battlefield-" + seat.id}
-            data-own-battlefield={local && Boolean(ownSeat) || undefined} data-permanent-count={permanentCount}>
-            {layout.lanes.filter(lane => lane.seat === seat.id).map(lane => {
-              const caption = projectRect({ ...lane, height: laneLabelHeight(local, lane.width) });
-              const compactLane=Boolean(lane.stackedHeader);
-              const laneTitle=local && !compactLane && !lane.picker && lane.width>=140 ? lane.label : lane.label==="Other permanents" ? "Other"
-                : lane.label==="Planeswalkers" ? "Walkers"
-                : compactLane || lane.label.endsWith(" lands") && lane.width < 180 * Math.max(1, size.width / 1350)
-                  ? lane.label.replace(/ lands$/, "") : lane.label;
-              return <div className={styles.lane} key={lane.picker?.key ?? lane.key} style={position(caption, rect)} aria-label={lane.label} role="group"
-                data-narrow-lane={compactLane || undefined} data-lane={lane.key}>
-                <header>
-                  <LanePager lane={lane} caption={laneTitle} payment={navigation?.payment}
-                    combat={navigation?.combat && (navigation.combat === "block"
-                      ? local ? "blocker" : "attacker" : local ? "attacker" : "defender")} onPage={setPage} />
-                </header>
-                {keyboard.cardsByGroup.get(lane.key)?.map(row => cardAnchor(row, position(cardRect(row), caption)))}
-              </div>;
-            })}
-            {!zoneDock && wells && <div className={styles.localZones} role="group" aria-label={"Seat " + seat.id + " zones"}>
-              {wells.map(row => cardAnchor(row, position(cardRect(row), rect)))}
-            </div>}
-            {zoneDock && <OpponentZones dock={zoneDock} seat={seat.id} origin={rect} project={projectRect}
-              renderCard={(row, style) => cardAnchor(row, style, true)} />}
-          </div>
-        </section>;
-      })}
+      {layout.seats.map(entry => (
+        <MeridianSeatSection
+          key={entry.seat.id}
+          entry={entry}
+          lanes={layout.lanes}
+          size={size}
+          ownSeat={ownSeat}
+          watching={watching}
+          preview={preview}
+          flat={flat}
+          motionEnabled={motionEnabled}
+          selectingOnBoard={selectingOnBoard}
+          captured={Boolean(captured)}
+          openingSeats={openingSeats}
+          reconnectingSeats={reconnectingSeats}
+          combatSelection={combatSelection}
+          spellTargets={spellTargets}
+          seatObservation={seatObservation}
+          boardMotion={boardMotion}
+          target={target}
+          sourceSeat={sourceSeat}
+          sleeves={sleeves}
+          navigation={navigation}
+          anchors={anchors}
+          tabIndex={keyboard.tabIndex}
+          wells={keyboard.cardsByGroup.get(boardWellsKey(entry.seat.id))}
+          cardsForLane={laneKey => keyboard.cardsByGroup.get(laneKey)}
+          projectRect={projectRect}
+          cardRect={cardRect}
+          cardAnchor={cardAnchor}
+          setPage={setPage}
+          targetSeat={targetSeat}
+          openEmotes={openEmotes}
+          onKnownHand={onKnownHand}
+        />
+      ))}
       {!watching && !pair && stackRibbon}
       {!preview && <ArrivalOverlay active={arrivals} project={cardRect} />}
       {combatHitCuesEnabled && boardMotion && <CueLayer key={boardMotion.scope} view={boardMotion.view}

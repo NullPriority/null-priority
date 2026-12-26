@@ -20,7 +20,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.damage_removal_07_runtime import (
     PURPHOROS_CAPABILITY,
     PURPHOROS_HANDLER_ID,
-    PURPHOROS_MODE_DAMAGE,
     PURPHOROS_MODE_TOKEN,
     PURPHOROS_NAME,
     PURPHOROS_OP,
@@ -48,33 +47,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_for_keys
 
 
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "mode",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("mode", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)

@@ -13,10 +13,10 @@ from unittest import mock
 
 from common import ROOT
 from quorune.model import CardInstance, StackItem
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_paid_entry_copy as actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CreaturePowerDepartureRuntimeTests(unittest.TestCase):
@@ -71,9 +71,7 @@ class CreaturePowerDepartureRuntimeTests(unittest.TestCase):
         row=next(a for a in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             if a.get('source')==source.ref and a['id'].startswith('activate:'))
         command={'action_id':row['id'],'targets':[target.ref],'pay':'auto'}
-        before=authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B',command).ok)
-        self.assertEqual(before,authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         result=session.act('pilot:A',command);self.assertTrue(result.ok,result.summary)
         self.assertEqual('A',session.state.stack[-1].controller)
         self.cast(session,'A',growth,[source.ref]);self.resolve_response(session,growth)

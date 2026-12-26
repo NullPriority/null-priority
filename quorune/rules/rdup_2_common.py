@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 import re
 from typing import Any
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
+from .effect_shape_walkers import nested_effects
 
 
 EFFECT_META_KEYS = ("_runtime_source", "reason", "_replacement_selections")
@@ -21,6 +22,25 @@ def normalize_clause(text: str, *, strip_prefix: bool = False) -> str:
     if strip_prefix:
         normalized = _LEADING_ABILITY_WORD_RE.sub("", normalized)
     return normalized
+
+
+def clause_matches(text: str, pattern: str, *, strip_prefix: bool = False) -> bool:
+    """Return whether normalized ``text`` fully matches ``pattern`` case-insensitively."""
+    normalized = normalize_clause(text, strip_prefix=strip_prefix)
+    return re.fullmatch(pattern, normalized, re.IGNORECASE) is not None
+
+
+def program_contains_effect(
+    program: Any,
+    *,
+    ops: Collection[str] = (),
+    fields: Collection[str] = (),
+) -> bool:
+    """Return whether any nested effect in ``program`` uses an op in ``ops`` or key in ``fields``."""
+    return any(
+        (ops and effect.get("op") in ops) or any(field in effect for field in fields)
+        for effect in nested_effects((program.effects, program.handlers))
+    )
 
 
 def clean_effect(effect: Mapping) -> dict:
@@ -61,6 +81,57 @@ def validate_trigger_program(
     return dependencies
 
 
+def validate_op_trigger_program(
+    program: Any,
+    *,
+    ops: Collection[str],
+    fields: Collection[str],
+    event: str,
+    event_condition: Mapping,
+    expected_effects: Sequence[Mapping],
+    dependencies: tuple[str, ...],
+    error: str,
+    check_schema_version_index: int = 0,
+) -> tuple[str, ...]:
+    """Validate an op/field-matched untargeted battlefield trigger program with schema version check."""
+    if not program_contains_effect(program, ops=ops, fields=fields):
+        return ()
+    return validate_trigger_program(
+        program,
+        event=event,
+        event_condition=event_condition,
+        expected_effects=expected_effects,
+        dependencies=dependencies,
+        error=error,
+        check_schema_version_index=check_schema_version_index,
+    )
+
+
+def validate_field_trigger_program(
+    program: Any,
+    *,
+    field: str,
+    event: str,
+    event_condition: Mapping,
+    expected_effects: Sequence[Mapping],
+    dependencies: tuple[str, ...],
+    error: str,
+) -> tuple[str, ...]:
+    """Validate a marker-field-matched ``trigger:``-prefixed battlefield trigger program."""
+    if not program_contains_effect(program, fields=(field,)):
+        return ()
+    if not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:"):
+        raise ValueError(error)
+    return validate_trigger_program(
+        program,
+        event=event,
+        event_condition=event_condition,
+        expected_effects=expected_effects,
+        dependencies=dependencies,
+        error=error,
+    )
+
+
 def validate_resolving_trigger(
     host: Any,
     effect: Mapping,
@@ -75,10 +146,9 @@ def validate_resolving_trigger(
     reflexive_error: str | None = None,
 ) -> Any:
     """Validate that ``effect`` comes from a trusted, currently resolving trigger on the stack."""
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+    source_meta, item = resolving_stack_item(host, effect)
     if item is None:
         raise ValueError(missing_item_error or error)
     if reflexive_error is not None and item.context.get("event") == "trigger.reflexive":

@@ -9,6 +9,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DealtDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -315,9 +316,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
     def block_and_assign(self, game, attacker, blocker, amount, *, defending='B', power=5):
         self.until(game, lambda current: current.state.pending_decision.kind == 'combat.blockers')
         command = {'action_id': 'block', 'blocks': {blocker.ref: attacker.ref}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:D', command)
         self.assertTrue(game.act('pilot:' + defending, command).ok)
         self.until(game, lambda current: current.state.pending_decision.kind == 'combat.damage')
         assignments = [{'source': attacker.ref, 'target': blocker.ref, 'amount': amount},
@@ -340,9 +339,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual('semantic.choice', decision.kind)
         first, second = self.germs(game)
         self.assertEqual([0, 0], [game.engine._numeric_stat(card.object_id, 'toughness') for card in (first, second)])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:B', {'action_id': 'choose', 'objects': [second.ref]}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:B', {'action_id': 'choose', 'objects': [second.ref]})
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'objects': [second.ref]})
         self.assertIsNone(self.resolve(game))
@@ -358,9 +355,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         action, = self.equip_actions(game, equipment, 'A')
         command = {'action_id': action['id'], 'targets': [opponent.ref], 'pay': 'auto'}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:A', command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:A', command)
         result = scenario.accepted_action(self, game.act, 'pilot:A', {**command, 'targets': [alternate.ref]})
         self.assertEqual(0, game.state.players['A'].mana_pool.get('C', 0))
         game = self.replay(game, load=True)

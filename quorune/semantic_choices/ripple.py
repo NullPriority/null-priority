@@ -13,8 +13,11 @@ from ..rules.ripple_resolution_model import (
     RIPPLE_STATE_FIELD,RippleResolutionState,ResolveRippleCastIntent,RippleBottomIntent,
 )
 from .model import (
-    AutoContinue,ScalarChoice,ReferenceSetChoice,CastOrDeclineChoice,
-    SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceRequest,SemanticChoiceError,
+    ScalarChoice,
+    ReferenceSetChoice,
+    CastOrDeclineChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

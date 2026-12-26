@@ -12,7 +12,10 @@ from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelect
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 
@@ -50,9 +53,7 @@ def prepare_damage_library_cast_commit(effect, context):
     )
 
 
-def _ordering_choice(group):
-    return OrderingChoice("cards", group.refs, visibility="actor_private",
-                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
+from .response_ref_lists import bottom_to_top_cards_ordering_choice
 
 
 def _validate_order(orders, intent):
@@ -84,7 +85,7 @@ def prepare_damage_library_graveyard_order(host, continuation, intent, required,
     }})
     request = SemanticChoiceRequest(
         prompt="Order the cards entering your graveyard from bottom to top.",
-        choice=_ordering_choice(group),
+        choice=bottom_to_top_cards_ordering_choice(group, visibility="actor_private"),
         public_context=FrozenMap({"operation": effect["op"], "stack": continuation.stack_ref, "objects": objects}),
     )
     return group.owner, SemanticChoicePreparation(request=request, continuation_effect=saved)
@@ -102,7 +103,7 @@ def complete_damage_library_graveyard_order(continuation, response, query):
         orders = GraveyardArrivalOrders.from_dict(saved["orders"])
         group = _validate_order(orders, intent)
         if (set(response) - {"cards", "action", "action_id", "choice_schema"} or "cards" not in response
-                or "choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(_ordering_choice(group).choice_schema())):
+                or "choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(bottom_to_top_cards_ordering_choice(group, visibility="actor_private").choice_schema())):
             raise ValueError("Submit only the graveyard order authorized for the owner.")
         order = orders.submit(group.owner, response["cards"])
         intent = replace(intent, graveyard_orders=order, replacement_selections=thaw_value(saved["replacement_selections"]))

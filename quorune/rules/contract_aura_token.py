@@ -1,10 +1,13 @@
 """Attached Contract token and its current-attacker or controller result."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_contract_attack_body,native_contract_attacks_opponent
+from ..native_rules import native
+native_contract_attack_body = native.native_contract_attack_body
+native_contract_attacks_opponent = native.native_contract_attacks_opponent
 from ..ability_fragments import GrantedTriggeredAbilitySpec,ability_fragment_to_dict,canonical_ability_fragments
 from ..enchant_spec import SimpleEnchantSpec
 from ..replacement.immutable import FrozenMap
 from ..target_controller_information import occurrence_controller_reference,resolve_occurrence_controller_information
+from .rdup_5_common import is_closed_native_program
 
 TOKEN_CAP='token.creation.attached_contract_aura'
 ATTACK_CAP='trigger.attached_creature.attack_opponent_or_controller_loss'
@@ -109,9 +112,7 @@ def bind(host,item,raw):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def node_capabilities(*,effects,target_schema,mechanic_ids):

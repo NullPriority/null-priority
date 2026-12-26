@@ -4,12 +4,11 @@ import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "And\u00faril, Flame of the West"
@@ -70,9 +69,7 @@ class LegendaryEquippedAttackTokenTests(InheritedNativeFixture, unittest.TestCas
                     refs = context["legal_actions"][0]["choice_schema"]["legal_refs"]
                     self.assertEqual(2, len(refs))
                     command = {"action_id": "choose", "attacking": dict(zip(refs, ("B", "C"), strict=True))}
-                    before = authoritative_state_hash(game.state)
-                    self.assertFalse(game.act("pilot:B", command).ok)
-                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                     game = self.replay(game, load=True)
                     result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 else:

@@ -7,9 +7,10 @@ from ..announced_damage import AllocatedDamageRecipient
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
-from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, fixed_source_sacrifice_effect
+from ..source_sacrifice_model import fixed_source_sacrifice_effect
 from .destruction_regeneration_capability_shapes import mass_destruction_node_capabilities
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_native_program
 
 
 COLLECTIVE_SOURCE_DAMAGE_FIELD = "collective_source_damage"
@@ -113,11 +114,7 @@ def collective_source_damage_runtime_dependencies(program):
 
 
 def is_closed_collective_source_damage_program(program):
-    try:
-        required = collective_source_damage_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(collective_source_damage_runtime_dependencies, program)
 
 
 def _checked_round(state, expected):

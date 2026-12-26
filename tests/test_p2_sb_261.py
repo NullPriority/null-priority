@@ -5,8 +5,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from fake_runtime_support import FakeLogsSink
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_purphoros_steer_choices import (
@@ -26,12 +27,10 @@ from quorune.semantic_runtime.damage_removal_07_runtime import (
     PURPHOROS_MODE_DAMAGE,
     PURPHOROS_MODE_TOKEN,
     PURPHOROS_OP,
-    PURPHOROS_ORACLE_ID,
     PURPHOROS_TARGET_OP,
     STEER_CLEAR_EVENT,
     STEER_CLEAR_MOUNT_SNAPSHOT_KEY,
     STEER_CLEAR_OP,
-    STEER_CLEAR_ORACLE_ID,
     PurphorosInterventionDamageIntent,
     PurphorosInterventionTokenIntent,
     SteerClearDamageIntent,
@@ -41,6 +40,7 @@ from quorune.semantic_runtime.damage_removal_07_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 BEAR_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"  # Grizzly Bears
 JACE_ORACLE_ID = "cc2b6e58-2d6f-495e-95f3-9496105c4cba"  # Jace Beleren
@@ -74,14 +74,8 @@ def _make_harness(card_db: CardDatabase):
     state.phase = "main1"
     state.step = "main"
 
-    class _Host:
-        def __init__(self, st, db):
-            self.state = st
-            self.card_db = db
-            self.logs = []
-
-        def _log(self, actor, code, summary, details):
-            self.logs.append((actor, code, summary, dict(details)))
+    class _Host(FakeLogsSink):
+        pass
 
     return _Host(state, card_db)
 
@@ -100,22 +94,19 @@ def _add_card(
     counters: dict | None = None,
 ):
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
     )
     if counters is not None:
         card.counters = dict(counters)
-    host.state.cards[object_id] = card
-    host.state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(host.state, card, seat=card.controller)
 
 
 class TestP2SB261(unittest.TestCase):

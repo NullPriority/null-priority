@@ -7,12 +7,10 @@ import unittest
 
 from common import ROOT,packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
 import test_mutate_cast_native as mutate_actions
+from fixture_db_support import attach_fixture_db_deck
 
 
 class TargetRecipientAdditionalNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -30,9 +28,12 @@ class TargetRecipientAdditionalNativeTests(InheritedNativeFixture,unittest.TestC
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/target-recipient-additional-composition-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional recipient compositions',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Additional recipient compositions',
+            commander='Sliver Hivelord',
+        )
 
     def cast_face(self,session,source,face,targets=()):
         self.priority(session,'A')

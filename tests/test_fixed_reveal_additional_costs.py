@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as bound
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CLAUSE='As an additional cost to cast this spell, reveal a Kithkin card from your hand or pay {3}.'
@@ -47,13 +48,9 @@ class FixedRevealCostCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record(clause+'\nDraw a card.','Sorcery'),capability_registry=load_default_capability_registry()).status)
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class FixedRevealCostRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=bound.BoundEffectProgramRuntimeTests.session
-    add=bound.BoundEffectProgramRuntimeTests.add
-    checkpoint=bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound.BoundEffectProgramRuntimeTests.resolve
-    replay=bound.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

@@ -6,25 +6,48 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..tap_state import STUN_COUNTER_NAME
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5c06a33 as _is_legal_battlefield_creature
-from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
-from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .context import (
+    card_has_semantic_capability,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_name as _card_type_line
+from .card_type_queries import card_types_name_lookup as _card_types
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .state_access import is_battlefield_permanent as shared_is_battlefield_permanent_dba5647e
+    from .card_type_queries import card_types_name_lookup as shared_card_types_2a1d806a
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
+
+from .card_movement import move_card_to_graveyard as _move_card_to_graveyard
+def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        stats[key] = bucket
+    return bucket
+from .state_access import is_in_game_player as _is_in_game_player
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..target_predicates import legal_own_creature_refs
 
 
 # === p2_b5_57_runtime ===
@@ -171,65 +194,45 @@ def _exile_cards_simultaneously(
 
 def _return_card_to_battlefield_under_owner(sink: Any, card: Any, actor: str) -> None:
     """Return an exiled ``card`` to the battlefield under its owner's control."""
-    state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or actor)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "battlefield", controller=owner, tapped=False)
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    for p in players.values():
-        src_zone = p.zones.get("exile", [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("battlefield", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "battlefield"
-    card.controller = owner
-    card.tapped = False
-    card.marked_damage = 0
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "battlefield",
+            controller=owner or None,
+            tapped=False,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
 # Public legality & waterbend helpers
 # ---------------------------------------------------------------------------
 
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
+
+
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return _shared_legal_opponent_creatures(
+        host_or_query, controller, is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return legal_own_creature_refs(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_sac_artifacts_or_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -246,8 +249,7 @@ def legal_waterbend_tap_candidates(host_or_query: Any, controller: str) -> tuple
     Per ruling 12911 for waterbend, creatures with summoning sickness may be
     tapped to help pay a waterbend cost.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -675,16 +677,7 @@ def execute_p2_b5_57_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_57_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_57_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b5_57_effect = make_op_guarded_effect_binder(P2_B5_57_OPS, _bind_source_fields)
 
 
 # === p2_b6_12_runtime ===
@@ -754,34 +747,32 @@ P2_B6_12_OPS: frozenset[str] = frozenset(
 
 
 
-def _card_type_parts_lower(
-    host_or_query: Any, card: Any
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(p.lower() for p in supertypes),
-    )
+
+
+from .card_type_queries import card_type_parts_resolved
+
+
+def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    return card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="frozenset", normalize="lower")
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "mana_value", None)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return int(raw)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_mv = ann.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return int(ann_mv)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return int(rec_mv)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
     return 0
 
 
@@ -830,19 +821,15 @@ def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        types, _, _ = _card_type_parts_lower(host_or_query, card)
-        if "creature" in types:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and "creature" in _card_type_parts_lower(host_or_query, card)[0]
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def legal_graveyard_reanimate_candidates(
@@ -851,8 +838,7 @@ def legal_graveyard_reanimate_candidates(
     max_mana_value: int,
 ) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``controller``'s graveyard with MV <= ``max_mana_value``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -941,8 +927,7 @@ def record_spell_cast_for_alania(
 
     Returns ``(triggers, newly_first_categories)``.
     """
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return (False, ())
     cur_turn = _current_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
@@ -1023,8 +1008,7 @@ def _draw_one_card_for_player(sink: Any, seat: str) -> str | None:
         except Exception:
             pass
 
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None)
@@ -1129,37 +1113,21 @@ def _copy_spell_on_stack(
 
 
 def _move_card_to_battlefield_tapped(sink: Any, card: Any, controller: str) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
     if not oid:
         return
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if isinstance(sink, ZoneTransitionOwner):
-            sink.move_card(oid, "battlefield", controller=controller, tapped=True)
-            return
-    except Exception:
-        pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(oid, "battlefield", controller=controller, tapped=True)
-        return
-    # Lightweight fallback for state-only mocks.
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    owner = getattr(card, "owner", None) or controller
-    players = getattr(state, "players", None) or {}
-    if old_zone and owner in players:
-        zlist = players[owner].zones.get(old_zone)
-        if isinstance(zlist, list) and oid in zlist:
-            zlist.remove(oid)
-    if controller in players:
-        bf = players[controller].zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = True
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+            tapped=True,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

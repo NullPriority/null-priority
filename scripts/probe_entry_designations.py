@@ -17,6 +17,14 @@ from quorune.util import stable_json
 from quorune.work_selection_bundles import bundle_measurement_fingerprint
 from scripts.work_selection_cohort_measurements import build_work_selection_cohort_measurements
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -26,7 +34,7 @@ def main() -> int:
     args = parser.parse_args()
     from quorune.frontier_storage import unpack_frontier_document
     frontier = unpack_frontier_document(json.loads(gzip.decompress(args.frontier.read_bytes())))
-    policy = json.loads((ROOT / "platform/rules-subsystems.json").read_text(encoding="utf-8"))["work_selection"]["coverage_family"]
+    policy = read_json(ROOT / "platform/rules-subsystems.json")["work_selection"]["coverage_family"]
     bundle = next(row for row in policy["candidate_bundles"] if row["bundle_id"] == "bundle:persistent-entry-designations")
     fingerprint = bundle_measurement_fingerprint(frontier, bundle)
     with CardDatabase(args.db) as database:

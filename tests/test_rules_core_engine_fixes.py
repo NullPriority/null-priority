@@ -7,8 +7,12 @@ import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    keep_all_and_reset_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
@@ -26,11 +30,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self.prepared,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.active_player = active_player
         return session, engine
 
@@ -227,9 +227,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
         self.assertEqual(("D",), tuple(first.actors))
         self.assertEqual(siege_d_ref, first.payload_by_actor["D"]["battle"])
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         res_d = scenario.accepted_action(self, session.act,
             "pilot:D",

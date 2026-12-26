@@ -28,7 +28,7 @@ from scripts.compact_ci_report import (
 from scripts import update_compact_ci_dependencies as compact_writer
 from scripts.finalize_generated import check_all, write_until_stable
 from scripts.generated_artifacts import load_manifest
-from scripts.generated_owner_cache import GeneratedOwnerCacheError
+from scripts.generated_owner_cache import GeneratedOwnerCacheError, repository_owner_cache_root
 
 
 def card(name: str, oracle_id: str, *, text: str = "") -> dict[str, object]:
@@ -117,6 +117,49 @@ class TemporaryDependencyRepository:
             root=self.root,
             source_fingerprint="0" * 64,
         )
+
+
+class ChangedModuleLookupTests(unittest.TestCase):
+    def scan(self, expression, *, declared=False):
+        from scripts.quick_gate import changed_compact_lookups
+
+        declaration = {
+            "source": "tests/test_fixture.py", "symbol": "FixtureTests.test_card",
+            "card_names": ["Absent Card"], "oracle_ids": [], "deck_files": [],
+            "fixture_files": [], "rationale": "Exercise the exact dynamic site.",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            repo = TemporaryDependencyRepository(
+                Path(folder), cards=[card("Forest", "00000000-0000-4000-8000-000000000001")],
+                source="import os\nclass FixtureTests:\n    def test_card(self):\n        " + expression + "\n",
+                declarations=[declaration] if declared else [],
+            )
+            result = changed_compact_lookups(
+                ["tests/test_fixture.py", "tests\\test_fixture.py", "tests/not_a_shard.py"], root=repo.root,
+            )
+            self.assertEqual(1, result["modules_checked"])
+            self.assertFalse(result["closure_checked"])
+            return result
+
+    def test_unknown_lookup_is_reported_by_site_without_values(self):
+        result = self.scan("self.db.lookup(os.environ['PRIVATE_NAME'])")
+        self.assertFalse(result["ok"])
+        self.assertEqual([{"source": "tests/test_fixture.py", "symbol": "FixtureTests.test_card", "line": 4}],
+                         result["unresolved"])
+        self.assertNotIn("PRIVATE_NAME", json.dumps(result))
+
+    def test_declared_and_literal_lookups_do_not_claim_inventory_closure(self):
+        for code, declared in (("self.db.lookup('Forest')", False),
+                               ("self.db.lookup(os.environ['PRIVATE_NAME'])", True)):
+            with self.subTest(declared=declared):
+                result = self.scan(code, declared=declared)
+                self.assertTrue(result["ok"])
+                self.assertEqual([], result["unresolved"])
+
+    def test_discovery_error_blocks_the_preflight(self):
+        result = self.scan("broken(")
+        self.assertFalse(result["ok"])
+        self.assertGreater(result["discovery_errors"], 0)
 
 
 class StaticBuilderDependencyTests(unittest.TestCase):
@@ -753,7 +796,7 @@ class CompactDependencyArtifactTests(unittest.TestCase):
 
         complete = current_dependency_report_receipt(root=self.root)
         remember_bundled_dependency_artifact(root=self.root, input_fingerprint="0" * 64)
-        cache = self.root / "local/generated-owner-cache/compact-ci-card-dependencies"
+        cache = repository_owner_cache_root(root=self.root) / "compact-ci-card-dependencies"
         self.assertFalse(cache.exists())
         with mock.patch.object(
             database_builder, "build_dependency_report", wraps=build_dependency_report,
@@ -776,6 +819,18 @@ class CompactDependencyArtifactTests(unittest.TestCase):
         ) as audit:
             self.assertTrue(self.cli("--reuse-local-artifact")["closed"])
             audit.assert_called_once_with(root=self.root)
+
+    def test_pre_push_reuses_verified_legacy_compact_cache(self):
+        from scripts.compact_ci_report import current_dependency_report_receipt, remember_bundled_dependency_artifact
+
+        complete = current_dependency_report_receipt(root=self.root)
+        remember_bundled_dependency_artifact(root=self.root, input_fingerprint=complete.input_fingerprint)
+        shared = repository_owner_cache_root(root=self.root) / "compact-ci-card-dependencies" / complete.input_fingerprint
+        legacy = self.root / "local/generated-owner-cache/compact-ci-card-dependencies" / complete.input_fingerprint
+        legacy.parent.mkdir(parents=True)
+        shared.rename(legacy)
+        with mock.patch.object(database_builder, "build_dependency_report", side_effect=AssertionError("Verified legacy artifact should be reused")):
+            self.assertTrue(self.cli("--reuse-local-artifact")["closed"])
 
     def test_stale_local_report_falls_back_before_cache_key_resolution(self):
         from scripts import compact_ci_report
@@ -984,6 +1039,71 @@ class DependencySyntaxScopeTests(unittest.TestCase):
             self.assertEqual({'test_first'}, {row.provenance.module for row in first})
             self.assertEqual({'test_second'}, {row.provenance.module for row in second})
 
+    def test_builder_functions_are_shared_without_changing_receiver_context(self):
+        from scripts import compact_ci_dependencies as owner
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            helper = self.sources(root)
+            extension = """\
+
+def outer():
+    async def nested():
+        builders.build_card_database()
+
+class Factory:
+    def make(self):
+        return builders.build_fixture_database(())
+
+handle = Factory.make()
+
+def local_only():
+    return Factory.make().lookup("Local Card")
+"""
+            helper.write_text(helper.read_text(encoding='utf-8') + extension, encoding='utf-8')
+            scope = owner.DependencySourceScope()
+            with (
+                mock.patch.object(
+                    owner, '_database_builder_functions', wraps=owner._database_builder_functions,
+                ) as classify,
+                mock.patch.object(owner, '_assignment_mode', wraps=owner._assignment_mode) as assignment_mode,
+                mock.patch.object(owner, '_receiver_mode', wraps=owner._receiver_mode) as receiver_mode,
+            ):
+                for module, expected in (('test_first', 'First Card'), ('test_second', 'Second Card')):
+                    rows, dynamic, errors = owner.discover_module_requirements(module, root=root, sources=scope)
+                    self.assertFalse(dynamic + errors)
+                    self.assertEqual(
+                        {(expected, module)}, {(row.value, row.provenance.module) for row in rows},
+                    )
+                    source = scope.files.read(root / 'tests' / f'{module}.py')
+                    self.assertEqual((), scope.builder_functions(source.tree, syntax=source.syntax))
+                parsed = scope.files.read(helper)
+                builders = scope.builder_functions(parsed.tree, syntax=parsed.syntax)
+                self.assertIsInstance(builders, tuple)
+                self.assertEqual(('outer', 'nested', 'make'), tuple(node.name for node in builders))
+                self.assertEqual(3, classify.call_count)
+                self.assertEqual(3, len({call.args[0] for call in classify.call_args_list}))
+
+            bare_names = {'outer', 'nested', 'make'}
+            method_names = ('self.make', 'cls.make', 'Factory.make')
+            nested_names = ('self.nested', 'cls.nested', 'outer.nested')
+            self.assertIn(
+                frozenset({*bare_names, *method_names, *nested_names}),
+                [call.kwargs.get('local_builders') for call in assignment_mode.call_args_list],
+            )
+            self.assertIn(
+                frozenset({*bare_names, method_names, nested_names}),
+                [call.kwargs.get('local_builders') for call in receiver_mode.call_args_list],
+            )
+
+            helper.write_text(
+                helper.read_text(encoding='utf-8').replace('builders.build_fixture_database', 'builders.other'),
+                encoding='utf-8',
+            )
+            rows, dynamic, errors = owner.discover_module_requirements('test_first', root=root)
+            self.assertFalse(dynamic + errors)
+            self.assertEqual({'First Card', 'Local Card'}, {row.value for row in rows})
+
     def test_new_scope_rereads_helper_and_preserves_malformed_missing_and_unreadable_errors(self):
         from scripts import compact_ci_dependencies as owner
 
@@ -1184,9 +1304,9 @@ class CompactCIDependencyTests(unittest.TestCase):
             from scripts.cloud_generated_artifacts import _owner_receipt_inventory
             from scripts.compact_ci_report import _require_current_dependency_report
 
-            owner = next(s for s in load_manifest() if s.id == "compact-ci-card-dependencies")
-            receipts = _owner_receipt_inventory([owner], required=True)
-            if owner.id not in receipts:
+            # Receipt identity includes upstream outputs resolved through the full manifest.
+            receipts = _owner_receipt_inventory(load_manifest(), required=True)
+            if "compact-ci-card-dependencies" not in receipts:
                 raise GeneratedOwnerCacheError("Missing compact validation receipt")
             cls.current = load_dependency_report(ROOT / COMPACT_CI_REPORT_PATH)
             _require_current_dependency_report(cls.current, root=ROOT)
@@ -1422,6 +1542,84 @@ class CompactCIDependencyTests(unittest.TestCase):
             "tests/fixtures/orphan.json",
             report["missing_fixture_requirements"][0]["fixture_file"],
         )
+
+
+class CompactWriterDiagnosticTests(unittest.TestCase):
+    def report(self, source, declarations=None):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        return TemporaryDependencyRepository(
+            Path(directory),
+            cards=[card("Fixture Card", "00000000-0000-4000-8000-000000000001")],
+            source=source,
+            declarations=declarations,
+        ).report()
+
+    def error(self, report):
+        self.assertFalse(report["closed"])
+        with mock.patch.object(compact_writer, "build_dependency_report", return_value=report) as build:
+            with self.assertRaises(ValueError) as raised:
+                compact_writer.render()
+        build.assert_called_once_with(root=compact_writer.ROOT)
+        message = str(raised.exception)
+        self.assertTrue(message.startswith(
+            "Compact CI card/deck dependency coverage is open; run "
+            "scripts/build_test_database.py validate-ci-dependencies for details"
+        ))
+        return message
+
+    def test_unresolved_sites_are_bounded_and_deterministic(self):
+        report = self.report(
+            "import os\nclass FixtureTests:\n"
+            + "".join(
+                f"    def test_dynamic_{i}(self):\n        self.db.lookup(os.environ['PRIVATE_INPUT'])\n"
+                for i in range(6)
+            )
+        )
+        message = self.error(report)
+        self.assertIn("dynamic=6", message)
+        self.assertIn("open_shards=2", message)
+        self.assertIn("tests/test_fixture.py:4::FixtureTests.test_dynamic_0", message)
+        self.assertEqual(4, message.count("tests/test_fixture.py:"))
+        self.assertNotIn("test_dynamic_4", message)
+        self.assertNotIn("PRIVATE_INPUT", message)
+        self.assertEqual(message, self.error(report))
+
+    def test_missing_and_stale_inputs_show_locations_without_values(self):
+        report = self.report('db.lookup("Confidential Card")\n', declarations=[{
+            "source": "tests/test_fixture.py", "symbol": "FixtureTests.test_removed",
+            "card_names": ["Old Card"], "oracle_ids": [], "deck_files": [],
+            "fixture_files": [], "rationale": "Removed test input.",
+        }])
+        message = self.error(report)
+        self.assertIn("stale=1 cards=1", message)
+        self.assertIn("tests/test_fixture.py::FixtureTests.test_removed", message)
+        self.assertIn("tests/test_fixture.py:1::<module>", message)
+        self.assertNotIn("Confidential Card", message)
+        self.assertNotIn("Old Card", message)
+
+    def test_free_text_and_unsafe_locations_are_never_printed(self):
+        report = self.report('db.lookup("Fixture Card")\n')
+        self.assertTrue(report["closed"])
+        with mock.patch.object(compact_writer, "build_dependency_report", return_value=report):
+            self.assertEqual((dependency_report_bytes(report), report_markdown(report)), compact_writer.render())
+        secret = "private-input"
+        report.update(
+            closed=False,
+            dynamic_unresolved_requirements=[
+                {"source": f"/home/{secret}/tests/test_x.py", "symbol": "test_x", "line": 3},
+                {"source": "tests/test_x.py", "symbol": f"test_x\n{secret}", "line": 4},
+                {"source": "tests/test_x.py", "symbol": "x" * 500, "line": 5},
+            ],
+            discovery_errors=[secret],
+            conflicting_fixture_identities=[{"identity": secret}],
+            full_database_only_modules_assigned_to_compact_shards=[secret],
+            missing_deck_entries=[{"deck_file": secret, "error": secret}],
+            missing_fixture_requirements=[{"fixture_file": secret, "error": secret}],
+        )
+        message = self.error(report)
+        self.assertIn("decks=1 fixtures=1 conflicts=1 discovery=1 excluded=1", message)
+        self.assertNotIn("sites=", message)
+        self.assertNotIn(secret, message)
 
 
 if __name__ == "__main__":

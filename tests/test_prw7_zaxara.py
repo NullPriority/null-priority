@@ -1,20 +1,13 @@
 """PRW7: Zaxara, the Exemplary (committed_cast_spell_x_value LKI scalar on spell.cast triggers)."""
 
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_inline_cards_fixture_cls
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -74,27 +67,8 @@ CARDS = [
 class ZaxaraTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        tmp = Path(cls.temporary.name)
-        fixture_path = tmp / "prw7-zaxara.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "source": "PRW7 Zaxara", "cards": CARDS}),
-            encoding="utf-8",
-        )
-        db_path = tmp / "prw7-zaxara.sqlite3"
-        build_fixture_database(
-            [fixture_path, ROOT / "tests/fixtures/bound-effect-program-cards.json"],
-            db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "PRW7 Zaxara",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
+        setup_inline_cards_fixture_cls(
+            cls, "prw7-zaxara.sqlite3", "prw7-zaxara.json", "PRW7 Zaxara", CARDS,
         )
 
     def test_prw7_zaxara_compile_validation_and_cast_x_gameplay(self):

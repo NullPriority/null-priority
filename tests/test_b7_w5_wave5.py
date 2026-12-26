@@ -1,11 +1,6 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
@@ -29,8 +24,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
-    load_default_capability_registry,
 )
 from quorune.rules.departure_counter_copy import (
     DEPARTURE_COUNTER_COPY_CAPABILITY,
@@ -42,37 +35,19 @@ from quorune.rules.departure_counter_transfer import (
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_downgrading, setup_pinned_commander_fixture, strict_bind_status
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
-
-
 class Batch7Wave5Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(PINNED_DB)
-        cls.deck = DeckDefinition(
-            "Batch 7 Wave 5 Deck",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 39),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_pinned_commander_fixture(
+            cls, PINNED_DB, "Batch 7 Wave 5 Deck",
+            card_db_cls=CardDatabase, deck_cls=DeckDefinition, entry_cls=DeckEntry,
         )
-        cls.caps = load_default_capability_registry()
-        cls.prepared = {}
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -87,16 +62,11 @@ class Batch7Wave5Tests(unittest.TestCase):
         )
 
     def _strict_bind_ok(self, name: str, registry: CapabilityRegistry | None = None) -> tuple[bool, tuple[str, ...]]:
-        caps = registry if registry is not None else self.caps
-        record = self.db.lookup(name)
-        program = compile_best_available_card_program(
-            self.db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=caps,
-            capability_profile="commander_review",
+        return strict_bind_status(
+            self.db, registry if registry is not None else self.caps, self.db.lookup(name),
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
-        bound = bind_card_program_runtime(program, capability_registry=caps, profile="commander_review")
-        return bool(bound["strict_capability_ready"]), tuple(bound.get("blockers") or ())
 
     def _flush_pending_triggers(self, session) -> None:
         engine = session.engine
@@ -199,7 +169,7 @@ class Batch7Wave5Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Buzzard-Wasp Colony")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Buzzard-Wasp Colony", _registry_downgrading(DEPARTURE_COUNTER_COPY_CAPABILITY),
+            "Buzzard-Wasp Colony", registry_downgrading(DEPARTURE_COUNTER_COPY_CAPABILITY),
         )
         self.assertFalse(ok_missing)
 
@@ -255,7 +225,7 @@ class Batch7Wave5Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Hei Bai, Spirit of Balance")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Hei Bai, Spirit of Balance", _registry_downgrading(DEPARTURE_COUNTER_TRANSFER_CAPABILITY),
+            "Hei Bai, Spirit of Balance", registry_downgrading(DEPARTURE_COUNTER_TRANSFER_CAPABILITY),
         )
         self.assertFalse(ok_missing)
 

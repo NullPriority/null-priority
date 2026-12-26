@@ -8,29 +8,38 @@ from dataclasses import dataclass
 from hashlib import sha256
 import random
 from typing import Any, Mapping, Sequence
-from typing import Any, Mapping
 
 from ..errors import GameRuleError
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import (
     ContinuousEffectDuration,
     ContinuousOperation,
     Layer,
 )
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
+from .state_access import is_battlefield_permanent as _on_battlefield
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .event_logging import log_event_main1_callable as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    entries = stats.get(key)
+    if not isinstance(entries, list):
+        entries = list(entries or ())
+        stats[key] = entries
+    return entries
+from .card_type_queries import is_creature_card_checked
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_24_runtime ===
@@ -660,13 +669,17 @@ def execute_p2_b1_24_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b1_24 intent {type(intent).__name__}")
 
 
-def bind_p2_b1_24_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == LONIS_OP:
-        return bind_lonis_reveal_put(host, item, raw_effect)
-    if op == SERENE_SLEUTH_OP:
-        return bind_serene_sleuth_combat(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b1_24_effect = make_op_dispatch_binder({
+    LONIS_OP: bind_lonis_reveal_put,
+    SERENE_SLEUTH_OP: bind_serene_sleuth_combat,
+})
 
 
 # === p2_b4_28_runtime ===
@@ -753,19 +766,7 @@ def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    data = _card_data(host_or_query, card)
-    tl = data.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
@@ -781,12 +782,12 @@ def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     return ()
 
 
+
+
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 
@@ -986,14 +987,17 @@ def ever_after_effective_subtypes(host_or_query: Any, card_ref: str) -> tuple[st
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return in-game opponent seats for ``actor``."""
     state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
     players = getattr(state, "players", None) or {}
-    opps = [
-        str(seat)
-        for seat, pstate in players.items()
-        if str(seat) != actor and bool(getattr(pstate, "in_game", True))
-    ]
-    opps.sort()
-    return tuple(opps)
+    out: list[str] = []
+    for key in players.keys():
+        seat = str(key)
+        pstate = players.get(seat) if seat and seat != actor else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        out.append(seat)
+    return tuple(sorted(out))
 
 
 def nascent_metamorph_copy_rider(
@@ -1089,40 +1093,28 @@ P2_B4_28_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_28_effect(
+def _bind_p2_b4_28_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_28_OPS:
-        return None
-    if raw_effect.get("p2_b4_28_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_28_version for {op}")
+    op: Any,
+) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_28_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
 
-    ctx = getattr(item, "context", None) or {}
-    if op == EVER_AFTER_OP:
-        if "target_refs" not in bound and "target_refs" in ctx:
-            bound["target_refs"] = tuple(str(r) for r in ctx["target_refs"])
-    elif op == NASCENT_METAMORPH_OP:
-        if "target_opponent" not in bound and "target_opponent" in ctx:
-            bound["target_opponent"] = str(ctx["target_opponent"])
-    return bound
+bind_p2_b4_28_effect = make_declarative_op_effect_binder(
+    P2_B4_28_OPS,
+    _bind_p2_b4_28_base,
+    rules={
+        EVER_AFTER_OP: OpBindRule(
+            context_fields=(ContextField("target_refs", coerce=lambda v: tuple(str(r) for r in v)),),
+        ),
+        NASCENT_METAMORPH_OP: OpBindRule(
+            context_fields=(ContextField("target_opponent", coerce=str),),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

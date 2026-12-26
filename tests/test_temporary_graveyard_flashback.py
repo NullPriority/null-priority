@@ -22,6 +22,7 @@ from quorune.rules.target_graveyard_flashback import (
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_bound_effect_programs import record
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CARD = "Flashback"
@@ -29,8 +30,8 @@ PAST_IN_FLAMES = "Past in Flames"
 PROFILE = "commander_review"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

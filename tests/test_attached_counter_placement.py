@@ -41,18 +41,22 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
-from quorune.rules import node_capability_shapes
 from quorune.semantic_runtime.values import resolve_semantic_value
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import pass_session_until
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
 
 
 REGISTRY_PATH = (
@@ -633,10 +637,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(target.object_id, source.attached_to)
         engine.state.players["A"].mana_pool.update({"C": 1, "W": 1})
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         return source, target
@@ -652,16 +653,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24):
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def assert_replays(self, session, *, expected_commands: int | None = None):
         expected_hash = authoritative_state_hash(session.state)
@@ -684,9 +676,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         self.assertEqual("trusted", program.trust_level)
         action = self.action(session, source)
         self.assertNotIn("target_schema", action)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         stack_item = engine.state.stack[-1]
@@ -719,9 +709,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.pass_until(session, lambda: not engine.state.stack)
 
@@ -775,15 +763,8 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             target.logical_object_id,
             snapshot.attached_object.logical_object_id,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        start_precombat_main(engine)
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         self.pass_until(session, lambda: not engine.state.stack)
 
@@ -825,9 +806,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             ref="attached-doc",
         )
         action = self.action(session, source)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_until(

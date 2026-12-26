@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -84,19 +84,23 @@ P2_B5_16_OPS: frozenset[str] = frozenset(
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .event_logging import log_event_with_defaults
+from .draw_replacements import draw_one_card
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is not None:
         try:
@@ -106,11 +110,17 @@ def _effective_type_line(host_or_query: Any, card: Any) -> str:
         except Exception:
             pass
     tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
     if tl:
         return str(tl)
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("type_line"):
-        return str(annotations["type_line"])
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl:
+            return tl
+        if tl:
+            return str(tl)
     return ""
 
 
@@ -157,29 +167,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=0,
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, revision_mode="zero", turn_sequence_fn=_current_turn_sequence)
 
 
 def _combat_object_ids(state: Any) -> set[str]:
@@ -278,24 +266,18 @@ def build_teamwork_declaration(
     from ..rules.activation_costs import FixedTapCostCandidate
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
 
-    cards = tuple(tap_cards)
-    if not cards:
+    card_tuple = tuple(tap_cards)
+    if not card_tuple:
         return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
     identities = tuple(
         FixedTapCostCandidate(
-            object_id=str(getattr(c, "object_id", "")),
-            object_ref=str(getattr(c, "ref", "")),
-            logical_object_id=str(
-                getattr(c, "logical_object_id", "") or getattr(c, "object_id", "")
-            ),
+            object_id=str(getattr(card, "object_id", "") or ""),
+            object_ref=str(getattr(card, "ref", "") or ""),
+            logical_object_id=str(getattr(card, "logical_object_id", "") or getattr(card, "object_id", "") or ""),
         )
-        for c in cards
+        for card in card_tuple
     )
-    return TeamworkDeclaration(
-        threshold=threshold,
-        declared=True,
-        identities=identities,
-    )
+    return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
 
 
 def pay_teamwork_cost(
@@ -379,8 +361,7 @@ def bind_p2_b5_16_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_16_OPS:
         return None
-    if raw_effect.get("p2_b5_16_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_16_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b5_16_version", op, op_label="op ", repr_op=True)
 
     actor = str(
         getattr(item, "controller", None)
@@ -445,34 +426,8 @@ def _deal_damage_to_creature(sink: Any, target: Any, amount: int) -> None:
 
 
 def _draw_one_card(sink: Any, state: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            result = draw_fn(seat, 1)
-            if isinstance(result, (list, tuple)) and result:
-                return str(result[0])
-            return None
-        except Exception:
-            pass
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
-    if player is None:
-        return None
-    zones = getattr(player, "zones", None) or {}
-    lib = zones.get("library")
-    hand = zones.get("hand")
-    if not isinstance(lib, list) or not isinstance(hand, list) or not lib:
-        return None
-    oid = lib.pop(0)
-    hand.append(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if card is not None:
-        try:
-            card.zone = "hand"
-        except Exception:
-            pass
-        return str(getattr(card, "ref", oid))
-    return str(oid)
+    del state
+    return draw_one_card(sink, seat)
 
 
 def _execute_helicarrier_strike(

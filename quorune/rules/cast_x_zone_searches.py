@@ -10,6 +10,7 @@ from ..errors import GameRuleError
 from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 def uses_cast_x_zone_search(effect):
@@ -64,11 +65,7 @@ def cast_x_zone_search_program_dependencies(program):
 
 
 def is_closed_x_zone_search_program(program):
-    try:
-        required = cast_x_zone_search_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(cast_x_zone_search_program_dependencies, program)
 
 
 def is_closed_cast_x_zone_search_program(program):

@@ -17,8 +17,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -63,22 +64,46 @@ P2_B6_44_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
+from .card_type_queries import card_record_for_oid_callable as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e7000627 as _card_type_line
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e62f1e85 as _card_types
+
+def _card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
+    from .card_type_queries import card_record_for_oid_callable as shared_card_record_for_232dc343
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = shared_card_record_for_232dc343(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
+
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    tl = _card_type_line_e7000627(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = _type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _card_is_token(card: Any) -> bool:
@@ -92,10 +117,10 @@ def _card_is_token(card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .state_access import is_in_game_player as _is_in_game_player
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -117,7 +142,7 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _get_counters(obj: Any) -> dict[str, int]:
@@ -610,24 +635,7 @@ def execute_p2_b6_44_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_44_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_44_OPS:
-        return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    return bound
+bind_p2_b6_44_effect = make_op_guarded_effect_binder(
+    P2_B6_44_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)

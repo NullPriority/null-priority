@@ -194,10 +194,7 @@ _m_legend_rule_model: Any = None
 _m_public_quantity_mana_model: Any = None
 
 
-def _load_lazy_modules() -> None:
-    global _MODS_LOADED
-    if _MODS_LOADED:
-        return
+def _load_lazy_zone_and_turn_modules() -> None:
     global _m_rules_airbend
     global _m_rules_graveyard_exile_branches
     global _m_opponent_discard_entry_model
@@ -242,138 +239,6 @@ def _load_lazy_modules() -> None:
     global _m_rules_gravestorm
     global _m_rules_demonstrate
     global _m_rules_ripple
-    global _m_rules_paid_alternative_cast_facts
-    global _m_rules_colored_hand_reveals
-    global _m_rules_named_sacrifice_costs
-    global _m_qualified_return_cost_model
-    global _m_rules_announced_x_damage_sets
-    global _m_rules_library_result_capability_shapes
-    global _m_rules_compound_target_sets
-    global _m_rules_cast_cascade_grants
-    global _m_rules_next_cast_counter_protection
-    global _m_rules_next_spell_payment
-    global _m_rules_impulse_access_capability_shapes
-    global _m_rules_distinct_sacrifices
-    global _m_drawing_captured_hand
-    global _m_bounded_hand_cast_model
-    global _m_dungeon_progress
-    global _m_initiative_model
-    global _m_rules_manifest_shapes
-    global _m_rules_cloak_shapes
-    global _m_rules_event_counter_threshold
-    global _m_rules_qualified_library_cast
-    global _m_rules_target_spell_counter_protection
-    global _m_self_zone_move_followups
-    global _m_source_self_entry_counter_model
-    global _m_rules_revealed_library_top
-    global _m_rules_revealed_creature_statistics
-    global _m_attachment_destruction_model
-    global _m_rules_event_optional_draw_shapes
-    global _m_rules_target_all_counter_removal
-    global _m_rules_chosen_counter_removal
-    global _m_rules_optional_target_results
-    global _m_mana_value_filter
-    global _m_rules_graveyard_card_targets
-    global _m_rules_earthbend_shapes
-    global _m_rules_suspect_shapes
-    global _m_rules_public_zone_move_capability_shapes
-    global _m_public_zone_moves
-    global _m_rules_public_exile_result_model
-    global _m_counter_permission
-    global _m_fixed_keyword_entry_counters
-    global _m_zone_trigger_events
-    global _m_rules_fixed_dual_damage
-    global _m_announced_damage
-    global _m_damage_death_exile_model
-    global _m_damage_prevention_permission
-    global _m_rules_allocated_damage_riders
-    global _m_rules_fixed_opponent_land_search
-    global _m_rules_colored_permanent_sacrifice
-    global _m_rules_created_token_fights
-    global _m_rules_apnap_library_reveals
-    global _m_rules_repeated_apnap_payment
-    global _m_rules_opponent_blight
-    global _m_apnap_object_payment
-    global _m_rules_opponent_caster_discard_payment
-    global _m_library_search_model
-    global _m_semantic_runtime_chosen_characteristics
-    global _m_reveal_until_library_selection_model
-    global _m_variable_library_selection_model
-    global _m_fixed_token_production
-    global _m_rules_blight_model
-    global _m_rules_endure_model
-    global _m_library_order_model
-    global _m_rules_endure_shapes
-    global _m_rules_any_number_target_shapes
-    global _m_rules_affected_player_discard_capability_shapes
-    global _m_rules_fractional_player_result_shapes
-    global _m_rules_nonhand_cast_draw
-    global _m_rules_mill_capability_shapes
-    global _m_cast_event_amounts
-    global _m_query_effect_amount_model
-    global _m_reflexive_trigger_model
-    global _m_scalar_effect_amount_model
-    global _m_activation_paid_characteristic_model
-    global _m_rules_token_mill_repeat
-    global _m_created_token_counter_model
-    global _m_rules_attachment_actions
-    global _m_incubate_model
-    global _m_rules_token_creation_capability_shapes
-    global _m_rules_current_life_effect_amounts
-    global _m_rules_turn_life_loss_recovery
-    global _m_rules_per_player_query_life
-    global _m_rules_per_player_query_damage
-    global _m_rules_per_player_life_damage
-    global _m_rules_target_player_query_amounts
-    global _m_public_alternative_costs
-    global _m_rules_conditional_free_cast_shapes
-    global _m_rules_announced_x_draw_replacement
-    global _m_rules_announced_x_token_threshold
-    global _m_rules_optional_draw_discard
-    global _m_entry_x_amount_model
-    global _m_rules_graveyard_self_return
-    global _m_alternative_discard_model
-    global _m_discard_result_model
-    global _m_rules_untargeted_untap_shapes
-    global _m_rules_library_order_shapes
-    global _m_public_history_query_model
-    global _m_spell_history_ordinal_model
-    global _m_rules_x_cost_spell_history
-    global _m_rules_modal_node_capabilities
-    global _m_pawprint_modes
-    global _m_rules_all_kind_counter_shapes
-    global _m_rules_counter_target_set_shapes
-    global _m_target_count_cost_model
-    global _m_target_cardinality
-    global _m_static_player_restriction_model
-    global _m_life_gain_permission
-    global _m_rules_casting_additional_cost_groups
-    global _m_fixed_effect_payment
-    global _m_resolution_mana_model
-    global _m_rules_commander_keyword_grants
-    global _m_discover_model
-    global _m_library_battlefield_model
-    global _m_public_zone_quantity_model
-    global _m_prevention_recipient_sets
-    global _m_attached_prevention_model
-    global _m_attachment_references
-    global _m_ability_source_information
-    global _m_designation_prevention
-    global _m_rules_attacking_token_results
-    global _m_rules_created_token_cleanup_shapes
-    global _m_source_prevention
-    global _m_rules_target_controller_prevention
-    global _m_conditional_recipient_model
-    global _m_public_zone_condition_model
-    global _m_untap_step
-    global _m_semantic_runtime_quantified_anthems
-    global _m_land_entry_condition_model
-    global _m_nonmana_kicker
-    global _m_creature_power_damage_model
-    global _m_declared_cost_conditions
-    global _m_declared_cast_cost_model
-    global _m_legend_rule_model
-    global _m_public_quantity_mana_model
     from ..rules import airbend as _m_rules_airbend
     from ..rules import graveyard_exile_branches as _m_rules_graveyard_exile_branches
     from .. import opponent_discard_entry_model as _m_opponent_discard_entry_model
@@ -418,6 +283,53 @@ def _load_lazy_modules() -> None:
     from ..rules import gravestorm as _m_rules_gravestorm
     from ..rules import demonstrate as _m_rules_demonstrate
     from ..rules import ripple as _m_rules_ripple
+
+
+def _load_lazy_casting_and_library_modules() -> None:
+    global _m_rules_paid_alternative_cast_facts
+    global _m_rules_colored_hand_reveals
+    global _m_rules_named_sacrifice_costs
+    global _m_qualified_return_cost_model
+    global _m_rules_announced_x_damage_sets
+    global _m_rules_library_result_capability_shapes
+    global _m_rules_compound_target_sets
+    global _m_rules_cast_cascade_grants
+    global _m_rules_next_cast_counter_protection
+    global _m_rules_next_spell_payment
+    global _m_rules_impulse_access_capability_shapes
+    global _m_rules_distinct_sacrifices
+    global _m_drawing_captured_hand
+    global _m_bounded_hand_cast_model
+    global _m_dungeon_progress
+    global _m_initiative_model
+    global _m_rules_manifest_shapes
+    global _m_rules_cloak_shapes
+    global _m_rules_event_counter_threshold
+    global _m_rules_qualified_library_cast
+    global _m_rules_target_spell_counter_protection
+    global _m_self_zone_move_followups
+    global _m_source_self_entry_counter_model
+    global _m_rules_revealed_library_top
+    global _m_rules_revealed_creature_statistics
+    global _m_attachment_destruction_model
+    global _m_rules_event_optional_draw_shapes
+    global _m_rules_target_all_counter_removal
+    global _m_rules_chosen_counter_removal
+    global _m_rules_optional_target_results
+    global _m_mana_value_filter
+    global _m_rules_graveyard_card_targets
+    global _m_rules_earthbend_shapes
+    global _m_rules_suspect_shapes
+    global _m_rules_public_zone_move_capability_shapes
+    global _m_public_zone_moves
+    global _m_rules_public_exile_result_model
+    global _m_counter_permission
+    global _m_fixed_keyword_entry_counters
+    global _m_zone_trigger_events
+    global _m_rules_fixed_dual_damage
+    global _m_announced_damage
+    global _m_damage_death_exile_model
+    global _m_damage_prevention_permission
     from ..rules import paid_alternative_cast_facts as _m_rules_paid_alternative_cast_facts
     from ..rules import colored_hand_reveals as _m_rules_colored_hand_reveals
     from ..rules import named_sacrifice_costs as _m_rules_named_sacrifice_costs
@@ -462,6 +374,53 @@ def _load_lazy_modules() -> None:
     from .. import announced_damage as _m_announced_damage
     from .. import damage_death_exile_model as _m_damage_death_exile_model
     from .. import damage_prevention_permission as _m_damage_prevention_permission
+
+
+def _load_lazy_damage_and_token_modules() -> None:
+    global _m_rules_allocated_damage_riders
+    global _m_rules_fixed_opponent_land_search
+    global _m_rules_colored_permanent_sacrifice
+    global _m_rules_created_token_fights
+    global _m_rules_apnap_library_reveals
+    global _m_rules_repeated_apnap_payment
+    global _m_rules_opponent_blight
+    global _m_apnap_object_payment
+    global _m_rules_opponent_caster_discard_payment
+    global _m_library_search_model
+    global _m_semantic_runtime_chosen_characteristics
+    global _m_reveal_until_library_selection_model
+    global _m_variable_library_selection_model
+    global _m_fixed_token_production
+    global _m_rules_blight_model
+    global _m_rules_endure_model
+    global _m_library_order_model
+    global _m_rules_endure_shapes
+    global _m_rules_any_number_target_shapes
+    global _m_rules_affected_player_discard_capability_shapes
+    global _m_rules_fractional_player_result_shapes
+    global _m_rules_nonhand_cast_draw
+    global _m_rules_mill_capability_shapes
+    global _m_cast_event_amounts
+    global _m_query_effect_amount_model
+    global _m_reflexive_trigger_model
+    global _m_scalar_effect_amount_model
+    global _m_activation_paid_characteristic_model
+    global _m_rules_token_mill_repeat
+    global _m_created_token_counter_model
+    global _m_rules_attachment_actions
+    global _m_incubate_model
+    global _m_rules_token_creation_capability_shapes
+    global _m_rules_current_life_effect_amounts
+    global _m_rules_turn_life_loss_recovery
+    global _m_rules_per_player_query_life
+    global _m_rules_per_player_query_damage
+    global _m_rules_per_player_life_damage
+    global _m_rules_target_player_query_amounts
+    global _m_public_alternative_costs
+    global _m_rules_conditional_free_cast_shapes
+    global _m_rules_announced_x_draw_replacement
+    global _m_rules_announced_x_token_threshold
+    global _m_rules_optional_draw_discard
     from ..rules import allocated_damage_riders as _m_rules_allocated_damage_riders
     from ..rules import fixed_opponent_land_search as _m_rules_fixed_opponent_land_search
     from ..rules import colored_permanent_sacrifice as _m_rules_colored_permanent_sacrifice
@@ -506,6 +465,53 @@ def _load_lazy_modules() -> None:
     from ..rules import announced_x_draw_replacement as _m_rules_announced_x_draw_replacement
     from ..rules import announced_x_token_threshold as _m_rules_announced_x_token_threshold
     from ..rules import optional_draw_discard as _m_rules_optional_draw_discard
+
+
+def _load_lazy_cost_and_prevention_modules() -> None:
+    global _m_entry_x_amount_model
+    global _m_rules_graveyard_self_return
+    global _m_alternative_discard_model
+    global _m_discard_result_model
+    global _m_rules_untargeted_untap_shapes
+    global _m_rules_library_order_shapes
+    global _m_public_history_query_model
+    global _m_spell_history_ordinal_model
+    global _m_rules_x_cost_spell_history
+    global _m_rules_modal_node_capabilities
+    global _m_pawprint_modes
+    global _m_rules_all_kind_counter_shapes
+    global _m_rules_counter_target_set_shapes
+    global _m_target_count_cost_model
+    global _m_target_cardinality
+    global _m_static_player_restriction_model
+    global _m_life_gain_permission
+    global _m_rules_casting_additional_cost_groups
+    global _m_fixed_effect_payment
+    global _m_resolution_mana_model
+    global _m_rules_commander_keyword_grants
+    global _m_discover_model
+    global _m_library_battlefield_model
+    global _m_public_zone_quantity_model
+    global _m_prevention_recipient_sets
+    global _m_attached_prevention_model
+    global _m_attachment_references
+    global _m_ability_source_information
+    global _m_designation_prevention
+    global _m_rules_attacking_token_results
+    global _m_rules_created_token_cleanup_shapes
+    global _m_source_prevention
+    global _m_rules_target_controller_prevention
+    global _m_conditional_recipient_model
+    global _m_public_zone_condition_model
+    global _m_untap_step
+    global _m_semantic_runtime_quantified_anthems
+    global _m_land_entry_condition_model
+    global _m_nonmana_kicker
+    global _m_creature_power_damage_model
+    global _m_declared_cost_conditions
+    global _m_declared_cast_cost_model
+    global _m_legend_rule_model
+    global _m_public_quantity_mana_model
     from .. import entry_x_amount_model as _m_entry_x_amount_model
     from ..rules import graveyard_self_return as _m_rules_graveyard_self_return
     from .. import alternative_discard_model as _m_alternative_discard_model
@@ -550,12 +556,25 @@ def _load_lazy_modules() -> None:
     from .. import declared_cast_cost_model as _m_declared_cast_cost_model
     from .. import legend_rule_model as _m_legend_rule_model
     from .. import public_quantity_mana_model as _m_public_quantity_mana_model
+
+
+def _load_lazy_modules() -> None:
+    global _MODS_LOADED
+    if _MODS_LOADED:
+        return
+    _load_lazy_zone_and_turn_modules()
+    _load_lazy_casting_and_library_modules()
+    _load_lazy_damage_and_token_modules()
+    _load_lazy_cost_and_prevention_modules()
     _MODS_LOADED = True
 
 def _movement_result_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     if not _MODS_LOADED:
         _load_lazy_modules()
 
+    from ..rules.creature_parity_exile import payload_dependencies as parity_exile_dependencies
+    if required := parity_exile_dependencies(value):
+        return required
     if value.get("handler_id") == _m_opponent_discard_entry_model.OPPONENT_DISCARD_ENTRY_HANDLER:
         return _m_opponent_discard_entry_model.OpponentDiscardEntrySpec.from_descriptor(value).dependencies
 
@@ -605,6 +624,8 @@ def _turn_phase_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...
     if not _MODS_LOADED:
         _load_lazy_modules()
 
+    if _m_rules_exile_count_reveal.IMMEDIATE_FIELD in value:
+        return _m_rules_exile_count_reveal.immediate_payload_dependencies(value)
     if _m_rules_exile_count_reveal.FIELD in value:
         if value != _m_rules_exile_count_reveal.EFFECT:
             raise ValueError("Only the original exile instruction may schedule a counted reveal")
@@ -1193,6 +1214,10 @@ def _scan_typed_result_mapping(value: Mapping, *, mechanics: tuple[str, ...]) ->
         deps = own_set if own_set is not None else set()
         deps.update(_m_query_effect_amount_model.public_query_amount_runtime_dependencies(value))
         return tuple(sorted(deps))
+    if kind == "source_counter_token_threshold":
+        from ..rules import source_counter_token_threshold
+
+        return source_counter_token_threshold.payload_dependencies(value, mechanics)
     if kind == 'scalar_effect_amount':
         return _scalar_amount_payload_dependencies(value)
     deps = _children_dependencies(value.values(), mechanics)

@@ -17,8 +17,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
+from .state_mutators import ensure_counters_dict as _ensure_card_counters_dict
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
+)
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,49 +120,29 @@ _NON_CREATURE_SUBTYPES: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-
-
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        override_tl = ann.get("effective_type_line")
-        if isinstance(override_tl, str) and override_tl.strip():
-            return override_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _split_type_line_raw(type_line: str) -> tuple[list[str], list[str]]:
@@ -190,7 +182,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .card_type_queries import card_keywords as _card_keywords
 
 
 def _is_targetable_by_im_a_doctor(
@@ -199,25 +191,14 @@ def _is_targetable_by_im_a_doctor(
 ) -> bool:
     """Respect shroud and protection from green / instants / everything.
     Hexproof does not prevent targeting a creature you control."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    if (
-        "protection from green" in kws
-        or "protection from instants" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"green", "g", "instant", "instants", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        keywords_fn=_card_keywords,
+        blocked_keywords=("protection from green", "protection from instants", "protection from everything"),
+        blocked_protection_tokens=("green", "g", "instant", "instants", "everything"),
+        check_hexproof=False,
+    )
 
 
 def _is_targetable_by_laan(
@@ -227,48 +208,26 @@ def _is_targetable_by_laan(
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from red /
     creatures / everything."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if (
-        "protection from red" in kws
-        or "protection from creatures" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"red", "r", "creature", "creatures", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from red", "protection from creatures", "protection from everything"),
+        blocked_protection_tokens=("red", "r", "creature", "creatures", "everything"),
+    )
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-
-
-def _ensure_card_counters_dict(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = dict(counters) if isinstance(counters, Mapping) else {}
-        card.counters = counters
-    return counters
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .effect_source_binding import shared_bind_actor_source_fields
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -278,29 +237,16 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        event_id = len(events) + 1
-        events.append(
-            Event(
-                event_id=event_id,
-                revision=int(getattr(state, "revision", event_id) or event_id),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=getattr(state, "active_player", actor) or actor,
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        revision_mode="next_id",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="sink",
+    )
 
 
 def _parse_int_stat(value: Any) -> int | None:
@@ -316,76 +262,41 @@ def _parse_int_stat(value: Any) -> int | None:
 
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
-    """Compute a creature's effective power using the characteristic engine
-    when available, falling back cleanly to base power + counters + bonuses."""
-    db = _resolve_card_db(host_or_query)
-    if db is not None:
-        try:
-            from ..characteristic_evaluation import effective_power
-
-            rec = _lookup_card_record(host_or_query, card)
-            if rec is not None:
-                val = effective_power(card, rec, _maximum_layer=None)
-                parsed = _parse_int_stat(val)
-                if parsed is not None:
-                    ann = getattr(card, "annotations", None)
-                    temp_bonus = 0
-                    if isinstance(ann, Mapping):
-                        temp_bonus += int(ann.get("temp_power_bonus") or 0)
-                        temp_bonus += int(ann.get("power_bonus") or 0)
-                    return parsed + temp_bonus
-        except Exception:
-            pass
-
-    base = _parse_int_stat(getattr(card, "power", None))
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            base = _parse_int_stat(ann.get("power"))
-    if base is None:
+    """Compute a creature's effective power from base power + counters + bonuses."""
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
         rec = _lookup_card_record(host_or_query, card)
         if rec is not None:
-            base = _parse_int_stat(getattr(rec, "power", None))
-    if base is None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
         base = 0
-
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1") or 0) if isinstance(counters, Mapping) else 0
-    minus = int(counters.get("-1/-1") or 0) if isinstance(counters, Mapping) else 0
-
-    ann = getattr(card, "annotations", None)
-    temp_bonus = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
     if isinstance(ann, Mapping):
-        temp_bonus += int(ann.get("temp_power_bonus") or 0)
-        temp_bonus += int(ann.get("power_bonus") or 0)
-        ueot = ann.get("until_end_of_turn")
-        if isinstance(ueot, Mapping):
-            temp_bonus += int(ueot.get("power_delta") or 0)
-
-    return base + plus - minus + temp_bonus
+        for k in ("temp_power_bonus", "power_bonus"):
+            if isinstance(v := ann.get(k), int) and not isinstance(v, bool):
+                base += v
+        if isinstance(ann.get("until_end_of_turn"), Mapping):
+            base += int(ann["until_end_of_turn"].get("power_delta") or 0)
+    return base
 
 
 def _creature_effective_toughness(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective toughness with Layer 7c temp bonus."""
-    db = _resolve_card_db(host_or_query)
-    if db is not None:
-        try:
-            from ..characteristic_evaluation import effective_toughness
-
-            rec = _lookup_card_record(host_or_query, card)
-            if rec is not None:
-                val = effective_toughness(card, rec, _maximum_layer=None)
-                parsed = _parse_int_stat(val)
-                if parsed is not None:
-                    ann = getattr(card, "annotations", None)
-                    temp_bonus = 0
-                    if isinstance(ann, Mapping):
-                        temp_bonus += int(ann.get("temp_toughness_bonus") or 0)
-                        temp_bonus += int(ann.get("toughness_bonus") or 0)
-                    return parsed + temp_bonus
-        except Exception:
-            pass
-
     base = _parse_int_stat(getattr(card, "toughness", None))
     if base is None:
         ann = getattr(card, "annotations", None)
@@ -424,8 +335,7 @@ def legal_im_a_doctor_targets(
 ) -> tuple[str, ...]:
     """Return refs of creatures controlled by ``actor`` that are legal targets
     for I'm a Doctor, Not a . . . (tapped or untapped)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -449,19 +359,28 @@ def total_controlled_creature_power(
 ) -> int:
     """Return the total effective power of all creatures controlled by
     ``controller`` on the battlefield (negative powers subtract per CR 107.1b)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    total = 0
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        total += _creature_effective_power(host_or_query, card)
-    return total
+    if not controller:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(_creature_effective_power(host_or_query, c)),
+        )
+        for oid in sorted(cards.keys())
+        if (c := cards[oid]) is not None
+        and _on_battlefield(c)
+        and _card_controller(c) == controller
+        and _is_creature(host_or_query, c)
+    )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def laan_trigger_condition_met(
@@ -480,21 +399,13 @@ def legal_laan_targets(
 ) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield that are legal targets for
     La'An Noonien-Singh, Security's triggered ability."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        if not _is_targetable_by_laan(host_or_query, card, actor):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_sorted_oid_battlefield_target_refs(
+        host_or_query,
+        actor,
+        on_battlefield_fn=_on_battlefield,
+        kind_fn=_is_creature,
+        targetable_fn=_is_targetable_by_laan,
+    )
 
 
 def can_creature_block(
@@ -546,178 +457,98 @@ P2_B5_08_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_08_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_08_OPS:
-        return None
-    if raw_effect.get("p2_b5_08_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_08_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if "target_ref" not in bound and item_ctx.get("target_ref") is not None:
-            bound["target_ref"] = str(item_ctx["target_ref"] or "")
-        if op == LAAN_OP:
-            if (
-                "trigger_condition_met" not in bound
-                and item_ctx.get("trigger_condition_met") is not None
-            ):
-                bound["trigger_condition_met"] = bool(
-                    item_ctx["trigger_condition_met"]
-                )
-
-    return bound
+bind_p2_b5_08_effect = make_declarative_op_effect_binder(
+    P2_B5_08_OPS,
+    from_versioned_actor_source("p2_b5_08_version", shared_bind_actor_source_fields),
+    {
+        LAAN_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),
+                ContextField("trigger_condition_met", when="not_none", coerce=bool),
+            )
+        ),
+    },
+    default_rule=OpBindRule(
+        context_fields=(
+            ContextField("target_ref", when="not_none", coerce=coerce_str_or_empty),
+        )
+    ),
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
 # Executors & lifecycle helpers
 # ---------------------------------------------------------------------------
 
-def _execute_im_a_doctor_not_a(
+def _im_a_doctor_fizzle(
     sink: Any,
-    intent: ImADoctorNotAIntent,
+    actor: str,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    reason: str,
+    message: str,
+    target_ref: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    details: dict[str, Any] = {
+        "source_ref": source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "resolved": False,
+        "reason": reason,
+        "turn_sequence": turn_seq,
+    }
+    if target_ref is not None:
+        details["target_ref"] = target_ref
+    _log_event(sink, actor, IM_A_DOCTOR_EVENT, message, details)
+    return IM_A_DOCTOR_EVENT, details
 
-    target_ref = intent.target_ref
-    if not target_ref:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "resolved": False,
-            "reason": "no_target",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(sink, actor, IM_A_DOCTOR_EVENT, f"{IM_A_DOCTOR_NAME} had no target", details)
-        return IM_A_DOCTOR_EVENT, details
 
-    card = _card_by_ref(sink, target_ref)
-    if card is None or not _on_battlefield(card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_on_battlefield",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (not on battlefield)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    if _card_controller(card) != actor:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_controlled_by_actor",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (no longer controlled by actor)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    if not _is_creature(sink, card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_a_creature",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (not a creature)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    if not _is_targetable_by_im_a_doctor(sink, card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "no_longer_targetable",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (not targetable)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    # 1. Put a +1/+1 counter on it (permanent; survives cleanup).
+def _apply_im_a_doctor_buff(
+    sink: Any,
+    state: Any,
+    actor: str,
+    actor_pstate: Any,
+    card: Any,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+) -> dict[str, Any]:
     counters = _ensure_card_counters_dict(card)
-    prev_counters = int(counters.get("+1/+1") or 0)
-    counters["+1/+1"] = prev_counters + 1
-
-    # 2. Untap it (idempotent if already untapped).
+    counters["+1/+1"] = int(counters.get("+1/+1") or 0) + 1
     was_tapped = bool(getattr(card, "tapped", False))
     card.tapped = False
 
-    # 3. Until end of turn, it gets +1/+1 (Layer 7c).
     card_anns = _ensure_card_annotations_dict(card)
-    prev_temp_p = int(card_anns.get("temp_power_bonus") or 0)
-    prev_temp_t = int(card_anns.get("temp_toughness_bonus") or 0)
-    card_anns["temp_power_bonus"] = prev_temp_p + 1
-    card_anns["temp_toughness_bonus"] = prev_temp_t + 1
+    card_anns["temp_power_bonus"] = int(card_anns.get("temp_power_bonus") or 0) + 1
+    card_anns["temp_toughness_bonus"] = int(card_anns.get("temp_toughness_bonus") or 0) + 1
 
-    # 4. Until end of turn, it becomes a Doctor (loses all other creature types,
-    #    preserving any non-creature subtypes per CR 205.1b).
     original_type_line = _card_type_line(sink, card)
     left_parts, orig_subtypes = _split_type_line_raw(original_type_line)
     preserved_non_creature = [
         s for s in orig_subtypes if s.lower() in _NON_CREATURE_SUBTYPES
     ]
-    new_subtypes = list(preserved_non_creature) + ["Doctor"]
-    new_type_line = _format_type_line(left_parts, new_subtypes)
+    new_type_line = _format_type_line(left_parts, list(preserved_non_creature) + ["Doctor"])
     card_anns["effective_type_line"] = new_type_line
     card_anns["set_creature_subtypes_eot"] = ["Doctor"]
 
     target_oid = str(getattr(card, "object_id", "") or "")
     source_tag = (
-        f"{IM_A_DOCTOR_ANNOTATION}:{source_oid or intent.source_ref}:"
+        f"{IM_A_DOCTOR_ANNOTATION}:{source_oid or source_ref}:"
         f"{target_oid}:{turn_seq}"
     )
-
     rider = {
         "source_object_id": source_oid,
-        "source_ref": intent.source_ref,
+        "source_ref": source_ref,
         "target_object_id": target_oid,
         "target_ref": str(card.ref),
         "controller": actor,
@@ -736,15 +567,10 @@ def _execute_im_a_doctor_not_a(
     }
     if actor_pstate is not None:
         _ensure_stats_list(actor_pstate, IM_A_DOCTOR_STATS_KEY).append(rider)
-    _ensure_annotations_list(state).append(
-        {
-            "kind": IM_A_DOCTOR_ANNOTATION,
-            **rider,
-        }
-    )
+    _ensure_annotations_list(state).append({"kind": IM_A_DOCTOR_ANNOTATION, **rider})
 
-    details = {
-        "source_ref": intent.source_ref,
+    return {
+        "source_ref": source_ref,
         "source_object_id": source_oid,
         "controller": actor,
         "target_ref": str(card.ref),
@@ -760,6 +586,52 @@ def _execute_im_a_doctor_not_a(
         "resolved": True,
         "turn_sequence": turn_seq,
     }
+
+
+def _execute_im_a_doctor_not_a(
+    sink: Any,
+    intent: ImADoctorNotAIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+
+    target_ref = intent.target_ref
+    if not target_ref:
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_target", f"{IM_A_DOCTOR_NAME} had no target",
+        )
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_on_battlefield", f"{IM_A_DOCTOR_NAME} fizzled (not on battlefield)", target_ref,
+        )
+    if _card_controller(card) != actor:
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_controlled_by_actor", f"{IM_A_DOCTOR_NAME} fizzled (no longer controlled by actor)", target_ref,
+        )
+    if not _is_creature(sink, card):
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_a_creature", f"{IM_A_DOCTOR_NAME} fizzled (not a creature)", target_ref,
+        )
+    if not _is_targetable_by_im_a_doctor(sink, card):
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_longer_targetable", f"{IM_A_DOCTOR_NAME} fizzled (not targetable)", target_ref,
+        )
+
+    details = _apply_im_a_doctor_buff(
+        sink, state, actor, actor_pstate, card, intent.source_ref, source_oid, turn_seq
+    )
     _log_event(
         sink,
         actor,
@@ -850,116 +722,45 @@ def expire_im_a_doctor_at_cleanup(
     return results
 
 
-def _execute_laan_noonien_singh(
+def _laan_fizzle(
     sink: Any,
-    intent: LaAnNoonienSinghIntent,
+    actor: str,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    current_total_power: int,
+    reason: str,
+    message: str,
+    target_ref: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
-    current_total_power = total_controlled_creature_power(sink, actor)
+    details: dict[str, Any] = {
+        "source_ref": source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "total_power": current_total_power,
+        "resolved": False,
+        "reason": reason,
+        "turn_sequence": turn_seq,
+    }
+    if target_ref is not None:
+        details["target_ref"] = target_ref
+    _log_event(sink, actor, LAAN_EVENT, message, details)
+    return LAAN_EVENT, details
 
-    if not intent.trigger_condition_met:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "total_power_below_8",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} did not trigger (total power {current_total_power} < {LAAN_TOTAL_POWER_THRESHOLD})",
-            details,
-        )
-        return LAAN_EVENT, details
 
-    target_ref = intent.target_ref
-    if not target_ref:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "no_target",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(sink, actor, LAAN_EVENT, f"{LAAN_NAME} had no target", details)
-        return LAAN_EVENT, details
-
-    card = _card_by_ref(sink, target_ref)
-    if card is None or not _on_battlefield(card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "not_on_battlefield",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} fizzled (not on battlefield)",
-            details,
-        )
-        return LAAN_EVENT, details
-
-    if not _is_creature(sink, card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "not_a_creature",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} fizzled (not a creature)",
-            details,
-        )
-        return LAAN_EVENT, details
-
-    if not _is_targetable_by_laan(sink, card, actor):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "total_power": current_total_power,
-            "resolved": False,
-            "reason": "no_longer_targetable",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            LAAN_EVENT,
-            f"{LAAN_NAME} fizzled (not targetable)",
-            details,
-        )
-        return LAAN_EVENT, details
-
+def _apply_laan_cant_block(
+    state: Any,
+    actor: str,
+    actor_pstate: Any,
+    card: Any,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    current_total_power: int,
+) -> dict[str, Any]:
     target_oid = str(getattr(card, "object_id", "") or "")
     source_tag = (
-        f"{LAAN_ANNOTATION}:{source_oid or intent.source_ref}:"
+        f"{LAAN_ANNOTATION}:{source_oid or source_ref}:"
         f"{target_oid}:{turn_seq}"
     )
 
@@ -974,7 +775,7 @@ def _execute_laan_noonien_singh(
 
     rider = {
         "source_object_id": source_oid,
-        "source_ref": intent.source_ref,
+        "source_ref": source_ref,
         "target_object_id": target_oid,
         "target_ref": str(card.ref),
         "controller": actor,
@@ -987,15 +788,10 @@ def _execute_laan_noonien_singh(
     }
     if actor_pstate is not None:
         _ensure_stats_list(actor_pstate, LAAN_STATS_KEY).append(rider)
-    _ensure_annotations_list(state).append(
-        {
-            "kind": LAAN_ANNOTATION,
-            **rider,
-        }
-    )
+    _ensure_annotations_list(state).append({"kind": LAAN_ANNOTATION, **rider})
 
-    details = {
-        "source_ref": intent.source_ref,
+    return {
+        "source_ref": source_ref,
         "source_object_id": source_oid,
         "controller": actor,
         "target_ref": str(card.ref),
@@ -1005,6 +801,55 @@ def _execute_laan_noonien_singh(
         "resolved": True,
         "turn_sequence": turn_seq,
     }
+
+
+def _execute_laan_noonien_singh(
+    sink: Any,
+    intent: LaAnNoonienSinghIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    current_total_power = total_controlled_creature_power(sink, actor)
+
+    if not intent.trigger_condition_met:
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "total_power_below_8",
+            f"{LAAN_NAME} did not trigger (total power {current_total_power} < {LAAN_TOTAL_POWER_THRESHOLD})",
+        )
+
+    target_ref = intent.target_ref
+    if not target_ref:
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "no_target", f"{LAAN_NAME} had no target",
+        )
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "not_on_battlefield", f"{LAAN_NAME} fizzled (not on battlefield)", target_ref,
+        )
+    if not _is_creature(sink, card):
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "not_a_creature", f"{LAAN_NAME} fizzled (not a creature)", target_ref,
+        )
+    if not _is_targetable_by_laan(sink, card, actor):
+        return _laan_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq, current_total_power,
+            "no_longer_targetable", f"{LAAN_NAME} fizzled (not targetable)", target_ref,
+        )
+
+    details = _apply_laan_cant_block(
+        state, actor, actor_pstate, card, intent.source_ref, source_oid, turn_seq, current_total_power
+    )
     _log_event(
         sink,
         actor,

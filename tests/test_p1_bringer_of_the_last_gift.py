@@ -1,11 +1,11 @@
 """Compiler, fail-closed, runtime, and replay tests for Bringer of the Last Gift (P1)."""
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
@@ -25,59 +25,42 @@ from quorune.semantic_runtime.mass_sacrifice_reanimate_prior import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from session_fixture_support import load_card_fixture
+from tests.engine_card_fixture_support import bind_witness_methods
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    entry = {
-        "id": MASS_SAC_REANIMATE_PRIOR_CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "dependencies": [
-            "trigger.condition.source_entry_cast",
-            "zone.change.destination_replacement",
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                MASS_SAC_REANIMATE_PRIOR_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    "version": 1,
+                    "status": "trusted",
+                    "blockers": [],
+                    "dependencies": ["trigger.condition.source_entry_cast", "zone.change.destination_replacement"],
+                    "official_rules": ["101.4", "400.7", "608.2b", "701.17a"],
+                    "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                    "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.MassSacrificeReanimatePriorHandler",
+                        "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.execute_mass_sac_reanimate_prior",
+                        "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.mass_sac_reanimate_prior_template",
+                    ],
+                },
+            ),
         ],
-        "official_rules": ["101.4", "400.7", "608.2b", "701.17a"],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "implementation_components": [
-            "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.MassSacrificeReanimatePriorHandler",
-            "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.execute_mass_sac_reanimate_prior",
-            "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.mass_sac_reanimate_prior_template",
-        ],
-    }
-    for key, value in template.items():
-        entry.setdefault(key, value)
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != MASS_SAC_REANIMATE_PRIOR_CAPABILITY]
-    raw["capabilities"].append(entry)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:
-    con = sqlite3.connect(PINNED_DB)
-    con.row_factory = sqlite3.Row
-    row = con.execute("SELECT * FROM cards WHERE name = ? LIMIT 1", (name,)).fetchone()
-    con.close()
-    cols = set(row.keys())
-    card = dict(json.loads(row["raw_json"]))
-    for key in ("oracle_id", "name", "mana_cost", "type_line", "oracle_text", "layout", "mana_value", "cmc", "power", "toughness", "loyalty"):
-        if key in cols and row[key] is not None:
-            card.setdefault(key, row[key])
-    card.setdefault("cmc", float(row["mana_value"]) if "mana_value" in cols and row["mana_value"] is not None else 0.0)
-    for key in ("colors", "color_identity", "keywords"):
-        if key in cols and row[key] is not None:
-            val = row[key]
-            card.setdefault(key, json.loads(val) if isinstance(val, str) else list(val))
-    card.setdefault("produced_mana", [])
-    card.setdefault("legalities", {"commander": "legal"})
-    return card
+    return load_card_fixture(PINNED_DB, name)
 
 
 class BringerCompilerTests(unittest.TestCase):
@@ -132,16 +115,9 @@ class BringerCompilerTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class BringerRuntimeReplayTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:

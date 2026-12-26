@@ -13,6 +13,7 @@ from ..per_player_query_damage_model import BoundPerPlayerQueryDamage
 from ..replacement.immutable import FrozenMap
 from ..turn_history import drawn_hand_incarnations_this_turn
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "damage.batch.post_redraw_opponent_draw_history"
@@ -65,8 +66,7 @@ def redraw_damage_program_dependencies(program):
     required = redraw_damage_node_dependencies(
         program.effects, program.target_schema, program.coverage, program.cost_schema,
     )
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None or program.handlers):
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Post-redraw damage requires the original complete untargeted spell")
     return required
 

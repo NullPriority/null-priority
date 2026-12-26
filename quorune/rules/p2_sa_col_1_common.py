@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 # Shared Magic supertypes (CR 205.4a) and non-creature subtype baselines
 # preserved during Assimilate (CR 205.3).
 ASSIMILATE_SUPERTYPES: frozenset[str] = frozenset(
@@ -65,6 +67,12 @@ ASSIMILATE_BASE_NON_CREATURE_SUBTYPES: frozenset[str] = (
     | ASSIMILATE_BASE_ARTIFACT_SUBTYPES
     | ASSIMILATE_ENCHANTMENT_SUBTYPES
 )
+KLINGON_OR_WARRIOR_SUBTYPES: frozenset[str] = frozenset({"klingon", "warrior"})
+
+
+def has_klingon_or_warrior_subtype(subtypes: Iterable[str]) -> bool:
+    """Return True if ``subtypes`` contains ``klingon`` or ``warrior`` (case-insensitive)."""
+    return any(str(tok).casefold() in KLINGON_OR_WARRIOR_SUBTYPES for tok in subtypes)
 
 
 __all__ = [
@@ -73,4 +81,6 @@ __all__ = [
     "ASSIMILATE_BASE_NON_CREATURE_SUBTYPES",
     "ASSIMILATE_ENCHANTMENT_SUBTYPES",
     "ASSIMILATE_SUPERTYPES",
+    "KLINGON_OR_WARRIOR_SUBTYPES",
+    "has_klingon_or_warrior_subtype",
 ]

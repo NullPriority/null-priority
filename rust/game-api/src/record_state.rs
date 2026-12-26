@@ -2,6 +2,7 @@
 
 mod history;
 
+use crate::checkpoint_io::invalid;
 use crate::{decision::CheckpointCapability, record_layout::RECORD_SCHEMA_VERSION};
 use history::{
     OPPORTUNITIES, OpportunityHistory, OpportunityInput, OpportunityPrefix, authoritative_hash,
@@ -396,8 +397,4 @@ fn state_member<T: serde::de::DeserializeOwned>(
         .get(name)
         .and_then(|value| serde_json::from_str(value.get()).ok())
         .ok_or_else(|| invalid("Checkpoint is missing a typed state identity"))
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
 }

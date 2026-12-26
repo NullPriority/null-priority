@@ -19,6 +19,19 @@ ENTRY_RAD_CHOICE_DEPENDENCIES = (
     RAD_CAPABILITY, "zone.change.destination_replacement",
 )
 
+EQUIPPED_CAST_RAD = "trigger.attack.equipped_defending_player_cast_rad"
+ARM_CAST_RAD = "p2_b1_17_nuka_nuke_arm_rad_watch"
+GRANT_CAST_RAD = "p2_b1_17_nuka_nuke_grant_rad"
+CAST_RAD_DEPENDENCIES = (
+    "variant.rad.inherent_resolution",
+    "counter.producer.fixed_player_effect",
+    "counter.placement.quantity_replacement",
+    "trigger.placement.apnap",
+    "trigger.event.normalized_public_action",
+    "trigger.event.normalized_spell_cast",
+    "attachment.reference.current_or_lki",
+)
+
 
 def entry_rad_choice_descriptor():
     return {

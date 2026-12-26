@@ -1,28 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket } from "./support/playtest";
-import { startRoomGame } from "./support/startup";
+import { clickMove, projectedPacket } from "./support/playtest.ts";
+import { startRoomGame } from "./support/startup.ts";
+import { disableAutoPass, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 async function enter(page: Page, name: string, route = "/") {
-  await page.goto(route);
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-  await page.evaluate(async () => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    const { guest_id: guest } = await api.tableSettings();
-    await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-  });
+  await enterGuest(page, name, { route });
+  await disableAutoPass(page);
 }
 
 async function deck(page: Page, commander: string, land: string) {
-  await page.getByTestId("deck-paste-toggle").click();
-  await page.getByTestId("deck-name").fill("Spectator delay fixture");
-  await page.getByTestId("commander-name").fill(commander);
-  await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
-  await page.getByTestId("submit-deck").click();
-  await page.getByRole("button", { name: "Save as private", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
+  await submitPrivateDeck(page, "Spectator delay fixture", commander, land);
 }
 
 test("@browser-lifecycle public spectators receive the current read-only game", async ({ browser }) => {

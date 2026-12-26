@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from pydantic import Field
 
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime
 
 
 class _SystemAccountUpdate(StrictModel):
@@ -60,7 +60,7 @@ def register_system_account_routes(app: FastAPI, operator_id: str | None) -> Non
 
     @app.put("/api/v1/me/system-accounts/{account_id}", dependencies=[Depends(_csrf)])
     def update_system_account(
-        account_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        account_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)],
         body: _SystemAccountUpdate,
         guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
     ) -> dict[str, bool]:

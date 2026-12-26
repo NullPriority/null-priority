@@ -11,15 +11,14 @@ from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError, StateInvariantError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_resolve_state_cards
 from .intents import IntentPlan, ShuffleLibraryIntent, ZoneMoveIntent
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .event_logging import log_sink_event as _log_event
+from .card_type_queries import card_record_for as shared_card_record_for, card_type_line_ordered
 
 
 # === p2_b2_03_runtime ===
@@ -901,43 +900,19 @@ P2_B6_51_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if isinstance(oid, str) and oid and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, require_str_oracle_id=True, lookup_mode="direct")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(
+        host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+from ..characteristic_evaluation import type_parts
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..object_query import is_battlefield_creature
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -949,9 +924,7 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -1005,33 +978,23 @@ def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
         except Exception:
             base = None
     if base is None:
-        raw = getattr(card, stat, None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            base = raw
-        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-            base = int(raw)
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get(stat)
+        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
+            if src is None:
+                continue
+            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
             if isinstance(raw, int) and not isinstance(raw, bool):
                 base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                break
+            if isinstance(raw, str) and raw.lstrip("-").isdigit():
                 base = int(raw)
-    if base is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
+                break
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    delta = plus - minus
+    cnet = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    total = (base if base is not None else 0) + cnet
     state = _resolve_state(host_or_query)
     state_ann = getattr(state, "annotations", None)
     if isinstance(state_ann, list):
@@ -1039,55 +1002,31 @@ def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
         target_ref = str(getattr(card, "ref", "") or "")
         delta_key = f"{stat}_delta"
         for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
+            if not isinstance(entry, Mapping) or entry.get("target_ref") != target_ref:
                 continue
             if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
                 continue
             d = entry.get(delta_key)
             if isinstance(d, int) and not isinstance(d, bool):
-                delta += d
-    return base + delta
+                total += d
+    return total
 
 
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)) and callable(
-        getattr(sink, "active_seats", None)
-    ):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
+    if card is None:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("graveyard", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
+    )
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:
@@ -1112,8 +1051,7 @@ def legal_slagwurm_combat_creatures(
     source_ref: str = "",
 ) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures (excluding ``source_ref``)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -1133,8 +1071,7 @@ def qualifying_ferocious_creatures(
     """Return sorted refs of battlefield creatures ``controller`` controls with
     effective power 4 or greater (excluding ``exclude_ref`` per CR 614.12).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "controller", None) != controller:

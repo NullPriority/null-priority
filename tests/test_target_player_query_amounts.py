@@ -95,6 +95,23 @@ def compile_target_query(text):
 
 
 class TargetPlayerPublicAmountCompilerTests(unittest.TestCase):
+    def test_target_schemas_keep_all_fields_and_fresh_nested_lists(self):
+        cases=((CLAUSES[0], 'opponent'), (CLAUSES[3], 'any'),
+            ('Create a number of 1/1 red Warrior creature tokens equal to the number of creatures target player controls.', 'any'))
+        for text, relation in cases:
+            with self.subTest(text=text,relation=relation):
+                first=compile_target_query(text)
+                second=compile_target_query(text)
+                expected={'zones':['player'],'categories':['player'],'player_relation':relation,'count':1}
+                self.assertEqual(expected,first[2])
+                self.assertEqual(list(expected),list(first[2]))
+                self.assertIsNot(first[2],second[2])
+                self.assertIsNot(first[2]['zones'],second[2]['zones'])
+                self.assertIsNot(first[2]['categories'],second[2]['categories'])
+                first[2]['zones'].append('graveyard')
+                first[2]['categories'].append('card')
+                self.assertEqual(expected,second[2])
+
     def test_complete_original_clauses_keep_query_target_and_result_recipient_separate(self):
         for index,text in enumerate(CLAUSES):
             with self.subTest(text=text):
@@ -373,18 +390,16 @@ class TargetPlayerPublicQueryNativeTests(InheritedNativeFixture,unittest.TestCas
 
     def test_genuinely_verified_query_authority_withdrawal_rejects_originals_and_keeps_unrelated_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from test_bound_effect_programs import record
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for cap in (CAP,'quantity_expression.public_query_effect_amount'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['Target query authority withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
             for name in ORIGINALS:
                 self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status,name)
             self.assertEqual('exact',compile_oracle_card(record('Draw a card.'),capability_registry=registry,capability_profile='commander_review').status)

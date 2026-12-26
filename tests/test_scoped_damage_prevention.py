@@ -6,8 +6,6 @@ import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import CombatState
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
@@ -19,6 +17,8 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import reset_to_combat_step
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ScopedPreventionCompilerTests(unittest.TestCase):
@@ -91,6 +91,7 @@ class ScopedPreventionCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):operation_from_dict({**old_redirect,**change})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class ScopedPreventionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -98,11 +99,6 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/scoped-damage-prevention-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Scoped prevention')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def cast(self,s,card,targets):
@@ -128,8 +124,7 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
     def test_actual_dolmen_attackers_take_no_combat_damage_but_unblocked_attacker_hits_player(self):
         s=self.session(325002);e=s.engine
         self.add(e,'Dolmen Gate');one=self.add(e,'Generic Bound Body',ref='protected-attacker');two=self.add(e,'Generic Bound Body',ref='unblocked-attacker');blocker=self.add(e,'Generic Bound Body',seat='B')
-        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_blockers';e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
+        reset_to_combat_step(e, 'declare_blockers', phase_index=TURN_STEPS.index(('combat','declare_blockers')))
         one.attacking='B';two.attacking='B';e.state.combat=CombatState(attackers_declared=True,attackers={one.object_id:'B',two.object_id:'B'},defending_players=['B'])
         e._begin_blocker_decisions();self.checkpoint(s)
         result=s.act('pilot:B',{'action_id':'block','blocks':{blocker.ref:one.ref}});self.assertTrue(result.ok,result.summary)
@@ -160,8 +155,7 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         s=self.session(325003);e=s.engine
         wall=self.add(e,'Wall of Vapor',seat='B');second=self.add(e,'Generic Bound Body',seat='B',ref='second-defender')
         attacker=self.add(e,'Trueheart Duelist');attacker.attacking='B'
-        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_blockers';e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
+        reset_to_combat_step(e, 'declare_blockers', phase_index=TURN_STEPS.index(('combat','declare_blockers')))
         e.state.combat=CombatState(attackers_declared=True,attackers={attacker.object_id:'B'},defending_players=['B'])
         e._begin_blocker_decisions();self.checkpoint(s)
         result=s.act('pilot:B',{'action_id':'block','blocks':{wall.ref:attacker.ref,second.ref:attacker.ref}});self.assertTrue(result.ok,result.summary)
@@ -182,8 +176,7 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         self.add(e,'Well-Laid Plans');white=self.add(e,'Generic Bound Body');other=self.add(e,'Generic Bound Body',seat='B',ref='white-color-recipient')
         white.temporary_keywords.append('Haste')
         # This record starts at an independently constructed combat boundary.
-        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_blockers';e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
+        reset_to_combat_step(e, 'declare_blockers', phase_index=TURN_STEPS.index(('combat','declare_blockers')))
         white.attacking='B';e.state.combat=CombatState(attackers_declared=True,attackers={white.object_id:'B'},defending_players=['B'])
         e._begin_blocker_decisions();self.checkpoint(s)
         result=s.act('pilot:B',{'action_id':'block','blocks':{other.ref:white.ref}});self.assertTrue(result.ok,result.summary)
@@ -333,6 +326,7 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         self.assertEqual(0,e.state.cards[red.object_id].marked_damage);self.assertEqual('graveyard',e.state.cards[attacker.object_id].zone);self.replay(s,load=True)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class PreventionCompositionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -340,11 +334,6 @@ class PreventionCompositionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/prevention-composition-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Prevention composition')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     def ready(self,s,source,mana):
         e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.started=True

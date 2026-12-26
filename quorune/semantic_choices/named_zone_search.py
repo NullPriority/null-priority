@@ -36,8 +36,9 @@ class NamedZoneSearchChoiceHandler:
             options = library_graveyard_search_choices(context.query.library_search_allowed(context.actor))
             if spec.optional:
                 options += ("decline",)
+            subject = f"a basic land card or {spec.name}" if spec.basic_land else spec.name
             return requested_preparation(
-                prompt=f"Choose where to search for {spec.name}.",
+                prompt=f"Choose where to search for {subject}.",
                 choice=ScalarChoice(field_name="choice", legal_values=options),
                 public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
                 continuation_effect=FrozenMap({**dict(effect), "_choice_actor": context.actor, "_zone_options": options}),
@@ -52,6 +53,12 @@ class NamedZoneSearchChoiceHandler:
             if type(actor) is not str or not actor:
                 raise ValueError("Named search continuation actor is missing")
             spec = decode_named_zone_search({key: effect[key] for key in ("op", "player", "search")}, actor=actor)
+            if spec.basic_land:
+                expected = library_graveyard_search_choices(query.library_search_allowed(actor))
+                if tuple(effect["_zone_options"]) != expected:
+                    raise ValueError("The offered search zones have changed")
+                if set(response) - {"action", "action_id", "choice_schema", "choice"}:
+                    raise ValueError("Choose only the offered search zones")
             choice = response.get("choice")
             if type(choice) is not str or choice not in effect["_zone_options"]:
                 raise ValueError("Named search zone was not offered")

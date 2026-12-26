@@ -24,12 +24,12 @@ from .practice import (
     StartingSeat, close_unstarted_practice_room, create_practice_room, practice_library,
     lesson_setup, practice_opponent_deck, practice_setup, save_practice_setup,
 )
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 from .store import RoomStartSpec, StoreConflict, StoreForbidden, StoreNotFound
 
 
-_HEX_ID = r"^[0-9a-f]{32}$"
+_HEX_ID = HEX_ID_32_PATTERN
 
 
 class _Settings(Protocol):
@@ -98,12 +98,74 @@ async def prepare_first_duel(runtime: _Runtime) -> None:
         return
 
 
+async def _start_practice_game(
+    setup_id: str,
+    request: Request,
+    response: Response,
+    guest: dict[str, Any],
+    runtime: _Runtime,
+) -> dict[str, Any]:
+    private_no_store(response)
+    owner = guest["guest_id"]
+    try:
+        setup = await asyncio.to_thread(practice_setup, runtime.store, owner, setup_id)
+        if setup.catalog_hash != await asyncio.to_thread(_catalog_hash, runtime):
+            raise StoreConflict("This setup needs its original card catalog. You can resume its saved games.")
+        topic = RECIPES.get(setup.opponent_recipe)
+        guided = setup.opponent_recipe in COURSES or topic is not None
+        if topic:
+            opponents = (position(topic)[2][1],)
+        else:
+            opponents = opponent_decks(setup.opponent_recipe) if guided else (practice_opponent_deck(setup.opponent_recipe),)
+        profile = GameConfig().effective_profile(1 + len(opponents))
+        config = GameConfig(
+            seed=setup.seed, profile=profile, review_profile=BROWSER_REVIEW_PROFILE,
+            semantic_policy="trusted_only", auto_pass_empty_priority=guided,
+            realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
+            manual_active_main_phase=True, trace_level="debug",
+        )
+        pool_key = "duel" if setup.opponent_recipe == DUEL else topic
+        ready = await runtime.lesson_pool.take(
+            runtime, pool_key, (setup.deck, *opponents), setup.first_player, config,
+        ) if pool_key else None
+        reviews = ready.reviews if ready else await asyncio.gather(*(
+            asyncio.to_thread(_review_deck, runtime, deck, guided) for deck in (setup.deck, *opponents)
+        ))
+        _current_owner(runtime, request, owner)
+        room = create_practice_room(runtime.store, owner, setup, opponents[0],
+                                    tuple(report for report, _ in reviews), extra=opponents[1:])
+        try:
+            decks = (room.owner_deck_id, room.opponent_deck_id, *room.extra_deck_ids)
+            for deck_id, (_, preparation) in zip(decks, reviews, strict=True):
+                runtime.room_rules.remember_deck(deck_id, preparation)
+            spec = runtime.store.start_spec(room.room_id, owner)
+            expected_decks = tuple(zip("ABCD"[:len(decks)], decks, strict=True))
+            if (
+                spec.codex_seats or spec.profile != profile or spec.seed != setup.seed
+                or tuple((seat, deck_id) for seat, _, deck_id, _ in spec.roster) != expected_decks
+            ):
+                raise StoreConflict("The practice roster changed before the game could start.")
+            session = await runtime.start_game(
+                room.room_id, spec, config=config, first_player=setup.first_player, use_reviewed_card_data=False,
+                **({"lesson_session": ready.session} if ready else {}),
+            )
+        finally:
+            close_unstarted_practice_room(runtime.store, room.room_id)
+        if pool_key == "duel" and ready:
+            runtime.spawn(prepare_first_duel(runtime), name="replenish-first-duel")
+        return {"game_id": session.state.game_id, "room_id": room.room_id}
+    except CardProgramSourceMismatch as exc:
+        raise HTTPException(409, "Practice decks need a card data review.") from exc
+    except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
+        raise _translate_store_error(exc) from exc
+
+
 def register_practice_routes(app: FastAPI) -> None:
     @app.get("/api/v1/me/practice")
     def owner_practice(
         response: Response, guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         library = practice_library(runtime.store, guest["guest_id"])
         library["runs"] = describe_game_open_status(library["runs"], runtime.settings.game_root)
         return library
@@ -113,7 +175,7 @@ def register_practice_routes(app: FastAPI) -> None:
         body: _NewSetup, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         owner, name = guest["guest_id"], body.name.strip()
         if not name:
             raise HTTPException(422, "Enter a setup name.")
@@ -161,56 +223,4 @@ def register_practice_routes(app: FastAPI) -> None:
         setup_id: Annotated[str, Path(pattern=_HEX_ID)], request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
-        owner = guest["guest_id"]
-        try:
-            setup = await asyncio.to_thread(practice_setup, runtime.store, owner, setup_id)
-            if setup.catalog_hash != await asyncio.to_thread(_catalog_hash, runtime):
-                raise StoreConflict("This setup needs its original card catalog. You can resume its saved games.")
-            topic = RECIPES.get(setup.opponent_recipe)
-            guided = setup.opponent_recipe in COURSES or topic is not None
-            if topic:
-                opponents = (position(topic)[2][1],)
-            else:
-                opponents = opponent_decks(setup.opponent_recipe) if guided else (practice_opponent_deck(setup.opponent_recipe),)
-            profile = GameConfig().effective_profile(1 + len(opponents))
-            config = GameConfig(
-                seed=setup.seed, profile=profile, review_profile=BROWSER_REVIEW_PROFILE,
-                semantic_policy="trusted_only", auto_pass_empty_priority=guided,
-                realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
-                manual_active_main_phase=True, trace_level="debug",
-            )
-            pool_key = "duel" if setup.opponent_recipe == DUEL else topic
-            ready = await runtime.lesson_pool.take(
-                runtime, pool_key, (setup.deck, *opponents), setup.first_player, config,
-            ) if pool_key else None
-            reviews = ready.reviews if ready else await asyncio.gather(*(
-                asyncio.to_thread(_review_deck, runtime, deck, guided) for deck in (setup.deck, *opponents)
-            ))
-            _current_owner(runtime, request, owner)
-            room = create_practice_room(runtime.store, owner, setup, opponents[0],
-                                        tuple(report for report, _ in reviews), extra=opponents[1:])
-            try:
-                decks = (room.owner_deck_id, room.opponent_deck_id, *room.extra_deck_ids)
-                for deck_id, (_, preparation) in zip(decks, reviews, strict=True):
-                    runtime.room_rules.remember_deck(deck_id, preparation)
-                spec = runtime.store.start_spec(room.room_id, owner)
-                expected_decks = tuple(zip("ABCD"[:len(decks)], decks, strict=True))
-                if (
-                    spec.codex_seats or spec.profile != profile or spec.seed != setup.seed
-                    or tuple((seat, deck_id) for seat, _, deck_id, _ in spec.roster) != expected_decks
-                ):
-                    raise StoreConflict("The practice roster changed before the game could start.")
-                session = await runtime.start_game(
-                    room.room_id, spec, config=config, first_player=setup.first_player, use_reviewed_card_data=False,
-                    **({"lesson_session": ready.session} if ready else {}),
-                )
-            finally:
-                close_unstarted_practice_room(runtime.store, room.room_id)
-            if pool_key == "duel" and ready:
-                runtime.spawn(prepare_first_duel(runtime), name="replenish-first-duel")
-            return {"game_id": session.state.game_id, "room_id": room.room_id}
-        except CardProgramSourceMismatch as exc:
-            raise HTTPException(409, "Practice decks need a card data review.") from exc
-        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
-            raise _translate_store_error(exc) from exc
+        return await _start_practice_game(setup_id, request, response, guest, runtime)

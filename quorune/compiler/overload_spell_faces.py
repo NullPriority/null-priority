@@ -3,16 +3,15 @@ from __future__ import annotations
 """Compile both source-bound Overload bodies before admitting either one."""
 
 from . import regex_working_set as re
-from dataclasses import asdict
 from ..overload_model import (
-    FixedManaOverloadSpec, OVERLOAD_CAPABILITY, OVERLOAD_FIELD, OVERLOAD_BOUNDARY,
-    OVERLOAD_NORMAL, OVERLOAD_PAID, overload_body_fingerprint,
+    FixedManaOverloadSpec,
+    overload_body_fingerprint,
     overloaded_rules_text,
 )
 from ..util import mana_cost_to_vector
 from .paired_spell_faces import paired_spell_face
 from ..spell_text_variants import SpellTextVariantKind
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_residual_keyword_node
 
 
 _COST = re.compile(r'^Overload (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)\.?$', re.I)
@@ -25,11 +24,11 @@ def missing_overload_variant_residuals(ir, programs):
 
 def residual_overload_keyword_node(*, node_id, line, span, residuals, **unused):
     """A declined whole-face pair must not become an inert trusted keyword."""
-    rid = append_residual(residuals, kind='keyword_grammar', text=line, span=span,
+    return build_residual_keyword_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
         reason='Overload requires one fixed price and two independently closed correlated spell bodies',
-        blockers=('unknown variants, incomplete bodies or missing cost/effect closure',))
-    return OracleNode(node_id=node_id, kind='keyword_ability', text=line, span=span,
-        active_zone='all', event='unresolved', lowerable=False, exact=False, residual_ids=(rid,))
+        blockers=('unknown variants, incomplete bodies or missing cost/effect closure',),
+    )
 
 
 def compile_fixed_overload_face(*, record, face_id, face_name, oracle_text, material_rows,

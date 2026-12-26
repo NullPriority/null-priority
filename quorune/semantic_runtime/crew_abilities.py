@@ -16,7 +16,7 @@ from ..crew import (
 )
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,16 +46,15 @@ class OrdinaryCrewAbilityHandler:
             {"handler_id", "schema_version", "event", "ability"},
             field="ordinary Crew handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Crew handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported ordinary Crew handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Ordinary Crew handler must use the activate event"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Crew handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported ordinary Crew handler schema version",
+            event=self.event,
+            event_msg="Ordinary Crew handler must use the activate event",
+        )
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError("Crew ability must be an object")

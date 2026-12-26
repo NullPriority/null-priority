@@ -15,7 +15,8 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
@@ -29,12 +30,10 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.damage_removal_leonin_magus_runtime import (
-    LEONIN_ARBITER_CAPABILITY,
     LEONIN_ARBITER_EVENT,
     LEONIN_ARBITER_IGNORE_STATS_KEY,
     LEONIN_ARBITER_NAME,
     LEONIN_ARBITER_OP,
-    MAGUS_OF_THE_ABYSS_CAPABILITY,
     MAGUS_OF_THE_ABYSS_EVENT,
     MAGUS_OF_THE_ABYSS_NAME,
     MAGUS_OF_THE_ABYSS_OP,
@@ -69,21 +68,10 @@ def _make_card(
     keywords: list[str] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    anns = dict(annotations or {})
-    if type_line:
-        anns.setdefault("type_line", type_line)
-    if keywords:
-        anns.setdefault("keywords", list(keywords))
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, annotations=annotations,
+        type_line=type_line or None, keywords=keywords or None, ann_mode="setdefault",
     )
 
 
@@ -95,39 +83,18 @@ def _make_state(
     mana_p1: dict[str, int] | None = None,
     mana_p2: dict[str, int] | None = None,
 ) -> SimpleNamespace:
-    p1_zones: dict[str, list[str]] = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    p2_zones: dict[str, list[str]] = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    card_map: dict[str, CardInstance] = {}
-    for card in cards:
-        card_map[card.object_id] = card
-        target_zones = p1_zones if card.controller == "P1" else p2_zones
-        target_zones.setdefault(card.zone, []).append(card.object_id)
-
-    p1 = PlayerState(
-        seat="P1",
-        name="P1",
-        life=40,
-        in_game=True,
-        zones=p1_zones,
-        mana_pool=dict(mana_p1 or {}),
-        stats={},
-    )
-    p2 = PlayerState(
-        seat="P2",
-        name="P2",
-        life=40,
-        in_game=True,
-        zones=p2_zones,
-        mana_pool=dict(mana_p2 or {}),
-        stats={},
-    )
-    return SimpleNamespace(
-        players={"P1": p1, "P2": p2},
-        cards=card_map,
-        events=[],
+    return make_namespace_state(
+        seats=("P1", "P2"),
+        cards=cards,
+        lives={"P1": 40, "P2": 40},
+        mana_pools={"P1": mana_p1 or {}, "P2": mana_p2 or {}},
+        zone_names=("battlefield", "graveyard", "hand", "library"),
+        replace_zones=True,
+        init_stats=True,
+        zone_owner_mode="controller",
         active_player=active_player,
         turn_number=turn_number,
-        turn_order=["P1", "P2"],
+        include_annotations=False,
     )
 
 

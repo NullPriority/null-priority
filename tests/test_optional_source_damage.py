@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,6 +28,7 @@ from quorune.rules.optional_source_damage import (
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
@@ -424,9 +425,7 @@ class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
         ], [commander])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def scene(self, seed, *, short=False, exile=False):
         from quorune.zone_transitions import ZoneTransitionOwner

@@ -2,7 +2,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.compiler.keyword_templates import keyword_mechanics
 from quorune.rules.casting import casualty_costs
 from quorune.casualty_model import FixedCasualtySpec

@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_query_host_support import filter_query_rows
+
 from quorune.carddb import CardDatabase
 from quorune.entity_models import CardInstance
 from quorune.oracle_ir import compile_oracle_card
@@ -35,35 +37,14 @@ from quorune.semantic_runtime.strata_scythe_runtime import (
     strata_scythe_matching_land_count,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_normalizing_dependencies,
-)
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from tests.engine_card_fixture_support import build_card_instance
 
 STRATA_SCYTHE_ORACLE_ID = "a500b724-bf28-47a3-b434-6efdebbcc04c"
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "strata_scythe.json"
 PROFILE = "commander_review"
-
-
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_normalizing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
 
 
 _TEST_TYPE_LINES: dict[str, str] = {}
@@ -83,17 +64,10 @@ def _make_card(
     phased_out: bool = False,
     attached_to: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        zone_change_counter=1,
-        phased_out=phased_out,
-        attached_to=attached_to,
+    card = build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, zone_change_counter=1,
+        phased_out=phased_out, attached_to=attached_to,
     )
     _TEST_TYPE_LINES[object_id] = type_line
     return card
@@ -120,17 +94,11 @@ class _FakeQuery:
         )
 
     def objects(self, zones=()):
-        zone_set = set(zones)
-        return [
-            self._row(card)
-            for card in self._cards.values()
-            if not zone_set or card.zone in zone_set
-        ]
+        return [self._row(card) for card in filter_query_rows(self._cards.values(), zones=tuple(zones))]
 
     def object(self, ref: str, zones=()):
-        zone_set = set(zones)
-        for card in self._cards.values():
-            if card.ref == ref and (not zone_set or card.zone in zone_set):
+        for card in filter_query_rows(self._cards.values(), zones=tuple(zones)):
+            if card.ref == ref:
                 return self._row(card)
         return None
 
@@ -177,7 +145,7 @@ class StrataScytheTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_registry = load_default_capability_registry()
-        cls.promoted_registry = _registry_with_fragment_caps(cls.base_registry)
+        cls.promoted_registry = registry_with_fragment_caps_from_path(cls.base_registry, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def test_compile_oracle_card_exact_and_fail_closed(self) -> None:
         card = self.db.lookup(STRATA_SCYTHE_NAME)
@@ -203,11 +171,10 @@ class StrataScytheTests(unittest.TestCase):
         self.assertEqual(face.nodes[2].residual_ids, ())
 
         # Without fragment capabilities: fails closed.
-        missing_reg = _registry_without(
+        missing_reg = registry_without_caps(
             self.promoted_registry,
             STRATA_SCYTHE_IMPRINT_CAPABILITY,
-            STRATA_SCYTHE_PUMP_CAPABILITY,
-        )
+            STRATA_SCYTHE_PUMP_CAPABILITY, normalize_dependencies=True)
         ir_missing = compile_oracle_card(
             card,
             capability_registry=missing_reg,

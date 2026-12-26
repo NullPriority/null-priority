@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from ..replacement.immutable import FrozenMap, thaw_value
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..compiler.hand_inspection_templates import (
     FIXED_HAND_INSPECTION_CAPABILITY,
@@ -38,9 +39,7 @@ def selected_hand_reveal_discard_runtime_dependencies(program):
         mechanic_ids=program.coverage,
     )
     if (SELECTED_HAND_REVEAL_DISCARD_CAPABILITY not in scope
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.event_condition is not None or program.cost_schema is not None):
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Selected hand reveal requires the original target and complete resolving spell")
     return scope
 

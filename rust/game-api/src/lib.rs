@@ -3,6 +3,7 @@
 mod activation_sources;
 mod browser_auth;
 mod browser_view;
+mod checkpoint_io;
 mod combat_end;
 mod combat_end_contract;
 mod command_gate;

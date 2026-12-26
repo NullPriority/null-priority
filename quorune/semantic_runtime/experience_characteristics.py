@@ -51,14 +51,14 @@ class ExperienceCharacteristicsHandler:
         return scope
 
     def lower(self, descriptor, context):
-        from _quorune_rules_native import experience_stat_delta
+        from ..native_rules import native
 
         scope = self.validate(descriptor)
         count = context.resolved_quantity
         if type(count) is not int:
             raise SemanticNodeError("The source controller's experience snapshot is missing")
         try:
-            stats = experience_stat_delta(count, *_WEIGHTS[scope])
+            stats = native.experience_stat_delta(count, *_WEIGHTS[scope])
         except OverflowError as exc:
             raise SemanticNodeError("Experience exceeds the supported characteristic range") from exc
         if stats is None:

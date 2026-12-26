@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "repeated_apnap_payment"
@@ -185,6 +186,6 @@ def payment_round_program_dependencies(program):
     if program.effects[0][FIELD] == FIXED_DISCARD_VERSION:
         if not is_plain_loyalty_removal_program(program):
             raise ValueError("Fixed discard rounds require their original battlefield loyalty ability")
-    elif program.handlers or not program.ability_id.startswith("spell:") or event_zone != ("resolve", "stack"):
+    elif not is_unconditional_direct_spell_program(program, check_cost_schema=False, check_event_condition=False):
         raise ValueError("Announced payment rounds require their original spell resolution")
     return owned

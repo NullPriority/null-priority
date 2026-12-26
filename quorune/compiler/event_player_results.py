@@ -152,7 +152,8 @@ def _spell_cast_count_life_result(binding, body):
 
 
 def attacking_death_binding(material_line, *, spec, card_name):
-    from _quorune_rules_native import native_attacking_death_binding
+    from ..native_rules import native as _native_rules_mod
+    native_attacking_death_binding = _native_rules_mod.native_attacking_death_binding
     from ..permanent_event_state_model import STATE_QUALIFIED_ZONE_CAPABILITY
     from ..rules.death_controller_opponents import attacking_death_condition
     from .fixed_numbers import fixed_number
@@ -169,7 +170,8 @@ def attacking_death_binding(material_line, *, spec, card_name):
 
 
 def _bound_attacking_death_result(binding, body, *, card_name):
-    from _quorune_rules_native import native_attacking_death_result
+    from ..native_rules import native as _native_rules_mod
+    native_attacking_death_result = _native_rules_mod.native_attacking_death_result
     from ..rules.death_controller_opponents import ATTACKING_DEATH_BRANCH_TEMPLATE, attacking_death_condition
     from .fixed_numbers import fixed_number
     from .public_event_binding_spec import public_event_source_subject
@@ -186,7 +188,8 @@ def _bound_attacking_death_result(binding, body, *, card_name):
 
 
 def _death_controller_opponents_result(binding, body):
-    from _quorune_rules_native import native_death_opponents_amounts
+    from ..native_rules import native as _native_rules_mod
+    native_death_opponents_amounts = _native_rules_mod.native_death_opponents_amounts
     from ..rules.death_controller_opponents import death_opponent_effects, death_opponents_condition_is_closed
     from .fixed_numbers import fixed_number
 

@@ -14,6 +14,7 @@ from quorune.compiler.chosen_color_event_bindings import chosen_color_event_bind
 from quorune.rules.chosen_color_events import CHOSEN_COLOR_CAST_CAPABILITY, chosen_color_cast_dependencies
 from quorune.trigger_discovery import semantic_event_condition_matches
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ChosenColorEventTests(unittest.TestCase):
@@ -99,20 +100,13 @@ class ChosenColorNativeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'chosen-color-events.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/crime-cards.json',
             ROOT / 'tests/fixtures/chosen-color-event-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Chosen color event witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Chosen color event witnesses')
 
     tearDownClass = native_database_teardown()
 

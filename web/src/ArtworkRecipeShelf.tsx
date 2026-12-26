@@ -4,7 +4,7 @@ import { artworkGalleryImage } from "./artworkGalleryImages";
 import { studioPrintingSource } from "./ArtworkBaseSource";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
 import { useEffect, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import type { ArtworkCard } from "./deckArtworkWorkspace";
 import type { ArtworkInputPrinting } from "./ArtworkBaseSource";
 import { artworkTemplateGroups, readArtworkRecipe, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeIngredient } from "./artworkTemplates";
@@ -57,7 +57,7 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
     setNotice("");
     try { await operation(); setNotice(message); return true; }
     catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t update the recipe library.");
+      setProblem(errorMessage(error, "Couldn’t update the recipe library."));
       return false;
     } finally { setPending(false); }
   }
@@ -107,9 +107,10 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
         deck_revision: revision, scope,
       })).run), "Draft batch started.");
     },
-    queueMissing(brief: string, sourcePrintings: RecipeSourcePrinting[], faces: {oracle: string; face: number}[]) {
+    queueMissing(brief: string, sourcePrintings: RecipeSourcePrinting[], faces: {oracle: string; face: number}[], missingOnly: boolean) {
       return perform(async () => setRun((await send<{ run: Run | null }>("/queue", "POST", {
         deck_revision: revision, scope: "all", selected_recipe: brief, source_printings: sourcePrintings, faces,
+        ...(missingOnly ? { missing_only: true } : {}),
       })).run), "Deck draft queue updated.");
     },
     async startDeckRun(scope: Scope, name: string, brief: string) {
@@ -202,7 +203,7 @@ export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPn
         setSelected(result.map(row => row.category));
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t read this reference image.");
+      setError(errorMessage(err, "Couldn’t read this reference image."));
     } finally { setReading(false); }
   }
 
@@ -295,7 +296,9 @@ function groupContains(scope: Scope, card: ArtworkCard) {
   });
 }
 
-export function ArtworkDeckRun({ library, cards, recipe, name, onDraft, onChooseTemplate }: {
+export function ArtworkDeckRun({ library, cards, draftIds, recipe, name, onDraft, onChooseTemplate, onReviewCards }: {
+  onReviewCards: () => void;
+  draftIds: ReadonlySet<string>;
   onChooseTemplate: () => void;
   library: Library; cards: ArtworkCard[]; recipe: string; name: string;
   onDraft: (oracle: string, face: number, candidate: string, copyNumber?: number) => void;
@@ -361,6 +364,9 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft, onChoose
       {total > 0 && <label>{ready} of {total} ready{failed ? " · " + failed + " failed" : ""}<progress value={ready} max={total} /></label>}
       {skipped > 0 && <p role="status">{skipped} {skipped === 1 ? "face already uses" : "faces already use"} this recipe.</p>}
       {run.stopping && <p role="status">Finishing the current render. Remaining cards will stay queued.</p>}
+      <button type="button" className="secondary-button" disabled={pending} onClick={onReviewCards}>
+        Review ready drafts and missing cards
+      </button>
       <div className="workbench-toolbar" role="group" aria-label="Filter batch by status">
         {([["", "All"], ["working", "Rendering"], ["waiting", "Queued"], ["ready", "Ready"], ["failed", "Failed"], ["skipped", "Skipped"]] as const)
           .map(([key, label]) => <button key={key} type="button" className="secondary-button" aria-pressed={filter === key}
@@ -374,8 +380,9 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft, onChoose
             <strong>{card?.faces[row.face] ?? "Card face"}{row.copy_number && " · Copy " + row.copy_number}</strong>
             <span>{row.state === "working"
               ? <ArtworkRenderTime key={run.id} name={card?.faces[row.face] ?? "Card face"} />
-              : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : row.state === "skipped" ? "Already applied" : "Waiting"}</span>
-            {row.candidate && row.state === "ready" && <button type="button" className="quiet-button"
+              : row.state === "ready" ? (row.candidate && draftIds.has(row.candidate) ? "Ready" : "No longer a draft")
+              : row.state === "failed" ? "Needs attention" : row.state === "skipped" ? "Skipped" : "Waiting"}</span>
+            {row.candidate && row.state === "ready" && draftIds.has(row.candidate) && <button type="button" className="quiet-button"
               onClick={() => onDraft(row.oracle, row.face, row.candidate!, row.copy_number)}>Review draft</button>}
           </li>;
         })}

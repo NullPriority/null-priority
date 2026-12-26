@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
+from .request_auth import PRIVATE_NO_STORE, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json as _private
 from .store import ServerStore, StoreForbidden, require_session, utc_now
 
 
@@ -95,12 +95,8 @@ class _Visibility(StrictModel):
     public: bool = Field(strict=True)
 
 
-def _private(data: dict) -> JSONResponse:
-    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
-
-
 def _not_found() -> HTTPException:
-    return HTTPException(404, "Public profile not found.", headers={"Cache-Control": "private, no-store"})
+    return HTTPException(404, "Public profile not found.", headers={"Cache-Control": PRIVATE_NO_STORE})
 
 
 def _public_row(connection: sqlite3.Connection, viewer: str, profile_id: str) -> sqlite3.Row:

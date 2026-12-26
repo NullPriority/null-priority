@@ -16,7 +16,6 @@ from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.counter_placement import PreparedCounterPlacements
-from quorune.engine import GameRuleError
 from quorune.entry_counters import (
     EntryCounterError,
     intrinsic_entry_counter_effects,
@@ -28,7 +27,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement import (
     AffectedObject,
@@ -48,6 +46,7 @@ from quorune.semantic_runtime import prepare_zone_change_replacement_batch
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class IntrinsicEntryCounterTests(unittest.TestCase):
@@ -503,9 +502,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         self.assertNotIn("replacement_batch", serialized)
         self.assertNotIn(walker.object_id, serialized)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selection = projected_a["ctx"]["options"][0]["id"]
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -709,9 +706,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
                 "replacement_batch"
             ]["events"][0]["kind"],
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         projector = StateProjector(self.db, engine.state)
         first = projector._decision("pilot:A")
         self.assertIsNotNone(first)

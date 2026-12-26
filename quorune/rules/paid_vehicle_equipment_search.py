@@ -4,6 +4,7 @@ from ..card_program_faces import prospective_face_view
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import PAID_SACRIFICE_MANA_VALUE_CAPABILITY, PAID_SACRIFICE_MANA_VALUE_CONTEXT
 from .casting_additional_costs import fixed_single_sacrifice_price
+from .rdup_4_common import is_closed_redirection_program
 
 
 CAPABILITY = "library.search.paid_artifact_or_creature_equipment_vehicle"
@@ -57,11 +58,7 @@ def program_dependencies(program):
 
 
 def is_closed_paid_equipment_search_program(program):
-    try:
-        required = program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, program_dependencies)
 
 
 def qualifying_library_refs(host, actor, scoped_object_ids):

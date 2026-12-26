@@ -1,17 +1,16 @@
 """Tests for Compelling Deterrence and Liliana's Indignation semantic runtime & choices."""
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
+from fake_runtime_support import FallbackStateEventSink as _TestSink
 import json
 from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.bounce_discard_mill_drain import (
@@ -31,16 +30,18 @@ from quorune.semantic_runtime.bounce_discard_mill_drain import (
     LILIANAS_INDIGNATION_EVENT,
     LILIANAS_INDIGNATION_OP,
     LILIANAS_INDIGNATION_STATS_KEY,
-    BounceNonlandIntent,
     MillXDrainCreatureCountIntent,
     OwnerDiscardIntent,
     controller_controls_zombie,
     execute_bounce_discard_mill_drain_intent,
     is_nonland_permanent,
 )
-import atexit
 from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
+from stack_item_support import make_stack_item
+from capability_registry_support import build_cap_entry, build_registry_from_entries
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from tests.session_fixture_support import open_recovery_db
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -49,16 +50,7 @@ _RECOVERY_DB_CACHE: CardDatabase | None = None
 
 
 def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH, _RECOVERY_DB_CACHE
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional01-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    if _RECOVERY_DB_CACHE is None:
-        _RECOVERY_DB_CACHE = CardDatabase(_RECOVERY_DB_PATH)
-        atexit.register(_RECOVERY_DB_CACHE.close)
-    return _RECOVERY_DB_CACHE
+    return open_recovery_db(fixture_path=_RECOVERY_FIXTURE_PATH, db_name="functional01-recovery.sqlite3", cache=True)
 
 COMPELLING_DETERRENCE_OID = "fb0c9048-73ee-434b-a018-dbfbe32e56f5"
 LILIANAS_INDIGNATION_OID = "c724dd2e-c62d-4a20-a1b9-54264d0b811a"
@@ -77,33 +69,8 @@ REGISTRY_PATH = (
 )
 
 
-class _TestSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
-
-
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), seed: int = 17) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=20) for seat in seats}
-    state = GameState(
-        game_id="test-bounce-discard-mill-drain",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
+    return make_basic_state('test-bounce-discard-mill-drain', seats=seats, active_player=seats[0], seed=seed, life=20)
 
 
 def _add_card(
@@ -123,22 +90,17 @@ def _add_card(
     ann = dict(annotations or {})
     if type_line:
         ann.setdefault("type_line", type_line)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(
-        object_id
-    )
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(
@@ -150,11 +112,10 @@ def _make_stack_item(
     op: str,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=stack_id,
         ref=ref,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=stack_id,
         context=dict(context or {"op": op}),
@@ -162,9 +123,7 @@ def _make_stack_item(
 
 
 def _registry_with_candidate_caps() -> CapabilityRegistry:
-    raw = json.loads(json.dumps(read_capability_registry_document(REGISTRY_PATH)))
-    existing_ids = {entry["id"] for entry in raw.get("capabilities", ())}
-    for cap_id, comps, rules in (
+    specs = (
         (
             COMPELLING_DETERRENCE_CAPABILITY,
             [
@@ -183,39 +142,29 @@ def _registry_with_candidate_caps() -> CapabilityRegistry:
             ],
             ["115.1a", "608.2", "608.2b", "701.13", "704.5b"],
         ),
-    ):
-        if cap_id in existing_ids:
-            continue
-        raw.setdefault("capabilities", []).append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": [],
-                "implementation_components": comps,
-                "official_rules": rules,
-                "blockers": [],
-                "applicability": {
-                    "summary": f"Candidate capability {cap_id} for unit compilation check.",
-                    "inputs": ["Resolving spell stack item and legal game state"],
-                    "outputs": ["Deterministic bounce/discard or mill/life-loss resolution"],
-                    "exclusions": [],
-                },
-                "dependency_fail_closed_rationale": "Withholding capability disables exact wiring.",
-                "dependency_fail_closed_status": "passed",
-                "implementation_mutation_rationale": "Mutating rulings behavior fails targeted tests.",
-                "implementation_mutation_status": "killed",
-                "required_evidence": ["positive", "negative", "interaction", "replay"],
-                "positive_tests": ["tests.test_bounce_discard_mill_drain"],
-                "negative_tests": ["tests.test_bounce_discard_mill_drain"],
-                "interaction_tests": ["tests.test_bounce_discard_mill_drain"],
-                "multiplayer_tests": ["tests.test_bounce_discard_mill_drain"],
-                "privacy_tests": [],
-                "replay_tests": ["tests.test_bounce_discard_mill_drain"],
-            }
+    )
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            implementation_components=comps,
+            summary=f"Candidate capability {cap_id} for unit compilation check.",
+            inputs=["Resolving spell stack item and legal game state"],
+            outputs=["Deterministic bounce/discard or mill/life-loss resolution"],
+            exclusions=[],
+            positive_tests=["tests.test_bounce_discard_mill_drain"],
+            negative_tests=["tests.test_bounce_discard_mill_drain"],
+            interaction_tests=["tests.test_bounce_discard_mill_drain"],
+            multiplayer_tests=["tests.test_bounce_discard_mill_drain"],
+            privacy_tests=[],
+            replay_tests=["tests.test_bounce_discard_mill_drain"],
+            dependency_fail_closed_rationale="Withholding capability disables exact wiring.",
+            implementation_mutation_rationale="Mutating rulings behavior fails targeted tests.",
+            required_evidence=["positive", "negative", "interaction", "replay"],
         )
-    return CapabilityRegistry(raw)
+        for cap_id, comps, rules in specs
+    ]
+    return build_registry_from_entries(entries, registry_path=REGISTRY_PATH, replace_existing=False, verify_evidence=False)
 
 
 def _choice_registry() -> SemanticChoiceRegistry:

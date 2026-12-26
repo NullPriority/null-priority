@@ -1,8 +1,8 @@
 import { useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
-import { HandRail } from "../../src/HandRail";
-import type { ProjectedView } from "../../src/protocol";
-import { useTableDockClearance } from "../../src/useTableDockClearance";
+import { HandRail } from "../../src/HandRail.tsx";
+import type { ProjectedView } from "../../src/protocol.ts";
+import { useTableDockClearance } from "../../src/useTableDockClearance.ts";
 
 const view: ProjectedView = {
   principal: "pilot:A", viewHash: "hand-layout-fixture", viewRevision: 1, packetNumber: 1,

@@ -2,7 +2,6 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 import unittest
 from unittest.mock import patch
@@ -17,6 +16,7 @@ from quorune.semantics import SemanticRegistry
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class RepeatableObjectActionCompilerTests(unittest.TestCase):
@@ -66,6 +66,7 @@ class RepeatableObjectActionCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class RepeatableObjectActionRuntimeTests(unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='actions.sqlite3',
@@ -75,12 +76,6 @@ class RepeatableObjectActionRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_sacrifice_cost_queues_one_counter_per_object_and_replays(self):
         session=self.session(297001);engine=session.engine

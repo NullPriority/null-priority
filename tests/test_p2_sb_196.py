@@ -7,7 +7,7 @@ Cards covered:
 
 from __future__ import annotations
 
-from fixture_event_log import append_current_state_event
+from fake_runtime_support import CurrentStateEventSink
 import json
 import unittest
 from pathlib import Path
@@ -15,15 +15,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-    TurnHistory,
-)
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -58,21 +50,14 @@ from quorune.semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_creatures_with_counters,
     pay_teamwork_cost,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_16.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_current_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
-
+class _FakeSink(CurrentStateEventSink):
     def _effective_card_data(self, card: CardInstance) -> dict:
         if self.card_db is not None:
             try:
@@ -111,37 +96,7 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test_p2_sb_196",
-        config=GameConfig(seed=196),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        turn_sequence=turn_seq,
-        stack=[],
-        phase="combat",
-        step="declare_blockers",
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
-    )
+    return make_history_state('test_p2_sb_196', seats=seats, seed=196, turn_seq=turn_seq, active_player=seats[0], phase='combat', step='declare_blockers')
 
 
 def _add_card(
@@ -159,23 +114,20 @@ def _add_card(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
     )
-    card.tapped = tapped
-    if counters:
+    if counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
+    card.tapped = tapped
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 class TestP2Sb196(unittest.TestCase):

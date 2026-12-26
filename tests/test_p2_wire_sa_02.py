@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -8,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BORG_INCURSION_CAPABILITY = 'spell.tokens_and_artifact_creature_protection_choice'
 CAPTAIN_KIRK_ANTHEM_CAPABILITY = 'static.anthem.spacecraft_creatures_plus_three'
@@ -17,9 +17,10 @@ CHRONOMANTIC_ESCAPE_CAPABILITY = 'spell.prevent_attacks_until_next_turn_and_exil
 CMDR_TROI_CAPABILITY = 'activation.target_active_opponent_free_hand_cast_copy_or_draw'
 COLOSSAL_CLONE_MASTER_CAPABILITY = 'replacement.entry.copy_creature_nonlegendary_distinct_lands_pt'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_sa_02 import (
-    BORG_COLORS,
+    PRODUCTION_CARDS,
+    WIRED_CARDS,
     FAMILY_CARDS,
     STARSHIP_ENTERPRISE_NAME,
     can_attack_defender_with_chronomantic_escape,
@@ -27,7 +28,6 @@ from quorune.rules.p2_sa_02 import (
     compute_colossal_clone_copy,
     count_differently_named_lands,
     is_captain_kirk_searchable_card,
-    resolve_borg_incursion,
     resolve_captain_kirk_search,
     resolve_chief_montgomery_scott,
     resolve_chronomantic_escape,
@@ -75,14 +75,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str], ...] = (
         COLOSSAL_CLONE_MASTER_CAPABILITY,
     ),
 )
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
 
 
 class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
@@ -243,8 +235,12 @@ class TestP2WireSa02(unittest.TestCase):
             for handler in discover_p2_face_handlers(refresh=True)
             for name in handler.face_names
         }
-        for name in FAMILY_CARDS:
+        self.assertTrue(set(PRODUCTION_CARDS).isdisjoint(WIRED_CARDS))
+        self.assertCountEqual(FAMILY_CARDS, {name for name, _ in _WIRED_CAP_SPECS})
+        for name in WIRED_CARDS:
             self.assertIn(name, discovered)
+        for name in PRODUCTION_CARDS:
+            self.assertNotIn(name, discovered)
 
     def test_p2_wire_sa_02_all_cards_exact_with_caps(self) -> None:
         for name in FAMILY_CARDS:
@@ -256,6 +252,9 @@ class TestP2WireSa02(unittest.TestCase):
                 self.assertEqual(face.residuals, ())
                 for node in face.nodes:
                     self.assertTrue(node.exact)
+                    if name in PRODUCTION_CARDS:
+                        self.assertTrue(node.lowerable, (name, node.template_id))
+                        self.assertFalse((node.template_id or "").startswith("p2-sa-02-"))
                     if node.template_id and node.template_id.startswith("p2-sa-02-"):
                         self.assertEqual(name == "Chronomantic Escape", node.lowerable)
 
@@ -264,6 +263,11 @@ class TestP2WireSa02(unittest.TestCase):
         kirk_ir = compile_oracle_card(kirk, capability_registry=self.reg_with_caps, capability_profile="commander_review")
         self.assertEqual(kirk_ir.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertTrue(kirk_ir.faces[0].nodes[0].lowerable)
+        _, anthem, search = kirk_ir.faces[0].nodes
+        self.assertEqual("continuous-fixed-query-anthem-v2", anthem.template_id)
+        self.assertEqual("permanent.enter", search.event)
+        self.assertEqual("search_named_library_or_graveyard", search.effects[0]["op"])
+        self.assertTrue(all(node.lowerable for node in (anthem, search)))
 
         escape = self.db.lookup("Chronomantic Escape")
         escape_ir = compile_oracle_card(escape, capability_registry=self.reg_with_caps, capability_profile="commander_review")
@@ -278,7 +282,7 @@ class TestP2WireSa02(unittest.TestCase):
     def test_p2_wire_sa_02_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id in _WIRED_CAP_SPECS:
             card = self.db.lookup(card_name)
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
             ir_missing = compile_oracle_card(card, capability_registry=reg_missing, capability_profile="commander_review")
             blockers_missing = {
                 b
@@ -286,7 +290,11 @@ class TestP2WireSa02(unittest.TestCase):
                 for r in f.residuals
                 for b in r.blockers
             }
-            self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
+            if card_name == "Colossal Clone Master":
+                self.assertNotEqual("exact", ir_missing.status)
+                self.assertTrue(ir_missing.material_residuals)
+            else:
+                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
 
             ir_none = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
             blockers_none = {
@@ -295,16 +303,27 @@ class TestP2WireSa02(unittest.TestCase):
                 for r in f.residuals
                 for b in r.blockers
             }
-            self.assertIn(f"capability:{cap_id}", blockers_none)
+            if cap_id == BORG_INCURSION_CAPABILITY:
+                self.assertNotEqual("exact", ir_none.status)
+                self.assertTrue({"mechanic:cr-111-tokens", "mechanic:protection",
+                                 "mechanic:cr-611-continuous-effects"} <= blockers_none, blockers_none)
+            elif cap_id == CAPTAIN_KIRK_SEARCH_CAPABILITY:
+                self.assertIn("mechanic:named-library-graveyard-search", blockers_none)
+                self.assertNotEqual("exact", ir_none.status)
+            elif card_name == "Colossal Clone Master":
+                self.assertNotEqual("exact", ir_none.status)
+                self.assertTrue(ir_none.material_residuals)
+            else:
+                self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_02_generated_programs(self) -> None:
         expected_counts = {
-            "Borg Incursion": 0,
-            "Captain Kirk, Boldly Going": 1,
+            "Borg Incursion": 1,
+            "Captain Kirk, Boldly Going": 3,
             "Chief Montgomery Scott": 1,
             "Chronomantic Escape": 2,
             "Cmdr. Troi, Outgoing Empath": 2,
-            "Colossal Clone Master": 0,
+            "Colossal Clone Master": 1,
         }
         for name in FAMILY_CARDS:
             card = self.db.lookup(name)
@@ -318,27 +337,62 @@ class TestP2WireSa02(unittest.TestCase):
                 self.assertTrue(prog.key)
                 self.assertTrue(prog.oracle_id)
             self.assertEqual(len(progs), expected_counts[name], f"{name}: {progs}")
+            if name == "Colossal Clone Master":
+                program, = progs
+                self.assertEqual(("zone.change", "all"), (program.event, program.active_zone))
+                self.assertIn(COLOSSAL_CLONE_MASTER_CAPABILITY, program.capability_dependencies)
+                self.assertNotIn("activation.condition.shared_land_name", program.capability_dependencies)
+            if name == "Chief Montgomery Scott":
+                from quorune.rules.hand_entry_followup import distinct_land_entry_runtime_dependencies
+
+                program, = progs
+                self.assertEqual(("activate", "battlefield"), (program.event, program.active_zone))
+                self.assertEqual("{6}, {T}", program.cost_schema["text"])
+                self.assertTrue(program.cost_schema["tap_source"])
+                self.assertEqual(["put_card_from_hand"], [effect["op"] for effect in program.effects])
+                required = set(distinct_land_entry_runtime_dependencies(program))
+                self.assertTrue({CHIEF_MONTGOMERY_SCOTT_CAPABILITY, "quantity_expression.distinct_public_names",
+                                 "zone.move.fixed_private_hand_choice", "zone.change.destination_replacement",
+                                 "counter.producer.distinct_land_hand_entry", "counter.placement.quantity_replacement",
+                                 "activation.mana_cost.static_generic", "activation.tap_untap_cost.haste"} <= required)
+                self.assertFalse({"zone.reanimate.entry_counters", "counter.producer.effect_entry",
+                                  "activation.condition.shared_land_name"}.intersection(program.capability_dependencies))
+                self.assertTrue(required <= set(program.capability_dependencies))
 
     def test_p2_wire_sa_02_ruling_borg_incursion(self) -> None:
-        self.assertEqual(len(BORG_COLORS), 5)
-        result = resolve_borg_incursion(
-            controller="p1",
-            chosen_color="Blue",
-            existing_battlefield=[
-                {"object_id": "a1", "controller": "p1", "types": ("artifact", "creature")},
-                {"object_id": "c1", "controller": "p1", "types": ("creature",)},
-                {"object_id": "a2", "controller": "p2", "types": ("artifact", "creature")},
-            ],
+        from quorune.rules.source_protection_choice_shapes import (
+            ARTIFACT_CREATURE_PROTECTION_FIELD,
+            validate_creature_protection_result,
         )
-        self.assertEqual(len(result.created_tokens), 2)
-        self.assertEqual(result.chosen_color, "blue")
-        self.assertEqual(result.expires, "end_of_turn")
-        self.assertEqual(
-            result.protected_object_ids,
-            ("a1", "p1:borg_token:1", "p1:borg_token:2"),
+
+        card = self.db.lookup("Borg Incursion")
+        program, = generated_programs(
+            self.db, card, capability_registry=self.reg_with_caps, capability_profile="commander_review",
         )
-        with self.assertRaises(ValueError):
-            resolve_borg_incursion(controller="p1", chosen_color="colorless", existing_battlefield=())
+        self.assertEqual(("resolve", "stack"), (program.event, program.active_zone))
+        self.assertIn(BORG_INCURSION_CAPABILITY, program.capability_dependencies)
+        creation, choice = program.effects
+        self.assertEqual(("create_token", "Borg Token", 2),
+                         (creation["op"], creation["name"], creation["quantity"]))
+        self.assertEqual("Token Artifact Creature — Borg", creation["characteristics"]["type_line"])
+        self.assertEqual("choose_option", choice["op"])
+        self.assertEqual(set("WUBRG"), set(choice["then_by_choice"]))
+        for color, outcomes in choice["then_by_choice"].items():
+            grant, = outcomes
+            self.assertEqual(color, grant["artifact_creature_protection_color"])
+            self.assertEqual(("artifact", "creature"), tuple(grant["predicate"]["types_all"]))
+            self.assertEqual("$controller", grant["predicate"]["controller"])
+            self.assertEqual("modify_all_matching_permanents_until_end_of_turn", grant["op"])
+            self.assertEqual(color, validate_creature_protection_result(
+                grant, "$controller", ARTIFACT_CREATURE_PROTECTION_FIELD,
+            ))
+        blue, = choice["then_by_choice"]["U"]
+        for invalid in ("C", "colorless"):
+            with self.assertRaises(ValueError):
+                validate_creature_protection_result(
+                    {**blue, ARTIFACT_CREATURE_PROTECTION_FIELD: invalid},
+                    "$controller", ARTIFACT_CREATURE_PROTECTION_FIELD,
+                )
 
     def test_p2_wire_sa_02_ruling_captain_kirk_and_scott(self) -> None:
         self.assertEqual(

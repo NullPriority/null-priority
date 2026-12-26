@@ -26,7 +26,6 @@ from ..semantic_runtime.draw_library_04_runtime import (
     MOB_VERDICT_RUNTIME_DEPS,
     MissionBriefingGrantIntent,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -34,6 +33,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.draw_library_roku_stand_runtime import (
     ROKUS_MASTERY_CAPABILITY,
@@ -56,15 +60,8 @@ from ..semantic_runtime.draw_library_roku_stand_runtime import (
     _extract_x_value,
     legal_creature_targets,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .response_extraction import shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys, shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_str_tuple_f5cc5943
 from ..semantic_runtime.draw_library_10_runtime import (
     AETHER_GUST_CAPABILITY,
     AETHER_GUST_HANDLER_ID,
@@ -172,9 +169,7 @@ class MissionBriefingChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if (
             effect.get("p2_b2_05_version") != 1
             or type(player) is not str
@@ -492,14 +487,7 @@ class MobVerdictSecretCouncilChoiceHandler:
 
 # === p2_b5_46_choices ===
 def _extract_str_tuple(mapping: Mapping[str, Any], key: str) -> tuple[str, ...]:
-    raw = mapping.get(key)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(x) for x in raw if x is not None and str(x))
-    return ()
+    return shared_extract_str_tuple_f5cc5943(mapping.get(key))
 
 
 # ---------------------------------------------------------------------------
@@ -937,42 +925,23 @@ P2_B5_46_CHOICE_HANDLERS = (
 
 
 # === p2_b7_05_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] or None
-        raise SemanticChoiceError(
-            f"Expected at most one ref for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected optional ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), raise_on_bad_list=True,
+        list_error="Expected at most one ref for '{field}', got {response!r}",
+        error_template="Expected optional ref for '{field}', got {response!r}",
     )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "position"):
-            if key in response:
-                return _extract_scalar_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected scalar value for '{field_name}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'position'), recursive=True,
+        error_template="Expected scalar value for '{field}', got {response!r}",
     )
 
 

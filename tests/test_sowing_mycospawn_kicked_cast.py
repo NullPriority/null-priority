@@ -13,10 +13,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.spell_cast_events import SOURCE_KICKED_CAST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_pilot_action_result
 
 
 NAME = "Sowing Mycospawn"
@@ -57,11 +57,7 @@ class SourceKickedCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(ir.material_residuals)
 
     def act(self, game, seat, command, *, ok=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(ok, result.ok, result.summary)
-        if not ok:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=ok)
 
     def prepare_cast(self, game, spell, kicked):
         self.priority(game, "A")

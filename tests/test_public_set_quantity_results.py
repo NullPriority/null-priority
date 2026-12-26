@@ -73,10 +73,10 @@ class PublicSetQuantityCompilerTests(unittest.TestCase):
         from common import ROOT
         from test_public_query_effect_amounts import query_amount_record,_NoRulingsDatabase
         from quorune.card_programs import compile_card_program,bind_card_program_runtime
-        from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         texts=(('All creatures get -1/-1 until end of turn for each Swamp you control.',
             'quantity_expression.public_query_effect_amount'),
             ('All creatures get -1/-1 until end of turn for each Swamp you control.',
@@ -93,9 +93,7 @@ class PublicSetQuantityCompilerTests(unittest.TestCase):
                     capability_profile='commander_review',trust_level='trusted')
                 self.assertTrue(bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')['strict_capability_ready'])
                 changed=copy.deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['owner withdrawn'])
-                blocked=CapabilityRegistry(changed)
-                evidence=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-                blocked.mark_evidence_verified(validate_capability_evidence_index(evidence,registry=blocked))
+                blocked = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
                 provisional=compile_card_program(_NoRulingsDatabase(),record,capability_registry=blocked,
                     capability_profile='commander_review',trust_level='provisional')
                 self.assertFalse(bind_card_program_runtime(provisional,capability_registry=blocked,profile='commander_review')['strict_capability_ready'])
@@ -120,8 +118,9 @@ class PublicSetQuantityCompilerTests(unittest.TestCase):
 
 import json,tempfile
 from pathlib import Path
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -236,7 +235,312 @@ class PublicSetQuantityNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(s)
 
 
-from inherited_composition_fixture import InheritedNativeFixture
+
+
+class ResolutionLockedSetTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 608.2h, 611.2c and 613.4c. The counted and affected sets differ."""
+
+    oracle_id = "bb203cf5-1545-43c7-8278-3720616c22f4"
+    stats = PublicSetQuantityNativeTests.stats
+    keywords = PublicSetQuantityNativeTests.keywords
+    trim = PublicSetQuantityNativeTests.trim
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Resolution quantities", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _prepare_sweep(self, game, **extra):
+        spell = self.add(game.engine, "Battle of Wolf 359", zone="hand")
+        self.assertEqual(self.oracle_id, spell.oracle_id)
+        self.assert_closed(game, spell)
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertIsNone(program.target_schema)
+        self.prepare(game, mana={"B": 2, "C": 3, **extra})
+        self.checkpoint(game)
+        return spell
+
+    def test_wolf_original(self):
+        from quorune.characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.query_effect_amount_model import PublicQueryAmountSpec
+
+        card = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual("{3}{B}{B}", card.mana_cost)
+        self.assertEqual(
+            "All nonartifact creatures get -X/-X until end of turn, "
+            "where X is the number of artifact creatures you control.", card.oracle_text,
+        )
+        for capability in (
+            "quantity_expression.declared_effect_amount",
+            "quantity_expression.public_query_effect_amount",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        ):
+            with self.subTest(withdrawn=capability):
+                ir = self.assert_shared_capability_required(self.oracle_id, capability)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        effect, = node.effects
+        self.assertEqual("modify_all_matching_permanents_until_end_of_turn", effect["op"])
+        self.assertEqual(
+            ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_types=("artifact",)),
+            ObjectQuerySpec.from_dict(effect["predicate"]),
+        )
+        amount = PublicQueryAmountSpec.from_dict(effect["power"])
+        self.assertEqual(amount, PublicQueryAmountSpec.from_dict(effect["toughness"]))
+        self.assertTrue(amount.binding_id)
+        self.assertEqual(-1, amount.coefficient)
+        self.assertEqual(
+            CharacteristicQuantitySpec(
+                scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+                query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", "creature")),
+            ),
+            amount.quantity,
+        )
+        for changed in (
+            card.oracle_text.replace(" until end of turn", ""),
+            card.oracle_text.replace("until end of turn", "until your next upkeep"),
+            card.oracle_text.replace("artifact creatures you control", "cards in target player's hand that are red"),
+        ):
+            with self.subTest(unsupported=changed):
+                self.assertIsNone(_reviewed_effect_template(changed, card_name="Quantity Boundary")[0])
+
+        game = self.session(359001)
+        bear = self.add(game.engine, "Grizzly Bears")
+        spell = self._prepare_sweep(game)
+        offer = self.action(game, "A", spell)
+        self.assertFalse(offer.get("target_schema"))
+        before = authoritative_state_hash(game.state)
+        for seat, targets in (("B", []), ("A", [bear.ref])):
+            scenario.rejected_action(self, game.act, f"pilot:{seat}", {
+                "action_id": offer["id"], "targets": targets, "pay": "auto",
+            })
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", spell)
+        self.assertFalse(game.state.stack[-1].targets)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.replay(game)
+
+    def test_wolf_response(self):
+        for respond in (False, True):
+            with self.subTest(shatter_before_resolution=respond):
+                game = self.session(359002)
+                memnite = self.add(game.engine, "Memnite")
+                thopter = self.add(game.engine, "Ornithopter")
+                ring = self.add(game.engine, "Sol Ring")
+                wurm = self.add(game.engine, "Craw Wurm")
+                myr = self.add(game.engine, "Darksteel Myr", seat="B")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                response = self.add(game.engine, "Shatter", seat="B", zone="hand")
+                game.state.players["B"].mana_pool.update({"R": 1, "C": 1})
+                spell = self._prepare_sweep(game)
+                self.assertNotIn(response.ref, str(game.packet("pilot:A", full=True)))
+                self.cast(game, "A", spell)
+                if respond:
+                    self.cast(game, "B", response, [memnite.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[memnite.object_id].zone)
+                self.assertEqual((6, 4), self.stats(game, wurm))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((5, 3) if respond else (4, 2), self.stats(game, wurm))
+                self.assertEqual("battlefield" if respond else "graveyard", game.state.cards[bear.object_id].zone)
+                if respond:
+                    self.assertEqual((1, 1), self.stats(game, bear))
+                else:
+                    self.assertEqual((1, 1), self.stats(game, memnite))
+                self.assertEqual((0, 2), self.stats(game, thopter))
+                self.assertEqual((0, 1), self.stats(game, myr))
+                self.assertEqual("battlefield", game.state.cards[ring.object_id].zone)
+                self.replay(game)
+
+    def test_wolf_duration(self):
+        game = self.session(359003)
+        self.trim(game)
+        contributor = self.add(game.engine, "Memnite")
+        wurm = self.add(game.engine, "Craw Wurm")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        later = self.add(game.engine, "Llanowar Elves", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        remove = self.add(game.engine, "Shatter", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"R": 1, "C": 1})
+        spell = self._prepare_sweep(game, G=1, W=1)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 3), self.stats(game, wurm))
+        self.cast(game, "B", remove, [contributor.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[contributor.object_id].zone)
+        self.assertEqual((5, 3), self.stats(game, wurm))
+        self.cast(game, "A", later)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[later.object_id].zone)
+        self.assertEqual((1, 1), self.stats(game, later))
+        prior = game.state.cards[wurm.object_id].logical_object_id
+        self.cast(game, "A", blink, [wurm.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertNotEqual(prior, game.state.cards[wurm.object_id].logical_object_id)
+        self.assertEqual((6, 4), self.stats(game, wurm))
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual((1, 1), self.stats(game, bear))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.replay(game)
+
+    def test_wolf_zero(self):
+        game = self.session(359004)
+        self.add(game.engine, "Sol Ring")
+        self.add(game.engine, "Ornithopter", seat="C")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        later = self.add(game.engine, "Memnite", zone="hand")
+        spell = self._prepare_sweep(game)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.cast(game, "A", later)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[later.object_id].zone)
+        self.assertEqual((2, 2), self.stats(game, bear))
+        self.replay(game)
+
+    def test_wolf_omitting_negative_scaling_changes_deaths_then_restores_through_cleanup(self):
+        from unittest.mock import patch
+        from quorune.semantic_runtime import values
+
+        game = self.session(359006)
+        self.trim(game)
+        artifact = self.add(game.engine, "Memnite")
+        self.add(game.engine, "Ornithopter")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        survivor = self.add(game.engine, "Craw Wurm")
+        spell = self._prepare_sweep(game)
+        self.cast(game, "A", spell)
+        pending, = game.state.stack
+        self.assertEqual(spell.object_id, pending.card_object_id)
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+
+        def resolve_sweep(session):
+            self.assertIsNone(self.resolve(session))
+            self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
+            self.assertEqual((1, 1), self.stats(session, artifact))
+            return self.stats(session, survivor), session.state.cards[bear.object_id].zone
+
+        def through_cleanup(session):
+            self.until(session, lambda s: s.state.phase == "postcombat_main")
+            before = self.stats(session, survivor)
+            self.until(session, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+            self.assertEqual((6, 4), self.stats(session, survivor))
+            return before, session.state.cards[bear.object_id].zone
+
+        expected = ((4, 2), "graveyard")
+        self.assertEqual(expected, resolve_sweep(game))
+        self.assertEqual(expected, through_cleanup(game))
+        original = values.resolve_public_query_amount
+        reached = []
+
+        def omit_minus(host, value, item, **kwargs):
+            # Keep the actual count, binding and recipients. Lose only Wolf's negative sign.
+            if item.ref == pending.ref and value.get("coefficient") == -1:
+                reached.append(value["binding_id"])
+                value = {**value, "coefficient": 1}
+            return original(host, value, item, **kwargs)
+
+        with patch.object(values, "resolve_public_query_amount", omit_minus):
+            self.assertEqual(((8, 6), "battlefield"), resolve_sweep(omitted))
+        self.assertTrue(reached)
+        self.assertEqual(1, len(set(reached)))
+        self.assertEqual((4, 4), self.stats(omitted, bear))
+        self.assertEqual(((8, 6), "battlefield"), through_cleanup(omitted))
+        self.assertEqual((2, 2), self.stats(omitted, bear))
+
+        self.assertIs(values.resolve_public_query_amount, original)
+        self.assertEqual(expected, resolve_sweep(restored))
+        self.assertEqual(expected, through_cleanup(restored))
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+        self.replay(restored, load=True)
+
+    def test_wolf_verified_shared_authority_withdrawals_block_whole_card_binding(self):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.semantics import SemanticRegistry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        card = self.db.by_oracle_id(self.oracle_id)
+        profile = "commander_review"
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+
+        def strict(registry):
+            program = compile_best_available_card_program(
+                self.db, card, semantic_registry=SemanticRegistry(),
+                capability_registry=registry, capability_profile=profile,
+            )
+            return bind_card_program_runtime(program, capability_registry=registry,
+                                             profile=profile)["strict_capability_ready"]
+
+        self.assertTrue(strict(self.registry))
+        for owner in ("quantity_expression.declared_effect_amount",
+                      "quantity_expression.public_query_effect_amount",
+                      "continuous.resolution.fixed_characteristics_until_end_of_turn"):
+            with self.subTest(withdrawn=owner):
+                changed = deepcopy(raw)
+                row = next(r for r in changed["capabilities"] if r["id"] == owner)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["One signed set-effect authority withdrawn"],
+                           dependency_fail_closed_status="not_run")
+                denied = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=known,
+                )
+                ir = compile_oracle_card(card, capability_registry=denied, capability_profile=profile)
+                blockers = {b for residual in ir.material_residuals for b in residual.blockers}
+                self.assertNotEqual("exact", ir.status)
+                self.assertIn(f"capability:status:{owner}:blocked", blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
+                self.assertFalse(strict(denied))
+        self.assertTrue(strict(self.registry))
+
+    def test_wolf_sba(self):
+        game = self.session(359005)
+        self.add(game.engine, "Memnite")
+        self.add(game.engine, "Ornithopter")
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="first-bear")
+        second = self.add(game.engine, "Grizzly Bears", seat="C", ref="second-bear")
+        traveler = self.add(game.engine, "Doomed Traveler", seat="D")
+        survivor = self.add(game.engine, "Craw Wurm")
+        aura = self.add(game.engine, "Indestructibility", zone="hand")
+        spell = self._prepare_sweep(game, C=6, W=1)
+        self.cast(game, "A", aura, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("indestructible", self.keywords(game, first))
+        self.cast(game, "A", spell)
+        self.resolve_top(game)
+        # CR 704.5f puts even the indestructible creature in its graveyard.
+        # The death trigger gets priority only after the whole spell and SBAs.
+        for card in (first, second, traveler, spell, aura):
+            self.assertIn(card.object_id, game.state.players[card.owner].zones["graveyard"])
+        self.assertEqual((4, 2), self.stats(game, survivor))
+        trigger, = game.state.stack
+        self.assertEqual(("D", traveler.object_id), (trigger.controller, trigger.source_object_id))
+        self.assertIsNone(self.resolve(game))
+        spirit, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+        self.assertEqual("D", spirit.controller)
+        self.assertEqual((1, 1), self.stats(game, spirit))
+        self.replay(game)
 
 
 class TappedArtifactCreatureUnionQuantityTests(InheritedNativeFixture, unittest.TestCase):

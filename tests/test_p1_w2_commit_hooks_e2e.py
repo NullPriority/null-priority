@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -30,7 +28,7 @@ from quorune.drawing.transaction import commit_prepared_draw_result
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState
 from quorune.record import authoritative_state_hash
-from quorune.rules.action_proposals import freeze_json, thaw_json
+from quorune.rules.action_proposals import freeze_json
 from quorune.rules.casting.commit import (
     PROCESS_DRAW_HOLD_ANNOTATION,
     _AdditionalCostCommit,
@@ -60,41 +58,12 @@ from quorune.rules.unbound_flourishing import (
     apply_unbound_flourishing_double_x,
 )
 from native_database_fixture import native_database_teardown
+from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
+from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from engine_advance_support import enter_main_and_find_simple_creature
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _install_pinned_db_lookup(engine, db: CardDatabase) -> None:
-    orig_db = engine.card_db
-    orig_record = engine.card_record
-
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
-        try:
-            return orig_record(card)
-        except KeyError:
-            return db.by_oracle_id(card.oracle_id)
-
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
-    engine.card_record = _record
 
 
 def _make_deck(name: str) -> DeckDefinition:
@@ -120,27 +89,14 @@ def _make_deck(name: str) -> DeckDefinition:
 
 
 def _make_session(db: CardDatabase, seed: int) -> CommanderSession:
-    session = CommanderSession.create(
+    session = _make_duel_session(
         db,
         {"A": _make_deck("P124-A"), "B": _make_deck("P124-B")},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
+        seed,
+        main_phase=True,
+        clear_stack=True,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.active_player = "A"
-    engine.state.priority_player = "A"
-    engine.state.phase = "precombat_main"
-    engine.state.step = "main"
-    engine.state.stack.clear()
-    _install_pinned_db_lookup(engine, db)
+    _install_pinned_db_lookup(session.engine, db)
     return session
 
 
@@ -156,38 +112,19 @@ def _place_card(
 ) -> CardInstance:
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
-    oid = f"p124:{ref}"
-    card = CardInstance(
-        object_id=oid,
+    card = _build_card_instance(
+        object_id=f'p124:{ref}',
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=seat,
-        controller=seat,
         zone=zone,
+        owner=seat,
         zone_timestamp=engine._next_zone_timestamp(),
         phased_out=phased_out,
-        known_to=list(engine.seats) if zone in {"battlefield", "graveyard", "exile"} else [seat],
-        revealed_to=list(engine.seats) if zone == "battlefield" else [],
+        known_to=list(engine.seats) if zone in {'battlefield', 'graveyard', 'exile'} else [seat],
+        revealed_to=list(engine.seats) if zone == 'battlefield' else [],
     )
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(oid)
-    return card
-
-
-def _enqueued_triggers(engine, semantic_key: str) -> list[dict]:
-    found: list[dict] = []
-    for item in engine.state.stack:
-        if item.semantic_key == semantic_key:
-            found.append(item.to_dict())
-    for batch in getattr(engine.state, "pending_trigger_batches", ()):
-        for group in getattr(batch, "groups", ()):
-            for row in getattr(group, "items", ()):
-                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
-                if tpl.get("semantic_key") == semantic_key:
-                    found.append(tpl)
-    return found
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True, skip_stack=True)
 
 
 def _storm_triggers(engine):
@@ -220,22 +157,7 @@ def _fund_mana_cost(pool: dict[str, int], mana_cost: str) -> None:
 
 
 def _simple_duel_cast_proposal(engine, seat: str):
-    state = engine.state
-    state.active_player = seat
-    state.phase = "precombat_main"
-    state.step = "main"
-    state.stack.clear()
-    player = state.players[seat]
-    chosen = None
-    for oid in list(player.zones["hand"]) + list(player.zones["library"]):
-        card = state.cards[oid]
-        rec = engine.card_record(card)
-        tline = (rec.type_line or "").casefold()
-        if "land" in tline or "creature" not in tline:
-            continue
-        if rec.mana_cost and "{" in rec.mana_cost and "X" not in rec.mana_cost.upper():
-            chosen = card
-            break
+    player, chosen = enter_main_and_find_simple_creature(engine, seat)
     assert chosen is not None
     if chosen.zone != "hand":
         engine._remove_from_zone(chosen)

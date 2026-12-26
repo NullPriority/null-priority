@@ -12,6 +12,7 @@ from ..rules.source_references import SourceReferenceSpec
 from ..rules.face_characteristic_values import printed_face_mana_value,printed_face_colors
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def preparation_spell(record, face_name):
@@ -54,8 +55,12 @@ def preparation_entry_node(*,record,face_name,node_id,line,material_line,span,ca
     ):
         return None
     return runtime_handler_node(node_id=node_id,line=line,span=span,
-        compiled=('preparation-enters-prepared-v1',{'handler_id':PREPARATION_HANDLER,'schema_version':1,
-            'event':'zone.change','spell':spell.to_dict(),'requires_complete_card_program':True},PREPARATION_CAPABILITY),
+        compiled=('preparation-enters-prepared-v1',descriptor_envelope(
+            PREPARATION_HANDLER,
+            'zone.change',
+            spell=spell.to_dict(),
+            requires_complete_card_program=True,
+        ),PREPARATION_CAPABILITY),
         kind='static_ability',event='zone.change',active_zone='all',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         dependency_reason='Prepared entry and its inset copy require complete source admission and the linked casting/lifetime contract.',
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)

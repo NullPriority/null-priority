@@ -3,6 +3,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class EntryCastInformationTests(unittest.TestCase):
@@ -161,14 +162,9 @@ class EntryCastReceiptNativeTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entry-cast-information.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Entry information',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Entry information')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
@@ -303,16 +299,11 @@ class SourceCastGuardNativeTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'source-cast-guard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/discover-cards.json',ROOT/'tests/fixtures/source-entry-cast-cards.json',
             ROOT/'tests/fixtures/precons-wave4-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source cast guard',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Source cast guard')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

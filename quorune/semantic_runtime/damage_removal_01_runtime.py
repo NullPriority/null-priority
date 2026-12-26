@@ -6,20 +6,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-import hashlib
-import random
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     create_resolution_continuous_effect,
     resolution_effect_source,
 )
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .library_shuffle import deterministic_shuffle
 
 
 # === p2_b2_13_runtime ===
@@ -92,20 +91,8 @@ P2_B2_13_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
+from .event_logging import log_sink_state_event
 
 
 def _card_is_land(host: Any, card: Any) -> bool:
@@ -114,11 +101,13 @@ def _card_is_land(host: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    data = host._effective_card_data(card)
-    raw_cost = data.get("mana_cost")
+    if card is None:
+        return 0
+    eff = host._effective_card_data(card)
+    raw_cost = eff.get("mana_cost")
     if isinstance(raw_cost, str) and raw_cost.strip():
-        return mana_value_from_cost(raw_cost, hybrid_max=True)
-    raw_mv = data.get("mana_value")
+        return max(0, int(mana_value_from_cost(raw_cost, hybrid_max=True)))
+    raw_mv = eff.get("mana_value")
     if type(raw_mv) is int:
         return max(0, raw_mv)
     if type(raw_mv) is float:
@@ -513,10 +502,7 @@ class EnsnaredMaraFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Ensnared by the Mara free-cast intent requires nonempty identities")
 
 
@@ -611,10 +597,7 @@ class GreatIntelligenceFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Great Intelligence free-cast intent requires nonempty identities")
 
 
@@ -648,10 +631,7 @@ class HuntedByTheFamilyTransformIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Hunted by The Family transform intent requires nonempty identities")
 
 
@@ -733,10 +713,7 @@ class HuntedByTheFamilyCopyTokenIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Hunted by The Family copy-token intent requires nonempty identities")
 
 
@@ -859,35 +836,7 @@ P2_B4_08_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        printed = getattr(card, "printed_name", "")
-        if printed:
-            try:
-                rec = db.lookup(printed)
-                tl = getattr(rec, "type_line", "")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    rec = getattr(card, "card_record", None)
-    if rec is not None:
-        tl = getattr(rec, "type_line", "")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return str(getattr(card, "type_line", "") or "")
+    return effective_type_line(host_or_query, card)
 
 
 def _card_extra_subtypes(card: Any) -> set[str]:
@@ -931,15 +880,17 @@ def legal_players(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> list[Any]:
     state = _resolve_state(host_or_query)
-    creatures = [
+    cards = getattr(state, "cards", None) or {}
+    results = [
         card
-        for card in state.cards.values()
-        if card.zone == "battlefield"
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
         and not getattr(card, "phased_out", False)
+        and str(getattr(card, "ref", "") or "")
         and is_creature_card(host_or_query, card)
     ]
-    creatures.sort(key=lambda c: str(c.ref))
-    return creatures
+    results.sort(key=lambda c: str(c.ref))
+    return results
 
 
 def controlled_zombies(host_or_query: Any, player: str) -> list[Any]:
@@ -957,17 +908,19 @@ def controlled_zombies(host_or_query: Any, player: str) -> list[Any]:
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any] | None = None) -> int:
-    if raw_effect is not None:
+    if isinstance(raw_effect, Mapping):
         for key in ("_x_value", "x_value", "chosen_x", "x"):
-            val = raw_effect.get(key)
-            if type(val) is int and val >= 0:
-                return val
+            if key in raw_effect:
+                val = raw_effect.get(key)
+                if type(val) is int and val >= 0:
+                    return val
     ctx = getattr(item, "context", None)
     if isinstance(ctx, Mapping):
         for key in ("x_value", "chosen_x", "cast_x", "x"):
-            val = ctx.get(key)
-            if type(val) is int and val >= 0:
-                return val
+            if key in ctx:
+                val = ctx.get(key)
+                if type(val) is int and val >= 0:
+                    return val
     for attr in ("x_value", "chosen_x"):
         val = getattr(item, attr, None)
         if type(val) is int and val >= 0:
@@ -984,26 +937,14 @@ def _log_event(
     *,
     changed_objects: list[str] | tuple[str, ...] = (),
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            log_fn(actor, code, summary, dict(details), changed_objects=list(changed_objects))
-            return
-        except TypeError:
-            log_fn(actor, code, summary, dict(details))
-            return
-    events = getattr(sink.state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=getattr(sink.state, "turn_sequence", 0),
-            )
-        )
+    log_sink_state_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+    )
 
 
 def _deterministic_shuffle(
@@ -1012,16 +953,10 @@ def _deterministic_shuffle(
     actor: str,
     card_ids: list[str],
 ) -> list[str]:
-    if len(card_ids) <= 1:
-        return list(card_ids)
     seed_val = getattr(sink.state, "rng_seed", 0)
     turn_seq = getattr(sink.state, "turn_sequence", 0)
-    payload = f"p2_b4_08:empty_lab:{seed_val}:{turn_seq}:{stack_ref}:{actor}:{','.join(card_ids)}"
-    digest = hashlib.sha256(payload.encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    result = list(card_ids)
-    rng.shuffle(result)
-    return result
+    material = f"p2_b4_08:empty_lab:{seed_val}:{turn_seq}:{stack_ref}:{actor}:{','.join(card_ids)}"
+    return deterministic_shuffle(card_ids, material=material)
 
 
 # ---------------------------------------------------------------------------

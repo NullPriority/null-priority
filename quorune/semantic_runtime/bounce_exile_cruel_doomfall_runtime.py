@@ -21,8 +21,13 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..rules.p2_common import mana_value_from_cost
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -94,118 +99,87 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
+from .card_type_queries import is_land_card_or_flag as _is_land_card
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if not sym or sym == "X":
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            numeric = [int(p) for p in parts if p.isdigit()]
-            total += max(numeric) if numeric else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(mana_cost, variable_symbols=frozenset({"X"}))
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = annotations.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
+    if card is None:
+        return 0
+    for obj in (getattr(card, "annotations", None), _lookup_card_record(host_or_query, card)):
+        if obj is None or (obj is getattr(card, "annotations", None) and not isinstance(obj, Mapping)):
+            continue
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
                 return int(val)
-        ann_cost = annotations.get("mana_cost")
-        if isinstance(ann_cost, str) and ann_cost:
-            return _mana_value_from_cost(ann_cost)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return int(val)
-        rec_cost = getattr(rec, "mana_cost", None)
-        if isinstance(rec_cost, str) and rec_cost:
-            return _mana_value_from_cost(rec_cost)
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
     return 0
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    if hasattr(host_or_query, "_numeric_stat"):
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
         try:
-            return int(host_or_query._numeric_stat(card.object_id, "power"))
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return v
         except Exception:
             pass
-    try:
-        from ..characteristic_evaluation import effective_power
-
-        val = effective_power(host_or_query, card, _maximum_layer=None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    except Exception:
-        pass
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        val = annotations.get("power")
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-        if isinstance(val, str):
-            try:
-                return int(val)
-            except ValueError:
-                pass
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        raw_p = getattr(rec, "power", None)
-        if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-            return raw_p
-        if isinstance(raw_p, str):
-            try:
-                return int(raw_p)
-            except ValueError:
-                pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (v := _parse_int(ann.get("power"))) is not None:
+        return v
+    if (rec := _lookup_card_record(host_or_query, card)) is not None:
+        if (v := _parse_int(getattr(rec, "power", None))) is not None:
+            return v
     return 0
 
 
@@ -217,8 +191,9 @@ def _supports_full_teamwork_host(host: Any) -> bool:
     )
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_raw_active as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 def _exile_card(
@@ -327,8 +302,7 @@ def _record_teamwork_on_stack(
 
 def legal_teamwork_creatures(host_or_query: Any, seat: str, source_ref: str = "") -> tuple[str, ...]:
     """Return refs of untapped creatures on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -353,28 +327,13 @@ def build_teamwork_declaration(
     threshold: int = CRUEL_ALLIANCE_TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` pinning live object identities."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    state = _resolve_state(host_or_query)
-    identities: list[FixedTapCostCandidate] = []
-    for ref in tap_refs:
-        card = _card_by_object_id_or_ref(state, ref)
-        if card is None:
-            raise ValueError(f"Unknown creature for teamwork payment: {ref}")
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=str(card.object_id),
-                object_ref=str(card.ref),
-                logical_object_id=str(getattr(card, "logical_object_id", None) or card.object_id),
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        tap_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=ValueError,
+        error_message="Unknown creature for teamwork payment: {ref}",
     )
 
 
@@ -384,8 +343,7 @@ def legal_cruel_alliance_targets(
     teamwork_used: bool,
 ) -> tuple[str, ...]:
     """Return legal creature target refs for Cruel Alliance."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -416,25 +374,19 @@ def legal_doomfall_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
 
 def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_creature_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_creature_card,
+        sort=True,
+    )
 
 
 def hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return all card refs currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_hand(card):
@@ -449,8 +401,7 @@ def hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_nonland_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of nonland cards currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_hand(card):
@@ -581,10 +532,7 @@ def bind_p2_b5_15_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_15_OPS:
         return None
-    if raw_effect.get("p2_b5_15_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_15_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_15_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

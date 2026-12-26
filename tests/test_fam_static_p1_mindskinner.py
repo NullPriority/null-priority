@@ -21,11 +21,12 @@ from quorune.replacement.operations import (
     ReplacementOperationError,
     operation_from_dict,
 )
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_runtime.damage_replacements import (
     OpponentsMillPreventionHandler,
     opponents_mill_prevention_descriptor,
 )
+from card_setup_support import compile_exact_card_and_programs
 
 
 class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
@@ -46,18 +47,10 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_static_p1_mindskinner_exact_trusted_and_fail_closed(self):
         record = self.db.lookup("The Mindskinner", fuzzy=False)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        programs = generated_programs(
-            self.db,
-            record,
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-            trust_level="trusted",
+        ir, programs = compile_exact_card_and_programs(
+            self, record, registry=self.registry,
+            compile_fn=compile_oracle_card, programs_fn=generated_programs,
+            trust_level="trusted", include_residuals_msg=True,
         )
         self.assertEqual(2, len(programs))
         self.assertTrue(all(p.trust_level == "trusted" for p in programs))

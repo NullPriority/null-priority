@@ -3457,50 +3457,6 @@
       ]
     },
     {
-      "handler_id": "sb3-haste-combat-lightning-runner",
-      "card_name": "Lightning Runner",
-      "face_name": "Lightning Runner",
-      "source": "p2_wire_haste_combat",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever this creature attacks, you get {E}{E} , then you may pay eight {E}. If you pay, untap all creatures you control, and after this phase, there is an additional combat phase."
-          },
-          "node_index": 1,
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
-          },
-          "template_id": "p2-lightning-runner-attack-energy-extra-combat-v1",
-          "effects": [
-            {
-              "op": "p2_lightning_runner_attack_energy_extra_combat",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "lightning-runner-energy-extra-combat",
-            "cr-500-extra-combat-phases",
-            "cr-603-handling-triggered-abilities"
-          ],
-          "capability_deps": [
-            "cost.energy.fixed_resolution_payment",
-            "trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "turn.phase.extra_combat_after_current"
-          ],
-          "reason": "trigger effect has no exact generic template"
-        }
-      ]
-    },
-    {
       "handler_id": "sb3-haste-combat-skullbriar-the-walking-grave",
       "card_name": "Skullbriar, the Walking Grave",
       "face_name": "Skullbriar, the Walking Grave",

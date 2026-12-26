@@ -10,9 +10,9 @@ import unittest
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_05_choices import (
@@ -42,6 +42,8 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_player_order,
     queue_kindred_charge_end_step_triggers,
 )
+from session_fixture_support import create_seeded_engine, make_filler_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card
 
 # Real pinned DB oracle_ids
 OID_PLAINS = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
@@ -56,14 +58,7 @@ OID_KRENKO = "68418069-f615-40ef-ae0d-764192acae00"
 
 
 def _make_deck(name: str, commander: str, land: str) -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        entries=(
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(land, 99, "mainboard"),
-        ),
-        commanders=(commander,),
-    )
+    return make_filler_deck(name, commander, land, 99)
 
 
 from common import resolve_pinned_card_db
@@ -73,16 +68,8 @@ PINNED_DB_PATH = resolve_pinned_card_db()
 
 def _create_engine(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> CommanderEngine:
     db = CardDatabase(PINNED_DB_PATH)
-    decks = {
-        seat: _make_deck(f"Deck {seat}", "Krenko, Mob Boss", "Mountain")
-        for seat in seats
-    }
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=158),
-    )
+    decks = {seat: _make_deck(f"Deck {seat}", "Krenko, Mob Boss", "Mountain") for seat in seats}
+    return create_seeded_engine(db, decks, seed=158, first_player=seats[0])
 
 
 def _add_card(
@@ -98,25 +85,21 @@ def _add_card(
     annotations: dict | None = None,
     temporary_keywords: list[str] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
         owner=owner,
-        controller=controller or owner,
+        controller=controller,
+        zone=zone,
+        annotations=annotations,
+        temporary_keywords=temporary_keywords,
     )
-    if temporary_keywords:
-        card.temporary_keywords = list(temporary_keywords)
-    engine.state.cards[object_id] = card
-    if zone == "battlefield":
-        bf = engine.state.players[card.controller].zones.get("battlefield")
-        if bf is not None and object_id not in bf:
-            bf.append(object_id)
-    return card
+    if card.zone == "battlefield":
+        return place_zone_card(target, card, seat=card.controller, if_present=True, dedup=True)
+    return place_card_only(target, card)
 
 
 def _ctx(engine: CommanderEngine, actor: str, *, continuation_effect=None):

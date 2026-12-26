@@ -16,7 +16,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -70,25 +69,32 @@ P2_B6_14_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card_type_line
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
+from .card_type_queries import card_type_line_ann_rec_name as shared_card_type_line_57c22133
+from ..characteristic_evaluation import type_parts
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -108,69 +114,56 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_card_zone(sink: Any, card: Any, destination: str, *, controller: str | None = None) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    old_zone = getattr(card, "zone", None)
-    old_controller = getattr(card, "controller", None)
-    owner = getattr(card, "owner", None) or old_controller
-    dest_owner = owner if destination in ("graveyard", "hand", "library", "exile") else (controller or old_controller)
-
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        kwargs: dict[str, Any] = {}
-        if destination == "battlefield" and dest_owner is not None:
-            kwargs["controller"] = dest_owner
-        move_fn(oid, destination, **kwargs)
+    if card is None:
         return
-
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_controller in players:
-        old_list = players[old_controller].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    elif old_zone and owner in players:
-        old_list = players[owner].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    card.zone = destination
-    if destination == "battlefield" and dest_owner is not None:
-        card.controller = dest_owner
-    if dest_owner in players:
-        dest_list = players[dest_owner].zones.setdefault(destination, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    bf_controller = controller if destination == "battlefield" else None
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=str(bf_controller) if bf_controller else None,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    )
 
 
 def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
     state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
+    player = (getattr(state, "players", None) or {}).get(seat)
     if player is None:
-        return False, None
+        return (False, None)
     library = player.zones.setdefault("library", [])
     if not library:
-        return False, None
-    oid = library.pop()
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(oid)
+        return (False, None)
     hand = player.zones.setdefault("hand", [])
-    if oid not in hand:
-        hand.append(oid)
+    oid = library.pop()
+    card = (getattr(state, "cards", None) or {}).get(oid)
     if card is not None:
         card.zone = "hand"
         card.controller = seat
-        return True, str(getattr(card, "ref", oid))
-    return True, str(oid)
+        drawn_ref = str(getattr(card, "ref", oid))
+    else:
+        drawn_ref = str(oid)
+    if oid not in hand:
+        hand.append(oid)
+    return (True, drawn_ref)
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
+from .effective_stats import effective_int_stat_from_annotations as _effective_int_stat
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------
@@ -666,18 +659,9 @@ def bind_p2_b6_14_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_14_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
     if op == TENACIOUS_UNDERDOG_GY_BLITZ_OP:
         bound["from_graveyard"] = True
     elif op == TENACIOUS_UNDERDOG_BLITZ_OP:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
@@ -35,6 +34,7 @@ from quorune.semantic_runtime.intents import DestroyPermanentTargetsIntent
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import assert_card_exact_closed_bound
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -59,25 +59,13 @@ class Batch3Wave7Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _assert_exact_closed_bound(self, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        return assert_card_exact_closed_bound(
+            self, self.pinned_db, self.registry, self.pinned_db.lookup(name, fuzzy=False),
+            compile_card_fn=compile_oracle_card,
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
+            assert_empty_residuals=True, include_name_in_msg=True,
         )
-        self.assertEqual("exact", ir.status, (name, ir.material_residuals))
-        self.assertEqual((), ir.material_residuals, name)
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"), name)
-        self.assertEqual([], program.trust_closure.get("blockers"), name)
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"), name)
-        return record, ir, program
 
     def test_both_wave7_cards_compile_exact_and_bind_strictly(self):
         # 1. Commander Sofia Daguerre

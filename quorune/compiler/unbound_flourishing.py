@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ..rules.unbound_flourishing import (
-    CAPABILITY_COPY_X,
     CAPABILITY_DOUBLE_X,
     DEPENDENCIES,
     MECHANIC,
@@ -14,8 +13,8 @@ from ..rules.unbound_flourishing import (
     double_x_event_condition,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _DOUBLE_RE = re.compile(
@@ -51,36 +50,19 @@ def compile_unbound_flourishing_faces(
             continue
 
         residuals = []
-        double_gate = explicit_capabilities_gate(
-            (CAPABILITY_DOUBLE_X, "trigger.placement.apnap"),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        copy_gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-
         span0 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
         text0 = face.oracle_text[span0.start:span0.end]
-        blocked0 = double_gate.blocked_residuals(
-            residuals,
-            text=text0,
-            span=span0,
-            reason="Unbound Flourishing requires X-value doubling for permanent spells with {X} in mana cost.",
-        )
-        closure0 = double_gate.closure
-        double_node = OracleNode(
+        double_node = build_gated_triggered_node(
             node_id=f"{face.face_id}:n1",
-            kind="triggered_ability",
-            text=text0,
+            line=text0,
             span=span0,
-            active_zone="battlefield",
+            dependencies=(CAPABILITY_DOUBLE_X, "trigger.placement.apnap"),
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
             event="spell.cast",
             event_condition=double_x_event_condition(),
-            lowerable=True,
-            exact=not blocked0,
+            reason="Unbound Flourishing requires X-value doubling for permanent spells with {X} in mana cost.",
             template_id="unbound-flourishing-double-x-v1",
             effects=(double_x_effect_spec(),),
             mechanics=(
@@ -88,29 +70,22 @@ def compile_unbound_flourishing_faces(
                 "cr-107-3-x-costs",
                 "cr-603-handling-triggered-abilities",
             ),
-            residual_ids=blocked0,
-            **double_gate.node_capabilities(),
+            runtime_coverage=(),
         )
 
         span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         text1 = face.oracle_text[span1.start:span1.end]
-        blocked1 = copy_gate.blocked_residuals(
-            residuals,
-            text=text1,
-            span=span1,
-            reason="Unbound Flourishing requires copying instant/sorcery spells or activated abilities with {X} in cost, with optional retargeting.",
-        )
-        closure1 = copy_gate.closure
-        copy_node = OracleNode(
+        copy_node = build_gated_triggered_node(
             node_id=f"{face.face_id}:n2",
-            kind="triggered_ability",
-            text=text1,
+            line=text1,
             span=span1,
-            active_zone="battlefield",
+            dependencies=DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
             event="stack.spell_or_ability_with_x",
             event_condition=copy_x_event_condition(),
-            lowerable=True,
-            exact=not blocked1,
+            reason="Unbound Flourishing requires copying instant/sorcery spells or activated abilities with {X} in cost, with optional retargeting.",
             template_id="unbound-flourishing-copy-x-v1",
             effects=(copy_x_effect_spec(),),
             mechanics=(
@@ -118,8 +93,7 @@ def compile_unbound_flourishing_faces(
                 "cr-107-3-x-costs",
                 "cr-707-10-copying-spells-and-abilities",
             ),
-            residual_ids=blocked1,
-            **copy_gate.node_capabilities(),
+            runtime_coverage=(),
         )
 
         updated.append(

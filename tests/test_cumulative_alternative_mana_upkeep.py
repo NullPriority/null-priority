@@ -2,7 +2,7 @@
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
-from quorune.cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec,compile_alternative_mana_upkeep
+from quorune.cumulative_upkeep_specs import CumulativeAlternativeManaSpec,compile_alternative_mana_upkeep
 from native_database_fixture import native_database_teardown
 
 class CumulativeAlternativeManaModelTests(unittest.TestCase):
@@ -204,13 +204,10 @@ class CumulativeAlternativeManaCompilerTests(unittest.TestCase):
         import json
         from common import ROOT
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_cumulative_upkeep_counter_placement import cumulative_record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_alternative_mana').update(status='blocked',blockers=['alternative price owner withdrawn'])
-        reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))
+        reg = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Earthen Goo'),capability_registry=reg,capability_profile='commander_review').status)
         for card in (self.db.lookup('Phyrexian Soulgorger'),self.db.lookup('Aboroth'),self.db.lookup('Memnite'),cumulative_record('Cumulative upkeep {1}',61),cumulative_record('Cumulative upkeep—Pay 1 life.',62)):
             self.assertEqual('exact',compile_oracle_card(card,capability_registry=reg,capability_profile='commander_review').status)
@@ -260,8 +257,7 @@ class CumulativeAlternativeManaNativeTests(InheritedNativeFixture,unittest.TestC
         else:self.assertEqual('semantic.choice',decision.kind)
 
     def test_actual_all_four_cast_originals_declare_and_autopay_a_printed_color(self):
-        import json
-        from quorune.cumulative_alternative_mana_upkeep import compile_alternative_mana_upkeep
+        from quorune.cumulative_upkeep_specs import compile_alternative_mana_upkeep
         lands={'W':'Plains','U':'Island','B':'Swamp','R':'Mountain','G':'Forest'}
         for i,name in enumerate(NAMES):
             with self.subTest(card=name):

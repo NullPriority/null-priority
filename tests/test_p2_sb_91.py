@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
+from fake_query_host_support import RecordingCardHost, filter_query_rows
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -38,7 +39,6 @@ from quorune.semantic_runtime.static_control_11_runtime import (
     TERISIARES_DEVASTATION_OP,
     TERISIARES_DEVASTATION_ORACLE_ID,
     SanwellPreventDamageIntent,
-    SanwellTapExileIntent,
     TerisiaresDevastationIntent,
     bind_p2_b3_31_effect,
     count_controlled_artifacts,
@@ -72,7 +72,7 @@ class _FakePlayer:
         }
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(
         self,
         *,
@@ -81,7 +81,7 @@ class _FakeHost:
         turn_sequence: int = 1,
     ) -> None:
         players = {s: _FakePlayer(s) for s in seats}
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             players=players,
             cards={},
             stack=[],
@@ -95,7 +95,7 @@ class _FakeHost:
             config=GameConfig(seed=seed),
             priority_player=seats[0],
         )
-        self.logs: list[dict] = []
+        super().__init__(state, log_mode="dict")
 
     def add_card(
         self,
@@ -160,28 +160,6 @@ class _FakeHost:
         else:
             target_player.zones[to_zone].append(object_id)
 
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict,
-        *,
-        importance: int = 1,
-        changed_objects: list[str] | None = None,
-        changed_players: list[str] | None = None,
-    ) -> None:
-        self.state.event_sequence += 1
-        self.logs.append({
-            "actor": actor,
-            "code": code,
-            "summary": summary,
-            "details": details,
-            "importance": importance,
-            "changed_objects": changed_objects or [],
-            "changed_players": changed_players or [],
-        })
-
 
 class _FakeQuery:
     def __init__(self, host: _FakeHost) -> None:
@@ -191,19 +169,12 @@ class _FakeQuery:
         results = []
         for zone in zones:
             if owner is not None:
-                oids = list(self._host.state.players[owner].zones[zone])
+                cards = [self._host.state.cards[oid] for oid in self._host.state.players[owner].zones[zone]]
             elif controller is not None:
-                oids = list(self._host.state.players[controller].zones[zone])
+                cards = [self._host.state.cards[oid] for oid in self._host.state.players[controller].zones[zone]]
             else:
-                oids = [
-                    cid for cid, c in self._host.state.cards.items() if c.zone == zone
-                ]
-            for oid in oids:
-                c = self._host.state.cards[oid]
-                if owner is not None and c.owner != owner:
-                    continue
-                if controller is not None and c.controller != controller:
-                    continue
+                cards = list(self._host.state.cards.values())
+            for c in filter_query_rows(cards, zones=(zone,), owner=owner, controller=controller):
                 results.append(
                     SimpleNamespace(
                         ref=c.ref,

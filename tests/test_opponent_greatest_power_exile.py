@@ -24,6 +24,7 @@ from quorune.rules.opponent_greatest_power_exile import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -112,9 +113,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
         return game.state.cards[card.object_id].zone
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _proliferate_saga(self, game, bastion, source):
         self.priority(game, "A")
@@ -238,10 +237,9 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_verified_exile_and_maximum_withdrawals_keep_fall_partial(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declared = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -251,9 +249,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
                 document = deepcopy(raw)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Scoped opponent maximum exile authority withdrawal"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declared, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declared, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

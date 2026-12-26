@@ -15,6 +15,12 @@ from quorune.record import (
 )
 from quorune.turn_step_owner import TURN_STEPS
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    keep_all_and_clear_pending,
+    reset_session_checkpoint_and_logs,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class InteractionKernelTests(unittest.TestCase):
@@ -25,8 +31,7 @@ class InteractionKernelTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int) -> CommanderSession:
         decks = {"A": self.zimone, "B": self.mishra}
@@ -49,9 +54,7 @@ class InteractionKernelTests(unittest.TestCase):
             config=config,
             prepared_rules=self._prepared_rules_by_players[2],
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
+        keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         return session
 
     @staticmethod
@@ -104,9 +107,7 @@ class InteractionKernelTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_force_of_negation_pitch_is_exact_and_turn_restricted(self):
@@ -123,9 +124,7 @@ class InteractionKernelTests(unittest.TestCase):
 
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row.get("card") == force.ref)
         pitch_option, = [option for option in action["cost_options"]
@@ -514,10 +513,7 @@ class InteractionKernelTests(unittest.TestCase):
                 auto_pass_empty_priority=True,
             ),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         pact = self.card(engine, "Pact of Negation", "A")
         target = self.put_spell_on_stack(
             engine,
@@ -552,9 +548,7 @@ class InteractionKernelTests(unittest.TestCase):
         engine._start_trigger_batch(matches, after="grant_priority")
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

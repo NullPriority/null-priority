@@ -2,7 +2,6 @@
 from dataclasses import replace
 import unittest
 
-import common
 from quorune.casualty_model import CasualtyPaymentSet
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry

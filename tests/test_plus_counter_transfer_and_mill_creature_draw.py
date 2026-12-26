@@ -3,15 +3,13 @@ and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -56,6 +54,10 @@ from quorune.semantic_runtime.plus_counter_transfer_and_mill_creature_draw impor
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from stack_item_support import make_stack_item
+from runtime_assertion_support import make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, seat_for_zone
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -74,45 +76,12 @@ def _open_card_db() -> CardDatabase:
     return db
 
 
-class _FakeHost:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.active_seats = tuple(state.turn_order)
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
-
-
 def _make_state(
     seats: tuple[str, ...] = ("p1", "p2", "p3"),
     *,
     life: int = 40,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-plus-counter-transfer-mill-draw",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 2
-    return state
+    return make_basic_state('test-plus-counter-transfer-mill-draw', seats=seats, active_player=seats[0], seed=None, turn_sequence=2, life=life)
 
 
 def _add_card(
@@ -127,29 +96,21 @@ def _add_card(
     phased_out: bool = False,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
         oracle_id=f"oid-{ref}",
         printed_name=name,
-        marked_damage=0,
         owner=owner,
-        controller=ctrl,
+        controller=owner if controller is None else controller,
         zone=zone,
-        tapped=False,
         phased_out=phased_out,
-        counters=dict(counters or {}),
+        counters=counters or {},
         annotations={"type_line": type_line},
     )
-    state.cards[ref] = card
+    place_attr_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), use_zones_get=True)
     if hasattr(state, "oracle_cache") and isinstance(state.oracle_cache, dict):
         state.oracle_cache[ref] = {"name": name, "type_line": type_line}
-    seat_for_zone = ctrl if zone == "battlefield" else owner
-    if seat_for_zone in state.players:
-        zones = state.players[seat_for_zone].zones
-        if zone in zones and isinstance(zones[zone], list):
-            zones[zone].append(ref)
     return card
 
 
@@ -158,10 +119,9 @@ def _make_stack_item(
     name: str,
     controller: str,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=name,
         card_object_id=ref,
@@ -396,7 +356,7 @@ class TestPlusCounterTransferAndMillCreatureDraw(unittest.TestCase):
             zone="stack",
             type_line="Sorcery",
         )
-        # p2 library (end is top of library in Quorune)
+        # p2 library (end is top of library in Null Priority)
         _add_card(state, "opp_bottom", "Island", owner="p2", zone="library", type_line="Basic Land — Island")
         _add_card(state, "opp_m4", "Bear", owner="p2", zone="library", type_line="Creature — Bear")
         _add_card(state, "opp_m3", "Cancel", owner="p2", zone="library", type_line="Instant")

@@ -16,12 +16,14 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from ..native_rules import native
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..target_predicates import legal_own_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -72,28 +74,46 @@ P2_B5_31_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .card_type_queries import card_types_name_lookup as _card_types
 
 
-from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
+
+
+from .card_type_queries import card_record_for_name_lookup as shared_card_record_for_371592cf
+def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
+    for attr in ("mana_value", "cmc"):
+        val = getattr(card, attr, None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = ann.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    rec = shared_card_record_for_371592cf(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(rec, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -139,7 +159,9 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_a7bb913a as _effective_int_stat
+
+from .effective_stats import effective_int_stat as _effective_int_stat
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -159,19 +181,27 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5c06a33 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .state_access import is_battlefield_permanent as shared_is_battlefield_permanent_dba5647e
+    from .card_type_queries import card_types_name_lookup as shared_card_types_2a1d806a
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+
+from .state_access import is_in_game_player as _is_in_game_player
 
 
 def _is_legal_noncreature_artifact_mv_le_3(host_or_query: Any, card: Any) -> bool:
@@ -248,29 +278,20 @@ def parse_broker_target(host_or_query: Any, raw_target: str) -> tuple[str, str]:
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return legal_own_creature_refs(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
+
+
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return _shared_legal_opponent_creatures(
+        host_or_query, controller, is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_noncreature_artifacts_mv_le_3(host_or_query: Any) -> tuple[str, ...]:
@@ -312,9 +333,8 @@ def compute_rhinos_rampage_excess(
     opp_marked = int(getattr(opp, "marked_damage", 0) or 0)
     opp_deathtouch_marked = bool(getattr(opp, "deathtouch_damage", False))
     own_has_deathtouch = "deathtouch" in _card_keywords_lower(host_or_query, own)
-    from _quorune_rules_native import committed_lethal_excess
 
-    excess = committed_lethal_excess(
+    excess = native.committed_lethal_excess(
         own_power,
         (opp_toughness, opp_marked, opp_deathtouch_marked),
         None,
@@ -507,9 +527,8 @@ def _execute_rhinos_rampage(
             opp.marked_damage = opp_marked_before + own_power
             if own_has_dt:
                 opp.deathtouch_damage = True
-            from _quorune_rules_native import committed_lethal_excess
 
-            raw_excess = committed_lethal_excess(
+            raw_excess = native.committed_lethal_excess(
                 own_power,
                 (opp_toughness, opp_marked_before, opp_dt_before),
                 None,
@@ -623,7 +642,7 @@ def _execute_rhinos_rampage_destroy_artifact(
     return actor, details
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
+from .card_movement import move_card_to_graveyard as _move_card_to_graveyard
 
 
 def execute_p2_b5_31_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
@@ -640,13 +659,4 @@ def execute_p2_b5_31_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_31_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B5_31_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b5_31_effect = make_op_guarded_effect_binder(P2_B5_31_OPS, _bind_source_fields)

@@ -54,6 +54,51 @@ from .record import (
 from .record_checkpoint import CheckpointEncoding, VerifiedJournalWriter, _RECOVERABLE_JOURNAL_DIRECTORY
 from .record_telemetry import RecordTelemetry
 from .sealed_journal import SealedJournal
+from .session_formats import (
+    PreparedSessionRules,
+    assemble_submitted_deck_rules as _assemble_submitted_deck_rules,
+    deck_program_names as _deck_program_names,
+    deck_rule_names as _deck_rule_names,
+    finish_planechase_opening as _finish_planechase_opening,
+    open_archenemy_engine as _open_archenemy_engine,
+    open_planechase_engine as _open_planechase_engine,
+    prepare_archenemy as _prepare_archenemy,
+    prepare_conspiracy_draft_inputs as _prepare_conspiracy_draft_inputs,
+    prepare_planechase as _prepare_planechase,
+)
+from .session_actions import (
+    build_command_row as _build_command_row,
+    build_decision_row as _build_decision_row,
+    build_rejected_expansion_row as _build_rejected_expansion_row,
+    current_state_hash as _current_state_hash,
+    observation_provenance as _observation_provenance,
+    prior_rejected_attempts as _prior_rejected_attempts,
+    should_stop_plan as _should_stop_plan,
+    shuffle_counts as _shuffle_counts,
+    verify_rejected_rollback as _verify_rejected_rollback,
+)
+from .session_plans import (
+    ACTION_ALIASES,
+    FIELD_ALIASES,
+    drive_next_task as _drive_next_task,
+    expand_action as _expand_action,
+    expand_action_id as _expand_action_id_impl,
+    install_plan as _install_plan_impl,
+    legal_alternatives as _legal_alternatives_impl,
+    load_persisted_plans as _load_persisted_plans,
+    ordered_plan_continuation_allowed as _ordered_plan_continuation_allowed_impl,
+    resolve_future_choices as _resolve_future_choices_impl,
+)
+from .session_storage import (
+    extract_manifest_provenance as _extract_manifest_provenance,
+    prepare_semantic_snapshot as _prepare_semantic_snapshot,
+    read_jsonl_entries as _read_jsonl_entries,
+    read_record_metadata as _read_record_metadata,
+    read_session_sidecars as _read_session_sidecars,
+    validate_save_preconditions as _validate_save_preconditions,
+    write_or_clean_review_artifacts as _write_or_clean_review_artifacts,
+    write_session_sidecars as _write_session_sidecars,
+)
 from .record_trust import (
     VerifiedRecordRulesCache,
     capture_stack_resolution_inputs,
@@ -73,37 +118,6 @@ from .semantics import PreparedOraclePrograms, SemanticRegistry
 
 _STOCK_WRITE_RECORD = write_record
 _STOCK_WRITE_RECORD_CODE = write_record.__code__
-
-
-ACTION_ALIASES = {
-    "p": "pass",
-    "k": "keep",
-    "m": "mulligan",
-    "b": "bottom",
-    "l": "play_land",
-    "c": "cast",
-    "x": "activate",
-    "atk": "attack",
-    "blk": "block",
-    "dmg": "assign_damage",
-    "r": "resolve",
-    "ch": "choose",
-    "ord": "order",
-    "con": "concede",
-}
-FIELD_ALIASES = {
-    "y": "yield",
-    "src": "source",
-    "t": "targets",
-    "tg": "targets",
-    "crd": "card",
-    "cs": "cards",
-    "atk": "attackers",
-    "blk": "blocks",
-    "eff": "effects",
-    "sem": "semantic_key",
-    "n": "note",
-}
 
 
 def submit_self_concession(engine, principal, payload, initial):
@@ -195,14 +209,6 @@ def _state_projector(
     )
 
 
-def _observation_provenance(cursor: ProjectionCursor | None) -> dict[str, Any]:
-    return {
-        "projected_state_hash": cursor.view_hash if cursor else None,
-        "observation_revision": cursor.snapshot.get("rev") if cursor and cursor.snapshot else None,
-        "observation_base_hash": cursor.view_hash if cursor else None,
-    }
-
-
 @dataclass(frozen=True, slots=True)
 class PlanechasePreparation:
     """Retain concealed supplements while the private host resolves opening decisions."""
@@ -221,75 +227,25 @@ class PlanechasePreparation:
         library_operations: tuple[OpponentShuffle, ...] = (),
         multiplayer=None, semantics=None,
     ) -> PlanechasePreparation:
-        if tuple(decks) != tuple(seat.name for seat in seats):
-            raise ValueError("Deck and supplement seat orders must agree")
-        if multiplayer is None:
-            plan = VariantSetup.resolve(
-                Profile.PLANECHASE, seats, seed, die=die, decision=decision,
-                operations=operations, communal_deck=communal_deck,
-            )
-        else:
-            from .rules.variant_spec import Variant, VariantSpec, resolve_setup
-            if communal_deck or not (
-                multiplayer is Variant.GRAND_MELEE
-                or (type(multiplayer) is VariantSpec and multiplayer.variant is Variant.GRAND_MELEE)
-            ):
-                raise ValueError("Expected individual Grand Melee plane decks")
-            plan = resolve_setup(Profile.PLANECHASE, seats, seed, die=die, decision=decision,
-                                 operations=operations, multiplayer=multiplayer)
-            multiplayer = plan.multiplayer
-            decks = {seat: decks[seat] for seat in multiplayer.seats}
-        config = GameConfig(seed=seed, format_name="planechase", multiplayer=multiplayer)
-        if multiplayer is not None:
-            config.max_players = max(config.max_players, len(seats))
-        state = initial_review_state(
-            card_db, decks, decision=plan.decision, operations=library_operations,
-            config=config, semantics=semantics,
+        return _prepare_planechase(
+            cls, card_db, decks, seats, seed=seed, die=die, decision=decision,
+            communal_deck=communal_deck, operations=operations,
+            library_operations=library_operations, multiplayer=multiplayer, semantics=semantics,
         )
-        return cls(plan, state, bool(communal_deck))
 
     @classmethod
     @_capability_validation_snapshot()
     def open_engine(cls, card_db, decks, seats, *, printed=None, **options):
         """Keep the concealed setup out of game state until opening decisions finish."""
-        if printed is not None:
-            if not isinstance(printed, Mapping):
-                raise ValueError("Expected a printed planar catalog")
-            printed = dict(printed)
-        if options.get("multiplayer") is not None:
-            raise ValueError("Melee requires separate turn markers")
-        with card_db.pinned_reads():
-            semantics = _compile_session_rules(
-                card_db, _deck_program_names(decks), load_default_capability_registry(),
-                GameConfig().review_profile,
-            )
-            setup = cls.prepare(card_db, decks, seats, semantics=semantics, **options)
-
-            class PlanarHost(CommanderEngine):
-                def _priority_action_hints(self, seat):
-                    from .planar import PlanarTable
-                    return PlanarTable.with_offer(self, seat, super()._priority_action_hints(seat))
-
-                def finish_planar_opening(self):
-                    # Rollback may replace the state since preparation.
-                    return cls(setup.plan, self.state, setup.communal).finish_opening(printed=printed)
-
-            return PlanarHost._open_initialized_game(card_db, setup.state, semantics, "Planechase")
+        return _open_planechase_engine(
+            cls, card_db, decks, seats, printed=printed,
+            compile_rules=_compile_session_rules,
+            load_capabilities=load_default_capability_registry,
+            **options,
+        )
 
     def finish_opening(self, *, printed=None):
-        from .planar import PlanarSetup
-
-        if self.state.planar_table is not None or self.melee_opening is not None:
-            raise ValueError("Starting plane already set")
-        if self.state.config.multiplayer is not None:
-            if printed is not None or self.communal:
-                raise ValueError("Unsupported Grand Melee supplement")
-            opening = PlanarSetup.open_melee(self.plan, self.state)
-            object.__setattr__(self, "melee_opening", opening)
-            return opening
-        table = PlanarSetup.open_table(self.plan, self.state, printed=printed, communal=self.communal)
-        self.state.planar_table = table
-        return table
+        return _finish_planechase_opening(self, printed=printed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,46 +262,21 @@ class ArchenemyCommanderPreparation:
         operations: tuple[OpponentShuffle, ...] = (),
         profile: Profile = Profile.ARCHENEMY_COMMANDER, semantics=None,
     ) -> ArchenemyCommanderPreparation:
-        if (type(profile) is not Profile or profile not in (
-                Profile.ARCHENEMY_COMMANDER, Profile.ARCHENEMY, Profile.RUMBLE)
-                or tuple(decks) != tuple(seat.name for seat in seats)):
-            raise ValueError("Expected matching scheme profile and seat order")
-        plan = VariantSetup.resolve(profile, seats, seed, archenemy=archenemy, operations=operations)
-        config = GameConfig(seed=seed, format_name=profile.value, archenemy_seat=archenemy,
-                            starting_life=plan.life_pools[0][1])
-        state = initial_review_state(
-            card_db, decks, config=config, decision=plan.decision, semantics=semantics,
+        return _prepare_archenemy(
+            cls, card_db, decks, seats, archenemy=archenemy, seed=seed,
+            operations=operations, profile=profile, semantics=semantics,
         )
-        from .schemes import SchemeEngine
-
-        state._scheme_registration = plan.command
-        SchemeEngine.validate_registration(state, plan)
-        return cls(plan, state)
 
     @classmethod
     @_capability_validation_snapshot()
     def open_engine(cls, card_db, decks, seats, *, catalog, **options):
         """Trusted private opening only. A scheme game has no session record codec."""
-        from .schemes import SchemeEngine
-
-        with card_db.pinned_reads():
-            semantics = _compile_session_rules(
-                card_db, _deck_program_names(decks), load_default_capability_registry(),
-                GameConfig().review_profile,
-            )
-            setup = cls.prepare(card_db, decks, seats, semantics=semantics, **options)
-            return SchemeEngine._open_initialized_game(
-                card_db, setup.commander, semantics, setup.plan.profile.value,
-                plan=setup.plan, catalog=catalog,
-            )
-
-
-def _deck_rule_names(deck: DeckDefinition) -> tuple[str, ...]:
-    return tuple(entry.name for entry in deck.entries if entry.board in {"mainboard", "commander", "companion"})
-
-
-def _deck_program_names(decks: Mapping[str, DeckDefinition]) -> tuple[tuple[str, ...], ...]:
-    return tuple(_deck_rule_names(deck) for deck in decks.values())
+        return _open_archenemy_engine(
+            cls, card_db, decks, seats, catalog=catalog,
+            compile_rules=_compile_session_rules,
+            load_capabilities=load_default_capability_registry,
+            **options,
+        )
 
 
 def _compile_session_rules(
@@ -437,86 +368,6 @@ class PreparedDeckRules:
                 for oracle_id in oracle_ids
             },
         )
-
-
-def _assemble_submitted_deck_rules(
-    card_db: CardDatabase,
-    database_hash: str,
-    deck_names: tuple[tuple[str, ...], ...],
-    capabilities: CapabilityRegistry,
-    review_profile: str,
-    submitted_decks: tuple[PreparedDeckRules, ...],
-) -> SemanticRegistry | None:
-    if len(submitted_decks) != len(deck_names):
-        return None
-    semantics = SemanticRegistry()
-    packs = tuple((pack["path"], pack["hash"]) for pack in semantics.loaded_packs)
-    capability_fingerprints = (capabilities.fingerprint, capabilities.evidence_fingerprint)
-    for names, deck in zip(deck_names, submitted_decks, strict=True):
-        if deck.deck_names != names or not deck.matches_runtime_inputs(
-            card_db, database_hash, review_profile, capability_fingerprints, packs,
-        ):
-            return None
-    if not semantics.install_prepared_oracle_programs(deck.oracle_programs for deck in submitted_decks):
-        return None
-    return semantics
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedSessionRules:
-    """An in-memory seed for a new session on the same rule and card inputs."""
-
-    _card_db: CardDatabase
-    _database_hash: str
-    _deck_names: tuple[tuple[str, ...], ...]
-    _review_profile: str
-    _capability_fingerprints: tuple[str, str | None]
-    _pack_fingerprints: tuple[tuple[str, str], ...]
-    _semantics: SemanticRegistry
-
-    def matches_runtime_inputs(
-        self, card_db: CardDatabase, decks: Mapping[str, DeckDefinition], review_profile: str,
-        capability_fingerprints: tuple[str, str | None],
-    ) -> bool:
-        return (
-            self._card_db is card_db
-            and self._database_hash == database_fingerprint(card_db)["metadata_hash"]
-            and self._deck_names == _deck_program_names(decks)
-            and self._review_profile == review_profile
-            and self._capability_fingerprints == capability_fingerprints
-            and self._pack_fingerprints == SemanticRegistry.builtin_pack_fingerprints()
-        )
-
-    def _copy_for(
-        self,
-        card_db: CardDatabase,
-        decks: Mapping[str, DeckDefinition],
-        capabilities: CapabilityRegistry,
-        review_profile: str,
-    ) -> SemanticRegistry | None:
-        if not self.matches_runtime_inputs(
-            card_db, decks, review_profile, (capabilities.fingerprint, capabilities.evidence_fingerprint),
-        ):
-            return None
-        return copy.deepcopy(self._semantics)
-
-
-def _load_persisted_plans(path: Path, seats: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
-    if not path.exists():
-        return {}
-    stored_plans = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(stored_plans, Mapping):
-        return {}
-    pilots = {f"pilot:{seat}" for seat in seats}
-    return {
-        principal: [
-            copy.deepcopy(dict(item))
-            for item in items[:64]
-            if isinstance(item, Mapping) and item.get("action_id")
-        ]
-        for principal, items in stored_plans.items()
-        if principal in pilots and isinstance(items, list)
-    }
 
 
 @dataclass(slots=True)
@@ -881,51 +732,22 @@ class CommanderSession:
     def create_private_conspiracy_draft(cls, card_db, draft, builds, *, sealed_rounds=None, programs=(),
                                         checkpoint=None):
         """Translate final physical piles into ordinary private match registrations."""
-        from .draft import DraftSession, Instruction
-        from .deck import MatchPool
-
-        if type(draft) is not DraftSession or draft.profile is not Profile.CONSPIRACY_DRAFT:
-            raise ValueError("Expected a sealed Conspiracy draft")
-        if sealed_rounds is None and (draft.instructions or programs != () or checkpoint is not None):
-            raise ValueError("Expected sealed manifest for draft instructions")
-        with card_db.pinned_reads():
-            if sealed_rounds is not None:
-                draft.validate_manifest(card_db, sealed_rounds, programs)
-            if any(action not in (Instruction.REVEAL_COLOR, Instruction.REVEAL_PICK_NUMBER)
-                   for _, action in draft.instructions):
-                raise ValueError("Use detached review for other draft effects")
-            plan = draft.prepare_conspiracy(card_db, builds)
-            if checkpoint is not None:
-                draft._check_conspiracy(checkpoint, plan, builds, ())
-            elif sealed_rounds is not None:
-                checkpoint = draft._conspiracy_bytes(plan, builds, ())
-            else:
-                plan.seal(())
-            groups = {}
-            placements = {}
-            products = (len(draft.rounds),) * len(draft.seats)
-            for build, reserve, library in zip(builds, plan.reserves, plan.libraries, strict=True):
-                main = set(build.main)
-                indexes = {card.uid: i for i, card in enumerate(reserve)}
-                placements[build.actor] = tuple(indexes[uid] for uid in build.selected)
-                pool = MatchPool("conspiracy", library + tuple(c.english_name for c in reserve),
-                                 product_counts=products,
-                                 added_basics=tuple(range(len(main), len(library))))
-                groups[(build.actor,)] = (pool, (tuple(range(len(library))),))
-            registration = DraftRegistration.capture(draft, builds, plan, groups)
-            session = cls.create_private_match(
-                card_db, groups, config=GameConfig(format_name="ordinary", seed=draft.seed,
-                                                  starting_life=20, opening_hand_size=7),
-                conspiracy_draft=placements,
-                # The resolved plan already applies visible Power Play sources.
-                first_player=plan.setup.first,
-            )
-            # Public notes only. Physical pick provenance stays with the organizer.
-            session._draft_registration = registration
-            session._draft_checkpoint = checkpoint
-            session._draft_note_sources = plan.note_sources
-            session.draft_notes = plan.notes
-            return session
+        groups, placements, registration, checkpoint, plan = _prepare_conspiracy_draft_inputs(
+            card_db, draft, builds, sealed_rounds=sealed_rounds, programs=programs, checkpoint=checkpoint,
+        )
+        session = cls.create_private_match(
+            card_db, groups, config=GameConfig(format_name="ordinary", seed=draft.seed,
+                                              starting_life=20, opening_hand_size=7),
+            conspiracy_draft=placements,
+            # The resolved plan already applies visible Power Play sources.
+            first_player=plan.setup.first,
+        )
+        # Public notes only. Physical pick provenance stays with the organizer.
+        session._draft_registration = registration
+        session._draft_checkpoint = checkpoint
+        session._draft_note_sources = plan.note_sources
+        session.draft_notes = plan.notes
+        return session
 
     @classmethod
     @_capability_validation_snapshot()
@@ -1191,79 +1013,7 @@ class CommanderSession:
             self.cursors.pop(cursor_key, None)
 
     def next_task(self, *, full: bool = False) -> dict[str, Any] | None:
-        self._require_live_parent()
-        for _ in range(64):
-            principals = self.pending_principals()
-            if not principals:
-                self.engine.pump()
-                principals = self.pending_principals()
-            if not principals:
-                return None
-            principal = principals[0]
-            for planned_principal in list(self.plans):
-                if planned_principal != principal:
-                    # Another actor receiving a decision is a conservative
-                    # public-state invalidation point.
-                    self.plans.pop(planned_principal, None)
-            queue = self.plans.get(principal) or []
-            if not queue:
-                return self.packet(principal, full=full)
-            planned = dict(queue.pop(0))
-            if queue:
-                self.plans[principal] = queue
-            else:
-                self.plans.pop(principal, None)
-            future_choices = planned.pop("future_choices", None)
-            if (
-                isinstance(future_choices, Mapping)
-                and str(planned.get("action_id")) != "choose"
-            ):
-                remainder = self.plans.get(principal) or []
-                self.plans[principal] = [
-                    {
-                        "action_id": "choose",
-                        "future_choices": copy.deepcopy(
-                            dict(future_choices)
-                        ),
-                    },
-                    *remainder,
-                ]
-            elif isinstance(future_choices, Mapping):
-                try:
-                    self._resolve_future_choices(
-                        principal,
-                        planned,
-                        dict(future_choices),
-                    )
-                except ValueError:
-                    self.plans.pop(principal, None)
-                    return self.packet(principal, full=full)
-            planned.setdefault("automatic", True)
-            planned.setdefault("reason", "Execute a still-legal action from the accepted ordered plan.")
-            before_stack = tuple(item.ref for item in self.state.stack)
-            before_event_count = len(self.state.events)
-            before_kind = (
-                self.state.pending_decision.kind
-                if self.state.pending_decision
-                else None
-            )
-            result = self.act(principal, planned)
-            if not result.ok:
-                self.plans.pop(principal, None)
-                return self.packet(principal, full=full)
-            new_events = self.state.events[before_event_count:]
-            expected_continuation = self._ordered_plan_continuation_allowed(
-                principal,
-                before_kind=before_kind,
-                new_events=new_events,
-            )
-            if (
-                tuple(item.ref for item in self.state.stack) != before_stack
-                and not expected_continuation
-                or any(event.code == "card.draw.private" for event in new_events)
-            ):
-                self.plans.pop(principal, None)
-        raise RuntimeError("Ordered plan exceeded 64 automatic actions without yielding")
+        return _drive_next_task(self, full=full)
 
     def _resolve_future_choices(
         self,
@@ -1271,35 +1021,9 @@ class CommanderSession:
         planned: dict[str, Any],
         future_choices: Mapping[str, Any],
     ) -> None:
-        decision = self.state.pending_decision
-        capability = self.engine.permissions.capability_for(principal)
-        if decision is None or capability is None:
-            raise ValueError("Future choice has no current capability")
-        actor = capability.actor or principal
-        context = decision_context_for_capability(decision, capability)
-        if principal not in {"analyst", "admin"}:
-            context = visible_decision_payload(self.state, actor, context)
-        for key, value in future_choices.items():
-            if key != "search_card_name":
-                planned[str(key)] = copy.deepcopy(value)
-                continue
-            name = str(value).casefold()
-            candidates = list(
-                context.get("search_cards")
-                or context.get("options")
-                or []
-            )
-            matches = [
-                item
-                for item in candidates
-                if isinstance(item, Mapping)
-                and str(item.get("name") or "").casefold() == name
-            ]
-            if len(matches) != 1:
-                raise ValueError(
-                    f"Future search name {value!r} is not one unique legal candidate"
-                )
-            planned["search_card"] = str(matches[0]["id"])
+        _resolve_future_choices_impl(
+            self.state, self.engine.permissions, principal, planned, future_choices,
+        )
 
     def _install_plan(
         self,
@@ -1308,35 +1032,9 @@ class CommanderSession:
         *,
         current_action_id: str | None,
     ) -> None:
-        if not isinstance(plan, list):
-            return
-        actionable: list[dict[str, Any]] = []
-        for item in plan:
-            if isinstance(item, Mapping) and item.get("action_id"):
-                planned = copy.deepcopy(dict(item))
-                choices = planned.pop("choices", None)
-                if isinstance(choices, Mapping):
-                    for key, value in choices.items():
-                        planned.setdefault(str(key), copy.deepcopy(value))
-                actionable.append(planned)
-            elif isinstance(item, str) and (
-                item in {"keep", "mulligan", "pass", "concede"}
-                or ":" in item
-            ):
-                actionable.append({"action_id": item})
-        if actionable and current_action_id and actionable[0].get("action_id") == current_action_id:
-            completed = actionable.pop(0)
-            future = completed.get("future_choices")
-            if isinstance(future, Mapping):
-                actionable.insert(
-                    0,
-                    {
-                        "action_id": "choose",
-                        "future_choices": copy.deepcopy(dict(future)),
-                    },
-                )
-        if actionable:
-            self.plans[principal] = actionable
+        _install_plan_impl(
+            self.plans, principal, plan, current_action_id=current_action_id,
+        )
 
     def _ordered_plan_continuation_allowed(
         self,
@@ -1346,128 +1044,25 @@ class CommanderSession:
         new_events: Sequence[Any],
     ) -> bool:
         """Allow only the predeclared choice/resolution inside a fetch plan."""
-
-        queue = self.plans.get(principal) or []
-        if not queue:
-            return False
-        if any(event.code == "card.draw.private" for event in new_events):
-            return False
-        pending = self.state.pending_decision
-        pending_principals = self.pending_principals()
-        if pending and pending.kind in {"search.fetch", "semantic.search"}:
-            return (
-                pending_principals == [principal]
-                and str(queue[0].get("action_id")) == "choose"
-            )
-        if before_kind in {"search.fetch", "semantic.search"}:
-            return (
-                not pending_principals
-                or pending_principals == [principal]
-            )
-        return False
+        return _ordered_plan_continuation_allowed_impl(
+            self.plans,
+            self.state,
+            self.pending_principals(),
+            principal,
+            before_kind=before_kind,
+            new_events=new_events,
+        )
 
     @staticmethod
     def expand_action(response: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
-        raw = dict(response)
-        action = str(raw.pop("action", raw.pop("a", "")))
-        action = ACTION_ALIASES.get(action, action)
-        if not action:
-            raise ValueError("Response needs 'a' or 'action'")
-        payload: dict[str, Any] = {}
-        for key, value in raw.items():
-            payload[FIELD_ALIASES.get(key, key)] = value
-        return action, payload
+        return _expand_action(response)
 
     def _expand_action_id(
         self,
         principal: str,
         response: Mapping[str, Any],
     ) -> tuple[str, dict[str, Any], dict[str, Any]]:
-        raw = dict(response)
-        choices = raw.pop("choices", None)
-        if isinstance(choices, Mapping):
-            for key, value in choices.items():
-                raw.setdefault(str(key), copy.deepcopy(value))
-        audit_keys = {
-            "reason",
-            "plan",
-            "plan_category",
-            "confidence",
-            "provider",
-            "model",
-            "model_id",
-            "invocation_id",
-            "input_tokens",
-            "cached_input_tokens",
-            "output_tokens",
-            "reasoning_output_tokens",
-            "latency_ms",
-            "provider_invoked",
-            "reasoning_effort",
-            "thread_id",
-            "thread_handle",
-            "thread_label",
-            "parent_session_id",
-            "invoked_at",
-            "estimated_input_tokens",
-            "retry_count",
-            "automatic",
-            "fallback",
-            "automatic_fallback",
-            "memory_update",
-            "provider_identity_verified",
-            "model_identity_verified",
-            "model_configured",
-            "reasoning_effort_configured",
-        }
-        audit = {key: copy.deepcopy(raw.pop(key)) for key in list(raw) if key in audit_keys}
-        action_id = raw.pop("action_id", None)
-        if not action_id and isinstance(audit.get("plan"), list) and audit["plan"]:
-            first = audit["plan"][0]
-            if isinstance(first, Mapping):
-                action_id = first.get("action_id")
-            elif isinstance(first, str) and (
-                first in {"keep", "mulligan", "pass", "concede"}
-                or ":" in first
-            ):
-                action_id = first
-        if not action_id:
-            action, payload = self.expand_action(raw)
-            return action, payload, audit
-        decision = self.state.pending_decision
-        capability = self.engine.permissions.capability_for(principal)
-        if decision is None or capability is None:
-            raise ValueError("No pending decision for action_id")
-        actor_key = capability.actor or principal
-        context = decision_context_for_capability(decision, capability)
-        if principal not in {"analyst", "admin"}:
-            context = visible_decision_payload(self.state, actor_key, context)
-        legal = context.get("legal", {})
-        catalog = list(
-            legal.get("actions")
-            or context.get("legal_actions")
-            or (
-                {"id": allowed, "action": allowed}
-                for allowed in capability.allowed_actions
-            )
-        )
-        selected = next(
-            (item for item in catalog if str(item.get("id")) == str(action_id)),
-            None,
-        )
-        if selected is None:
-            raise ValueError(f"Unknown or stale action_id {action_id!r}")
-        action = str(selected["action"])
-        payload = {
-            key: copy.deepcopy(value)
-            for key, value in selected.items()
-            if key not in {"id", "action", "search_cards"}
-        }
-        for key, value in raw.items():
-            if key not in {"a", "action"}:
-                payload[FIELD_ALIASES.get(key, key)] = value
-        audit["action_id"] = str(action_id)
-        return action, payload, audit
+        return _expand_action_id_impl(self.state, self.engine.permissions, principal, response)
 
     def _reject_concealed_exile_source(
         self, actor: str, action: str, payload: Mapping[str, Any],
@@ -1511,25 +1106,133 @@ class CommanderSession:
 
     @staticmethod
     def _legal_alternatives(capability: Any, context: Mapping[str, Any]) -> list[dict[str, Any]]:
-        legal = context.get("legal") or {}
-        return copy.deepcopy(
-            list(
-                legal.get("actions")
-                or context.get("legal_actions")
-                or (
-                    {"id": action, "action": action}
-                    for action in capability.allowed_actions
-                )
-            )
-        )
+        return _legal_alternatives_impl(capability, context)
 
     def _prior_rejected_attempts(self, decision_id: str | None, principal: str) -> int:
-        if type(self.decisions) is SealedJournal and self.decisions.shareable:
-            return self._record_telemetry.rejected_attempts(self.decisions, decision_id, principal)
-        return sum(
-            row.get("decision_id") == decision_id and row.get("principal") == principal and not row.get("accepted")
-            for row in self.decisions
+        return _prior_rejected_attempts(self.decisions, self._record_telemetry, decision_id, principal)
+
+    def _record_expansion_rejection(
+        self,
+        principal: str,
+        capability: Any,
+        response: Mapping[str, Any],
+        rejection: str,
+    ) -> ActionResult:
+        decision = self.state.pending_decision
+        actor = capability.actor or principal
+        actor_context = copy_record_decision_context(
+            decision_context_for_capability(decision, capability) if decision else {}
         )
+        self.decisions.append(
+            _build_rejected_expansion_row(
+                sequence=len(self.decisions) + 1,
+                state=self.state,
+                decision=decision,
+                capability=capability,
+                principal=principal,
+                actor=actor,
+                actor_context=actor_context,
+                response=response,
+                retry_count=self._prior_rejected_attempts(decision.decision_id if decision else None, principal),
+                rejection=rejection,
+                current_hash=_current_state_hash(self.state),
+                cursor=self.cursors.get(principal),
+            )
+        )
+        return ActionResult(False, rejection, [], state_changed=False)
+
+    def _prepare_action(
+        self,
+        principal: str,
+        response: Mapping[str, Any],
+        *,
+        independent: bool,
+        capability: Any,
+    ) -> tuple[str, dict[str, Any], dict[str, Any]]:
+        if independent:
+            payload = dict(response)
+            payload.pop("action")
+            return "concede_self", payload, {}
+        action, payload, audit = self._expand_action_id(principal, response)
+        if principal not in {"analyst", "admin"}:
+            self._reject_concealed_exile_source(capability.actor or principal, action, payload)
+        return action, payload, audit
+
+    def _submit_action(
+        self,
+        principal: str,
+        capability: Any,
+        decision: Any,
+        action: str,
+        payload: dict[str, Any],
+        before_stack_items: Any,
+        *,
+        independent: bool,
+        priority_window_holds: Mapping[str, PriorityWindowHolds] | None,
+        shortcut_priority: ShortcutPriorityScope | ObservedPriorityScope | WitnessedPassRound | WitnessedAnnouncementPass | None,
+    ) -> tuple[ActionResult, Any, Any, dict[str, Any], ProjectionCursor | None]:
+        if independent:
+            result, resolution_inputs, capability = submit_self_concession(
+                self.engine, principal, payload, before_stack_items,
+            )
+            return result, resolution_inputs, capability, {}, None
+        actor_context = copy_record_decision_context(
+            decision_context_for_capability(decision, capability) if decision else {}
+        )
+        result, resolution_inputs = submit_with_resolution_capture(
+            self.engine,
+            before_stack_items,
+            token=capability.token,
+            principal=principal,
+            action=action,
+            payload=payload,
+            priority_window_holds=priority_window_holds,
+            shortcut_priority=shortcut_priority,
+        )
+        return result, resolution_inputs, capability, actor_context, self.cursors.get(principal)
+
+    def _update_lifecycle_after_action(self) -> None:
+        if self.state.game_over:
+            self.record_status = "complete"
+            self.pause_reason = None
+        elif self.engine._semantic_pause_annotation() is not None:
+            # A trusted-only browser game must surface an unsupported
+            # rules boundary as a lifecycle pause. Leaving the session
+            # "active" with no pilot capability makes every client look
+            # like it is endlessly passing priority.
+            self.pause()
+        else:
+            self.record_status = "in_progress"
+            self.pause_reason = None
+
+    def _update_plan_after_action(
+        self,
+        principal: str,
+        decision: Any,
+        audit: Mapping[str, Any],
+        before_stack_items: Any,
+        new_events: Sequence[Any],
+    ) -> None:
+        expected_continuation = self._ordered_plan_continuation_allowed(
+            principal,
+            before_kind=decision.kind if decision else None,
+            new_events=new_events,
+        )
+        if _should_stop_plan(
+            self.state,
+            self.pending_principals(),
+            principal,
+            before_stack_items=before_stack_items,
+            new_events=new_events,
+            expected_continuation=expected_continuation,
+        ):
+            self.plans.pop(principal, None)
+        else:
+            self._install_plan(
+                principal,
+                audit.get("plan"),
+                current_action_id=audit.get("action_id"),
+            )
 
     def act(
         self,
@@ -1552,152 +1255,39 @@ class CommanderSession:
         elif capability is None:
             return ActionResult(False, f"No pending capability for {principal}", [], state_changed=False)
         try:
-            if independent:
-                action, payload, audit = "concede_self", dict(response), {}
-                payload.pop("action")
-            else:
-                action, payload, audit = self._expand_action_id(principal, response)
-            if not independent and principal not in {"analyst", "admin"}:
-                self._reject_concealed_exile_source(capability.actor or principal, action, payload)
+            action, payload, audit = self._prepare_action(
+                principal, response, independent=independent, capability=capability,
+            )
         except ValueError as exc:
-            decision = self.state.pending_decision
-            actor = capability.actor or principal
-            cursor = self.cursors.get(principal)
-            actor_context = copy_record_decision_context(
-                decision_context_for_capability(decision, capability) if decision else {}
-            )
-            current_hash = authoritative_state_hash(self.state)
-            retry_count = self._prior_rejected_attempts(decision.decision_id if decision else None, principal)
-            reason = response.get("reason")
-            self.decisions.append(
-                {
-                    "sequence": len(self.decisions) + 1,
-                    "decision_id": decision.decision_id if decision else None,
-                    "kind": decision.kind if decision else None,
-                    "role": capability.role,
-                    "principal": principal,
-                    "actor": actor,
-                    "seat": actor if actor in self.state.players else None,
-                    "capability_id": capability_id(capability.token),
-                    "action": None,
-                    "action_id": response.get("action_id"),
-                    "payload": {},
-                    "legal_alternatives": self._legal_alternatives(capability, actor_context),
-                    "decision_context": actor_context,
-                    "reason": str(reason)[:180] if reason is not None else None,
-                    "plan": response.get("plan"),
-                    "plan_category": response.get("plan_category") or (
-                        response.get("plan")
-                        if isinstance(response.get("plan"), str)
-                        else None
-                    ),
-                    "confidence": response.get("confidence"),
-                    "provider": response.get("provider"),
-                    "model": response.get("model_id", response.get("model")),
-                    "invocation_id": response.get("invocation_id"),
-                    "reasoning_effort": response.get(
-                        "reasoning_effort"
-                    ),
-                    "thread_id": response.get("thread_id"),
-                    "thread_handle": response.get(
-                        "thread_handle", response.get("thread_id")
-                    ),
-                    "thread_label": response.get("thread_label"),
-                    "parent_session_id": response.get(
-                        "parent_session_id"
-                    ),
-                    "invoked_at": response.get("invoked_at"),
-                    "provider_invoked": bool(response.get("provider_invoked", False)),
-                    "provider_identity_verified": bool(
-                        response.get("provider_identity_verified", False)
-                    ),
-                    "model_identity_verified": bool(
-                        response.get("model_identity_verified", False)
-                    ),
-                    "model_configured": response.get("model_configured"),
-                    "reasoning_effort_configured": response.get(
-                        "reasoning_effort_configured"
-                    ),
-                    "metrics": {
-                        key: response[key]
-                        for key in (
-                            "input_tokens",
-                            "cached_input_tokens",
-                            "output_tokens",
-                            "reasoning_output_tokens",
-                            "latency_ms",
-                            "estimated_input_tokens",
-                        )
-                        if response.get(key) is not None
-                    },
-                    "automatic": False,
-                    "fallback": response.get(
-                        "automatic_fallback", response.get("fallback")
-                    ),
-                    "retry_count": retry_count,
-                    "accepted": False,
-                    "rejection": str(exc),
-                    "before_state_hash": current_hash,
-                    "after_state_hash": current_hash,
-                    "turn": self.state.turn_sequence,
-                    "phase": self.state.phase,
-                    "step": self.state.step,
-                    **_observation_provenance(cursor),
-                }
-            )
-            return ActionResult(False, str(exc), [], state_changed=False)
+            return self._record_expansion_rejection(principal, capability, response, str(exc))
         decision = self.state.pending_decision
-        turn = self.state.turn_sequence
-        phase = self.state.phase
-        step = self.state.step
-        cursor = self.cursors.get(principal)
+        turn, phase, step = self.state.turn_sequence, self.state.phase, self.state.step
         original_priority = self.state.priority_player
         before_event_sequence = self.state.event_sequence
         before_event_count = len(self.state.events)
         before_stack_items = capture_stack_resolution_inputs(self.state)
-        before_hash = (
-            authoritative_state_hash(self.state) if _adjacent_state_hash is None else _adjacent_state_hash
+        before_hash = _current_state_hash(self.state) if _adjacent_state_hash is None else _adjacent_state_hash
+        before_shuffles = _shuffle_counts(self.state)
+        result, resolution_inputs, capability, actor_context, cursor = self._submit_action(
+            principal, capability, decision, action, payload, before_stack_items,
+            independent=independent,
+            priority_window_holds=priority_window_holds,
+            shortcut_priority=shortcut_priority,
         )
-        before_shuffles = {
-            seat: int(player.stats.get("shuffle_count", 0))
-            for seat, player in self.state.players.items()
-        }
-        if independent:
-            result, resolution_inputs, capability = submit_self_concession(
-                self.engine, principal, payload, before_stack_items,
-            )
-            if not result.ok:
-                self.projector.state = self.engine.state
-                return result
-            actor_context = {}
-            cursor = None
-        else:
-            actor_context = copy_record_decision_context(
-                decision_context_for_capability(decision, capability) if decision else {}
-            )
-            result, resolution_inputs = submit_with_resolution_capture(self.engine, before_stack_items,
-                token=capability.token,
-                principal=principal,
-                action=action,
-                payload=payload,
-                priority_window_holds=priority_window_holds, shortcut_priority=shortcut_priority,
-            )
+        if independent and not result.ok:
+            self.projector.state = self.engine.state
+            return result
         actor = capability.actor or principal
-        after_hash = authoritative_state_hash(self.state)
+        after_hash = _current_state_hash(self.state)
         if not result.ok and not result.state_changed:
             # A rejected command must leave the same grant usable for retry
             # or pass. Do not record a clean rejection after a partial rollback.
             self.projector.state = self.engine.state
-            restored = self.engine.permissions.capability_for(principal)
-            if (after_hash != before_hash or self.state.priority_player != original_priority
-                    or restored is None or restored.token != capability.token):
-                from .errors import StateInvariantError
-
-                raise StateInvariantError("Rejected command did not restore the original decision")
-        after_shuffles = {
-            seat: int(player.stats.get("shuffle_count", 0))
-            for seat, player in self.state.players.items()
-        }
+            _verify_rejected_rollback(
+                self.engine, principal, capability,
+                before_hash=before_hash, after_hash=after_hash, original_priority=original_priority,
+            )
+        after_shuffles = _shuffle_counts(self.state)
         new_events = self.state.events[before_event_count:]
         programs_used = resolved_semantic_execution_provenance_rows(
             self.engine, events=new_events, before_event_sequence=before_event_sequence,
@@ -1706,198 +1296,55 @@ class CommanderSession:
         card_programs_used = command_card_program_fingerprints(
             self.engine.semantics, (row["key"] for row in programs_used),
         )
-        retry_count = self._prior_rejected_attempts(decision.decision_id if decision else None, principal)
-        reason = audit.get("reason")
-        plan = audit.get("plan")
-        decision_row = {
-            "sequence": len(self.decisions) + 1,
-            "decision_id": decision.decision_id if decision else None,
-            "kind": decision.kind if decision else None,
-            "role": capability.role,
-            "principal": principal,
-            "actor": actor,
-            "seat": actor if actor in self.state.players else None,
-            "capability_id": capability_id(capability.token),
-            "action": action,
-            "action_id": audit.get("action_id"),
-            "payload": copy.deepcopy(payload),
-            "legal_alternatives": self._legal_alternatives(capability, actor_context),
-            "decision_context": actor_context,
-            "reason": str(reason)[:180] if reason is not None else None,
-            "plan": plan,
-            "plan_category": audit.get("plan_category") or (
-                plan if isinstance(plan, str) else None
-            ),
-            "confidence": audit.get("confidence"),
-            "provider": audit.get("provider"),
-            "model": audit.get("model_id", audit.get("model")),
-            "invocation_id": audit.get("invocation_id"),
-            "reasoning_effort": audit.get("reasoning_effort"),
-            "thread_id": audit.get("thread_id"),
-            "thread_handle": audit.get(
-                "thread_handle", audit.get("thread_id")
-            ),
-            "thread_label": audit.get("thread_label"),
-            "parent_session_id": audit.get("parent_session_id"),
-            "invoked_at": audit.get("invoked_at"),
-            "provider_invoked": bool(audit.get("provider_invoked", False)),
-            "provider_identity_verified": bool(
-                audit.get("provider_identity_verified", False)
-            ),
-            "model_identity_verified": bool(
-                audit.get("model_identity_verified", False)
-            ),
-            "model_configured": audit.get("model_configured"),
-            "reasoning_effort_configured": audit.get(
-                "reasoning_effort_configured"
-            ),
-            "metrics": {
-                key: audit[key]
-                for key in (
-                    "input_tokens",
-                    "cached_input_tokens",
-                    "output_tokens",
-                    "reasoning_output_tokens",
-                    "latency_ms",
-                    "estimated_input_tokens",
-                )
-                if key in audit and audit[key] is not None
-            },
-            "automatic": bool(audit.get("automatic", False)),
-            "fallback": audit.get("automatic_fallback", audit.get("fallback")),
-            "retry_count": max(retry_count, int(audit.get("retry_count", 0))),
-            "accepted": result.ok,
-            "rejection": None if result.ok else result.summary,
-            "before_state_hash": before_hash,
-            "after_state_hash": after_hash,
-            "turn": turn,
-            "phase": phase,
-            "step": step,
-            **_observation_provenance(cursor),
-        }
         if not audit.get("automatic"):
-            self.decisions.append(decision_row)
+            self.decisions.append(
+                _build_decision_row(
+                    sequence=len(self.decisions) + 1,
+                    players=self.state.players,
+                    decision=decision,
+                    capability=capability,
+                    principal=principal,
+                    actor=actor,
+                    action=action,
+                    payload=payload,
+                    actor_context=actor_context,
+                    audit=audit,
+                    retry_count=self._prior_rejected_attempts(decision.decision_id if decision else None, principal),
+                    accepted=result.ok,
+                    rejection=None if result.ok else result.summary,
+                    before_hash=before_hash,
+                    after_hash=after_hash,
+                    turn=turn,
+                    phase=phase,
+                    step=step,
+                    cursor=cursor,
+                )
+            )
         if result.ok:
-            if self.state.game_over:
-                self.record_status = "complete"
-                self.pause_reason = None
-            elif self.engine._semantic_pause_annotation() is not None:
-                # A trusted-only browser game must surface an unsupported
-                # rules boundary as a lifecycle pause. Leaving the session
-                # "active" with no pilot capability makes every client look
-                # like it is endlessly passing priority.
-                self.pause()
-            else:
-                self.record_status = "in_progress"
-                self.pause_reason = None
-            selected_refs: list[str] = []
-            for key in (
-                "card",
-                "source",
-                "search_card",
-            ):
-                if payload.get(key) is not None:
-                    selected_refs.append(str(payload[key]))
-            for key in ("cards", "cost_cards", "targets"):
-                selected_refs.extend(str(value) for value in payload.get(key) or [])
-            registry_fingerprint = semantics_fingerprint(self.engine.semantics)
+            self._update_lifecycle_after_action()
             self.commands.append(
-                {
-                    "sequence": len(self.commands) + 1,
-                    "command_id": f"C{len(self.commands) + 1}",
-                    "client_command_id": client_command_id,
-                    "decision_id": decision.decision_id if decision else None,
-                    "principal": principal,
-                    "actor": actor,
-                    "execution": (
-                        "planned_automatic"
-                        if audit.get("automatic")
-                        else "external_decision"
-                    ),
-                    "action_template_id": audit.get("action_id"),
-                    "capability_id": capability_id(capability.token),
-                    "action": action,
-                    "payload": copy.deepcopy(payload),
-                    "normalized_payload": copy.deepcopy(payload),
-                    **({PRIORITY_WINDOW_HOLDS_FIELD: {seat: holds.to_dict() for seat, holds in priority_window_holds.items()}}
-                        if priority_window_holds else {}),
-                    **({SHORTCUT_PRIORITY_FIELD: shortcut_priority.to_dict()} if shortcut_priority else {}),
-                    "selected_object_refs": list(dict.fromkeys(selected_refs)),
-                    "targets": copy.deepcopy(list(payload.get("targets") or [])),
-                    "modes": copy.deepcopy(list(payload.get("modes") or [])),
-                    "x": payload.get("x"),
-                    "selected_costs": {
-                        key: copy.deepcopy(payload[key])
-                        for key in (
-                            "cost_cards",
-                            "payment",
-                            "mana",
-                            "pay_life",
-                            "entry_pay_life",
-                        )
-                        if key in payload
-                    },
-                    "before_state_hash": before_hash,
-                    "after_state_hash": after_hash,
-                    "rng": {
-                        "shuffle_counts_before": before_shuffles,
-                        "shuffle_counts_after": after_shuffles,
-                        "consumed": before_shuffles != after_shuffles,
-                        "results": {
-                            seat: after_shuffles[seat]
-                            for seat in after_shuffles
-                            if after_shuffles[seat] != before_shuffles.get(seat)
-                        },
-                    },
-                    "semantics_fingerprint": registry_fingerprint,
-                    "semantics": {
-                        "registry_schema_version": 1,
-                        "registry_hash": registry_fingerprint,
-                        "programs_used": programs_used,
-                        "card_program_schema_version": 2,
-                        "card_programs_used": card_programs_used,
-                    },
-                    "continuation": (
-                        {
-                            "kind": decision.kind,
-                            "semantic_frame": copy.deepcopy(
-                                decision.continuation.get(
-                                    "semantic_frame"
-                                )
-                            ),
-                        }
-                        if decision
-                        and decision.kind.startswith("semantic.")
-                        else None
-                    ),
-                }
-            )
-            expected_continuation = (
-                self._ordered_plan_continuation_allowed(
-                    principal,
-                    before_kind=decision.kind if decision else None,
-                    new_events=new_events,
+                _build_command_row(
+                    sequence=len(self.commands) + 1,
+                    client_command_id=client_command_id,
+                    decision=decision,
+                    principal=principal,
+                    actor=actor,
+                    audit=audit,
+                    capability=capability,
+                    action=action,
+                    payload=payload,
+                    priority_window_holds=priority_window_holds,
+                    shortcut_priority=shortcut_priority,
+                    before_hash=before_hash,
+                    after_hash=after_hash,
+                    before_shuffles=before_shuffles,
+                    after_shuffles=after_shuffles,
+                    semantics=self.engine.semantics,
+                    programs_used=programs_used,
+                    card_programs_used=card_programs_used,
                 )
             )
-            plan_stop = (
-                tuple(item.ref for item in self.state.stack)
-                != tuple(before_stack_items)
-                and not expected_continuation
-                or any(
-                    event.code == "card.draw.private"
-                    for event in new_events
-                )
-                or self.state.pending_decision is not None
-                and principal not in self.pending_principals()
-            )
-            if plan_stop:
-                self.plans.pop(principal, None)
-            else:
-                self._install_plan(
-                    principal,
-                    audit.get("plan"),
-                    current_action_id=audit.get("action_id"),
-                )
+            self._update_plan_after_action(principal, decision, audit, before_stack_items, new_events)
         self.projector.state = self.engine.state
         return result
 
@@ -1931,44 +1378,19 @@ class CommanderSession:
         runtime_trust_snapshot: Mapping[str, Any] | None = None,
         reuse_semantic_snapshot: bool = False,
     ) -> dict[str, float]:
-        from .schemes import SchemeEngine
-        if isinstance(self.engine, SchemeEngine) or self.state._scheme_registration is not None:
-            raise GameRuleError("Cannot checkpoint a private scheme supplement")
-        if (self.state.planar_table is not None
-                or self.state.config.format_name.strip().casefold() == "planechase"
-                or getattr(type(self.engine), "finish_planar_opening", None) is not None):
-            raise GameRuleError("Cannot checkpoint a private planar setup")
-        if self._draft_manifest or getattr(self.state, "_draft_colors", ()) or getattr(self.state, "_registered_reveals", ()):
-            raise GameRuleError("Cannot checkpoint private commander colors")
-        if self.draft_notes or self._draft_registration is not None:
-            raise GameRuleError("Cannot checkpoint private draft notes")
-        if self._subgame_active or self._clash_active:
-            raise GameRuleError("Cannot checkpoint a suspended main game")
-        from .semantic_choices.clash import validate_clash_events
-        validate_clash_events(self.state.events)
+        _validate_save_preconditions(self)
         started = time.perf_counter()
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         if not self.initial_checkpoint:
             self.initial_checkpoint = checkpoint_envelope(self.state)
-        registry = self.engine.semantics
-        registry.path = directory / "semantics.json"
-        saved_semantics = save_record_semantics(registry, reuse_unchanged=reuse_semantic_snapshot)
-        semantic_provenance = None
-        if reuse_semantic_snapshot:
-            self.state.seal_journals()
-            if type(self.commands) is not SealedJournal:
-                self.commands = SealedJournal(self.commands)
-            if type(self.decisions) is not SealedJournal:
-                self.decisions = SealedJournal(self.decisions)
-            digest = registry.record_snapshot_digest
-            cached = self._record_semantic_provenance
-            if digest is not None and cached is not None and cached[0] == digest:
-                semantic_provenance = cached[1]
-            else:
-                saved_semantics = json.loads(registry.path.read_bytes())
-                semantic_provenance = record_semantics_provenance(registry, saved_semantics)
-                self._record_semantic_provenance = (digest, semantic_provenance) if digest is not None else None
+        saved_semantics, semantic_provenance = _prepare_semantic_snapshot(
+            self,
+            directory,
+            reuse_semantic_snapshot=reuse_semantic_snapshot,
+            save_semantics=save_record_semantics,
+            provenance_fn=record_semantics_provenance,
+        )
         writer = write_record
         writer_options = {}
         if (reuse_semantic_snapshot and type(self) is CommanderSession
@@ -2002,47 +1424,19 @@ class CommanderSession:
             telemetry_cache=self._record_telemetry if reuse_semantic_snapshot else None,
             **writer_options,
         )
-        self.arena_metadata = copy.deepcopy(
-            dict(manifest.get("codex_arena") or {})
-        )
-        cursor_payload = {
-            principal: {
-                "event_id": cursor.event_id,
-                "snapshot": cursor.snapshot,
-                "seen_oracles": sorted(cursor.seen_oracles),
-                "packet_no": cursor.packet_no,
-                "view_hash": cursor.view_hash,
-            }
-            for principal, cursor in self.cursors.items()
-            if not principal.startswith("network:")
-        }
-        (directory / "cursors.json").write_text(
-            json.dumps(cursor_payload, indent=2, sort_keys=True), encoding="utf-8"
-        )
-        (directory / "pilot-profiles.json").write_text(
-            json.dumps(self.pilot_profiles, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
-        (directory / "plans.json").write_text(
-            json.dumps(self.plans, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
+        self.arena_metadata = copy.deepcopy(dict(manifest.get("codex_arena") or {}))
+        _write_session_sidecars(directory, self.cursors, self.pilot_profiles, self.plans)
         authoritative_seconds = time.perf_counter() - started
         derived_started = time.perf_counter()
-        if include_review:
-            write_record_privacy_audit(directory, self.decisions)
-            write_review_artifacts(
-                directory,
-                self.engine,
-                decisions=self.decisions,
-                manifest=manifest,
-            )
-        else:
-            # Reviews are derived analyst artifacts, not part of the durable
-            # command commit.  Remove an older paused/final review after a
-            # resumed live save rather than leaving a misleading snapshot.
-            for name in ("review.json", "review.md", "hidden-information-audit.json"):
-                (directory / name).unlink(missing_ok=True)
+        _write_or_clean_review_artifacts(
+            directory,
+            self.engine,
+            self.decisions,
+            manifest,
+            include_review=include_review,
+            write_privacy_audit=write_record_privacy_audit,
+            write_review=write_review_artifacts,
+        )
         derived_seconds = time.perf_counter() - derived_started
         return {
             "authoritative_seconds": authoritative_seconds,
@@ -2124,27 +1518,10 @@ class CommanderSession:
                 validate_initial_configuration(manifest, initial_checkpoint["state"])
             engine = CommanderEngine(card_db, state, semantics)
             engine.permissions.reissue_pending()
-            commands = [
-                json.loads(line)
-                for line in (directory / "commands.jsonl").read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-            decisions = [
-                json.loads(line)
-                for line in (directory / "decisions.jsonl").read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-            created_at = str(manifest.get("created_at") or utc_now())
-            replay_mode = str(
-                manifest.get("replay", {}).get("mode") or "command_replay"
-            )
-            record_status = str(
-                manifest.get("status") or "in_progress"
-            )
-            pause_reason = (
-                dict(manifest["pause_reason"])
-                if isinstance(manifest.get("pause_reason"), Mapping)
-                else None
+            commands = _read_jsonl_entries(directory / "commands.jsonl")
+            decisions = _read_jsonl_entries(directory / "decisions.jsonl")
+            created_at, replay_mode, record_status, pause_reason = _read_record_metadata(
+                manifest, utc_now_fn=utc_now,
             )
         else:
             engine = CommanderEngine.load(card_db, str(directory / "game.json"), semantics)
@@ -2157,56 +1534,10 @@ class CommanderSession:
             pause_reason = None
         from .semantic_choices.clash import validate_clash_events
         validate_clash_events(engine.state.events)
-        cursors: dict[str, ProjectionCursor] = {}
-        cursor_path = directory / "cursors.json"
-        if cursor_path.exists():
-            for principal, value in json.loads(cursor_path.read_text(encoding="utf-8")).items():
-                cursors[principal] = ProjectionCursor(
-                    event_id=int(value.get("event_id", 0)),
-                    snapshot=value.get("snapshot"),
-                    seen_oracles=set(value.get("seen_oracles", [])),
-                    packet_no=int(value.get("packet_no", 0)),
-                    view_hash=value.get("view_hash"),
-                )
-        profiles_path = directory / "pilot-profiles.json"
-        pilot_profiles = (
-            json.loads(profiles_path.read_text(encoding="utf-8"))
-            if profiles_path.exists()
-            else {}
+        cursors, pilot_profiles, plans = _read_session_sidecars(directory, engine.state.players)
+        deck_provenance, profile_validation, arena_metadata = _extract_manifest_provenance(
+            manifest, pilot_profiles, has_record=has_record,
         )
-        plans = _load_persisted_plans(directory / "plans.json", engine.state.players)
-        deck_provenance: dict[str, dict[str, Any]] = {}
-        profile_validation: dict[str, dict[str, Any]] = {}
-        arena_metadata: dict[str, Any] = {}
-        if has_record:
-            for player in manifest.get("players", []):
-                seat = str(player.get("seat") or "")
-                if not seat:
-                    continue
-                deck_provenance[seat] = {
-                    "source": player.get("deck_source"),
-                    "deck_list_fingerprint": player.get(
-                        "deck_list_fingerprint"
-                    )
-                    or player.get("deck_fingerprint"),
-                    "deck_source_fingerprint": player.get(
-                        "deck_source_fingerprint"
-                    ),
-                }
-                if player.get("profile_validation") is not None:
-                    profile_validation[f"pilot:{seat}"] = dict(
-                        player["profile_validation"]
-                    )
-            arena_metadata = dict(manifest.get("codex_arena") or {})
-        for principal, profile in pilot_profiles.items():
-            if (
-                principal not in profile_validation
-                and isinstance(profile, Mapping)
-                and isinstance(profile.get("validation"), Mapping)
-            ):
-                profile_validation[str(principal)] = copy.deepcopy(
-                    dict(profile["validation"])
-                )
         session = cls(
             card_db=card_db,
             engine=engine,

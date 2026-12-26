@@ -374,10 +374,9 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_actual_swathcutter_retains_one_defender_and_reads_current_creatures_after_source_departure()
 
     def test_verified_withdrawals_preserve_independent_attack_and_damage_cards(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -387,9 +386,7 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
                 rows = deepcopy(source)
                 next(row for row in rows["capabilities"] if row["id"] == missing).update(
                     status="blocked", blockers=["Defending damage owner withdrawn"])
-                registry = CapabilityRegistry(rows)
-                evidence = build_index(registry_value=rows, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+                registry = build_verified_capability_registry(rows, declaration_source=declarations, discovered_test_ids=known)
                 self.assertIn("status:" + missing + ":blocked", registry.closure((missing,), profile=PROFILE).blockers)
                 for name in (NAMES[0], "Grizzly Bears", "Shock"):
                     admitted, _ = register_card(self.db, registry, name)

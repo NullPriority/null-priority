@@ -278,6 +278,7 @@ def _load_lazy_resolvers() -> None:
     from .target_artifact_animation import node_capabilities as artifact_animation_capabilities
     from .vehicle_dwarf_equipment import node_capabilities as vehicle_dwarf_equipment_capabilities
     from .paid_vehicle_equipment_search import node_capabilities as paid_equipment_search_capabilities
+    from .equipment_search_attachment import node_capabilities as equipment_search_attachment_capabilities
     from .replacing_linked_exile import node_capabilities as replacing_linked_exile_capabilities
     from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
     from ..cast_event_amounts import cast_locked_node_dependencies
@@ -337,6 +338,7 @@ def _load_lazy_resolvers() -> None:
         artifact_animation_capabilities,
         vehicle_dwarf_equipment_capabilities,
         paid_equipment_search_capabilities,
+        equipment_search_attachment_capabilities,
         replacing_linked_exile_capabilities,
         linked_characteristic_exile_capabilities,
         cast_locked_node_dependencies,

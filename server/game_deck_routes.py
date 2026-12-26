@@ -9,8 +9,9 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Response
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.deck import DeckDefinition
 
+from .card_name_search import card_details
 from .deck_discovery import _public_printing
-from .request_auth import RequestRuntime, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, _guest, _runtime, private_no_store
 from .store import StoreForbidden
 
 
@@ -22,18 +23,12 @@ def _card_details(
     runtime: GameDeckRuntime, game_id: str, names: Iterable[str],
     card_summary: Callable[[CardRecord], dict[str, Any]],
 ) -> dict[str, Any]:
-    details: dict[str, Any] = {}
     try:
         database = runtime._database_for_game(game_id)
-        for name in dict.fromkeys(names):
-            try:
-                details[name] = card_summary(database.lookup(name, fuzzy=False))
-            except KeyError:
-                continue
+        return card_details(database, names, card_summary)
     except (OSError, ValueError, DatabaseError):
         # The frozen list is available even if the record or its catalog is not.
-        pass
-    return details
+        return {}
 
 
 def submitted_deck_display(
@@ -56,7 +51,7 @@ def register_game_deck_routes(
 ) -> None:
     @app.get("/api/v1/games/{game_id}/my-deck")
     def submitted_deck(
-        game_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        game_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)],
         response: Response,
         guest: dict[str, Any] = Depends(_guest),
         runtime: GameDeckRuntime = Depends(_runtime),
@@ -65,7 +60,7 @@ def register_game_deck_routes(
             _, deck_id, deck = runtime.store.game_submitted_deck(game_id, guest["guest_id"])
         except StoreForbidden as exc:
             raise HTTPException(403, "Only seated players can view their submitted deck.") from exc
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         result = submitted_deck_display(runtime, game_id, deck, card_summary)
         primer = runtime.store.submitted_deck_primer(game_id, guest["guest_id"], deck_id)
         if primer:
@@ -74,7 +69,7 @@ def register_game_deck_routes(
 
     @app.get("/api/v1/games/{game_id}/deck-primers")
     def game_deck_primers(
-        game_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        game_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)],
         guest: dict[str, Any] = Depends(_guest),
         runtime: GameDeckRuntime = Depends(_runtime),
     ) -> dict[str, list[dict[str, str]]]:

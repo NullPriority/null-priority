@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, gameOpenBlockLabel, type RecentGame, type Room } from "./api";
+import { api, errorMessage, gameOpenBlockLabel, type RecentGame, type Room } from "./api";
 import "./play-library.css";
 
 export type SavedDeckSelection = { id: string; name: string; edit?: boolean; submit?: boolean; followed?: boolean; liked?: boolean; precon?: boolean };
@@ -62,7 +62,7 @@ export function RecentGames({ onRoom, onGame, tableEntry }: {
       onRoom(result.room);
       onGame(game.game_id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn't open the game.");
+      setError(errorMessage(caught, "Couldn't open the game."));
     } finally {
       pending.current = false;
       setBusy(false);

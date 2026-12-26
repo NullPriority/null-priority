@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -41,6 +40,9 @@ from quorune.semantic_runtime.invigorate_alt_cost import (
     legal_invigorate_creature_targets,
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
+from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
+from fake_runtime_support import FakeEventSink
+from stub_state_support import StubAnnotatedPlayer, StubCard, StubState as _StubState
 
 INVIGORATE_ORACLE_ID = "9264c198-76c7-4ac0-9334-37c691de1b54"
 
@@ -49,40 +51,18 @@ FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "invigorate.json
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
+class _StubPlayer(StubAnnotatedPlayer):
     life: int = 40
-    in_game: bool = True
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    name: str
-    type_line: str
-    controller: str
-    owner: str = ""
-    zone: str = "battlefield"
-    keywords: tuple[str, ...] = ()
-    annotations: dict[str, Any] = field(default_factory=dict)
-
+class _StubCard(StubCard):
     def __post_init__(self) -> None:
         if not self.owner:
             self.owner = self.controller
 
 
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stats: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
+_StubHost = FakeEventSink
 
 
 def _make_state(*, include_forest: bool = True) -> _StubState:
@@ -118,45 +98,32 @@ def _make_state(*, include_forest: bool = True) -> _StubState:
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    from quorune.rules.capabilities import read_capability_registry_document
-
-    doc = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    fragment_ids = {cap["id"] for cap in frag["capabilities"]}
-    doc["capabilities"] = [row for row in doc["capabilities"] if row["id"] not in fragment_ids]
-    for cap in frag["capabilities"]:
-        doc["capabilities"].append(
-            {
-                "id": cap["id"],
-                "version": cap["version"],
-                "status": "trusted",
-                "official_rules": list(cap["official_rules"]),
-                "supported_profiles": list(cap["supported_profiles"]),
-                "dependencies": list(cap["dependencies"]),
-                "implementation_components": list(cap["implementation_components"]),
-                "positive_tests": list(cap["tests"]),
-                "negative_tests": list(cap["tests"]),
-                "interaction_tests": list(cap["tests"]),
-                "multiplayer_tests": list(cap["tests"]),
-                "privacy_tests": list(cap["tests"]),
-                "replay_tests": list(cap["tests"]),
-                "required_evidence": ["positive", "negative", "replay"],
-                "blockers": list(cap["blockers"]),
-                "applicability": {
-                    "summary": f"Invigorate fragment capability {cap['id']}.",
-                    "inputs": ["controller, source_ref, target/opponent selection"],
-                    "outputs": ["Invigorate alternative cost payment or +4/+4 EOT pump"],
-                    "exclusions": ["non-Invigorate cards"],
-                },
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Invigorate unit test fragment verification.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Invigorate runtime implementation mutates only explicit targets/players.",
-            }
+    def _entry(cap: dict) -> dict:
+        row = build_cap_entry(
+            cap_id=cap["id"],
+            version=cap["version"],
+            official_rules=cap["official_rules"],
+            dependencies=cap["dependencies"],
+            implementation_components=cap["implementation_components"],
+            summary=f"Invigorate fragment capability {cap['id']}.",
+            inputs=["controller, source_ref, target/opponent selection"],
+            outputs=["Invigorate alternative cost payment or +4/+4 EOT pump"],
+            exclusions=["non-Invigorate cards"],
+            positive_tests=cap["tests"],
+            negative_tests=cap["tests"],
+            interaction_tests=cap["tests"],
+            multiplayer_tests=cap["tests"],
+            privacy_tests=cap["tests"],
+            replay_tests=cap["tests"],
+            dependency_fail_closed_rationale="Invigorate unit test fragment verification.",
+            implementation_mutation_rationale="Invigorate runtime implementation mutates only explicit targets/players.",
+            supported_profiles=cap["supported_profiles"],
+            required_evidence=["positive", "negative", "replay"],
         )
-    return CapabilityRegistry(doc)
+        row["blockers"] = list(cap["blockers"])
+        return row
+
+    return promote_fragment_entries_registry(FRAGMENT_PATH, _entry, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json", verify_evidence=False)
 
 
 class InvigorateWireAndFragmentTests(unittest.TestCase):

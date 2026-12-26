@@ -6,20 +6,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
-from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
+from .context import (
+    card_has_semantic_capability,
+    shared_bind_versioned_actor_source,
+    shared_plus_minus_counter_delta,
+)
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_counters_dict as _ensure_counters
+from ..target_predicates import battlefield_creature_refs_from_cards
 
 
 # === p2_b3_38_runtime ===
@@ -107,15 +111,7 @@ def _is_on_battlefield(state: Any, card: Any | None, *, logical_object_id: str |
 
 
 def _card_type_line(state: Any, card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    return ""
+    return effective_type_line(state, card)
 
 
 def _is_creature_on_battlefield(state: Any, card: Any) -> bool:
@@ -565,16 +561,12 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
     if card is None:
         return False
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    if type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        if card_type.lower() in types:
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get(f"is_{card_type.lower()}") is True:
+    target = card_type.lower()
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    if tl and target in type_parts(tl)[0]:
         return True
-    return False
+    ann = getattr(card, "annotations", None)
+    return bool(isinstance(ann, Mapping) and ann.get(f"is_{target}") is True)
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -598,35 +590,25 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
         stripped = raw.strip()
         if stripped.lstrip("-").isdigit():
             base = int(stripped)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
-class _TeamworkReadHostAdapter:
+from .teamwork_cost import (
+    TeamworkReadHostAdapter as SharedTeamworkReadHostAdapter,
+    legal_teamwork_tap_candidates as shared_legal_teamwork_tap_candidates,
+)
+
+
+class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
     """Minimal read-view adapter so :meth:`TeamworkDeclaration.payment` works
     uniformly with both full engine hosts and lightweight test sinks."""
 
     def __init__(self, host_or_query: Any) -> None:
-        self._inner = host_or_query
-        self.state = _resolve_state(host_or_query)
-        self.card_db = getattr(host_or_query, "card_db", None)
-
-    def _effective_card_data(self, card: Any) -> dict[str, Any]:
-        return _effective_card_data(self._inner, card)
-
-    def _type_parts(self, type_line: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-        types, subtypes, supertypes = type_parts(type_line)
-        return tuple(types), tuple(subtypes), tuple(supertypes)
-
-    def _numeric_stat(self, object_id: str, stat: str) -> int:
-        card = (getattr(self.state, "cards", None) or {}).get(object_id)
-        if card is None:
-            return 0
-        if stat == "power":
-            return _numeric_power(self._inner, card)
-        return 0
+        super().__init__(
+            host_or_query,
+            effective_card_data_fn=_effective_card_data,
+            numeric_power_fn=_numeric_power,
+        )
 
 
 
@@ -642,29 +624,19 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="state",
+        active_player_mode="raw",
+        default_phase="",
+        default_step="",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -675,14 +647,14 @@ def legal_controlled_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]
     """Return sorted refs of battlefield creatures controlled by ``seat``."""
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
+    refs: set[str] = set()
     for card in cards.values():
-        if not _is_legal_battlefield_creature(host_or_query, card):
+        if getattr(card, "zone", None) != "battlefield":
             continue
-        if _card_controller(card) == seat:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl == seat and _is_legal_battlefield_creature(host_or_query, card):
+            refs.add(ref)
     return tuple(sorted(refs))
 
 
@@ -690,29 +662,22 @@ def legal_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by an opponent of ``seat``."""
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
+    refs: set[str] = set()
     for card in cards.values():
-        if not _is_legal_battlefield_creature(host_or_query, card):
+        if getattr(card, "zone", None) != "battlefield":
             continue
-        ctrl = _card_controller(card)
-        if ctrl and ctrl != seat:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl and ctrl != seat and _is_legal_battlefield_creature(host_or_query, card):
+            refs.add(ref)
     return tuple(sorted(refs))
 
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if _is_legal_battlefield_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return battlefield_creature_refs_from_cards(
+        host_or_query, is_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_teamwork_tap_candidates(
@@ -721,28 +686,17 @@ def legal_teamwork_tap_candidates(
     source_ref: str = "",
 ) -> tuple[str, ...]:
     """Return sorted refs of untapped creatures controlled by ``seat`` excluding source."""
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get("battlefield", ()):
-        card = cards.get(oid)
-        if card is None:
-            continue
-        if source_ref and str(getattr(card, "ref", "")) == source_ref:
-            continue
-        if bool(getattr(card, "tapped", False)):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _card_is_creature(host_or_query, card):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_teamwork_tap_candidates(
+        host_or_query,
+        seat,
+        source_ref,
+        is_creature_fn=_card_is_creature,
+        controller_fn=_card_controller,
+    )
 
 
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration
+from .teamwork_cost import build_teamwork_declaration as build_teamwork_declaration
+from .teamwork_cost import validate_teamwork_payment as shared_validate_teamwork_payment
 
 
 def validate_teamwork_payment(
@@ -752,20 +706,41 @@ def validate_teamwork_payment(
     declaration: Any,
 ) -> tuple[Any, ...]:
     """Validate teamwork payment through :meth:`TeamworkDeclaration.payment`."""
-    if not declaration.declared:
-        return ()
-    adapter = (
-        host_or_query
-        if callable(getattr(host_or_query, "_effective_card_data", None))
-        and callable(getattr(host_or_query, "_type_parts", None))
-        and callable(getattr(host_or_query, "_numeric_stat", None))
-        else _TeamworkReadHostAdapter(host_or_query)
+    return shared_validate_teamwork_payment(
+        host_or_query, seat, source, declaration, fallback_adapter=_TeamworkReadHostAdapter,
     )
-    return declaration.payment(adapter, seat, source)
 
 
-from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .teamwork_cost import extract_teamwork_context as _extract_teamwork_context
+
+def _pay_teamwork_if_needed_impl(
+    sink: Any,
+    *,
+    actor: str,
+    source_card: Any,
+    threshold: int,
+    used_teamwork: bool,
+    teamwork_refs: Any,
+    teamwork_already_paid: bool,
+    validate_fn: Any,
+    require_refs: bool = False,
+    recheck_tapped: bool = False,
+) -> list[str]:
+    """Validate and tap declared Teamwork creatures when not already paid."""
+    if not used_teamwork or teamwork_already_paid or (require_refs and not teamwork_refs):
+        return []
+    declaration = build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
+    selected = validate_fn(sink, actor, source_card, declaration)
+    tapped_refs: list[str] = []
+    for item in selected:
+        card = _card_by_object_id_or_ref(sink, item.object_id) if recheck_tapped else item
+        if card is not None and (not recheck_tapped or not bool(getattr(card, "tapped", False))):
+            card.tapped = True
+            tapped_refs.append(str(card.ref))
+    return tapped_refs
+
+from .effect_source_binding import shared_bind_actor_source_fields
+from .event_logging import log_event_with_id
 
 
 # ---------------------------------------------------------------------------
@@ -819,10 +794,7 @@ def bind_p2_b5_33_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_33_OPS:
         return None
-    if raw_effect.get("p2_b5_33_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_33_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_33_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if op in (STUNNING_SHOT_OP, STUNNING_SHOT_TAP_STUN_OP):
@@ -867,17 +839,17 @@ def _pay_teamwork_if_needed(
     teamwork_refs: tuple[str, ...],
     teamwork_already_paid: bool,
 ) -> list[str]:
-    if not used_teamwork or teamwork_already_paid:
-        return []
-    declaration = build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
-    candidates = validate_teamwork_payment(sink, actor, source_card, declaration)
-    tapped_refs: list[str] = []
-    for cand in candidates:
-        card = _card_by_object_id_or_ref(sink, cand.object_id)
-        if card is not None and not bool(getattr(card, "tapped", False)):
-            card.tapped = True
-            tapped_refs.append(str(card.ref))
-    return tapped_refs
+    return _pay_teamwork_if_needed_impl(
+        sink,
+        actor=actor,
+        source_card=source_card,
+        threshold=threshold,
+        used_teamwork=used_teamwork,
+        teamwork_refs=teamwork_refs,
+        teamwork_already_paid=teamwork_already_paid,
+        validate_fn=validate_teamwork_payment,
+        recheck_tapped=True,
+    )
 
 
 def _execute_stunning_shot_counters(

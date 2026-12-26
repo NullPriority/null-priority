@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_choices.damage_removal_09_choices import (
@@ -33,51 +33,30 @@ from quorune.semantic_runtime.damage_removal_corporeal_covetous_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.turn_order[0],
-            phase="main1",
-            step="main1",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+class _DummySink(ConfigurableEventSink):
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> tuple[GameState, CardDatabase, _DummySink]:
     db = CardDatabase(resolve_pinned_card_db())
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("stack", [])
-    state = GameState(
-        game_id="test-p2-sb-266",
-        config=GameConfig(seed=266),
-        players=players,
-        turn_order=list(seats),
-        cards={},
+    state = _make_basic_state(
+        "test-p2-sb-266",
+        seats=seats,
+        active_player=None,
+        seed=266,
+        turn_sequence=3,
+        zones=("battlefield", "graveyard", "hand", "stack"),
         deck_names={s: "Test" for s in seats},
         commander_oracle_ids={s: "" for s in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = 3
-    sink = _DummySink(state, db)
-    return state, db, sink
+    return state, db, _DummySink(state, db)
 
 
 def _add_creature(
@@ -106,14 +85,14 @@ def _add_creature(
 
 
 def _make_stack_item(ref: str, controller: str, op: str, **extra) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=ref.replace(":", "_"),
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=None,
-        context={"effects": [{"op": op, "controller": controller, **extra}]},
+        op=op,
+        effect_fields={"controller": controller, **extra},
     )
 
 

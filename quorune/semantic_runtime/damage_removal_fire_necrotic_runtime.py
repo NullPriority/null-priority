@@ -17,9 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -69,25 +70,22 @@ P2_B6_03_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .card_type_queries import card_types_name_lookup as _card_types
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -107,10 +105,10 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -124,14 +122,10 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -237,68 +231,42 @@ def apply_necrotic_wound_death_replacement(
 # ---------------------------------------------------------------------------
 
 def _move_card_to_library_bottom(sink: Any, card: Any, owner: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
             oid,
             "library",
-            controller=owner,
-            position="bottom",
+            controller=owner or None,
             reason=FIRE_PROPHECY_NAME,
-        )
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("library", [])
-        if oid in dest_zone:
-            dest_zone.remove(oid)
-        dest_zone.insert(0, oid)
-    card.zone = "library"
-    card.controller = owner
-    card.tapped = False
+            position="bottom",
+        ),
+    )
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        state = _resolve_state(sink)
-        players = getattr(state, "players", {}) or {}
-        pstate = players.get(seat)
-        before_hand = list(pstate.zones.get("hand", ())) if pstate is not None else []
-        draw_fn(seat, 1)
-        after_hand = list(pstate.zones.get("hand", ())) if pstate is not None else []
-        drawn = [oid for oid in after_hand if oid not in before_hand]
-        return drawn[0] if drawn else None
-
     state = _resolve_state(sink)
     players = getattr(state, "players", {}) or {}
     pstate = players.get(seat)
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        before_hand = list(pstate.zones.get("hand", ())) if pstate is not None else []
+        draw_fn(seat, 1)
+        after_hand = list(pstate.zones.get("hand", ())) if pstate is not None else []
+        new_oids = [oid for oid in after_hand if oid not in before_hand]
+        return new_oids[0] if new_oids else None
     if pstate is None:
         return None
     library = pstate.zones.setdefault("library", [])
     if not library:
         return None
     oid = library.pop()
-    hand = pstate.zones.setdefault("hand", [])
-    hand.append(oid)
+    pstate.zones.setdefault("hand", []).append(oid)
     card = (getattr(state, "cards", None) or {}).get(oid)
     if card is not None:
         card.zone = "hand"
@@ -307,24 +275,22 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 
 
 def _move_card_to_exile(sink: Any, card: Any, *, exiling_controller: str) -> None:
-    state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or exiling_controller)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
     if callable(getattr(sink, "move_card", None)):
         from ..zone_transitions import ZoneTransitionOwner
 
         ZoneTransitionOwner(sink).move_card(
             oid,
             "exile",
-            controller=owner,
             exiling_controller=exiling_controller,
+            controller=owner,
             reason=NECROTIC_WOUND_NAME,
         )
         return
-
+    state = _resolve_state(sink)
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or owner)
     players = getattr(state, "players", {}) or {}
     if old_zone and old_controller in players:
         src_zone = players[old_controller].zones.get(old_zone, [])
@@ -336,14 +302,14 @@ def _move_card_to_exile(sink: Any, card: Any, *, exiling_controller: str) -> Non
             if oid in src_zone:
                 src_zone.remove(oid)
                 break
+    card.zone = "exile"
+    card.controller = owner
+    card.tapped = False
     dest_player = players.get(owner)
     if dest_player is not None:
         dest_zone = dest_player.zones.setdefault("exile", [])
         if oid not in dest_zone:
             dest_zone.append(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
 
 
 # ---------------------------------------------------------------------------
@@ -601,13 +567,4 @@ def execute_p2_b6_03_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_03_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_03_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_03_effect = make_op_guarded_effect_binder(P2_B6_03_OPS, _bind_source_fields)

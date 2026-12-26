@@ -33,6 +33,7 @@ from ..resolution_characteristic_model import (
 )
 from ..rules.source_references import SourceReferenceSpec
 from .direct_target import direct_permanent_target_spec
+from .descriptor_template_common import player_target_schema
 from .fixed_resolution_characteristic_queries import fixed_resolution_characteristic_query_is_closed
 from .fixed_target_effect_sequences import (
     FixedSourceCharacteristicsTemplate, _animation_description, _COLOR_NAMES, _keyword_list,
@@ -50,7 +51,7 @@ _X_BASE_ANIMATION = re.compile(
     r"target creature becomes an? (?P<definition>.+?) with base power and toughness each equal to X(?: plus (?P<offset>1))?",
     re.I,
 )
-_PLAYER_SET_SCHEMA = {"zones":["player"],"categories":["player"],"player_relation":"any","count":1}
+_PLAYER_SET_SCHEMA = player_target_schema()
 _CHOSEN_SUBTYPE = re.compile(
     r"(?P<subject>.+?) becomes (?:the|a) creature type of your choice until end of turn\.", re.I,
 )
@@ -61,7 +62,8 @@ _CHOSEN_SUBTYPE_PREFIX = re.compile(
 
 
 def _chosen_creature_type_result_template(text: str):
-    from _quorune_rules_native import native_chosen_creature_type_result
+    from ..native_rules import native
+    native_chosen_creature_type_result = native.native_chosen_creature_type_result
 
     normalized = " ".join(text.casefold().replace("’", "'").split())
     signed = re.fullmatch(

@@ -13,9 +13,8 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.tokens_counters_12_choices import (
@@ -28,12 +27,10 @@ from quorune.semantic_runtime.creation_execution import (
 )
 from quorune.semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     LORTHOS_CAPABILITY,
-    LORTHOS_HANDLER_ID,
     LORTHOS_NAME,
     LORTHOS_OP,
     LORTHOS_ORACLE_ID,
     PROMISE_CAPABILITY,
-    PROMISE_HANDLER_ID,
     PROMISE_MODE_BOTH,
     PROMISE_MODE_DRAW,
     PROMISE_MODE_TOKEN,
@@ -46,6 +43,8 @@ from quorune.semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     bind_p2_b4_48_effect,
 )
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -54,27 +53,14 @@ _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_48.j
 
 def _make_engine(seed: int = 16801) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="p2_sb_168_test",
-        entries=[
-            DeckEntry("Lorthos, the Tidemaker", 1, "commander"),
-            DeckEntry("Island", 99, "mainboard"),
-        ],
-        commanders=["Lorthos, the Tidemaker"],
-    )
-    deck_opp = DeckDefinition(
-        name="p2_sb_168_opp",
-        entries=[
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 99, "mainboard"),
-        ],
-        commanders=["Isamaru, Hound of Konda"],
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": deck, "p2": deck_opp},
+        [
+            ("p1", "p2_sb_168_test", "Lorthos, the Tidemaker", (("Island", 99),)),
+            ("p2", "p2_sb_168_opp", "Isamaru, Hound of Konda", (("Plains", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 
@@ -91,7 +77,7 @@ def _add_card(
     tapped: bool = False,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -100,12 +86,8 @@ def _add_card(
         owner=owner,
         controller=ctrl,
         tapped=tapped,
-        marked_damage=0,
-        annotations={},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.controller)
 
 
 class TestP2Sb168(unittest.TestCase):

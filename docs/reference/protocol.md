@@ -323,7 +323,13 @@ requested Oracle ID, face and copy. The server uses each candidate’s stored
 destination when applying `PUT /selection/ready-drafts` and rejects duplicate
 destinations atomically. The Design cards bulk confirmation sends
 `override_manual_review: true`. Revision, attempt, ownership and face digest
-checks still apply.
+checks still apply. The private workspace includes `image_sha256` on complete,
+unapproved drafts outside the selection. After the owner confirms the listed
+images and warnings, send that exact hash as `reviewed_image_sha256` on every
+listed candidate alongside its ID and attempt. Strict typography warnings
+stay pending without these hashes. A mixed list, stale image or changed
+typography profile rejects the confirmed batch. Drafts marked
+`typography_outdated` remain available for individual review.
 
 For duplicate cards, an optional one-based `copy_number` on `PUT /selection/face`
 assigns a reviewed candidate to one copy. A null candidate removes that override.
@@ -350,7 +356,15 @@ sends the saved theme and the illustration direction to that adapter.
 The owner can preview a recipe with `POST /artwork/recipes/queue` and
 `preview_only: true` without starting generation. Optional `faces` restricts
 the run to distinct oracle and face pairs in the deck. Submission rechecks
-the recipe and source printings to skip existing work. Passing a nonempty
+the recipe and source printings to skip existing work. For missing artwork, send
+`missing_only: true`, an explicit `selected_recipe` and distinct `faces` in the
+preview and the confirmed request. Submit only the waiting destinations the
+owner confirmed. Use either one shared face or numbered copies for that face.
+The server checks again when reserving each render. Current art, approved
+images, finished card drafts, editable failed proofs and pending renders
+protect their destinations even if the recipe or printing differs. A discarded
+draft alone leaves the destination eligible. The ordinary queue remains
+available for intentional restyling. Passing a nonempty
 `candidates` list to `POST /artwork/candidates/discard-drafts` limits discard
 to those draft IDs. Omitting it retains the deck-wide operation.
 
@@ -815,6 +829,12 @@ form. The same adapter that projects a form defines the accepted choice-field
 names. Forms cover scalar, object, ordering, mode, target, grouped, assignment,
 payment, private search, and delegated rules choices. Unknown fields and
 unknown form versions fail closed.
+
+An issued `refs` field may include `mana_value_budget`. Its `maximum` is the
+combined ceiling and `values` maps eligible references to mana values.
+For an optional graveyard return, submit `cards` as a list of distinct
+references or an empty list. The server rechecks the selected cards and
+their total against the current graveyard.
 
 A cast target form may include `schema.damage_allocation` with `schema_version`
 set to `1` and a positive integer `total`. Submit `choices.damage_allocation`

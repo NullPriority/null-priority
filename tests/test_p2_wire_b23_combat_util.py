@@ -4,12 +4,13 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from wire_assertion_support import assert_card_exact_and_fail_closed
 # Constants migrated from retired quorune.compiler.p2_wire_b23_combat_util to p2_wire_specs/sb_1.json.
 _SB1_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 CAPABILITY_STALKING_LEONIN = "trigger.etb.secret_opponent_reveal_exile_attacker"
@@ -39,10 +40,6 @@ from quorune.rules.p2_b23_combat_util import (
     wrexial_can_be_blocked,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -50,44 +47,8 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireB23CombatUtilTests(unittest.TestCase):
@@ -96,7 +57,7 @@ class P2WireB23CombatUtilTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(base, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -113,57 +74,24 @@ class P2WireB23CombatUtilTests(unittest.TestCase):
     ) -> None:
         rec = self.db.lookup(name, fuzzy=False)
         self.assertIsNotNone(rec, name)
-
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
-        )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
-        self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
-
-        for idx, template_id in kept_exact_indices:
-            self.assertTrue(ir.faces[0].nodes[idx].exact)
-            self.assertEqual(template_id, ir.faces[0].nodes[idx].template_id)
-
-        for idx in wired_indices:
-            node = ir.faces[0].nodes[idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
-            self.assertEqual(PROFILE, node.capability_profile)
-            self.assertTrue(node.capability_closure)
-
-        programs = generated_programs(
+        assert_card_exact_and_fail_closed(
+            self,
             self.db,
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+            rec=rec,
+            cap_id=cap_id,
+            deps=deps,
+            expected_node_count=expected_node_count,
+            kept_exact_indices=kept_exact_indices,
+            wired_indices=wired_indices,
+            expected_program_count=expected_program_count,
+            reg_with_caps=self.reg_with_caps,
+            base_registry=self.base_registry,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
+            registry_without_fn=registry_without_caps,
+            all_blockers_fn=_all_blockers,
+            profile=PROFILE,
         )
-        self.assertEqual(expected_program_count, len(programs))
-        for prog in programs:
-            self.assertEqual(rec.oracle_id, prog.oracle_id)
-            self.assertTrue(prog.key)
-
-        reg_without = _registry_without(self.base_registry, cap_id)
-        ir_stripped = compile_oracle_card(
-            rec,
-            capability_registry=reg_without,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_stripped.status)
-        self.assertTrue(ir_stripped.material_residuals)
-        self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir_stripped))
-
-        ir_none = compile_oracle_card(
-            rec,
-            capability_registry=None,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_none.status)
-        self.assertTrue(ir_none.material_residuals)
 
     def test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed(self) -> None:
         self._assert_card_exact_and_fail_closed(

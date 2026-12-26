@@ -1,10 +1,7 @@
 import type { Outcome } from "./generated/outcome";
+import { isJsonRecord as object } from "./jsonRecord.ts";
 
 export type { Outcome };
-
-function object(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 function pairs(value: unknown): value is [string, string][] {
   return Array.isArray(value) && value.length <= 512 && value.every(pair =>

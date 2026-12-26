@@ -7,20 +7,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_types_oid_hasattr as _card_types
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b2_09_runtime ===
@@ -309,6 +315,19 @@ def bind_narfi_chapter_23_grant_cast(host: Any, item: Any, raw_effect: Mapping[s
         "_source_object_id": source_oid,
         "_source_logical_object_id": source_logical,
     }
+
+
+def _bind_narfi_occurrence(
+    host: Any, item: Any, raw_effect: Mapping[str, Any],
+) -> tuple[Any, dict[str, Any] | None] | None:
+    """Bind a Narfi chapter occurrence. A bare ``None`` leaves it unclaimed."""
+    if raw_effect.get("op") == NARFI_CH1_MILL_OP:
+        return item, bind_narfi_chapter_1_mill(host, item, raw_effect)
+    if raw_effect.get("op") == NARFI_CH1_EXILE_OP:
+        return item, bind_narfi_chapter_1_exile(host, item, raw_effect)
+    if raw_effect.get("op") == NARFI_CH23_OP:
+        return item, bind_narfi_chapter_23_grant_cast(host, item, raw_effect)
+    return None
 
 
 def bind_nicanzil_explore_land(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -778,22 +797,30 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "mana_value", None)
-    if raw is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get("mana_value")
-    if raw is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return max(0, int(raw))
-    if isinstance(raw, str):
-        try:
-            return max(0, int(float(raw.strip())))
-        except ValueError:
-            return 0
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return max(0, int(val))
+        if isinstance(val, str):
+            try:
+                return max(0, int(float(val.strip())))
+            except ValueError:
+                return 0
+        return 0
     return 0
 
 
@@ -809,36 +836,20 @@ def _move_card_zone(
     controller: str,
     exiling_controller: str | None = None,
 ) -> None:
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or controller)
-    if callable(getattr(sink, "move_card", None)) and callable(
-        getattr(sink, "active_seats", None)
-    ):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        kwargs: dict[str, Any] = {"controller": controller}
-        if destination == "exile" and exiling_controller is not None:
-            kwargs["exiling_controller"] = exiling_controller
-        ZoneTransitionOwner(sink).move_card(oid, destination, **kwargs)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", "") or owner)
-    players = getattr(state, "players", None) or {}
-    for pseat in dict.fromkeys((old_controller, owner, controller)):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = destination
-    card.controller = controller
-    if destination != "battlefield":
-        card.tapped = False
-    dest_ps = players.get(controller)
-    if dest_ps is not None:
-        dest_zone = dest_ps.zones.setdefault(destination, [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=controller or None,
+            exiling_controller=exiling_controller if destination == "exile" else None,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    )
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
@@ -856,21 +867,21 @@ def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
             return [str(oid) for oid in after if oid not in before]
         except Exception:
             pass
-    drawn: list[str] = []
     library = pstate.zones.get("library")
     if not isinstance(library, list):
-        return drawn
+        return []
     hand = pstate.zones.setdefault("hand", [])
+    drawn: list[str] = []
     cards = getattr(state, "cards", None) or {}
     for _ in range(count):
         if not library:
             break
         oid = library.pop(0)
-        hand.append(oid)
         card = cards.get(oid)
         if card is not None:
             card.zone = "hand"
             card.controller = seat
+        hand.append(oid)
         drawn.append(str(oid))
     return drawn
 
@@ -880,19 +891,14 @@ def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_controlled_lands(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -905,16 +911,18 @@ def legal_controlled_lands(host_or_query: Any, controller: str) -> tuple[str, ..
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
     if pstate is None:
         return ()
-    hand = pstate.zones.get("hand") or []
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in hand:
-        card = cards.get(oid)
-        if card is not None and getattr(card, "ref", None):
-            refs.append(str(card.ref))
+    hand = pstate.zones.get("hand") or ()
+    refs = [
+        str(card.ref)
+        for oid in hand
+        for card in (cards.get(oid),)
+        if card is not None and getattr(card, "ref", None)
+    ]
     return tuple(sorted(set(refs)))
 
 
@@ -924,8 +932,7 @@ def latest_spark_exile_record(
     source_ref: str,
     target_ref: str,
 ) -> Mapping[str, Any] | None:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None) or {}
@@ -944,8 +951,7 @@ def latest_spark_exile_record(
 
 def spark_play_permissions_for(host_or_query: Any, controller: str) -> tuple[Mapping[str, Any], ...]:
     """Return active end-of-turn play permissions granted by Spark of Creativity."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cur_turn = _current_turn_sequence(state)
@@ -1274,16 +1280,7 @@ def execute_p2_b6_53_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_53_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_53_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_53_effect = make_op_guarded_effect_binder(P2_B6_53_OPS, _bind_source_fields)
 
 
 __all__ = [

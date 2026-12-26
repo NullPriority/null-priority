@@ -30,6 +30,8 @@ from quorune.semantic_runtime.permanent_goad_control import (
     PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN,
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
+from tests.engine_card_fixture_support import build_card_instance
+from tests.fake_query_host_support import RecordingCardHost
 
 
 LIFE_OF_THE_PARTY_ORACLE_ID = "b2d1f87b-a11f-43eb-8b89-b48945320d73"
@@ -55,31 +57,26 @@ def _make_card(
     is_token: bool = False,
     zone: str = "battlefield",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=LIFE_OF_THE_PARTY_ORACLE_ID,
-        printed_name=LIFE_OF_THE_PARTY_NAME,
-        owner=controller,
-        controller=controller,
-        zone=zone,
-        is_token=is_token,
+    return build_card_instance(
+        object_id, ref, LIFE_OF_THE_PARTY_ORACLE_ID, LIFE_OF_THE_PARTY_NAME, controller,
+        controller=controller, zone=zone, is_token=is_token,
     )
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(self, cards: list[CardInstance], *, apnap: tuple[str, ...], eliminated: tuple[str, ...] = ()) -> None:
-        self.state = SimpleNamespace(
-            cards={c.object_id: c for c in cards},
-            players={
-                seat: SimpleNamespace(lost=False, has_lost=False)
-                for seat in apnap
-            },
-            eliminated_players=set(eliminated),
-            turn_sequence=7,
+        super().__init__(
+            SimpleNamespace(
+                cards={c.object_id: c for c in cards},
+                players={
+                    seat: SimpleNamespace(lost=False, has_lost=False)
+                    for seat in apnap
+                },
+                eliminated_players=set(eliminated),
+                turn_sequence=7,
+            )
         )
         self._apnap = apnap
-        self.logs: list[tuple] = []
 
     def apnap_order(self) -> tuple[str, ...]:
         return self._apnap
@@ -94,9 +91,6 @@ class _FakeHost:
 
     def _goad_prohibition_source(self, card: CardInstance) -> None:
         return None
-
-    def _log(self, actor: str, event_type: str, message: str, payload: dict, **kwargs: object) -> None:
-        self.logs.append((actor, event_type, message, payload, kwargs))
 
 
 class LifeOfThePartyTests(unittest.TestCase):

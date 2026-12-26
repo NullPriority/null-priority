@@ -1,5 +1,6 @@
 """Closed self-entry trigger with a mandatory attacker and optional reselection."""
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import has_plain_battlefield_event
 from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
 CAPABILITY = "combat.attack.reselect_recipient"
@@ -15,9 +16,8 @@ DEPENDENCIES = (CAPABILITY, "combat.attack.defender", "trigger.event.normalized_
 def runtime_dependencies(program):
     if CAPABILITY not in program.capability_dependencies and not any(FIELD in effect for effect in program.effects):
         return ()
-    if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-            or program.handlers or program.event_condition is not None or program.cost_schema is not None
-            or program.trigger_limit is not None or FrozenMap(program.target_schema or {}) != FrozenMap(TARGET)
+    if (not has_plain_battlefield_event(program, "permanent.enter.self", None)
+            or FrozenMap(program.target_schema or {}) != FrozenMap(TARGET)
             or type(program.target_schema["count"]) is not int
             or tuple(map(FrozenMap, program.effects)) != (FrozenMap(EFFECT),)):
         raise ValueError("Reselection requires exactly one target attacking creature on self entry")

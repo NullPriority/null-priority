@@ -47,7 +47,8 @@ from ..next_creature_cast_entry_model import (
     CAPABILITY as CAST_ENTRY_COUNTER_CAPABILITY, OPERATION as CAST_ENTRY_COUNTER, RULES as CAST_ENTRY_COUNTER_RULES,
 )
 from ..phasing_model import (
-    PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASE_OUT_RULES, PHASING_CAPABILITY, validate_phase_out_effect,
+    PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASE_OUT_RULES, PHASING_CAPABILITY,
+    SOURCE_ENTRY_PHASE_OUT_VERSION, validate_phase_out_effect,
 )
 
 
@@ -252,7 +253,8 @@ class DomainEffectHandler:
         if operation == PHASE_OUT_OPERATION:
             try:
                 subject = validate_phase_out_effect(effect, runtime=True)
-                if subject in {"source", SOURCE_CONTROL_PHASE_OUT_SUBJECT} and context.source is None:
+                if (context.source is None and (subject in {"source", SOURCE_CONTROL_PHASE_OUT_SUBJECT}
+                        or effect["schema_version"] == SOURCE_ENTRY_PHASE_OUT_VERSION)):
                     raise ValueError("Source phase out requires its typed source frame")
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
@@ -321,6 +323,11 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
     if versioned_rad_player_counter_effect(effect):
         return (*registered["capability_dependencies"], RAD_CAPABILITY)
+    if registered["operation"] == "remove_counters":
+        from ..rules.suspended_time_triggers import direct_removal_dependencies
+
+        if suspended := direct_removal_dependencies(effect):
+            return suspended
     if registered["operation"] == "exile_public_graveyard_card_result":
         from ..rules.graveyard_card_results import graveyard_card_counter_life_payload_dependencies
 

@@ -1,31 +1,23 @@
 from __future__ import annotations
 
-from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
-from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_discard_templates import damage_player_discard_result
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.public_history_conditions import fixed_public_history_condition
 from quorune.compiler.scheduled_player_triggers import scheduled_player_binding_spec
 from quorune.compiler.spell_cast_predicates import fixed_spell_cast_binding_spec
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.projection import ProjectionCursor
-from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash
+from quorune.model import CardInstance
+from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.affected_player_discard_capability_shapes import (
     fixed_context_player_discard_node_capabilities,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -189,59 +181,31 @@ _FIXTURE_CARDS = [
 class Batch2Wave3CardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        root = Path(cls._tmpdir.name)
-        fixture_path = root / "b2-w3-cards.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "cards": _FIXTURE_CARDS}),
-            encoding="utf-8",
-        )
-        db_path = root / "b2-w3.sqlite3"
-        build_fixture_database([fixture_path], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "b2-w3",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 99),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_inline_card_suite_cls(
+            cls,
+            fixture_name="b2-w3-cards.json",
+            db_name="b2-w3.sqlite3",
+            deck_name="b2-w3",
+            cards=_FIXTURE_CARDS,
         )
 
     tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
-        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
-        if not pinned or not Path(pinned).exists():
-            return
-        with CardDatabase(Path(pinned)) as real_db:
-            real = real_db.lookup(name, fuzzy=False)
-            local = self.db.lookup(name, fuzzy=False)
-            self.assertEqual(real.oracle_id, local.oracle_id)
-            self.assertEqual(real.mana_cost, local.mana_cost)
-            self.assertEqual(real.type_line, local.type_line)
-            self.assertEqual(real.oracle_text, local.oracle_text)
-
-    def _make_game(self, seed: int, *card_names: str):
-        session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
-        keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
-        register_generated_programs(
-            self.db,
-            session.engine.semantics,
-            records,
-            trust_level="trusted",
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        assert_matches_pinned_if_available(
+            self,
+            self.db.lookup(name, fuzzy=False),
+            fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
-        engine = session.engine
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.active_player = "A"
-        engine.permissions.invalidate_current()
-        engine._grant_priority("A")
-        return session
+
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, controller: str | None = None) -> CardInstance:
         record = self.db.lookup(name, fuzzy=False)
@@ -263,21 +227,10 @@ class Batch2Wave3CardTests(unittest.TestCase):
         return card
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def _drain_stack(self, session) -> None:
-        engine = session.engine
-        for _ in range(40):
-            if not engine.state.stack:
-                return
-            decision = engine.state.pending_decision
-            if decision is not None and decision.kind != "priority":
-                return
-            if not session.pending_principals():
-                engine._issue_priority(engine.state.priority_player or engine.state.active_player)
-            pass_current(session)
+        drain_stack_until_choice(session)
 
     def test_all_four_wave3_cards_compile_exact_and_match_pinned(self) -> None:
         expected = [
@@ -308,7 +261,11 @@ class Batch2Wave3CardTests(unittest.TestCase):
         )
 
         # Positive runtime: instant cast from top of library triggers Melek copy and deals 6 total damage.
-        session = self._make_game(37101, "Melek, Izzet Paragon", "Lightning Bolt")
+        session = self._make_game(
+            37101,
+            self.db.lookup("Melek, Izzet Paragon", fuzzy=False),
+            self.db.lookup("Lightning Bolt", fuzzy=False),
+        )
         engine = session.engine
         self._put_card(session, "Melek, Izzet Paragon", owner="A", zone="battlefield", ref="melek-1")
         bolt_top = self._put_card(session, "Lightning Bolt", owner="A", zone="library", ref="bolt-top")
@@ -375,7 +332,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         )
 
         # Positive runtime + privacy check.
-        session = self._make_game(35801, "Liliana's Reaver")
+        session = self._make_game(35801, self.db.lookup("Liliana's Reaver", fuzzy=False))
         engine = session.engine
         reaver = self._put_card(session, "Liliana's Reaver", owner="A", zone="battlefield", ref="reaver-1")
         b_hand_card = self._put_card(session, "Grizzly Bears", owner="B", zone="hand", ref="b-bear-1")
@@ -449,7 +406,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_patron_of_the_nezumi_charges_owner_and_ignores_self_or_discard(self) -> None:
-        session = self._make_game(39001, "Patron of the Nezumi")
+        session = self._make_game(39001, self.db.lookup("Patron of the Nezumi", fuzzy=False))
         engine = session.engine
         self._put_card(session, "Patron of the Nezumi", owner="A", zone="battlefield", ref="patron-1")
         # Stolen permanent: owned by B, controlled by A!
@@ -518,7 +475,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         self.assertIsNotNone(fixed_public_history_condition("no creatures died this turn"))
 
         # Positive runtime: end step with no creature deaths deals 4 to active player B.
-        session = self._make_game(45501, "Titan Hunter")
+        session = self._make_game(45501, self.db.lookup("Titan Hunter", fuzzy=False))
         engine = session.engine
         self._put_card(session, "Titan Hunter", owner="A", zone="battlefield", ref="hunter-1")
         engine.state.active_player = "B"

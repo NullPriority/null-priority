@@ -46,7 +46,6 @@ from quorune.permanent_exile import exile_permanent
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.regeneration import create_regeneration_shield
 from quorune.rules.capabilities import (
@@ -75,23 +74,17 @@ from quorune.semantic_runtime.regeneration_handlers import (
     CreateRegenerationShieldHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "regeneration-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "regeneration-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "regeneration-rules.sqlite3", ('scryfall-exact-lists.json', 'regeneration-cards.json'))
 
 
 class RegenerationCompilerTests(unittest.TestCase):
@@ -615,10 +608,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_priority(session):
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -795,10 +785,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
     ):
         session = self.session(7011913, players=4)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["B"] = 1
         target = self.add_skeleton(
             session,
@@ -1940,15 +1927,12 @@ class QualifiedRegenerationCompilerTests(unittest.TestCase):
 class QualifiedRegenerationRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "qualified-regeneration.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/qualified-regeneration-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified regeneration", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Qualified regeneration', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -1961,12 +1945,11 @@ class QualifiedRegenerationRuntimeTests(unittest.TestCase):
     replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name), semantic_registry=session.engine.semantics,
-            capability_registry=self.registry, capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def test_original_other_target_regeneration_excludes_the_source_and_replays(self):
         cards = (
@@ -2104,16 +2087,12 @@ class StateBasedReplacementOnlyRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'state-based-replacement-only.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/regeneration-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Replacement-only stabilization',
-            [DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],
-            ['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Replacement-only stabilization', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

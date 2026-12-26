@@ -8,7 +8,9 @@ from ..rules.ordered_type_sacrifice import (
     SACRIFICE_ORDER_CHOICES, ordered_sacrifice_stages, validate_ordered_type_sacrifice,
 )
 from .model import (
-    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import requested_preparation
 

@@ -5,7 +5,7 @@ from ..rules.opponent_blight import OpponentBlightBatchIntent
 
 from dataclasses import fields, is_dataclass
 from enum import Enum
-from typing import Any, Mapping
+from typing import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.graveyard_card_targets import GraveyardReturnScope
@@ -15,7 +15,7 @@ from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
 from ..semantic_runtime.exploit_intent import ExploitSacrificeIntent
 from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
 from ..zone_trigger_events import ZoneTransitionKind
-from .model import SemanticChoiceCompletion, SemanticChoiceContinuation, SemanticChoiceError
+from .model import SemanticChoiceCompletion, SemanticChoiceError
 
 
 # The host derives movement provenance again from the live resolving stack item.

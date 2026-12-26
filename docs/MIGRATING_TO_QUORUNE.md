@@ -10,8 +10,8 @@ concern: "namespace-migration"
 
 # Migrating to Null Priority
 
-Null Priority is the product name previously shown as Quorune. This guide
-covers the repository URL, new launcher names, and existing local data.
+This guide covers the Null Priority repository URL, launcher commands, and
+compatibility with existing installations and local data.
 
 ## Repository
 

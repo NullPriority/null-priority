@@ -26,8 +26,14 @@ from ..util import mana_cost_to_vector
 from .activated_costs import activated_ability_cost
 from .damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import (
+    build_gated_activated_node,
+    build_gated_static_node,
+    build_gated_triggered_node,
+)
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 CLASS_REMINDER_TEMPLATE_ID = "class-lifecycle-reminder-v1"
@@ -111,13 +117,21 @@ def _is_static_declaration(node: OracleNode) -> bool:
 
 
 def _semantic_key(
-    *, oracle_id: str, face_id: str, node: OracleNode
+    *,
+    oracle_id: str,
+    face_id: str,
+    node: OracleNode,
+    static_declaration: bool | None = None,
 ) -> str | None:
     ability_id = generated_ability_id(
         kind=node.kind,
         face_id=face_id,
         line=node.span.line,
-        static_declaration=_is_static_declaration(node),
+        static_declaration=(
+            _is_static_declaration(node)
+            if static_declaration is None
+            else static_declaration
+        ),
         node_id=node.node_id,
     )
     return f"{oracle_id}:{ability_id}" if ability_id is not None else None
@@ -133,26 +147,32 @@ def _uses_cycle_sensitive_fragment(node: OracleNode) -> bool:
 
 
 def _unsupported_dynamic_child(
-    node: OracleNode, residuals: list[OracleResidual]
+    node: OracleNode,
+    residuals: list[OracleResidual],
+    *,
+    mechanic_id: str = CLASS_MECHANIC_ID,
+    kind: str = "unsupported_class_dynamic_child",
+    reason: str = (
+        "Class-level dynamic characteristics require a cycle-safe "
+        "applicability boundary"
+    ),
+    blocker: str = "cycle-safe Class-level dynamic characteristic",
 ) -> OracleNode:
     return replace(
         node,
         exact=False,
         handlers=(),
         runtime_coverage=(),
-        mechanics=tuple(dict.fromkeys((*node.mechanics, CLASS_MECHANIC_ID))),
+        mechanics=tuple(dict.fromkeys((*node.mechanics, mechanic_id))),
         residual_ids=(
             *node.residual_ids,
             append_residual(
                 residuals,
-                kind="unsupported_class_dynamic_child",
+                kind=kind,
                 text=node.text,
                 span=node.span,
-                reason=(
-                    "Class-level dynamic characteristics require a cycle-safe "
-                    "applicability boundary"
-                ),
-                blockers=("cycle-safe Class-level dynamic characteristic",),
+                reason=reason,
+                blockers=(blocker,),
             ),
         ),
     )
@@ -193,21 +213,13 @@ def treasure_paid_cast_node(*, node_id, line, material_line, span,
         mechanics = DRAW_LOSS_MECHANICS
         effects = native.paid_cast_draw_loss(amount)
         template = native.PAID_CAST_FIXED_DRAW_LOSS_TEMPLATE
-    gate = explicit_capabilities_gate(
-        dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Treasure-paid cast result requires the committed payment and result owners",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=event_condition(), lowerable=True, exact=not blocked,
-        template_id=template, effects=effects,
-        mechanics=("cr-603-handling-triggered-abilities", *mechanics),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        residual_ids=blocked, **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast', reason='Treasure-paid cast result requires the committed payment and result owners',
+        template_id=template, effects=effects, event_condition=event_condition(),
+        mechanics=('cr-603-handling-triggered-abilities', *mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition'),
     )
 
 
@@ -268,10 +280,7 @@ def _with_class_dependency(
         exact=node.exact and not gate.blockers,
         mechanics=tuple(dict.fromkeys((*node.mechanics, CLASS_MECHANIC_ID))),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )
 
 
@@ -293,11 +302,10 @@ def _scope_descriptor(
     keywords: tuple[str, ...],
     minimum_level: int,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(
+    return descriptor_envelope(
+        STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(
             StaticComponentScopeSpec(
                 parent_semantic_key=parent_semantic_key,
                 child_semantic_keys=child_semantic_keys,
@@ -309,7 +317,7 @@ def _scope_descriptor(
                 ),
             )
         ),
-    }
+    )
 
 
 def _reminder_node(
@@ -368,28 +376,15 @@ def _level_node(
         mana_cost=parsed.mana_cost,
         level=parsed.level,
     )
-    gate = explicit_capabilities_gate(
-        (CLASS_LIFECYCLE_CAPABILITY_ID,),
+    return build_gated_activated_node(
+        node_id=f"{face_id}:class-level:{parsed.level}",
+        line=line,
+        span=span,
+        dependencies=(CLASS_LIFECYCLE_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Class activation depends on untrusted lifecycle semantics",
-        )
-    )
-    return OracleNode(
-        node_id=f"{face_id}:class-level:{parsed.level}",
-        kind="activated_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event="activate",
-        lowerable=True,
-        exact=not gate.blockers,
+        residuals=residuals,
+        reason="Class activation depends on untrusted lifecycle semantics",
         template_id=CLASS_LEVEL_ACTIVATION_TEMPLATE_ID,
         cost=activated_ability_cost(spec.to_activated_ability()),
         effects=(
@@ -402,8 +397,7 @@ def _level_node(
         handlers=(class_level_handler_descriptor(spec),),
         mechanics=(CLASS_MECHANIC_ID,),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(),
+        exact_uses_blockers=True,
     )
 
 
@@ -420,32 +414,19 @@ def _level_scope_node(
     residuals: list[OracleResidual],
 ) -> OracleNode:
     line, _material, span = row
-    gate = explicit_capabilities_gate(
-        (CLASS_LIFECYCLE_CAPABILITY_ID,),
+    provisional = build_gated_static_node(
+        node_id=f"{face_id}:class-level:{parsed.level}:scope",
+        line=line,
+        span=span,
+        dependencies=(CLASS_LIFECYCLE_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Class level scope depends on untrusted lifecycle semantics",
-        )
-    )
-    provisional = OracleNode(
-        node_id=f"{face_id}:class-level:{parsed.level}:scope",
-        kind="static_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason="Class level scope depends on untrusted lifecycle semantics",
         event="characteristics.evaluate",
-        lowerable=True,
-        exact=not gate.blockers,
         template_id=CLASS_LEVEL_SCOPE_TEMPLATE_ID,
         mechanics=(CLASS_MECHANIC_ID,),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(),
+        exact_uses_blockers=True,
     )
     parent_ability_id = generated_ability_id(
         kind=provisional.kind,

@@ -24,7 +24,6 @@ from quorune.compiler.casting_payment_keyword_nodes import (
 from quorune.model import CardInstance
 from quorune.oracle_ir import (
     compile_oracle_card,
-    generated_programs,
     register_generated_programs,
 )
 from quorune.preflight import card_semantic_status
@@ -45,13 +44,12 @@ from quorune.semantic_runtime.cast_costs import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 class CastingPaymentKeywordCompilerTests(unittest.TestCase):
@@ -328,10 +326,7 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -883,8 +878,6 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
 class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -894,11 +887,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
             ROOT / "tests/fixtures/scryfall-exact-lists.json",
             ROOT / "tests/fixtures/battlefield-spell-payment-grant-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Spell payment grants", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Spell payment grants', land_count=20)
 
     def test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells(self):
         session = self.session(70251021)

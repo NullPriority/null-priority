@@ -5,6 +5,7 @@ from ..conditional_target_preparation import (
     validate_preparation_instruction, preparation_branch_capabilities,
 )
 from ..replacement.immutable import thaw_value
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 def conditional_prepared_power_capabilities(*, effects, target_schema, mechanic_ids):
@@ -95,9 +96,7 @@ def resolution_target_color_program_dependencies(program):
                     if RESOLUTION_TARGET_COLOR_FIELD in effect)
     if not guarded:
         return ()
-    if (program.event != "resolve" or program.active_zone != "stack"
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")):
+    if not is_unconditional_direct_spell_program(program, check_cost_schema=False):
         raise ValueError("A current-color result requires an ordinary resolving spell body")
     schema = program.target_schema
     modes = schema.get("modes") if isinstance(schema, Mapping) else None

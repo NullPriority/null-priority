@@ -1,16 +1,60 @@
-"""Compile the exact printed source-entry-or-attack Assimilate ability."""
+"""Source-spanned Assimilate triggers and linked graveyard exile pairs."""
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from _quorune_rules_native import native_borg_assimilation_line
-from ..rules.borg_assimilation import CAPABILITY,DEPENDENCIES,TEMPLATE,pair,condition,effect,target_schema
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from ..native_rules import native
+native_borg_assimilation_line = native.native_borg_assimilation_line
+from ..rules.borg_assimilation import DEPENDENCIES, TEMPLATE, pair, condition, effect, target_schema
+from .gated_node import build_gated_triggered_node
+
+
+def linked_graveyard_assimilation_compiler(fallback, rows):
+    """Reserve both printed slots before the generic single-line graveyard exile."""
+    from ..rules import borg_assimilation as borg
+    from ..rules import linked_death_upkeep as linked
+
+    if len(rows) != 2:
+        return None
+    entry, attack = rows
+    if (entry[1].casefold().replace("’", "'") != "when this creature enters, exile target opponent's graveyard."
+            or attack[1].casefold() != "whenever this creature attacks, assimilate a creature card exiled with it."):
+        return None
+
+    def compile_trigger(**values):
+        span = values["span"]
+        if span not in (entry[2], attack[2]):
+            return fallback(**values)
+        first = span == entry[2]
+        original = entry if first else attack
+        if values["line"] != original[0] or values.get("material_line", original[1]) != original[1]:
+            return fallback(**values)
+        face = values["node_id"].rsplit(":n", 1)[0]
+        binding = borg.graveyard_pair(face, entry[2].line, attack[2].line)
+        result = (linked.instruction(binding, "exile", version=linked.GRAVEYARD_ASSIMILATION_VERSION)
+                  if first else borg.attack_effect(binding))
+        return build_gated_triggered_node(
+            node_id=values["node_id"], line=values["line"], span=span,
+            dependencies=linked.ASSIMILATION_EXILE_DEPENDENCIES if first else borg.ATTACK_DEPENDENCIES,
+            capability_registry=values["capability_registry"], capability_profile=values["capability_profile"],
+            residuals=values["residuals"], event="permanent.enter.self" if first else "creature.attacks",
+            event_condition=None if first else borg.attack_condition(),
+            reason="The graveyard exile and attack must retain the same linked creature-card identities",
+            template_id=borg.EXILE_TEMPLATE if first else borg.ATTACK_TEMPLATE, effects=(result,),
+            target_schema=linked.OPPONENT_GRAVEYARD_TARGET if first else None,
+            mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets" if first else "assimilate"),
+        )
+
+    return compile_trigger
+
 
 def node(*,node_id,line,material_line,span,oracle_id,face_id,capability_registry,capability_profile,residuals):
     if not native_borg_assimilation_line(' '.join(material_line.split())):return None
-    gate=explicit_capabilities_gate(DEPENDENCIES,capability_registry=capability_registry,capability_profile=capability_profile)
-    residual=gate.blocked_residuals(residuals,text=line,span=span,reason='Assimilation needs its exact linked exile and entry form',)
-    closure=gate.closure;binding=pair(oracle_id,face_id,span.line)
-    return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',event='permanent.enter',
-        event_condition=condition(),effects=(effect(binding),),target_schema=target_schema(),lowerable=True,exact=not gate.blockers,
-        template_id=TEMPLATE,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,'fixed_multi_event_subscription'),
-        mechanics=('cr-603-handling-triggered-abilities','cr-115-targets'),residual_ids=residual,**gate.node_capabilities(),)
+    binding=pair(oracle_id,face_id,span.line)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event='permanent.enter',
+        reason='Assimilation needs its exact linked exile and entry form',
+        template_id=TEMPLATE, effects=(effect(binding),),
+        event_condition=condition(), target_schema=target_schema(),
+        mechanics=('cr-603-handling-triggered-abilities', 'cr-115-targets'),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'fixed_multi_event_subscription'),
+    )

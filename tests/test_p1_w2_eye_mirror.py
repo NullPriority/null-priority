@@ -1,12 +1,10 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler, fail-closed, live CommanderSession, and replay tests for Eye for an Eye (#107) and Mirror Strike (#133)."""
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -30,18 +28,14 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.combat_damage_reflection import EYE_FOR_AN_EYE_CHOICE_OP
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from capability_registry_support import registry_without_caps
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(base: CapabilityRegistry, *missing_ids: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    blocked = set(missing_ids)
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in blocked]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return registry_without_caps(base, *missing_ids, registry_path=ROOT / "quorune/rules/capability-registry.json")
 
 
 def _export_real_cards_json(db: CardDatabase, names: tuple[str, ...], dest: Path, *, exclude_oracle_ids: set[str] = frozenset()) -> Path:

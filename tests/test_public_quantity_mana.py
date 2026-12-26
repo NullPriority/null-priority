@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR605/608: public amounts after costs and source LKI."""
 
@@ -33,6 +34,7 @@ THRESHOLD_MANA_CARD = "Leafkin Druid"
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PublicQuantityManaCompilerTests(unittest.TestCase):
@@ -271,6 +273,8 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):default_fixed_mana_ability_registry().validate({**descriptor,**delta})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
+@bind_witness_methods(InheritedNativeFixture, "prepare", "priority", "cast", "assert_closed")
 class PublicQuantityManaRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -286,16 +290,6 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    prepare = InheritedNativeFixture.prepare
-    priority = InheritedNativeFixture.priority
-    cast = InheritedNativeFixture.cast
-    assert_closed = InheritedNativeFixture.assert_closed
 
     def test_arbor_adherent_uses_other_current_controlled_toughness_in_the_normal_mana_action(self):
         session = self.session(283066)
@@ -968,9 +962,7 @@ class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
         return [row for row in offered if row["id"].startswith(f"activate:{source.ref}:")]
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose(self, game, source, color):
         action, = self.actions(game, source)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Turn-bound effects that attach Cascade at spell announcement."""
 
@@ -6,6 +7,7 @@ from collections import Counter
 from collections.abc import Mapping
 from enum import StrEnum
 
+from .rdup_5_common import single_effect_node_capabilities
 from .scope_store_common import decode_enum_scopes, load_turn_scopes, store_turn_scopes
 
 
@@ -65,18 +67,14 @@ def cast_cascade_payload_dependencies(effect):
 
 
 def cast_cascade_node_capabilities(*, effects, target_schema, mechanic_ids, **_unused):
-    if target_schema is not None or len(effects) != 1 or CAST_CASCADE_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return cast_cascade_payload_dependencies(effects[0])
-    except (TypeError, ValueError):
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=CAST_CASCADE_MECHANIC, payload_dependencies_fn=cast_cascade_payload_dependencies,
+    )
 
 
 def is_closed_cast_cascade_program(program):
-    required = cast_cascade_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(cast_cascade_node_capabilities, program)
 
 
 def grant_cast_cascade(stats, turn_sequence, scopes):

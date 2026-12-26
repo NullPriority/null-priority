@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, deckProviderHint, type CodexSeatConfiguration, type CodexSeatInput, type Room, type SavedDeck } from "./api";
+import { ApiError, api, deckProviderHint, errorMessage, type CodexSeatConfiguration, type CodexSeatInput, type Room, type SavedDeck } from "./api";
 import "./codex-seat-form.css";
 import { collectionOf, deckSourceFor, RoomDeckPicker, type RoomLibrary } from "./RoomDeckPicker";
 import { CodexDeckAssignments } from "./CodexDeckAssignments";
@@ -196,7 +196,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
       const results = await Promise.allSettled(vacancies.map(addSeat));
       const added = vacancies.filter((_, index) => results[index].status === "fulfilled");
       const problems = results.flatMap((result, index) => result.status === "rejected"
-        ? [`Seat ${vacancies[index]}: ${result.reason instanceof Error ? result.reason.message : "Couldn’t add a Codex player."}`] : []);
+        ? [`Seat ${vacancies[index]}: ${errorMessage(result.reason, "Couldn’t add a Codex player.")}`] : []);
       let missingPermission = results.some(result => result.status === "rejected"
         && result.reason instanceof ApiError && result.reason.status === 403);
 
@@ -207,7 +207,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
           added.push(delegatedSeat);
         } catch (error) {
           missingPermission ||= error instanceof ApiError && error.status === 403;
-          problems.push(error instanceof Error ? error.message : "Couldn’t assign the host seat.");
+          problems.push(errorMessage(error, "Couldn’t assign the host seat."));
         }
       }
 

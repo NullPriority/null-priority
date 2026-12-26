@@ -18,6 +18,27 @@ NEXT_TURN_SPELL_COST_VERSION = 3
 NEXT_ELIGIBLE_FREE_VERSION = 4
 NEXT_ELIGIBLE_FREE_CAPABILITY = "casting.cost.next_eligible_spell_alternative"
 NEXT_ELIGIBLE_FREE_MECHANIC = "next-eligible-spell-alternative-cost"
+UNDAUNTED_GRANT_VERSION = 5
+UNDAUNTED_GRANT_CAPABILITY = "trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft"
+UNDAUNTED_GRANT_TEMPLATE = "next-matching-spells-undaunted-v1"
+UNDAUNTED_SUBJECTS = (
+    ObjectQuerySpec(types_all=("artifact", "creature")),
+    ObjectQuerySpec(subtypes_all=("spacecraft",)),
+)
+UNDAUNTED_DEPENDENCIES = (
+    CAPABILITY, UNDAUNTED_GRANT_CAPABILITY, "casting.cost.undaunted", "casting.cost.self_public_reduction",
+    "trigger.subscription.fixed_multi_event", "trigger.event.normalized_zone_change",
+    "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def undaunted_grant_instruction():
+    """One resolution creates two independently expiring CR 611.2f subjects."""
+    return {
+        "op": OPERATION, "schema_version": UNDAUNTED_GRANT_VERSION,
+        "spell_queries": [query.to_dict() for query in UNDAUNTED_SUBJECTS],
+        "keyword": "Undaunted", "duration": "until_end_of_turn",
+    }
 
 
 def next_eligible_free_spell_query():
@@ -63,6 +84,10 @@ def next_turn_spell_cost_effect():
 
 
 def validate_next_spell_cost_instruction(value,*,resolved=False):
+    if isinstance(value, Mapping) and value.get("schema_version") == UNDAUNTED_GRANT_VERSION:
+        if immutable_fingerprint(value) != immutable_fingerprint(undaunted_grant_instruction()):
+            raise ValueError("Undaunted requires the two exact this-turn spell subjects")
+        return UNDAUNTED_SUBJECTS, UNDAUNTED_DEPENDENCIES
     if isinstance(value, Mapping) and value.get("schema_version") == NEXT_TURN_SPELL_COST_VERSION:
         query = recurring_spell_cost_query(False)
         if (type(value["schema_version"]) is not int or type(value.get("amount")) is not int

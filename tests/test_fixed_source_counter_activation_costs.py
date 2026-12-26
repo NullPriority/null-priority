@@ -4,14 +4,13 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
-from quorune.abilities import ActivatedAbility, parse_activated_abilities
+from quorune.abilities import ActivatedAbility
 from quorune import abilities as abilities_module
 from quorune.rules.activation_counter_cost import (
     SourceCounterRemovalCost,
@@ -23,11 +22,14 @@ from quorune.compiler.activated_ability_catalog import (
 )
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session, pass_session_until
+from engine_advance_support import start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -41,9 +43,7 @@ CAPABILITY = "activation.source_counter_removal.fixed"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def fixture_card(name: str, oracle_text: str) -> CardRecord:
@@ -61,20 +61,7 @@ def fixture_card(name: str, oracle_text: str) -> CardRecord:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "source-counter-costs.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-keyword-activations.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "source-counter-costs.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-counter-keyword-activations.json', FIXTURE_PATH))
 
 
 class FixedSourceCounterCostCompilerTests(unittest.TestCase):
@@ -244,22 +231,10 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_source(self, session, *, name: str, ref: str) -> CardInstance:
         engine = session.engine
@@ -296,10 +271,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         engine = session.engine
         for symbol in ("B", "C", "G", "R", "U", "W"):
             engine.state.players["A"].mana_pool[symbol] = players_mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -310,16 +282,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 48) -> None:
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not converge")
+        pass_session_until(session, predicate, limit=limit, timeout_message="Resolution did not converge")
 
     @staticmethod
     def action(session, action_id: str, *, seat: str = "A"):

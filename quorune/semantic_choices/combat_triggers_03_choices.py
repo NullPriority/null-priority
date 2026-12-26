@@ -14,12 +14,20 @@ from ..semantic_runtime.combat_triggers_02_runtime import (
     INNOCUOUS_END_STEP_RUNTIME_DEPS,
     InnocuousResearcherEndStepIntent,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..characteristic_evaluation import type_parts
 from ..semantic_runtime.intents import RecordChoiceIntent
@@ -42,9 +50,6 @@ from ..semantic_runtime.combat_triggers_06_runtime import (
     THE_SEVENTH_DOCTOR_REVEAL_EVENT,
     TheRaniMarkTokenIntent,
     TheSeventhDoctorCastIntent,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..semantic_runtime.combat_triggers_15_runtime import (
     STUNNING_SHOT_CAPABILITY,
@@ -72,16 +77,9 @@ from ..semantic_runtime.combat_triggers_15_runtime import (
     legal_creatures_on_battlefield,
     legal_opponent_creatures,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
-from .model import legal_refs_choice_context
+from .response_extraction import shared_extract_mapping_optional_ref, shared_extract_optional_str_recursive_tm
+from .response_ref_lists import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
+from .resolution_mana import shared_row_mana_value_with_cmc
 
 
 # === p2_b2_04_choices ===
@@ -160,24 +158,7 @@ def _row_has_type(row: Any, expected: str) -> bool:
 
 
 def _row_mana_value(row: Any) -> int:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(row, attr, None)
-        if val is not None:
-            try:
-                return int(val)
-            except (TypeError, ValueError):
-                pass
-    return 0
-
-
-def _other_battlefield_creatures(query: Any, source_object_id: str) -> FrozenMap:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("battlefield",)):
-        if getattr(row, "object_id", None) == source_object_id:
-            continue
-        if _row_has_type(row, "creature"):
-            rows[row.ref] = row.logical_object_id
-    return FrozenMap(rows)
+    return int(shared_row_mana_value_with_cmc(row, coerce_fallback=True, default=0))
 
 
 def _hand_cards(query: Any, player: str) -> FrozenMap:
@@ -211,12 +192,7 @@ def _row_is_land(row: Any) -> bool:
 
 
 def _extract_selected_ref(response: Mapping[str, Any], field_name: str) -> str | None:
-    val = response.get(field_name)
-    if isinstance(val, str) and val:
-        return val
-    if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-        return val[0]
-    return None
+    return shared_extract_mapping_optional_ref(response, field_name)
 
 
 # ---------------------------------------------------------------------------
@@ -228,14 +204,15 @@ class TheRaniMarkTokenChoiceHandler:
     operation: str = THE_RANI_MARK_OP
     handler_id: str = THE_RANI_MARK_HANDLER_ID
     schema_version: int = 1
-    rule_references: tuple[str, ...] = ("303.4", "603.2", "701.6", "701.38")
+    rule_references: tuple[str, ...] = ("303.4", "603.3d", "608.2b", "701.15")
     capability_dependencies: tuple[str, ...] = THE_RANI_MARK_DEPS
     continuation_fields: tuple[str, ...] = (
         "p2_b3_01_version",
         "player",
         "_stack_ref",
         "_source_object_id",
-        "_candidates",
+        "_target_ref",
+        "_target_identity",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -251,73 +228,20 @@ class TheRaniMarkTokenChoiceHandler:
             raise SemanticChoiceError("The Rani mark token effect version is invalid")
         player = effect.get("player")
         stack_ref = effect.get("_stack_ref")
-        source_object_id = str(effect.get("_source_object_id") or "")
-        if type(player) is not str or type(stack_ref) is not str:
-            raise SemanticChoiceError("The Rani mark token effect is malformed")
-
-        candidates = _other_battlefield_creatures(context.query, source_object_id)
-        if not candidates:
-            return automatic_preparation(
-                continuation_effect=FrozenMap(dict(effect)),
-                reason="No other creatures on the battlefield for Mark of the Rani.",
-            )
-
-        legal_refs = tuple(sorted(candidates))
-        return requested_preparation(
-            prompt=(
-                f"{THE_RANI_NAME} — Choose another target creature to attach "
-                "a Mark of the Rani Aura token (+2/+2 and goaded) to."
-            ),
-            choice=ObjectChoice(
-                "target",
-                legal_refs,
-                ("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-            ),
-            public_context=FrozenMap({"source": THE_RANI_NAME}),
-            continuation_effect=FrozenMap(
-                {
-                    **dict(effect),
-                    "_candidates": candidates,
-                }
-            ),
+        ref, identity = effect.get("_target_ref"), effect.get("_target_identity")
+        if type(player) is not str or type(stack_ref) is not str or player != context.actor:
+            raise SemanticChoiceError("The Aura must be created by the trigger controller")
+        if not ref or not identity:
+            return automatic_preparation(continuation_effect=FrozenMap(dict(effect)), reason="No legal Aura target")
+        return automatic_preparation(
+            continuation_effect=FrozenMap(dict(effect)),
+            intent=TheRaniMarkTokenIntent(actor=player, stack_ref=stack_ref, target_ref=ref,
+                                          expected_logical_object_id=identity),
+            reason="Attach to the revalidated trigger target",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        stack_ref = effect.get("_stack_ref")
-        candidates = effect.get("_candidates")
-        if (
-            effect.get("p2_b3_01_version") != 1
-            or type(player) is not str
-            or type(stack_ref) is not str
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("The Rani mark token continuation is malformed")
-
-        if response.get("action", "choose") != "choose":
-            raise SemanticChoiceError("The Rani mark token requires choosing a target creature")
-        target_ref = _extract_selected_ref(response, "target")
-        if target_ref is None or target_ref not in candidates:
-            raise SemanticChoiceError(
-                f"Selected target {target_ref!r} is not another legal battlefield creature"
-            )
-        expected_logical = str(candidates[target_ref])
-        intent = TheRaniMarkTokenIntent(
-            actor=player,
-            stack_ref=stack_ref,
-            target_ref=target_ref,
-            expected_logical_object_id=expected_logical,
-        )
-        return intent_completion(intent=intent)
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("The Aura target is already locked on the stack")
 
 
 # ---------------------------------------------------------------------------
@@ -368,13 +292,8 @@ class TheRaniInvestigateChoiceHandler:
             reason=f"{THE_RANI_NAME} triggers investigate.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("The Rani investigate handler auto-continues and accepts no choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("The Rani investigate handler auto-continues and accepts no choice")
 
 
 # ---------------------------------------------------------------------------
@@ -558,6 +477,182 @@ class TheSeventhDoctorAttackChoiceHandler:
 
         raise SemanticChoiceError(f"Unknown The Seventh Doctor phase: {phase!r}")
 
+    def _complete_choose_card(
+        self,
+        effect: Mapping[str, Any],
+        response: Mapping[str, Any],
+        query: Any,
+        controller: str,
+        defender: str,
+        stack_ref: str,
+    ) -> SemanticChoiceCompletion:
+        candidates = effect.get("_candidates")
+        if not isinstance(candidates, Mapping):
+            raise SemanticChoiceError("The Seventh Doctor hand candidates missing")
+        if response.get("action", "choose") != "choose":
+            raise SemanticChoiceError("Controller must choose a card in hand")
+        chosen_ref = _extract_selected_ref(response, "card")
+        if chosen_ref is None or chosen_ref not in candidates:
+            raise SemanticChoiceError(f"Selected card {chosen_ref!r} is not in hand")
+        row = _find_hand_row(query, controller, chosen_ref)
+        if row is None:
+            raise SemanticChoiceError(f"Chosen card {chosen_ref!r} is no longer in hand")
+        hand_mvs = effect.get("_hand_mana_values")
+        hand_names = effect.get("_hand_names")
+        hand_is_land = effect.get("_hand_is_land")
+        if isinstance(hand_mvs, Mapping) and chosen_ref in hand_mvs:
+            chosen_mv = int(hand_mvs[chosen_ref])
+        else:
+            chosen_mv = _row_mana_value(row)
+        if isinstance(hand_names, Mapping) and chosen_ref in hand_names:
+            chosen_name = str(hand_names[chosen_ref])
+        else:
+            chosen_name = str(getattr(row, "printed_name", None) or getattr(row, "name", None) or chosen_ref)
+        if isinstance(hand_is_land, Mapping) and chosen_ref in hand_is_land:
+            chosen_is_land = bool(hand_is_land[chosen_ref])
+        else:
+            chosen_is_land = _row_is_land(row)
+        next_effect = FrozenMap(
+            {
+                "op": THE_SEVENTH_DOCTOR_OP,
+                "p2_b3_01_version": 1,
+                "player": defender,
+                "_controller": controller,
+                "_defender": defender,
+                "_stack_ref": stack_ref,
+                "_phase": "guess",
+                "_chosen_ref": chosen_ref,
+                "_chosen_logical": str(candidates[chosen_ref]),
+                "_chosen_name": chosen_name,
+                "_chosen_mv": chosen_mv,
+                "_chosen_is_land": chosen_is_land,
+            }
+        )
+        return SemanticChoiceCompletion(prepend_effects=(next_effect,))
+
+    def _complete_guess(
+        self,
+        effect: Mapping[str, Any],
+        response: Mapping[str, Any],
+        query: Any,
+        controller: str,
+        defender: str,
+        stack_ref: str,
+    ) -> SemanticChoiceCompletion:
+        if response.get("action", "choose") != "choose":
+            raise SemanticChoiceError("Defending player must guess 'greater' or 'not_greater'")
+        guess = response.get("guess")
+        if type(guess) is not str or guess not in THE_SEVENTH_DOCTOR_GUESS_VALUES:
+            raise SemanticChoiceError(
+                f"Guess must be 'greater' or 'not_greater' (got {guess!r})"
+            )
+        chosen_ref = str(effect.get("_chosen_ref") or "")
+        chosen_logical = str(effect.get("_chosen_logical") or "")
+        chosen_name = str(effect.get("_chosen_name") or chosen_ref)
+        chosen_mv = int(effect.get("_chosen_mv", 0))
+        artifact_count = _artifact_count(query, controller)
+        actual_greater = chosen_mv > artifact_count
+        guessed_greater = guess == "greater"
+        guessed_wrong = actual_greater != guessed_greater
+
+        reveal = RecordChoiceIntent(
+            actor=controller,
+            event_code=THE_SEVENTH_DOCTOR_REVEAL_EVENT,
+            message=(
+                f"{controller} reveals {chosen_name} (mana value {chosen_mv}); "
+                f"{controller} controls {artifact_count} artifact(s). "
+                f"{defender} guessed {guess} ({'wrong' if guessed_wrong else 'correct'})."
+            ),
+            details=FrozenMap(
+                {
+                    "controller": controller,
+                    "defender": defender,
+                    "card_ref": chosen_ref,
+                    "card_name": chosen_name,
+                    "mana_value": chosen_mv,
+                    "artifact_count": artifact_count,
+                    "guess": guess,
+                    "actual_greater": actual_greater,
+                    "guessed_wrong": guessed_wrong,
+                }
+            ),
+            changed_object_refs=(chosen_ref,) if chosen_ref else (),
+            changed_players=(controller, defender),
+        )
+
+        # Note: during defender's guess phase, the read-only query is scoped
+        # to the defending player and cannot inspect controller's hidden hand.
+        # Use the server-side snapshotted _chosen_is_land flag; the cast
+        # executor re-validates live zone/logical_object_id/castability.
+        is_castable = bool(chosen_ref and chosen_logical) and not bool(
+            effect.get("_chosen_is_land", False)
+        )
+
+        if guessed_wrong and is_castable:
+            next_effect = FrozenMap(
+                {
+                    "op": THE_SEVENTH_DOCTOR_OP,
+                    "p2_b3_01_version": 1,
+                    "player": controller,
+                    "_controller": controller,
+                    "_defender": defender,
+                    "_stack_ref": stack_ref,
+                    "_phase": "cast_offer",
+                    "_chosen_ref": chosen_ref,
+                    "_chosen_logical": chosen_logical,
+                    "_chosen_name": chosen_name,
+                    "_chosen_mv": chosen_mv,
+                    "_artifact_count": artifact_count,
+                    "_guess": guess,
+                    "_guessed_wrong": True,
+                }
+            )
+            return intent_completion(
+                intent=reveal,
+                prepend_effects=(next_effect,),
+            )
+
+        investigate = P2B301InvestigateIntent(
+            actor=controller,
+            stack_ref=stack_ref,
+            event_code=THE_SEVENTH_DOCTOR_INVESTIGATE_EVENT,
+            reason=(
+                f"{THE_SEVENTH_DOCTOR_NAME} — investigate "
+                f"({'land not castable' if guessed_wrong else 'defender guessed right'})"
+            ),
+        )
+        return SemanticChoiceCompletion(intents=(reveal, investigate))
+
+    def _complete_cast_offer(
+        self,
+        effect: Mapping[str, Any],
+        response: Mapping[str, Any],
+        controller: str,
+        stack_ref: str,
+    ) -> SemanticChoiceCompletion:
+        decision = response.get("decision")
+        if type(decision) is not str or decision not in ("cast", "decline"):
+            raise SemanticChoiceError(
+                f"Decision must be 'cast' or 'decline' (got {decision!r})"
+            )
+        chosen_ref = str(effect.get("_chosen_ref") or "")
+        chosen_logical = str(effect.get("_chosen_logical") or "")
+        if decision == "cast":
+            cast_intent = TheSeventhDoctorCastIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                card_ref=chosen_ref,
+                expected_logical_object_id=chosen_logical,
+            )
+            return intent_completion(intent=cast_intent)
+        investigate = P2B301InvestigateIntent(
+            actor=controller,
+            stack_ref=stack_ref,
+            event_code=THE_SEVENTH_DOCTOR_INVESTIGATE_EVENT,
+            reason=f"{THE_SEVENTH_DOCTOR_NAME} — declined free cast, investigate",
+        )
+        return intent_completion(intent=investigate)
+
     def complete(
         self,
         continuation: Any,
@@ -580,158 +675,11 @@ class TheSeventhDoctorAttackChoiceHandler:
             raise SemanticChoiceError("The Seventh Doctor continuation is malformed")
 
         if phase == "choose_card":
-            candidates = effect.get("_candidates")
-            if not isinstance(candidates, Mapping):
-                raise SemanticChoiceError("The Seventh Doctor hand candidates missing")
-            if response.get("action", "choose") != "choose":
-                raise SemanticChoiceError("Controller must choose a card in hand")
-            chosen_ref = _extract_selected_ref(response, "card")
-            if chosen_ref is None or chosen_ref not in candidates:
-                raise SemanticChoiceError(f"Selected card {chosen_ref!r} is not in hand")
-            row = _find_hand_row(query, controller, chosen_ref)
-            if row is None:
-                raise SemanticChoiceError(f"Chosen card {chosen_ref!r} is no longer in hand")
-            hand_mvs = effect.get("_hand_mana_values")
-            hand_names = effect.get("_hand_names")
-            hand_is_land = effect.get("_hand_is_land")
-            if isinstance(hand_mvs, Mapping) and chosen_ref in hand_mvs:
-                chosen_mv = int(hand_mvs[chosen_ref])
-            else:
-                chosen_mv = _row_mana_value(row)
-            if isinstance(hand_names, Mapping) and chosen_ref in hand_names:
-                chosen_name = str(hand_names[chosen_ref])
-            else:
-                chosen_name = str(getattr(row, "printed_name", None) or getattr(row, "name", None) or chosen_ref)
-            if isinstance(hand_is_land, Mapping) and chosen_ref in hand_is_land:
-                chosen_is_land = bool(hand_is_land[chosen_ref])
-            else:
-                chosen_is_land = _row_is_land(row)
-            next_effect = FrozenMap(
-                {
-                    "op": THE_SEVENTH_DOCTOR_OP,
-                    "p2_b3_01_version": 1,
-                    "player": defender,
-                    "_controller": controller,
-                    "_defender": defender,
-                    "_stack_ref": stack_ref,
-                    "_phase": "guess",
-                    "_chosen_ref": chosen_ref,
-                    "_chosen_logical": str(candidates[chosen_ref]),
-                    "_chosen_name": chosen_name,
-                    "_chosen_mv": chosen_mv,
-                    "_chosen_is_land": chosen_is_land,
-                }
-            )
-            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
-
+            return self._complete_choose_card(effect, response, query, controller, defender, stack_ref)
         if phase == "guess":
-            if response.get("action", "choose") != "choose":
-                raise SemanticChoiceError("Defending player must guess 'greater' or 'not_greater'")
-            guess = response.get("guess")
-            if type(guess) is not str or guess not in THE_SEVENTH_DOCTOR_GUESS_VALUES:
-                raise SemanticChoiceError(
-                    f"Guess must be 'greater' or 'not_greater' (got {guess!r})"
-                )
-            chosen_ref = str(effect.get("_chosen_ref") or "")
-            chosen_logical = str(effect.get("_chosen_logical") or "")
-            chosen_name = str(effect.get("_chosen_name") or chosen_ref)
-            chosen_mv = int(effect.get("_chosen_mv", 0))
-            artifact_count = _artifact_count(query, controller)
-            actual_greater = chosen_mv > artifact_count
-            guessed_greater = guess == "greater"
-            guessed_wrong = actual_greater != guessed_greater
-
-            reveal = RecordChoiceIntent(
-                actor=controller,
-                event_code=THE_SEVENTH_DOCTOR_REVEAL_EVENT,
-                message=(
-                    f"{controller} reveals {chosen_name} (mana value {chosen_mv}); "
-                    f"{controller} controls {artifact_count} artifact(s). "
-                    f"{defender} guessed {guess} ({'wrong' if guessed_wrong else 'correct'})."
-                ),
-                details=FrozenMap(
-                    {
-                        "controller": controller,
-                        "defender": defender,
-                        "card_ref": chosen_ref,
-                        "card_name": chosen_name,
-                        "mana_value": chosen_mv,
-                        "artifact_count": artifact_count,
-                        "guess": guess,
-                        "actual_greater": actual_greater,
-                        "guessed_wrong": guessed_wrong,
-                    }
-                ),
-                changed_object_refs=(chosen_ref,) if chosen_ref else (),
-                changed_players=(controller, defender),
-            )
-
-            # Note: during defender's guess phase, the read-only query is scoped
-            # to the defending player and cannot inspect controller's hidden hand.
-            # Use the server-side snapshotted _chosen_is_land flag; the cast
-            # executor re-validates live zone/logical_object_id/castability.
-            is_castable = bool(chosen_ref and chosen_logical) and not bool(
-                effect.get("_chosen_is_land", False)
-            )
-
-            if guessed_wrong and is_castable:
-                next_effect = FrozenMap(
-                    {
-                        "op": THE_SEVENTH_DOCTOR_OP,
-                        "p2_b3_01_version": 1,
-                        "player": controller,
-                        "_controller": controller,
-                        "_defender": defender,
-                        "_stack_ref": stack_ref,
-                        "_phase": "cast_offer",
-                        "_chosen_ref": chosen_ref,
-                        "_chosen_logical": chosen_logical,
-                        "_chosen_name": chosen_name,
-                        "_chosen_mv": chosen_mv,
-                        "_artifact_count": artifact_count,
-                        "_guess": guess,
-                        "_guessed_wrong": True,
-                    }
-                )
-                return intent_completion(
-                    intent=reveal,
-                    prepend_effects=(next_effect,),
-                )
-
-            investigate = P2B301InvestigateIntent(
-                actor=controller,
-                stack_ref=stack_ref,
-                event_code=THE_SEVENTH_DOCTOR_INVESTIGATE_EVENT,
-                reason=(
-                    f"{THE_SEVENTH_DOCTOR_NAME} — investigate "
-                    f"({'land not castable' if guessed_wrong else 'defender guessed right'})"
-                ),
-            )
-            return SemanticChoiceCompletion(intents=(reveal, investigate))
-
+            return self._complete_guess(effect, response, query, controller, defender, stack_ref)
         if phase == "cast_offer":
-            decision = response.get("decision")
-            if type(decision) is not str or decision not in ("cast", "decline"):
-                raise SemanticChoiceError(
-                    f"Decision must be 'cast' or 'decline' (got {decision!r})"
-                )
-            chosen_ref = str(effect.get("_chosen_ref") or "")
-            chosen_logical = str(effect.get("_chosen_logical") or "")
-            if decision == "cast":
-                cast_intent = TheSeventhDoctorCastIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    card_ref=chosen_ref,
-                    expected_logical_object_id=chosen_logical,
-                )
-                return intent_completion(intent=cast_intent)
-            investigate = P2B301InvestigateIntent(
-                actor=controller,
-                stack_ref=stack_ref,
-                event_code=THE_SEVENTH_DOCTOR_INVESTIGATE_EVENT,
-                reason=f"{THE_SEVENTH_DOCTOR_NAME} — declined free cast, investigate",
-            )
-            return intent_completion(intent=investigate)
+            return self._complete_cast_offer(effect, response, controller, stack_ref)
 
         raise SemanticChoiceError(f"Unknown The Seventh Doctor phase: {phase!r}")
 
@@ -745,22 +693,9 @@ P2_B3_01_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_33_choices ===
 def _extract_optional_ref(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response if response else None
-    if isinstance(response, (list, tuple)):
-        if len(response) > 1:
-            raise SemanticChoiceError(
-                f"Expected at most 1 target ref, got {len(response)}"
-            )
-        return str(response[0]) if response and response[0] else None
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_optional_ref(response[key], *field_names)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(
+        response, field_names, first_elem_only=True, max_one_error="Expected at most 1 target ref, got {length}"
+    )
 
 
 
@@ -829,9 +764,7 @@ class StunningShotChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_33_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         followup = _stunning_shot_tap_stun_followup(
             actor=actor,
             source_ref=source_ref,
@@ -926,9 +859,7 @@ class StunningShotChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_33_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         ally_ref = _extract_optional_ref(
             response,
@@ -1004,9 +935,7 @@ class StunningShotTapStunChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME} (tap/stun)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "opponent_target_ref" in effect or "opponent_target_refs" in effect:
             raw = (
@@ -1096,9 +1025,7 @@ class StunningShotTapStunChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME} (tap/stun)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         opp_ref = _extract_optional_ref(
             response,
@@ -1123,7 +1050,7 @@ class StunningShotTapStunChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class TeamTacticsKeywordChoiceHandler:
+class TeamTacticsKeywordChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = TEAM_TACTICS_KEYWORD_OP
     handler_id: str = TEAM_TACTICS_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -1170,13 +1097,6 @@ class TeamTacticsKeywordChoiceHandler:
             reason="teamwork_keyword_registered",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

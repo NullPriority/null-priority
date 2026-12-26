@@ -42,6 +42,7 @@ from ..util import unique_preserving_order
 from .attachment_actions import artifact_attachment_is_legal
 from .copied_flip_faces import current_flipped_status
 from .library_scry import ScryArrangement, ScryError, commit_scry_arrangement
+from .dependency_validators import card_mana_value_from_host
 from .p2_common import require_nonneg_int
 from .p2_host_helpers import (
     active_seats as _active_seats,
@@ -75,11 +76,7 @@ def _card_is_subtype(host: Any, card: Any, subtype: str) -> bool:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    data = _card_data(host, card)
-    mv = data.get("mana_value", 0)
-    if mv is None:
-        return 0
-    return int(mv)
+    return card_mana_value_from_host(host, card)
 
 
 def _card_has_keyword(host: Any, card: Any, keyword: str) -> bool:

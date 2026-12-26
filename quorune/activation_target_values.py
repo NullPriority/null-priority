@@ -1,7 +1,7 @@
 """Immutable values for a price based on one required creature target."""
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 TARGET_ACTIVATION_VALUE_CAPABILITY = 'activation.mana_cost.ability_local_target_value'
 

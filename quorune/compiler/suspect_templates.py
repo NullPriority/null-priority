@@ -74,7 +74,8 @@ def infinity_upkeep_reanimation_node(*, node_id, line, material_line, span,
 
 def infinity_end_step_blink_node(*, node_id, line, material_line, span, capability_registry,
                                  capability_profile, residuals, card_name):
-    from _quorune_rules_native import native_infinity_end_step_blink_matches
+    from ..native_rules import native
+    native_infinity_end_step_blink_matches = native.native_infinity_end_step_blink_matches
     from ..permanent_designations import INFINITY_END_STEP_BLINK_MECHANIC
     from ..rules.suspect_shapes import infinity_end_step_blink_capabilities, infinity_end_step_condition
     from .linked_exile_return_templates import linked_exile_return_effect_template
@@ -100,22 +101,13 @@ def infinity_end_step_blink_node(*, node_id, line, material_line, span, capabili
 
 def _infinity_trigger_node(*, node_id, line, span, capability_registry, capability_profile,
                            residuals, required, template, effects, target_schema, condition, mechanics):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="step.begin",
         reason="Infinity requires its trusted designation, trigger, and result owners",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="step.begin", lowerable=True, exact=not gate.blockers,
-        template_id=template, effects=effects,
-        target_schema=target_schema, event_condition=condition,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=mechanics, residual_ids=residual_ids,
-        **gate.node_capabilities(),
+        template_id=template, effects=effects, event_condition=condition,
+        target_schema=target_schema, mechanics=mechanics,
     )

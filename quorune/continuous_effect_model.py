@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import Any, Mapping
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .activated_ability_descriptor import validate_activated_ability_descriptor
 from .attachment_duration import AttachmentDuration, validate_attachment_duration
@@ -13,6 +13,7 @@ from .granted_activation_model import GrantedActivatedAbilitySpec
 from .object_predicate import ObjectQuerySpec
 from .source_continuity import SourceContinuitySnapshot
 from .ability_fragments import ability_fragment_from_dict
+from .linked_exile_characteristic_model import MODIFIER_OPERATION as LINKED_STAT_MODIFIER
 from .replacement.immutable import (
     freeze_value,
     immutable_fingerprint,
@@ -193,6 +194,7 @@ _OPERATION_LAYERS = {
     "set_power_toughness": Layer.POWER_TOUGHNESS,
     "set_power_toughness_to_mana_value": Layer.POWER_TOUGHNESS,
     "set_linked_exile_creature_stats": Layer.POWER_TOUGHNESS,
+    LINKED_STAT_MODIFIER: Layer.POWER_TOUGHNESS,
     "default_creature_stats": Layer.POWER_TOUGHNESS,
     "modify_power_toughness": Layer.POWER_TOUGHNESS,
     "modify_power_toughness_by_recipient_quantity": Layer.POWER_TOUGHNESS,
@@ -337,6 +339,20 @@ def _validate_text_operation(op, value, field):
         raise ContinuousEffectError("replace_text values must be strings and from must be nonempty")
 
 
+def _validate_linked_stat_value(op, value, field):
+    from .linked_exile_characteristic_model import linked_exile_characteristic_candidates, modifier_candidates
+
+    if field is not None:
+        raise ContinuousEffectError("A linked exile setting does not accept a field")
+    try:
+        if op == LINKED_STAT_MODIFIER:
+            modifier_candidates(value)
+        else:
+            linked_exile_characteristic_candidates(value)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ContinuousEffectError(str(exc)) from exc
+
+
 def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
     if op not in {"set_types", "add_types", "remove_types"} and field is not None:
         raise ContinuousEffectError(f"{op} does not accept a field")
@@ -412,15 +428,8 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
         words=_nonempty_words(value,field_name=op)
         if field is not None or any(word not in BASIC_LAND_MANA for word in words):
             raise ContinuousEffectError('Basic land type setting requires canonical basic subtypes and no field')
-    elif op in {"set_linked_exile_creature_subtypes", "set_linked_exile_creature_stats"}:
-        from .linked_exile_characteristic_model import linked_exile_characteristic_candidates
-
-        if field is not None:
-            raise ContinuousEffectError("A linked exile setting does not accept a field")
-        try:
-            linked_exile_characteristic_candidates(value)
-        except (TypeError, ValueError) as exc:
-            raise ContinuousEffectError(str(exc)) from exc
+    elif op in {"set_linked_exile_creature_subtypes", "set_linked_exile_creature_stats", LINKED_STAT_MODIFIER}:
+        _validate_linked_stat_value(op, value, field)
     elif op == "set_creature_subtype_set":
         if field is not None or type(value) is not str or value not in {"all", "none"}:
             raise ContinuousEffectError("Creature subtype sets require all or none without a field")
@@ -913,6 +922,13 @@ class ContinuousEffect:
                 raise ContinuousEffectError(
                     "Continuous operations must be placed in their represented layer"
                 )
+        if any(op.op == LINKED_STAT_MODIFIER for op in operations):
+            from .linked_exile_characteristic_model import validate_modifier_effect
+
+            try:
+                validate_modifier_effect(self)
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                raise ContinuousEffectError(str(exc)) from exc
         if any(op.op == "modify_power_toughness_if_no_abilities" for op in operations) and (
             len(operations) != 1 or self.sublayer != "7c"
             or self.origin is not ContinuousEffectOrigin.STATIC_ABILITY

@@ -4,13 +4,13 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.record import authoritative_state_hash
 from quorune.rules.transform_capability_shapes import OPTIONAL_SOURCE_TRANSFORM_VERSION
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Dowsing Dagger // Lost Vale"
@@ -103,9 +103,7 @@ class EquippedOptionalTransformTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
         self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
         command = {"action_id": "choose", "choice": choice}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))

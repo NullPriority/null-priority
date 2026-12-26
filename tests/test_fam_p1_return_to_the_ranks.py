@@ -27,7 +27,7 @@ from quorune.rules.fixed_homogeneous_target_set_capability_shapes import (
     announced_target_runtime_dependencies,
     announced_target_set_node_capabilities,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 

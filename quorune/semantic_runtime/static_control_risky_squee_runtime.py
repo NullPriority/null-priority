@@ -20,9 +20,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import resolve_coin
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import lookup_card_by_ref
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -73,23 +75,26 @@ P2_B3_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
     if card is None:
         return False
     tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _live_players(host: Any) -> tuple[str, ...]:
@@ -106,7 +111,11 @@ def _live_players(host: Any) -> tuple[str, ...]:
     return tuple(live)
 
 
-from .semantic_runtime_helpers_01 import shared_game_seed_2e1c8756 as _game_seed
+from .card_value_helpers import game_seed_host_or_state as _shared_game_seed_host_or_state
+
+
+def _game_seed(host: Any) -> Any:
+    return _shared_game_seed_host_or_state(host)
 
 
 def _turn_sequence(host: Any) -> int:
@@ -114,7 +123,8 @@ def _turn_sequence(host: Any) -> int:
     return int(getattr(state, "turn_sequence", 0) or 0)
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 
 def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
@@ -135,20 +145,13 @@ def _participants_for_coin(sink: Any, actor: str) -> tuple[str, ...]:
 
 
 def controlled_creature_refs(host: Any, controller: str) -> tuple[str, ...]:
-    state = getattr(host, "state", None)
-    if state is None:
-        return ()
-    refs: list[str] = []
-    for card in state.cards.values():
-        if (
-            _is_on_battlefield(card)
-            and getattr(card, "controller", None) == controller
-            and is_creature_card(host, card)
-            and isinstance(getattr(card, "ref", None), str)
-            and card.ref
-        ):
-            refs.append(card.ref)
-    return tuple(sorted(refs))
+    return _controlled_creature_refs(
+        host,
+        controller,
+        is_creature_fn=is_creature_card,
+        is_on_battlefield_fn=_is_on_battlefield,
+        sort_refs=True,
+    )
 
 
 def live_opponents(host: Any, actor: str) -> tuple[str, ...]:
@@ -467,17 +470,10 @@ def bind_p2_b3_58_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_58_OPS:
         return None
-    if raw_effect.get("p2_b3_58_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_58_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_58_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     if op == RISKY_MOVE_UPKEEP_OP and not bound.get("_upkeep_player"):
         details = getattr(item, "event_details", None) or getattr(item, "details", None)

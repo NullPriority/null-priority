@@ -1,8 +1,8 @@
 import { expect, test, type ElementHandle, type Page } from "@playwright/test";
 import path from "node:path";
-import { driveUntil, viewRevision } from "./support/progress";
-import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
-import { captureRealZoom, zoomContext } from "./support/browserZoom";
+import { viewRevision } from "./support/progress.ts";
+import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
+import { captureRealZoom, zoomContext } from "./support/browserZoom.ts";
 
 const mishra = "Mishra, Eminent One";
 const yargle = "Yargle and Multani";

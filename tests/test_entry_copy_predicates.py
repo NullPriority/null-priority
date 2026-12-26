@@ -9,6 +9,7 @@ from quorune.model import CardInstance,StackItem,TurnHistory,TurnHistoryEvent
 from quorune.turn_history import reset_turn_history,roll_turn_history
 from quorune.compiler.entry_copy_templates import entry_copy_spec
 from quorune.entry_copy import EntryCopySpec
+from fixture_db_support import attach_fixture_db_deck
 
 
 class EntryCopyPredicateModelTests(unittest.TestCase):
@@ -104,7 +105,6 @@ class EntryCopyPredicateCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
 
     def test_arrival_record_provenance_is_explicit_and_mismatches_reject(self):
-        from quorune.record_state_provenance import format_state_versions,validate_state_versions
         # Use the repository's normal state through a runtime fixture in the
         # native class; this pure check protects closed history mode values.
         old=TurnHistory();self.assertNotIn('arrival_history_version',old.to_dict())
@@ -129,14 +129,10 @@ class EntryCopyPredicateRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'copy-predicates.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-copy-predicate-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Copy predicates',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Copy predicates')
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_mockingbird_filters_by_actual_total_mana_paid_and_copies_entry_draw(self):

@@ -11,15 +11,17 @@ from typing import Any, Mapping
 from ..commander_cast_counts import command_zone_tax, physical_cast_count
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from ..characteristic_evaluation import type_parts
+from .context import card_has_semantic_capability, SemanticNodeError, shared_bind_actor_source
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     create_resolution_continuous_effect,
     resolution_effect_source,
 )
+from .event_logging import log_event_with_defaults
+from .revealed_library_top import shared_top_library_refs
 
 
 # === p2_b4_36_runtime ===
@@ -89,29 +91,15 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, kind, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    from ..entity_models import Event
-
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0)),
-                turn_sequence=int(getattr(state, "turn_sequence", 0)),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "")),
-                step=str(getattr(state, "step", "")),
-                actor=actor,
-                code=kind,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(
+        sink,
+        actor,
+        kind,
+        summary,
+        details,
+        use_callable_check=True,
+        active_player_fallback_actor=False,
+    )
 
 
 def top_library_refs(
@@ -120,21 +108,12 @@ def top_library_refs(
     count: int = MOONLIGHT_BARGAIN_LOOK_COUNT,
 ) -> tuple[str, ...]:
     """Return up to ``count`` refs from the top of ``player_seat``'s library, top-to-bottom."""
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player_seat)
-    if player_state is None:
-        return ()
-    library = player_state.zones.get("library", ())
-    if not library:
-        return ()
-    refs: list[str] = []
-    for oid in reversed(library[-count:]):
-        card = state.cards.get(oid)
-        if card is not None and card.zone == "library":
-            refs.append(card.ref)
-    return tuple(refs)
+    return shared_top_library_refs(
+        _resolve_state(host_or_query),
+        player_seat,
+        count,
+        require_library_zone=True,
+    )
 
 
 def player_life(host_or_query: Any, player_seat: str) -> int:
@@ -342,9 +321,7 @@ def bind_p2_b4_36_effect(
         else:
             source_ref = str(getattr(item, "stack_id", "") or op)
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     if op == MOONLIGHT_BARGAIN_OP and "_looked_refs" not in bound:
         bound["_looked_refs"] = top_library_refs(host, actor, MOONLIGHT_BARGAIN_LOOK_COUNT)
         bound.setdefault("_index", 0)
@@ -539,35 +516,7 @@ P2_B4_40_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        printed = getattr(card, "printed_name", "")
-        if printed:
-            try:
-                rec = db.lookup(printed)
-                tl = getattr(rec, "type_line", "")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    rec = getattr(card, "card_record", None)
-    if rec is not None:
-        tl = getattr(rec, "type_line", "")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -586,37 +535,7 @@ def _is_damage_target_permanent(host_or_query: Any, card: Any) -> bool:
     return bool(types & {"creature", "planeswalker", "battle"})
 
 
-def _effective_power(host_or_query: Any, card: Any) -> int:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            raw = data.get("power")
-            if raw is not None:
-                try:
-                    return int(raw)
-                except (TypeError, ValueError):
-                    pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw = ann.get("power")
-        if raw is not None:
-            try:
-                return int(raw)
-            except (TypeError, ValueError):
-                pass
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        printed = getattr(card, "printed_name", "")
-        if printed:
-            try:
-                rec = db.lookup(printed)
-                raw = getattr(rec, "power", None)
-                if raw is not None:
-                    return int(raw)
-            except Exception:
-                pass
-    return 0
+from .effective_stats import effective_power_from_card_data as _effective_power
 
 
 def legal_players(host_or_query: Any) -> tuple[str, ...]:
@@ -631,10 +550,13 @@ def legal_players(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
     refs = [
-        card.ref
-        for card in state.cards.values()
-        if card.zone == "battlefield" and _is_creature(host_or_query, card)
+        str(getattr(card, "ref", "") or "")
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and str(getattr(card, "ref", "") or "")
+        and _is_creature(host_or_query, card)
     ]
     return tuple(sorted(refs))
 

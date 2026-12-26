@@ -125,10 +125,16 @@ def sail_outcome(ballots: Sequence[tuple[str, str]]) -> str:
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    return next(
-        (card for card in sink.state.cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+    if not ref:
+        return None
+    state = getattr(sink, "state", sink)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _draw_n_cards(sink: Any, player: str, count: int, *, reason: str) -> int:
@@ -281,220 +287,262 @@ P2_B3_16_INTENT_TYPES: tuple[type, ...] = (
 # Intent executors
 # ---------------------------------------------------------------------------
 
-def execute_p2_b3_16_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
-    if isinstance(intent, PleaForPowerVoteNoopIntent):
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "plea_for_power.vote.skipped",
-                f"{PLEA_FOR_POWER_NAME}: no active voters available.",
-                {"stack": intent.stack_ref, "reason": intent.reason},
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, {"outcome": "skipped"}
+def _exec_plea_for_power_vote_noop(
+    sink: Any,
+    intent: PleaForPowerVoteNoopIntent,
+) -> tuple[str, dict[str, Any]]:
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "plea_for_power.vote.skipped",
+            f"{PLEA_FOR_POWER_NAME}: no active voters available.",
+            {"stack": intent.stack_ref, "reason": intent.reason},
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, {"outcome": "skipped"}
 
-    if isinstance(intent, PleaForPowerExtraTurnIntent):
-        if hasattr(sink, "schedule_extra_turn"):
-            sink.schedule_extra_turn(intent.actor, source=intent.reason)
-        details = {
-            "stack": intent.stack_ref,
-            "outcome": "time",
-            "time_votes": intent.time_votes,
-            "knowledge_votes": intent.knowledge_votes,
-            "ballots": [list(b) for b in intent.ballots],
-            "extra_turn_scheduled": True,
-        }
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "plea_for_power.vote.resolved",
-                f"{PLEA_FOR_POWER_NAME}: time wins ({intent.time_votes}-{intent.knowledge_votes}); scheduled an extra turn.",
-                details,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, details
 
-    if isinstance(intent, PleaForPowerDrawIntent):
-        drawn = _draw_n_cards(sink, intent.actor, intent.count, reason=intent.reason)
-        details = {
-            "stack": intent.stack_ref,
-            "outcome": "knowledge",
-            "time_votes": intent.time_votes,
-            "knowledge_votes": intent.knowledge_votes,
-            "ballots": [list(b) for b in intent.ballots],
-            "drawn": drawn,
-        }
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "plea_for_power.vote.resolved",
-                f"{PLEA_FOR_POWER_NAME}: knowledge wins or ties ({intent.knowledge_votes}-{intent.time_votes}); drew {drawn} card(s).",
-                details,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, details
+def _exec_plea_for_power_extra_turn(
+    sink: Any,
+    intent: PleaForPowerExtraTurnIntent,
+) -> tuple[str, dict[str, Any]]:
+    if hasattr(sink, "schedule_extra_turn"):
+        sink.schedule_extra_turn(intent.actor, source=intent.reason)
+    details = {
+        "stack": intent.stack_ref,
+        "outcome": "time",
+        "time_votes": intent.time_votes,
+        "knowledge_votes": intent.knowledge_votes,
+        "ballots": [list(b) for b in intent.ballots],
+        "extra_turn_scheduled": True,
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "plea_for_power.vote.resolved",
+            f"{PLEA_FOR_POWER_NAME}: time wins ({intent.time_votes}-{intent.knowledge_votes}); scheduled an extra turn.",
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
 
-    if isinstance(intent, SailVoteNoopIntent):
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "sail_into_the_west.vote.skipped",
-                f"{SAIL_INTO_THE_WEST_NAME}: no active voters available.",
-                {"stack": intent.stack_ref, "reason": intent.reason},
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, {"outcome": "skipped"}
 
-    if isinstance(intent, SailReturnGraveyardIntent):
-        returned_refs: list[str] = []
-        for ref, expected_lid in zip(intent.selected_refs, intent.expected_logical_ids):
-            card = _card_by_ref(sink, ref)
-            card_lid = getattr(card, "logical_object_id", None) if card is not None else None
-            if (
-                card is None
-                or card.zone != "graveyard"
-                or card.owner != intent.actor
-                or (expected_lid and card_lid is not None and card_lid != expected_lid)
-            ):
+def _exec_plea_for_power_draw(
+    sink: Any,
+    intent: PleaForPowerDrawIntent,
+) -> tuple[str, dict[str, Any]]:
+    drawn = _draw_n_cards(sink, intent.actor, intent.count, reason=intent.reason)
+    details = {
+        "stack": intent.stack_ref,
+        "outcome": "knowledge",
+        "time_votes": intent.time_votes,
+        "knowledge_votes": intent.knowledge_votes,
+        "ballots": [list(b) for b in intent.ballots],
+        "drawn": drawn,
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "plea_for_power.vote.resolved",
+            f"{PLEA_FOR_POWER_NAME}: knowledge wins or ties ({intent.knowledge_votes}-{intent.time_votes}); drew {drawn} card(s).",
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
+
+
+def _exec_sail_vote_noop(
+    sink: Any,
+    intent: SailVoteNoopIntent,
+) -> tuple[str, dict[str, Any]]:
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "sail_into_the_west.vote.skipped",
+            f"{SAIL_INTO_THE_WEST_NAME}: no active voters available.",
+            {"stack": intent.stack_ref, "reason": intent.reason},
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, {"outcome": "skipped"}
+
+
+def _exec_sail_return_graveyard(
+    sink: Any,
+    intent: SailReturnGraveyardIntent,
+) -> tuple[str, dict[str, Any]]:
+    returned_refs: list[str] = []
+    for ref, expected_lid in zip(intent.selected_refs, intent.expected_logical_ids):
+        card = _card_by_ref(sink, ref)
+        card_lid = getattr(card, "logical_object_id", None) if card is not None else None
+        if (
+            card is None
+            or card.zone != "graveyard"
+            or card.owner != intent.actor
+            or (expected_lid and card_lid is not None and card_lid != expected_lid)
+        ):
+            continue
+        if hasattr(sink, "move_object_intent"):
+            sink.move_object_intent(
+                ZoneMoveIntent(
+                    actor=intent.actor,
+                    object_ref=card.ref,
+                    expected_zones=("graveyard",),
+                    destination="hand",
+                    reason=intent.reason,
+                    owned_only=True,
+                    optional_if_missing=True,
+                    expected_zone_change_counter=getattr(card, "zone_change_counter", None),
+                )
+            )
+        else:
+            sink.move_card(card.object_id, "hand", reason=intent.reason)
+        moved = sink.state.cards.get(card.object_id)
+        if moved is not None and moved.zone == "hand":
+            returned_refs.append(moved.ref)
+    details = {
+        "player": intent.actor,
+        "returned_refs": returned_refs,
+        "returned_count": len(returned_refs),
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "sail_into_the_west.return.player",
+            f"{SAIL_INTO_THE_WEST_NAME}: {intent.actor} returned {len(returned_refs)} card(s) from graveyard to hand.",
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
+
+
+def _exec_sail_exile_self(
+    sink: Any,
+    intent: SailExileSelfIntent,
+) -> tuple[str, dict[str, Any]]:
+    exiled_self = False
+    spell_card = None
+    if intent.source_object_id:
+        spell_card = sink.state.cards.get(intent.source_object_id)
+    if spell_card is None:
+        for item in sink.state.stack:
+            if getattr(item, "ref", None) == intent.stack_ref:
+                coid = getattr(item, "card_object_id", None)
+                if coid:
+                    spell_card = sink.state.cards.get(coid)
+                break
+    if spell_card is not None and spell_card.zone == "stack":
+        if hasattr(sink, "move_object_intent"):
+            sink.move_object_intent(
+                ZoneMoveIntent(
+                    actor=intent.actor,
+                    object_ref=spell_card.ref,
+                    expected_zones=("stack",),
+                    destination="exile",
+                    reason=intent.reason,
+                    optional_if_missing=True,
+                    expected_zone_change_counter=getattr(spell_card, "zone_change_counter", None),
+                )
+            )
+        else:
+            sink.move_card(spell_card.object_id, "exile", reason=intent.reason)
+        moved = sink.state.cards.get(spell_card.object_id)
+        exiled_self = moved is not None and moved.zone == "exile"
+    elif spell_card is not None and spell_card.zone == "exile":
+        exiled_self = True
+
+    details = {
+        "stack": intent.stack_ref,
+        "outcome": "return",
+        "return_votes": intent.return_votes,
+        "embark_votes": intent.embark_votes,
+        "ballots": [list(b) for b in intent.ballots],
+        "exiled_self": exiled_self,
+    }
+    if hasattr(sink, "_log"):
+        sink._log(
+            intent.actor,
+            "sail_into_the_west.vote.resolved",
+            f"{SAIL_INTO_THE_WEST_NAME}: return wins ({intent.return_votes}-{intent.embark_votes}); exiled self.",
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
+
+
+def _exec_sail_embark_choice(
+    sink: Any,
+    intent: SailEmbarkChoiceIntent,
+) -> tuple[str, dict[str, Any]]:
+    discarded = 0
+    drawn = 0
+    if intent.accept:
+        pstate = sink.state.players[intent.actor]
+        hand_ids = list(pstate.zones.get("hand", ()))
+        for oid in hand_ids:
+            card = sink.state.cards.get(oid)
+            if card is None or card.zone != "hand":
                 continue
-            if hasattr(sink, "move_object_intent"):
+            if hasattr(sink, "move_card"):
+                sink.move_card(card.object_id, "graveyard", reason=intent.reason)
+            elif hasattr(sink, "move_object_intent"):
                 sink.move_object_intent(
                     ZoneMoveIntent(
                         actor=intent.actor,
                         object_ref=card.ref,
-                        expected_zones=("graveyard",),
-                        destination="hand",
+                        expected_zones=("hand",),
+                        destination="graveyard",
                         reason=intent.reason,
                         owned_only=True,
                         optional_if_missing=True,
                         expected_zone_change_counter=getattr(card, "zone_change_counter", None),
                     )
                 )
-            else:
-                sink.move_card(card.object_id, "hand", reason=intent.reason)
-            moved = sink.state.cards.get(card.object_id)
-            if moved is not None and moved.zone == "hand":
-                returned_refs.append(moved.ref)
-        details = {
-            "player": intent.actor,
-            "returned_refs": returned_refs,
-            "returned_count": len(returned_refs),
-        }
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "sail_into_the_west.return.player",
-                f"{SAIL_INTO_THE_WEST_NAME}: {intent.actor} returned {len(returned_refs)} card(s) from graveyard to hand.",
-                details,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, details
+            discarded += 1
+        drawn = _draw_n_cards(sink, intent.actor, 7, reason=intent.reason)
+    details = {
+        "player": intent.actor,
+        "accepted": intent.accept,
+        "discarded": discarded,
+        "drawn": drawn,
+    }
+    if hasattr(sink, "_log"):
+        msg = (
+            f"{SAIL_INTO_THE_WEST_NAME}: {intent.actor} discarded {discarded} card(s) and drew {drawn}."
+            if intent.accept
+            else f"{SAIL_INTO_THE_WEST_NAME}: {intent.actor} declined to discard hand and draw seven."
+        )
+        sink._log(
+            intent.actor,
+            "sail_into_the_west.embark.player",
+            msg,
+            details,
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, details
 
+
+def execute_p2_b3_16_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
+    if isinstance(intent, PleaForPowerVoteNoopIntent):
+        return _exec_plea_for_power_vote_noop(sink, intent)
+    if isinstance(intent, PleaForPowerExtraTurnIntent):
+        return _exec_plea_for_power_extra_turn(sink, intent)
+    if isinstance(intent, PleaForPowerDrawIntent):
+        return _exec_plea_for_power_draw(sink, intent)
+    if isinstance(intent, SailVoteNoopIntent):
+        return _exec_sail_vote_noop(sink, intent)
+    if isinstance(intent, SailReturnGraveyardIntent):
+        return _exec_sail_return_graveyard(sink, intent)
     if isinstance(intent, SailExileSelfIntent):
-        exiled_self = False
-        spell_card = None
-        if intent.source_object_id:
-            spell_card = sink.state.cards.get(intent.source_object_id)
-        if spell_card is None:
-            for item in sink.state.stack:
-                if getattr(item, "ref", None) == intent.stack_ref:
-                    coid = getattr(item, "card_object_id", None)
-                    if coid:
-                        spell_card = sink.state.cards.get(coid)
-                    break
-        if spell_card is not None and spell_card.zone == "stack":
-            if hasattr(sink, "move_object_intent"):
-                sink.move_object_intent(
-                    ZoneMoveIntent(
-                        actor=intent.actor,
-                        object_ref=spell_card.ref,
-                        expected_zones=("stack",),
-                        destination="exile",
-                        reason=intent.reason,
-                        optional_if_missing=True,
-                        expected_zone_change_counter=getattr(spell_card, "zone_change_counter", None),
-                    )
-                )
-            else:
-                sink.move_card(spell_card.object_id, "exile", reason=intent.reason)
-            moved = sink.state.cards.get(spell_card.object_id)
-            exiled_self = moved is not None and moved.zone == "exile"
-        elif spell_card is not None and spell_card.zone == "exile":
-            exiled_self = True
-
-        details = {
-            "stack": intent.stack_ref,
-            "outcome": "return",
-            "return_votes": intent.return_votes,
-            "embark_votes": intent.embark_votes,
-            "ballots": [list(b) for b in intent.ballots],
-            "exiled_self": exiled_self,
-        }
-        if hasattr(sink, "_log"):
-            sink._log(
-                intent.actor,
-                "sail_into_the_west.vote.resolved",
-                f"{SAIL_INTO_THE_WEST_NAME}: return wins ({intent.return_votes}-{intent.embark_votes}); exiled self.",
-                details,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, details
-
+        return _exec_sail_exile_self(sink, intent)
     if isinstance(intent, SailEmbarkChoiceIntent):
-        discarded = 0
-        drawn = 0
-        if intent.accept:
-            pstate = sink.state.players[intent.actor]
-            hand_ids = list(pstate.zones.get("hand", ()))
-            for oid in hand_ids:
-                card = sink.state.cards.get(oid)
-                if card is None or card.zone != "hand":
-                    continue
-                if hasattr(sink, "move_card"):
-                    sink.move_card(card.object_id, "graveyard", reason=intent.reason)
-                elif hasattr(sink, "move_object_intent"):
-                    sink.move_object_intent(
-                        ZoneMoveIntent(
-                            actor=intent.actor,
-                            object_ref=card.ref,
-                            expected_zones=("hand",),
-                            destination="graveyard",
-                            reason=intent.reason,
-                            owned_only=True,
-                            optional_if_missing=True,
-                            expected_zone_change_counter=getattr(card, "zone_change_counter", None),
-                        )
-                    )
-                discarded += 1
-            drawn = _draw_n_cards(sink, intent.actor, 7, reason=intent.reason)
-        details = {
-            "player": intent.actor,
-            "accepted": intent.accept,
-            "discarded": discarded,
-            "drawn": drawn,
-        }
-        if hasattr(sink, "_log"):
-            msg = (
-                f"{SAIL_INTO_THE_WEST_NAME}: {intent.actor} discarded {discarded} card(s) and drew {drawn}."
-                if intent.accept
-                else f"{SAIL_INTO_THE_WEST_NAME}: {intent.actor} declined to discard hand and draw seven."
-            )
-            sink._log(
-                intent.actor,
-                "sail_into_the_west.embark.player",
-                msg,
-                details,
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, details
-
+        return _exec_sail_embark_choice(sink, intent)
     raise SemanticNodeError(f"Unsupported p2-b3-16 intent: {intent!r}")
 
 

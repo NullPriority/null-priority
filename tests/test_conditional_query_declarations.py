@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 109.5/611.3: conditional declaration grants follow the current query."""
 
@@ -14,11 +15,10 @@ from common import ROOT
 from quorune.compiler.declaration_nodes import fixed_static_declaration_grant_handler
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.conditional_continuous import ConditionalDeclarationGrantHandler
 from quorune.semantic_runtime.ability_fragments import BoundStaticDeclarationRulesHandler
 from quorune.ability_fragments import ability_fragment_to_dict
-from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_ascend_city_blessing as ascend_actions
@@ -66,9 +66,9 @@ class ConditionalQueryDeclarationCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact', ir.status)
 
     def test_query_declaration_dependencies_and_descriptor_validation_fail_closed(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for capability in (OWNER, 'combat.declaration.typed_components',
@@ -76,8 +76,7 @@ class ConditionalQueryDeclarationCompilerTests(unittest.TestCase):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(
                 status='blocked', blockers=['conditional query dependency withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             ir = compile_oracle_card(record(CITY_TEXT), capability_registry=registry,
                                     capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status)
@@ -98,13 +97,9 @@ class ConditionalQueryDeclarationCompilerTests(unittest.TestCase):
         ConditionalDeclarationGrantHandler().validate(legacy)
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class ConditionalQueryDeclarationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = actions.BoundEffectProgramRuntimeTests.session
-    add = actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = actions.BoundEffectProgramRuntimeTests.resolve
-    replay = actions.BoundEffectProgramRuntimeTests.replay
     prepare = zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed

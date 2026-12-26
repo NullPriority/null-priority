@@ -4,6 +4,7 @@ from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import contains_nested_key
 from .legendary_sorcery import CAPABILITY as LEGENDARY_SORCERY_CAPABILITY
 from .loyalty_damage import loyalty_damage_target_schema
+from .rdup_5_common import is_closed_native_program
 
 FIELD = "spell_x_each_target_version"
 CAPABILITY = "damage.batch.announced_x_each_target"
@@ -43,11 +44,7 @@ def program_dependencies(program):
 
 
 def is_closed_announced_target_damage_program(program):
-    try:
-        required = program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(program_dependencies, program)
 
 
 def bind_spell_x_target_damage(host, value, item):

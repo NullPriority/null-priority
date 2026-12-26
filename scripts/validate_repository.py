@@ -12,6 +12,7 @@ root_text = str(ROOT)
 if root_text not in sys.path:
     sys.path.insert(0, root_text)
 
+from scripts.tooling_io import read_json as _read_json, run_git as _run_git
 from scripts.validate_python_runtime import validate as validate_python_runtime
 
 FORBIDDEN_TRACKED = (
@@ -35,9 +36,7 @@ MAX_SOURCE_BLOB_BYTES = 10 * 1024 * 1024
 
 
 def _git(*args: str) -> str:
-    return subprocess.check_output(
-        ["git", *args], cwd=ROOT, text=True, encoding="utf-8"
-    )
+    return _run_git(ROOT, *args, text=True)
 
 
 def validate_schemas() -> int:
@@ -53,7 +52,7 @@ def validate_schemas() -> int:
         *(ROOT / "quorune" / "schemas").glob("*.json"),
     ]
     for path in sorted(paths):
-        schema = json.loads(path.read_text(encoding="utf-8"))
+        schema = _read_json(path)
         validator_for(schema).check_schema(schema)
         checked += 1
     return checked
@@ -61,7 +60,7 @@ def validate_schemas() -> int:
 
 def validate_public_fixture() -> None:
     path = ROOT / "tests" / "fixtures" / "sanitized-replay-smoke.json"
-    fixture = json.loads(path.read_text(encoding="utf-8"))
+    fixture = _read_json(path)
     required = {"schema_version", "fixture_kind", "seed", "profile", "decks", "actions"}
     missing = sorted(required - set(fixture))
     if missing:

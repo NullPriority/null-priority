@@ -12,6 +12,11 @@ def apply_exile_top_library_card(host, effect, *, actor, operation, reason):
     from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, apply_linked_exile_play_top
     from ..rules.linked_landfall_play import EXPLORE_EXILE_FIELD, apply_exploration_exile
 
+    from ..rules.controller_top_exile_activation import LATEST_EXILE_FIELD
+
+    if LATEST_EXILE_FIELD in effect:
+        return _apply_latest_exile(host, effect, actor=actor, reason=reason)
+
     from ..rules.share_the_spoils import EXILE_FIELD, resolve_shared_exile
     if EXILE_FIELD in effect:
         return resolve_shared_exile(host, effect, actor=actor, reason=reason)
@@ -54,6 +59,48 @@ def apply_exile_top_library_card(host, effect, *, actor, operation, reason):
         changed_players=[seat],
     )
     return moved.ref
+
+
+def _apply_latest_exile(host, effect, *, actor, reason):
+    from ..impulse_access import grant_latest_linked_normal_play, latest_exile_pair
+    from ..rules.controller_top_exile_activation import (
+        LATEST_EXILE_FIELD, LATEST_EXILE_REQUIRED, controller_top_exile_runtime_dependencies,
+    )
+
+    runtime = effect.get("_runtime_source")
+    ref = runtime.get("stack_ref") if isinstance(runtime, Mapping) else None
+    item = next((candidate for candidate in host.state.stack if candidate.ref == ref), None)
+    if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or item.controller != actor or actor not in host.active_seats or item.targets or item.modes
+            or item.context.get("currently_resolving") is not True
+            or set(effect) - {"op", "player", LATEST_EXILE_FIELD, "_runtime_source", "_replacement_selections", "reason"}
+            or effect.get("op") != "exile_top_library_card" or effect.get("player") != actor
+            or type(effect.get(LATEST_EXILE_FIELD)) is not int or effect[LATEST_EXILE_FIELD] != 1):
+        raise GameRuleError("Latest exile requires a resolving untargeted activation and its controller")
+    program = host.semantics.get(item.semantic_key)
+    if program is None or not host.semantic_program_is_current_trusted(program):
+        raise GameRuleError("Latest exile lost the original activation program")
+    try:
+        required = controller_top_exile_runtime_dependencies(program)
+        if required != LATEST_EXILE_REQUIRED or not set(required) <= set(program.capability_dependencies):
+            raise ValueError("Latest exile lost a required authority")
+        source = ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
+        pair = latest_exile_pair(source, actor, program.key)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+    library = host.state.players[actor].zones["library"]
+    if not library:
+        return None
+    top = host.state.cards[library[-1]]
+    moved = exile_for_linked_ability(
+        host, card=top, source=source, ability_pair=pair, reason=reason,
+        replacement_selections=effect.get("_replacement_selections", ()),
+    )
+    if not moved or top.zone != "exile" or top.face_down or not top.is_card_object:
+        return None
+    grant_latest_linked_normal_play(host, card=top, actor=actor, source=source, ability=program.key)
+    return top.ref
 
 
 def apply_linked_color_cast_exile(host, effect, *, actor, reason):

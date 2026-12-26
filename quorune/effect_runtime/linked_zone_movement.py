@@ -24,6 +24,17 @@ def commit_resolved_zone_movement(
     discard_origin=None, putting_player=None, actor=None,
 ):
     """Apply a resolved movement through the ordinary zone transition owner."""
+    if "hand_entry_query" in effect:
+        from ..hand_entry_queries import uses_distinct_land_entry
+
+        if uses_distinct_land_entry(effect["hand_entry_query"]):
+            from ..hand_entry_move import distinct_land_hand_entry_intent
+
+            if (actor is None or card.zone != "hand" or destination != "battlefield"
+                    or putting_player != actor or transition_kind is not ZoneTransitionKind.ORDINARY):
+                raise GameRuleError("Conditional entry counters require the selected hand-to-battlefield move")
+            host.move_object_intent(distinct_land_hand_entry_intent(host, card, effect, actor=actor, reason=reason))
+            return host.state.cards[card.object_id]
     if transition_kind is ZoneTransitionKind.SACRIFICE:
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 
@@ -119,14 +130,26 @@ def graveyard_bottom_orders(host, raw_players):
         yield seat, graveyard_ids
 
 
+def _moved_to_exile_as_expected(moved: Any, movement: Mapping[str, Any]) -> bool:
+    return (
+        moved is not None
+        and moved.zone == "exile"
+        and not moved.face_down
+        and moved.is_card_object
+        and moved.zone_change_counter == movement["expected_zone_change_counter"] + 1
+    )
+
+
 def _apply_discarded_card_play(host, effect, *, actor, operation, reason):
     from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
     from ..impulse_access import apply_chosen_impulse_access
-    from ..impulse_access_model import ImpulseAccessDuration
-    from ..rules.discarded_card_exile import discarded_card_play_movement
+    from ..rules.discarded_card_exile import (
+        DISCARD_PLAY_VERSION, discarded_card_play_duration, discarded_card_play_movement,
+    )
     from ..rules.library_selection import LibrarySelectionObjectIdentity
 
     try:
+        duration = discarded_card_play_duration(effect.get(DISCARD_PLAY_VERSION))
         movement = discarded_card_play_movement(effect, actor=actor)
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -135,137 +158,86 @@ def _apply_discarded_card_play(host, effect, *, actor, operation, reason):
     moved = _apply_move_if_in_zone(
         host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
     )
-    if (moved is not None and moved.zone == "exile" and not moved.face_down and moved.is_card_object
-            and moved.zone_change_counter == movement["expected_zone_change_counter"] + 1):
+    if _moved_to_exile_as_expected(moved, movement):
         identity = LibrarySelectionObjectIdentity(
             object_id=moved.object_id, ref=moved.ref, logical_object_id=moved.logical_object_id,
         )
         apply_chosen_impulse_access(host, {
             "op": "grant_cast_permission", "schema_version": 1, "player": actor,
             CHOSEN_IMPULSE_GRANT_FIELD: {
-                "identity": identity.to_dict(), "duration": ImpulseAccessDuration.END_OF_TURN.value,
+                "identity": identity.to_dict(), "duration": duration.value,
             },
         }, actor=actor, reason=reason)
     return moved
 
 
-def apply_move_if_in_zone(
-    host: Any, effect: Mapping[str, Any], *, actor: str, operation: str, reason: str,
-) -> Any:
-    from ..rules.committed_mill_cards import (
-        MILL_MOVE_FIELD, committed_town_mill_hand_life, move_committed_mill_cards_to_hand,
-        prepare_town_mill_hand_move, uses_town_mill_hand_move,
+def _apply_town_mill_hand_move(host, effect, *, actor, operation, reason):
+    from ..rules.committed_mill_cards import committed_town_mill_hand_life, prepare_town_mill_hand_move
+
+    prepare_town_mill_hand_move(host, effect, actor=actor)
+    moved = _apply_move_if_in_zone(host, effect, actor=actor, operation=operation, reason=reason, required_owner=actor)
+    return committed_town_mill_hand_life(host, effect, moved, actor=actor)
+
+
+def _apply_linked_discard_exile(host, effect, *, actor, operation, reason):
+    from ..linked_ability_exile_state import record_linked_ability_exile
+    from ..linked_exile_return_model import ExiledObjectIdentity
+    from ..rules.currency_converter_linked import linked_discard_exile_movement
+
+    try:
+        resolved = linked_discard_exile_movement(effect, actor=actor)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if resolved is None:
+        return None
+    movement, source, binding = resolved
+    moved = _apply_move_if_in_zone(
+        host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
     )
-    from ..rules.milled_creature_land_to_hand import MILL_HAND_MOVE, move_committed_mill_subset_to_hand
-    from ..rules.discarded_card_exile import (
-        discarded_card_exile_movement,
-        uses_discarded_card_exile,
-        DISCARD_PLAY_VERSION,
+    if _moved_to_exile_as_expected(moved, movement):
+        record_linked_ability_exile(
+            host, source=source, ability_pair=binding,
+            objects=(ExiledObjectIdentity(
+                object_id=moved.object_id, ref=moved.ref, logical_object_id=moved.logical_object_id,
+            ),),
+        )
+    return moved
+
+
+def _apply_graveyard_arrival_exile(host, effect, *, actor, operation, reason):
+    arrival_id = effect.get("arrival_identity")
+    card_ref = effect.get("card")
+    if (effect.get("graveyard_arrival_exile_v1") != 1
+            or effect.get("from") != "graveyard"
+            or effect.get("destination") != "exile"
+            or type(arrival_id) is not str or not arrival_id
+            or type(card_ref) is not str or not card_ref):
+        raise GameRuleError("Graveyard-arrival exile requires its sealed arrival identity")
+    target_card = next((row for row in host.state.cards.values() if row.ref == card_ref), None)
+    if target_card is None or target_card.zone != "graveyard" or target_card.logical_object_id != arrival_id:
+        return None
+    return _apply_move_if_in_zone(
+        host,
+        {"op": "move_if_in_zone", "card": card_ref, "from": "graveyard", "destination": "exile"},
+        actor=actor, operation=operation, reason=reason,
     )
 
-    if MILL_MOVE_FIELD in effect:
-        return move_committed_mill_cards_to_hand(host, effect, actor=actor, reason=reason)
-    from ..rules.laezels_acrobatics import RETURN_FIELD as ACROBATICS_RETURN, apply_laezels_acrobatics_return
-    if ACROBATICS_RETURN in effect:
-        return apply_laezels_acrobatics_return(host, effect, actor=actor, reason=reason)
-    if uses_town_mill_hand_move(effect):
-        prepare_town_mill_hand_move(host, effect, actor=actor)
-        moved = _apply_move_if_in_zone(host, effect, actor=actor, operation=operation, reason=reason, required_owner=actor)
-        return committed_town_mill_hand_life(host, effect, moved, actor=actor)
-    if MILL_HAND_MOVE in effect:
-        return move_committed_mill_subset_to_hand(host, effect, actor=actor, reason=reason)
-    if DISCARD_PLAY_VERSION in effect:
-        return _apply_discarded_card_play(host, effect, actor=actor, operation=operation, reason=reason)
-    from ..rules.currency_converter_linked import (
-        EXILE_FIELD as LINKED_DISCARD_EXILE_FIELD,
-        linked_discard_exile_movement,
+
+def _apply_discarded_card_exile(host, effect, *, actor, operation, reason):
+    from ..rules.discarded_card_exile import discarded_card_exile_movement
+
+    try:
+        movement = discarded_card_exile_movement(effect, actor=actor)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if movement is None:
+        return None
+    return _apply_move_if_in_zone(
+        host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
     )
 
-    if LINKED_DISCARD_EXILE_FIELD in effect:
-        from ..linked_ability_exile_state import record_linked_ability_exile
-        from ..linked_exile_return_model import ExiledObjectIdentity
 
-        try:
-            resolved = linked_discard_exile_movement(effect, actor=actor)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-        if resolved is None:
-            return None
-        movement, source, binding = resolved
-        moved = _apply_move_if_in_zone(
-            host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
-        )
-        if (
-            moved is not None
-            and moved.zone == "exile"
-            and not moved.face_down
-            and moved.is_card_object
-            and moved.zone_change_counter == movement["expected_zone_change_counter"] + 1
-        ):
-            record_linked_ability_exile(
-                host,
-                source=source,
-                ability_pair=binding,
-                objects=(ExiledObjectIdentity(
-                    object_id=moved.object_id,
-                    ref=moved.ref,
-                    logical_object_id=moved.logical_object_id,
-                ),),
-            )
-        return moved
-    from ..rules.nonland_discard_cast import NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast
-
-    if NONLAND_DISCARD_MOVE_FIELD in effect:
-        return apply_nonland_discard_exile_cast(host, effect, actor=actor, reason=reason)
-    if "graveyard_arrival_exile_v1" in effect:
-        arrival_id = effect.get("arrival_identity")
-        card_ref = effect.get("card")
-        if (effect.get("graveyard_arrival_exile_v1") != 1
-                or effect.get("from") != "graveyard"
-                or effect.get("destination") != "exile"
-                or type(arrival_id) is not str or not arrival_id
-                or type(card_ref) is not str or not card_ref):
-            raise GameRuleError("Graveyard-arrival exile requires its sealed arrival identity")
-        target_card = next(
-            (row for row in host.state.cards.values() if row.ref == card_ref),
-            None,
-        )
-        if (target_card is None or target_card.zone != "graveyard"
-                or target_card.logical_object_id != arrival_id):
-            return None
-        return _apply_move_if_in_zone(
-            host,
-            {"op": "move_if_in_zone", "card": card_ref, "from": "graveyard", "destination": "exile"},
-            actor=actor, operation=operation, reason=reason,
-        )
-    if uses_discarded_card_exile(effect):
-        try:
-            movement = discarded_card_exile_movement(effect, actor=actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-        if movement is None:
-            return None
-        return _apply_move_if_in_zone(
-            host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
-        )
-    from ..rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD, apply as apply_death_exile_return
-    from ..rules.turn_controlled_graveyard_exile_return import (
-        COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return,
-    )
-    from .replacement_shields import REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect
-
-    if REPLACEMENT_SHIELD_OP_FIELD in effect:
-        return apply_replacement_shield_effect(host, effect, actor=actor, operation=operation, reason=reason)
-    if COSMIC_INTERVENTION_RETURN_FIELD in effect:
-        return apply_cosmic_intervention_return(host, effect, actor=actor, reason=reason)
-    if OPTIONAL_DEATH_EXILE_FIELD in effect:
-        return apply_death_exile_return(host, effect, actor=actor, reason=reason)
-    if has_death_source_exile(effect):
-        return apply_death_source_exile(host, effect, actor=actor, reason=reason)
-    if is_event_hand_return(effect):
-        return _apply_event_hand_return(host, effect, actor=actor, reason=reason)
-    if not is_event_library_move(effect):
-        return _apply_move_if_in_zone(host, effect, actor=actor, operation=operation, reason=reason)
+def _apply_event_library_move(host, effect, *, actor, operation, reason):
     try:
         validate_event_library_move(effect, resolved=True)
     except (TypeError, ValueError) as exc:
@@ -285,6 +257,51 @@ def apply_move_if_in_zone(
     if effect["shuffle"]:
         host.shuffle_library(owner, reason=reason)
     return moved
+
+
+def _move_dispatch_table() -> tuple[tuple[Any, Any, bool], ...]:
+    from ..rules.committed_mill_cards import MILL_MOVE_FIELD, move_committed_mill_cards_to_hand, uses_town_mill_hand_move
+    from ..rules.currency_converter_linked import EXILE_FIELD as LINKED_DISCARD_EXILE_FIELD
+    from ..rules.discarded_card_exile import DISCARD_PLAY_VERSION, uses_discarded_card_exile
+    from ..rules.laezels_acrobatics import RETURN_FIELD as ACROBATICS_RETURN, apply_laezels_acrobatics_return
+    from ..rules.milled_creature_land_to_hand import MILL_HAND_MOVE, move_committed_mill_subset_to_hand
+    from ..rules.nonland_discard_cast import NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast
+    from ..rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD, apply as apply_death_exile_return
+    from ..rules.haunt import HAUNT_MOVE, apply_haunt_move
+    from ..rules.linked_graveyard_combat import FIELD as STATION_GRAVEYARD, apply_linked_graveyard_combat
+    from ..rules.turn_controlled_graveyard_exile_return import COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return
+    from .replacement_shields import REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect
+
+    return (
+        (MILL_MOVE_FIELD, move_committed_mill_cards_to_hand, False),
+        (ACROBATICS_RETURN, apply_laezels_acrobatics_return, False),
+        (uses_town_mill_hand_move, _apply_town_mill_hand_move, True),
+        (MILL_HAND_MOVE, move_committed_mill_subset_to_hand, False),
+        (DISCARD_PLAY_VERSION, _apply_discarded_card_play, True),
+        (LINKED_DISCARD_EXILE_FIELD, _apply_linked_discard_exile, True),
+        (NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast, False),
+        ("graveyard_arrival_exile_v1", _apply_graveyard_arrival_exile, True),
+        (uses_discarded_card_exile, _apply_discarded_card_exile, True),
+        (REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect, True),
+        (COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return, False),
+        (OPTIONAL_DEATH_EXILE_FIELD, apply_death_exile_return, False),
+        (HAUNT_MOVE, apply_haunt_move, False),
+        (STATION_GRAVEYARD, apply_linked_graveyard_combat, False),
+        (has_death_source_exile, apply_death_source_exile, False),
+        (is_event_hand_return, _apply_event_hand_return, False),
+        (is_event_library_move, _apply_event_library_move, True),
+    )
+
+
+def apply_move_if_in_zone(
+    host: Any, effect: Mapping[str, Any], *, actor: str, operation: str, reason: str,
+) -> Any:
+    for matcher, handler, with_op in _move_dispatch_table():
+        if matcher in effect if isinstance(matcher, str) else matcher(effect):
+            if with_op:
+                return handler(host, effect, actor=actor, operation=operation, reason=reason)
+            return handler(host, effect, actor=actor, reason=reason)
+    return _apply_move_if_in_zone(host, effect, actor=actor, operation=operation, reason=reason)
 
 
 def _apply_event_hand_return(host, effect, *, actor, reason):

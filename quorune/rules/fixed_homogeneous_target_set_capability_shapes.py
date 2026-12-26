@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..compiler.direct_target import DirectPermanentTargetSpec
+from .rdup_5_common import is_closed_node_capabilities_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 from ..compiler.fixed_homogeneous_target_sets import (
     FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY,
     FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
@@ -124,6 +126,79 @@ def _singular_schema(
     return schema, same_owner
 
 
+def _reanimate_target_set_node_capabilities(
+    effect: Mapping[str, Any], target_schema: Mapping[str, Any] | None, mechanics: set[str],
+) -> tuple[str, ...]:
+    from ..compiler.reanimation_templates import (
+        FIXED_TARGET_REANIMATION_SET_CAPABILITY, FIXED_TARGET_REANIMATION_SET_MECHANIC,
+    )
+    from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
+
+    maximum = effect.get("maximum_targets")
+    if (FIXED_TARGET_REANIMATION_SET_MECHANIC not in mechanics
+            or set(effect) != {'op', 'cards', 'maximum_targets', 'schema_version', 'battlefield_controller', 'battlefield_tapped'}
+            or effect.get('cards') != '$targets' or type(maximum) is not int or not 2 <= maximum <= 6
+            or type(effect.get('schema_version')) is not int or effect['schema_version'] != 1
+            or effect.get('battlefield_controller') not in ('actor', 'owner')
+            or type(effect.get('battlefield_tapped')) is not bool):
+        return ()
+    normalized = _singular_schema(target_schema)
+    bounds = _target_bounds(dict(target_schema or {}))
+    if normalized is None or bounds is None or bounds[1] != maximum:
+        return ()
+    singular, _same_owner = normalized
+    scalar = {
+        'op': 'reanimate', 'card': '$target.0',
+        'controller': '$target.owner.0' if effect['battlefield_controller'] == 'owner' else '$controller',
+        'tapped': effect['battlefield_tapped'],
+    }
+    owned = fixed_target_reanimation_node_capabilities(effects=(scalar,), target_schema=singular, mechanic_ids=mechanics)
+    return (FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY, FIXED_TARGET_REANIMATION_SET_CAPABILITY, *owned,
+            'target.revalidate_resolution') if owned else ()
+
+
+def _target_set_predicate_capabilities(
+    operation: object, singular: dict[str, Any], same_owner: bool, bounds: tuple[int, int],
+) -> tuple[str, ...] | None:
+    if operation in {
+        "destroy_targets", "exile_permanent_targets", "return_permanent_targets_to_owner_hand",
+        "tap_targets", "untap_targets",
+    }:
+        if same_owner:
+            return None
+        try:
+            DirectPermanentTargetSpec.from_target_schema(singular)
+        except (TypeError, ValueError):
+            return None
+        return direct_target_predicate_capabilities(singular)
+    if operation == "return_graveyard_targets_to_owner_hand":
+        if same_owner:
+            return None
+        shared_creature_type = singular.pop("shared_creature_type", False)
+        if type(shared_creature_type) is not bool:
+            return None
+        predicate_capabilities: tuple[str, ...] = ()
+        if shared_creature_type:
+            from ..shared_creature_type_model import SHARED_CREATURE_TYPE_QUERY_CAPABILITY
+
+            if bounds != (2, 2) or singular != {
+                "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+                "types_any": ["creature"], "count": 1,
+            }:
+                return None
+            predicate_capabilities = (SHARED_CREATURE_TYPE_QUERY_CAPABILITY,)
+        try:
+            OwnGraveyardCardTargetSpec.from_target_schema(singular)
+        except (GraveyardCardTargetError, TypeError):
+            return None
+        return predicate_capabilities
+    try:
+        PublicGraveyardCardTargetSpec.from_target_schema(singular)
+    except (GraveyardCardTargetError, TypeError):
+        return None
+    return ()
+
+
 def fixed_homogeneous_target_set_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -201,25 +276,8 @@ def fixed_homogeneous_target_set_node_capabilities(
     from .reanimation_followup import uses_returned_creature_counters
     if uses_returned_creature_counters(effect):
         return returned_creature_counter_capabilities(effect, target_schema, mechanics)
-    if operation=='reanimate_targets':
-        from ..compiler.reanimation_templates import (FIXED_TARGET_REANIMATION_SET_CAPABILITY,
-            FIXED_TARGET_REANIMATION_SET_MECHANIC)
-        from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
-        if (FIXED_TARGET_REANIMATION_SET_MECHANIC not in mechanics
-                or set(effect)!={'op','cards','maximum_targets','schema_version','battlefield_controller','battlefield_tapped'}
-                or effect.get('cards')!='$targets' or type(maximum) is not int or not 2<=maximum<=6
-                or type(effect.get('schema_version')) is not int or effect['schema_version']!=1
-                or effect.get('battlefield_controller') not in ('actor','owner')
-                or type(effect.get('battlefield_tapped')) is not bool):return ()
-        normalized=_singular_schema(target_schema);bounds=_target_bounds(dict(target_schema or {}))
-        if normalized is None or bounds is None or bounds[1]!=maximum:return ()
-        singular,_same_owner=normalized
-        scalar={'op':'reanimate','card':'$target.0','controller':
-            '$target.owner.0' if effect['battlefield_controller']=='owner' else '$controller',
-            'tapped':effect['battlefield_tapped']}
-        owned=fixed_target_reanimation_node_capabilities(effects=(scalar,),target_schema=singular,mechanic_ids=mechanics)
-        return (FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY,FIXED_TARGET_REANIMATION_SET_CAPABILITY,*owned,
-            'target.revalidate_resolution') if owned else ()
+    if operation == 'reanimate_targets':
+        return _reanimate_target_set_node_capabilities(effect, target_schema, mechanics)
     try:
         next_untap = target_set_next_untap_dependencies(effect)
     except ValueError:
@@ -243,52 +301,9 @@ def fixed_homogeneous_target_set_node_capabilities(
     bounds = _target_bounds(dict(target_schema or {}))
     if bounds is None or bounds[1] != maximum:
         return ()
-
-    predicate_capabilities: tuple[str, ...] = ()
-    if operation in {
-        "destroy_targets",
-        "exile_permanent_targets",
-        "return_permanent_targets_to_owner_hand",
-        "tap_targets",
-        "untap_targets",
-    }:
-        if same_owner:
-            return ()
-        try:
-            DirectPermanentTargetSpec.from_target_schema(singular)
-        except (TypeError, ValueError):
-            return ()
-        predicate_capabilities = direct_target_predicate_capabilities(singular)
-    elif operation == "return_graveyard_targets_to_owner_hand":
-        if same_owner:
-            return ()
-        shared_creature_type = singular.pop("shared_creature_type", False)
-        if type(shared_creature_type) is not bool:
-            return ()
-        if shared_creature_type:
-            from ..shared_creature_type_model import SHARED_CREATURE_TYPE_QUERY_CAPABILITY
-
-            if (
-                bounds != (2, 2)
-                or singular != {
-                    "zones": ["graveyard"],
-                    "categories": ["card"],
-                    "owner_relation": "you",
-                    "types_any": ["creature"],
-                    "count": 1,
-                }
-            ):
-                return ()
-            predicate_capabilities = (SHARED_CREATURE_TYPE_QUERY_CAPABILITY,)
-        try:
-            OwnGraveyardCardTargetSpec.from_target_schema(singular)
-        except (GraveyardCardTargetError, TypeError):
-            return ()
-    else:
-        try:
-            PublicGraveyardCardTargetSpec.from_target_schema(singular)
-        except (GraveyardCardTargetError, TypeError):
-            return ()
+    predicate_capabilities = _target_set_predicate_capabilities(operation, singular, same_owner, bounds)
+    if predicate_capabilities is None:
+        return ()
 
     return (
         FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY,
@@ -328,16 +343,7 @@ def returned_creature_counter_capabilities(effect, target_schema, mechanics):
 def is_closed_fixed_homogeneous_target_set_program(program: Any) -> bool:
     """Recognize one capability-closed bounded homogeneous target set."""
 
-    required = set(
-        fixed_homogeneous_target_set_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
+    return is_closed_node_capabilities_program(fixed_homogeneous_target_set_node_capabilities, program)
 
 
 def announced_target_set_node_capabilities(
@@ -426,11 +432,72 @@ def _returned_counter_dependencies(program: Any) -> tuple[str, ...]:
     return required
 
 
+def _is_announced_target_effect(effect: Mapping[str, Any]) -> bool:
+    from ..phasing_model import PHASE_OUT_OPERATION
+    from .target_characteristic_sets import OPERATION
+
+    op = effect.get("op")
+    if op == "reanimate_targets":
+        # Only Return to the Ranks (schema_version=2 with CastXAmountSpec maximum_targets)
+        # uses count_parameter target sets; animated/distinct-MV reanimation schemas own their own checks.
+        from ..query_effect_amount_model import CastXAmountSpec
+
+        maximum = effect.get("maximum_targets")
+        return (
+            type(effect.get("schema_version")) is int
+            and effect.get("schema_version") == 2
+            and effect.get("announced_target_count") is True
+            and isinstance(maximum, Mapping)
+            and dict(maximum) == CastXAmountSpec().to_dict()
+        )
+    return (
+        op in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}
+        and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping))
+    )
+
+
+def _any_number_target_runtime_dependencies(program: Any, schema: Mapping[str, Any]) -> tuple[str, ...]:
+    if any(effect.get("op") == "apply_if_public_condition" and effect.get("schema_version") == 11
+           for effect in program.effects):
+        from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
+
+        # The program exposes the paid schema, while the wrapper owns both target contracts.
+        owned = kicked_target_replacement_capabilities(
+            effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
+        )
+        if not owned:
+            raise ValueError("Any-number Kicker needs complete normal and paid target branches")
+        return owned
+    from .any_number_target_shapes import any_number_target_node_capabilities
+    from .monarch_selected_player_mill import monarch_selected_player_mill_runtime_dependencies
+    from .linked_exile_return_shapes import saga_budgeted_graveyard_return_capabilities
+
+    if budgeted_saga := saga_budgeted_graveyard_return_capabilities(program.effects, schema):
+        return budgeted_saga
+    from .graveyard_attached_return import attached_graveyard_return_program_dependencies
+    from .public_zone_move_capability_shapes import selected_graveyards_draw_runtime_dependencies
+
+    if attached_return := attached_graveyard_return_program_dependencies(program):
+        return attached_return
+    if graveyard_draw := selected_graveyards_draw_runtime_dependencies(program):
+        return graveyard_draw
+    if any(e.get("op") == "memory_vampire_reflexive_cast" for e in program.effects):
+        from .memory_vampire import combat_damage_dependencies
+        if len(program.effects) != 1:
+            raise ValueError("Combat mill requires its complete result")
+        return combat_damage_dependencies(program.effects[0], program)
+    if monarch_mill := monarch_selected_player_mill_runtime_dependencies(program):
+        return monarch_mill
+    owned = any_number_target_node_capabilities(effects=program.effects, target_schema=schema, mechanic_ids=program.coverage)
+    if not owned:
+        raise ValueError('Any-number target result or schema is malformed')
+    return owned
+
+
 def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     """Require the new authority even if a producer omits its annotation."""
     from ..token_copy_recipes import announced_permanent_copy_runtime_dependencies
     from .reanimation_followup import uses_returned_creature_counters
-
     from .command_the_dreadhorde import mass_return_dependencies
 
     if mass_return := mass_return_dependencies(program):
@@ -442,7 +509,6 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     from .targeted_control_set import targeted_control_set_runtime_dependencies
     from .counter_target_set_shapes import counter_distribution_program_dependencies
     from .controlled_destruction_source_counters import controlled_destruction_source_counter_program_dependencies
-
     from .announced_x_damage_sets import scaled_announced_target_damage_program_dependencies
 
     if scaled_damage := scaled_announced_target_damage_program_dependencies(program):
@@ -454,45 +520,17 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     if targeted_control := targeted_control_set_runtime_dependencies(program):
         return targeted_control
     schema = getattr(program, "target_schema", None)
-    parameter = schema.get('count_parameter') if isinstance(schema,Mapping) else None
-    if isinstance(parameter,Mapping) and parameter.get('parameter')=='any_number':
-        if any(effect.get("op") == "apply_if_public_condition" and effect.get("schema_version") == 11
-               for effect in program.effects):
-            from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
-
-            # The program exposes the paid schema, while the wrapper owns both target contracts.
-            owned = kicked_target_replacement_capabilities(
-                effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
-            )
-            if not owned:
-                raise ValueError("Any-number Kicker needs complete normal and paid target branches")
-            return owned
-        from .any_number_target_shapes import any_number_target_node_capabilities
-        from .monarch_selected_player_mill import monarch_selected_player_mill_runtime_dependencies
-        from .linked_exile_return_shapes import saga_budgeted_graveyard_return_capabilities
-
-        if budgeted_saga := saga_budgeted_graveyard_return_capabilities(program.effects, schema):
-            return budgeted_saga
-
-        from .graveyard_attached_return import attached_graveyard_return_program_dependencies
-        from .public_zone_move_capability_shapes import selected_graveyards_draw_runtime_dependencies
-
-        if attached_return := attached_graveyard_return_program_dependencies(program):
-            return attached_return
-        if graveyard_draw := selected_graveyards_draw_runtime_dependencies(program):
-            return graveyard_draw
-        if any(e.get("op") == "memory_vampire_reflexive_cast" for e in program.effects):
-            from .memory_vampire import combat_damage_dependencies
-            if len(program.effects) != 1:
-                raise ValueError("Combat mill requires its complete result")
-            return combat_damage_dependencies(program.effects[0], program)
-        if monarch_mill := monarch_selected_player_mill_runtime_dependencies(program):
-            return monarch_mill
-        owned=any_number_target_node_capabilities(effects=program.effects,target_schema=schema,mechanic_ids=program.coverage)
-        if not owned:raise ValueError('Any-number target result or schema is malformed')
-        return owned
+    parameter = schema.get('count_parameter') if isinstance(schema, Mapping) else None
+    if isinstance(parameter, Mapping) and parameter.get('parameter') == 'any_number':
+        return _any_number_target_runtime_dependencies(program, schema)
     parameterized = isinstance(schema, Mapping) and "count_parameter" in schema
     if parameterized:
+        from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION
+
+        if any(effect.get("op") == GRAVEYARD_EXILE_TOKEN_OPERATION for effect in program.effects):
+            from .graveyard_exile_tokens import graveyard_exile_token_runtime_dependencies
+
+            return graveyard_exile_token_runtime_dependencies(program)
         from .announced_x_decayed_counters import announced_x_decayed_dependencies
 
         if decayed := announced_x_decayed_dependencies(program.effects, schema, set(program.coverage)):
@@ -513,9 +551,7 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
                 effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
             )
             if (not owned or thaw_value(schema) != announced_artifact_creature_return_target_schema()
-                    or (program.event, program.active_zone) != ("resolve", "stack")
-                    or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-                    or program.event_condition is not None or program.handlers):
+                    or not is_unconditional_direct_spell_program(program)):
                 raise ValueError("Announced linked exile requires its exact ordinary spell and paired return")
             return owned
         from ..semantic_runtime.announced_unblockable_power import (
@@ -525,28 +561,7 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
 
         if any(effect.get("op") == ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION for effect in program.effects):
             return announced_unblockable_power2_runtime_dependencies(program)
-    from ..phasing_model import PHASE_OUT_OPERATION
-    from .target_characteristic_sets import OPERATION
-    def _is_announced_effect(effect):
-        op = effect.get("op")
-        if op == "reanimate_targets":
-            # Only Return to the Ranks (schema_version=2 with CastXAmountSpec maximum_targets)
-            # uses count_parameter target sets; animated/distinct-MV reanimation schemas own their own checks.
-            from ..query_effect_amount_model import CastXAmountSpec
-
-            maximum = effect.get("maximum_targets")
-            return (
-                type(effect.get("schema_version")) is int
-                and effect.get("schema_version") == 2
-                and effect.get("announced_target_count") is True
-                and isinstance(maximum, Mapping)
-                and dict(maximum) == CastXAmountSpec().to_dict()
-            )
-        return (
-            op in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}
-            and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping))
-        )
-    effects = tuple(effect for effect in program.effects if _is_announced_effect(effect))
+    effects = tuple(effect for effect in program.effects if _is_announced_target_effect(effect))
     if not parameterized and not effects:
         return ()
     if not parameterized or not effects:

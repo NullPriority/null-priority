@@ -202,6 +202,20 @@ def _block_player_contexts(engine, event, put_blocking):
     return player_contexts
 
 
+def _new_blocker_context(engine, put_blocking, characteristic_contexts):
+    # An entering blocker creates a pair (CR 509.3d) without blocking (CR 509.3b).
+    # Do not add fields to historical events without this subscription.
+    if put_blocking or not characteristic_contexts:
+        return {}
+    from .rules.node_capability_shapes import new_blocker_condition
+
+    condition = new_blocker_condition()
+    if any(program.event_condition == condition
+           for program in engine.semantics.programs_for_event("creature.becomes_blocked_by")):
+        return {"new_block_by_creature": True}
+    return {}
+
+
 def _dispatch_block_relationship_triggers(
     engine, event, stack_items, *, put_blocking, already_blocked, dispatch_group=True,
 ):
@@ -241,6 +255,7 @@ def _dispatch_block_relationship_triggers(
         observed.add(oid)
         return _count_context(counts, oid, counts.total(oid) - added.total(oid), first=first)
 
+    new_block = _new_blocker_context(engine, put_blocking, characteristic_contexts)
     player_contexts = _block_player_contexts(engine, event, put_blocking)
     newly_blocked = []
     for assignment in event.assignments:
@@ -259,7 +274,7 @@ def _dispatch_block_relationship_triggers(
         refs.extend(engine._dispatch_semantic_event(
             "creature.becomes_blocked_by", _block_event_context(event, attacker,
                 **count_context(attacker.object_id),
-                blocking_creature=blocker.reference,
+                **new_block, blocking_creature=blocker.reference,
                 blocking_creature_object_id=blocker.object_id,
                 blocking_creature_logical_object_id=blocker.logical_object_id,
                 blocking_creature_controller=blocker.controller,

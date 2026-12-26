@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from card_setup_support import compile_exact_card_and_programs
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 LOREHOLD_ARCHIVIST_CAPABILITY = 'trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared'
 LOREHOLD_ARCHIVIST_CAPS: tuple[str, ...] = (
@@ -54,7 +55,7 @@ RESTORE_RELIC_CAPS: tuple[str, ...] = (
     'spell.graveyard.exile_artifact_or_creature_token_copy',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_35 import (
     ALREADY_EXACT_CARDS,
     CARD_ORACLE_IDS,
@@ -71,9 +72,9 @@ from quorune.rules.p2_sa_35 import (
     resolve_quintorius_end_step_trigger,
     resolve_restore_relic_spell,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_handlers_discovered
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -136,44 +137,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, _face_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c", "707.2"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_35",
-                    "quorune.rules.p2_sa_35",
-                ],
-                summary=f"Dedicated sa-35 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-35 clause"],
-                positive_tests=["test_p2_wire_sa_35_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_35_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_35_preserves_exact_nodes_and_cards"],
-                multiplayer_tests=["test_p2_wire_sa_35_ruling_muddle_copy_and_myriad"],
-                privacy_tests=["test_p2_wire_sa_35_ruling_lorehold_archivist_prepare"],
-                replay_tests=["test_p2_wire_sa_35_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_35.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        ((card_name, cap_id, deps) for card_name, _face_name, cap_id, deps in _WIRED_CAP_SPECS),
+        official_rules=['603.2', '608.2c', '707.2'],
+        implementation_components=['quorune.compiler.p2_wire_sa_35', 'quorune.rules.p2_sa_35'],
+        summary_template='Dedicated sa-35 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-35 clause'],
+        positive_tests=['test_p2_wire_sa_35_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_35_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_35_preserves_exact_nodes_and_cards'],
+        multiplayer_tests=['test_p2_wire_sa_35_ruling_muddle_copy_and_myriad'],
+        privacy_tests=['test_p2_wire_sa_35_ruling_lorehold_archivist_prepare'],
+        replay_tests=['test_p2_wire_sa_35_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_35.',
+    )
 
 
 class P2WireSA35CompilerTests(unittest.TestCase):
@@ -185,34 +163,21 @@ class P2WireSA35CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_35_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_35"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
-        for exact_card in ALREADY_EXACT_CARDS:
-            self.assertNotIn(exact_card, claimed)
+        generated = "Nev, the Practical Dean"
+        self.assertIn(generated, FAMILY_CARDS)
+        assert_p2_wire_handlers_discovered(
+            self, "p2_wire_sa_35", set(FAMILY_CARDS) - {generated}, (*ALREADY_EXACT_CARDS, generated),
+            discover_fn=discover_p2_face_handlers,
+        )
 
     def test_p2_wire_sa_35_all_cards_exact_with_caps(self) -> None:
         for card_name in (*_WIRED_CARD_NAMES, *ALREADY_EXACT_CARDS):
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 self.assertEqual(record.oracle_id, CARD_ORACLE_IDS[card_name])
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 if card_name == "Mana Bloom":
@@ -249,7 +214,13 @@ class P2WireSA35CompilerTests(unittest.TestCase):
             nev.faces[0].nodes[0].template_id,
             "continuous-fixed-query-keyword-grant-v2",
         )
-        self.assertFalse(nev.faces[0].nodes[1].lowerable)
+        trigger = nev.faces[0].nodes[1]
+        self.assertTrue(trigger.exact and trigger.lowerable)
+        self.assertNotIn(NEV_CAPABILITY, trigger.capability_dependencies)
+        self.assertIn("trigger.event.first_x_cost_spell_cast", trigger.capability_dependencies)
+        self.assertEqual("place_counters", trigger.effects[0]["op"])
+        self.assertEqual("$source.zone_object", trigger.effects[0]["card"])
+        self.assertEqual("committed_cast_spell_x_value", trigger.effects[0]["amount"]["origin"])
 
         quint = compile_oracle_card(
             self.db.lookup("Quintorius, Loremaster"),
@@ -262,9 +233,16 @@ class P2WireSA35CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_35_fail_closed_without_caps_or_none(self) -> None:
         for card_name, face_name, cap_id, _deps in _WIRED_CAP_SPECS:
+            if cap_id == NEV_CAPABILITY:
+                # The retired fragment must no longer supply the spell trigger.
+                without_wire = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
+                current = compile_oracle_card(self.db.lookup(card_name), capability_registry=without_wire,
+                                              capability_profile="commander_review")
+                self.assertEqual("exact", current.status, current.material_residuals)
+                cap_id = "trigger.event.first_x_cost_spell_cast"
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,
@@ -287,7 +265,16 @@ class P2WireSA35CompilerTests(unittest.TestCase):
                 blockers_none = {
                     b for res in face_none.residuals for b in res.blockers
                 }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+                if card_name == "Nev, the Practical Dean":
+                    # The ordinary event compiler reports mechanics when no registry is supplied.
+                    denied = face_none.nodes[1]
+                    self.assertFalse(denied.exact)
+                    missing = {b for r in face_none.residuals if r.span.line == denied.span.line
+                               for b in r.blockers}
+                    self.assertIn("mechanic:scalar-effect-amount", missing)
+                    self.assertIn("mechanic:fixed-public-event-source-counter", missing)
+                else:
+                    self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_35_fragment_schema(self) -> None:
         data = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))

@@ -1169,6 +1169,10 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
     )
 
     try:
+        from ..source_damage_death import OPPOSING_DEATH_DRAW_COVERAGE, recheck_opposing_death_draw
+
+        if OPPOSING_DEATH_DRAW_COVERAGE in program.coverage:
+            return recheck_opposing_death_draw(host, program, context, source_object_id)
         if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
                 or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
             return recheck_off_turn_cast_damage(host.state, context)
@@ -1193,6 +1197,19 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
+    from .suspended_time_triggers import COVERAGE as SUSPENDED_TIME, intervening_holds
+
+    if SUSPENDED_TIME in program.coverage:
+        return intervening_holds(host, program, context=context, controller=controller,
+                                 source_object_id=source_object_id)
+    from .eminence_event_sources import CAPABILITY as DUAL_ZONE_EVENT, recheck as recheck_source
+    from .turned_face_up_fight import COVERAGE as TURN_UP_FIGHT, still_a_creature
+
+    if DUAL_ZONE_EVENT in program.capability_dependencies:
+        return recheck_source(host, program, context=context, controller=controller, source_object_id=source_object_id)
+
+    if TURN_UP_FIGHT in program.coverage:
+        return still_a_creature(host, context)
     priority = _recheck_priority_event_conditions(
         host, program, context=context, controller=controller, source_object_id=source_object_id,
     )
@@ -1353,6 +1370,11 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             and program.event_condition.get("field") == "other_creatures_on_battlefield_at_least"):
         return other_creatures_on_battlefield_at_least_holds(host, program.event_condition, context, controller=controller)
     try:
+        from .attack_batches import SOLE_PLAYER_ATTACK_FIELD, sole_player_attack_recheck
+
+        if (isinstance(program.event_condition, Mapping)
+                and program.event_condition.get("field") == SOLE_PLAYER_ATTACK_FIELD):
+            return sole_player_attack_recheck(host, context)
         if DECLARED_ATTACK_POWER_COVERAGE in program.coverage:
             from .attack_batches import declared_attack_power_recheck
             return declared_attack_power_recheck(program, context, controller=controller, source_object_id=source_object_id)

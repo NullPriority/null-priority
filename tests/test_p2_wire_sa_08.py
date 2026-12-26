@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive
+from card_setup_support import compile_exact_card_and_programs
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BOTANY_BAY_EXILE_CAPABILITY = 'activation.linked_graveyard_exile_each_opponent_and_optional_self'
 BOTANY_BAY_EXILE_CAPS = ('activation.linked_graveyard_exile_each_opponent_and_optional_self', 'card.exile.public_graveyard')
@@ -21,7 +22,7 @@ RITE_OF_ASCENSION_CAPS = ('token.creation.fixed_definition', 'trigger.attack.bat
 SHUTTLECRAFT_GALILEO_CAPABILITY = 'continuous.resolution.fixed_target_characteristic_set'
 SHUTTLECRAFT_GALILEO_CAPS = ('combat.block.flying', 'continuous.ability.fixed_query_keyword_grant', 'continuous.resolution.fixed_target_characteristic_set', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_sa_08 import (
     FAMILY_CARDS,
     RESIDUAL_CARDS,
@@ -84,22 +85,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
 )
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSa08CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -116,25 +101,17 @@ class P2WireSa08CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-08-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"S.S. Botany Bay"})
+        self.assertNotIn("S.S. Botany Bay", claimed)
         self.assertNotIn("Queen's Diamond", claimed)
 
     def test_p2_wire_sa_08_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for prog in programs:
@@ -145,7 +122,7 @@ class P2WireSa08CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,
@@ -201,8 +178,14 @@ class P2WireSa08CompilerTests(unittest.TestCase):
         self.assertEqual(bb_nodes["front:n3"].template_id, "printed-keyword-list-v1")
         self.assertTrue(bb_nodes["front:n3"].lowerable)
         self.assertEqual(bb_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
-        self.assertFalse(bb_nodes["front:n1"].lowerable)
-        self.assertFalse(bb_nodes["front:n4"].lowerable)
+        from quorune.rules.linked_graveyard_combat import ACTIVATION_TEMPLATE, RETURN_TEMPLATE
+
+        self.assertEqual(len(bb_ir.faces[0].nodes), 5)
+        for node, template in (("front:n1", ACTIVATION_TEMPLATE), ("front:n4", RETURN_TEMPLATE)):
+            self.assertEqual(bb_nodes[node].template_id, template)
+            self.assertTrue(bb_nodes[node].lowerable)
+            self.assertTrue(bb_nodes[node].exact)
+        self.assertEqual(bb_nodes["front:n1"].effects[0]["binding_id"], bb_nodes["front:n4"].effects[0]["binding_id"])
 
         # Shuttlecraft Galileo preserves n1, n2, n3, station-symbol-scope
         sg_record = self.db.lookup("Shuttlecraft Galileo")

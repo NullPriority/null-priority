@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..counter_placement import CounterPlacementError, place_counters_on_refs
 from ..errors import GameRuleError
 from ..library_order_model import SHUFFLE_CAPABILITY
@@ -10,9 +9,11 @@ from ..library_search_model import (
     FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,
     FixedCountedLibrarySearchTemplate,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..zone_trigger_events import ZoneTransitionKind
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import validate_field_trigger_program
+from .rdup_4_common import validate_bound_trigger_program
 
 
 FIELD = "noncreature_cast_collection_sacrifice"
@@ -46,41 +47,36 @@ def plains_search_effect() -> dict:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or thaw_value(FrozenMap(program.event_condition or {})) != CONDITION
-        or not isinstance(program.ability_id, str)
-        or not program.ability_id.startswith("trigger:")
-        or program.handlers
-        or program.trigger_limit is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or tuple(thaw_value(FrozenMap(effect)) for effect in program.effects) != (instruction(),)
-    ):
-        raise ValueError("Noncreature-cast collection sacrifice requires its exact untargeted spell.cast trigger")
-    return DEPENDENCIES
+    return validate_field_trigger_program(
+        program,
+        field=FIELD,
+        event=EVENT,
+        event_condition=CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Noncreature-cast collection sacrifice requires its exact untargeted spell.cast trigger",
+    )
 
 
 def bind_noncreature_cast_collection_sacrifice(host, item, effects) -> list[dict] | None:
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Noncreature-cast collection sacrifice lost its original ability or committed cast event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != EVENT
-            or tuple(thaw_value(FrozenMap(effect)) for effect in effects) != (instruction(),)
             or item.controller not in host.state.players
         ):
-            raise ValueError("Noncreature-cast collection sacrifice lost its original ability or committed cast event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

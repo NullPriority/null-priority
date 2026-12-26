@@ -17,13 +17,13 @@ from .replay_playlists import (
     PlaylistDraft, PlaylistEntry, PlaylistRevision, PlaylistShareLookup, PlaylistUpdate,
     change_sharing, list_drafts, read_draft, read_shared, save_draft,
 )
-from .request_auth import _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .spectator_admission import public_watch_target
 from .spectator_delay import may_publish_public_spectator_result
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
-_PlaylistId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+_PlaylistId = Annotated[str, Path(pattern=HEX_ID_32_PATTERN)]
 _StoreError = (StoreConflict, StoreForbidden, StoreNotFound)
 
 

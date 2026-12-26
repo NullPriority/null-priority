@@ -4,24 +4,24 @@ multiplayer defender handling.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
 from typing import Any
+from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 try:
     from tests.common import resolve_pinned_card_db
 except ModuleNotFoundError:
     from common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.attack_defender_graveyard_reanimate import (
     AttackDefenderGraveyardReanimateChoiceHandler,
@@ -46,6 +46,8 @@ from quorune.semantic_runtime.attack_defender_graveyard_reanimate import (
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from native_database_fixture import native_database_teardown
+from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 RAKSHASA_DEBASER_ORACLE_ID = "db286eef-f0df-4f7c-8e06-957447166950"
 
@@ -63,78 +65,29 @@ _PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_with_fragment_cap() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for cap in fragment["capabilities"]:
-        cap_id = cap["id"]
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": cap["version"],
-                "status": "trusted",
-                "official_rules": list(cap["official_rules"]),
-                "supported_profiles": list(cap["supported_profiles"]),
-                "dependencies": list(cap["dependencies"]),
-                "implementation_components": list(cap["implementation_components"]),
-                "applicability": {
-                    "summary": "Attack trigger reanimating target creature card from defending player's graveyard.",
-                    "inputs": ["oracle text matching Rakshasa Debaser attack trigger"],
-                    "outputs": ["exact lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": list(cap["tests"]),
-                "negative_tests": ["test_compile_fail_closed_without_cap"],
-                "interaction_tests": ["test_compile_exact_with_fragment_cap_and_encore_sibling"],
-                "multiplayer_tests": ["test_multiplayer_defending_player_and_planeswalker_controller"],
-                "privacy_tests": ["test_reanimate_defender_graveyard_creature_under_controller"],
-                "replay_tests": ["test_reanimate_defender_graveyard_creature_under_controller"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in attack_defender_graveyard_reanimate.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without fragment capability.",
-            }
+    def _entry(cap: dict) -> dict:
+        return build_cap_entry(
+            cap_id=cap["id"],
+            version=cap["version"],
+            official_rules=cap["official_rules"],
+            dependencies=cap["dependencies"],
+            implementation_components=cap["implementation_components"],
+            summary="Attack trigger reanimating target creature card from defending player's graveyard.",
+            inputs=["oracle text matching Rakshasa Debaser attack trigger"],
+            outputs=["exact lowerable OracleNode gated on capability closure"],
+            exclusions=["non-matching oracle text or untrusted capability"],
+            positive_tests=cap["tests"],
+            negative_tests=["test_compile_fail_closed_without_cap"],
+            interaction_tests=["test_compile_exact_with_fragment_cap_and_encore_sibling"],
+            multiplayer_tests=["test_multiplayer_defending_player_and_planeswalker_controller"],
+            privacy_tests=["test_reanimate_defender_graveyard_creature_under_controller"],
+            replay_tests=["test_reanimate_defender_graveyard_creature_under_controller"],
+            dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in attack_defender_graveyard_reanimate.json.",
+            implementation_mutation_rationale="Verified by fail-closed tests without fragment capability.",
+            supported_profiles=cap["supported_profiles"],
         )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(
-        load_default_capability_registry()._evidence_fingerprint
-    )
-    return registry
 
-
-class _FakeHost:
-    def __init__(
-        self,
-        state: GameState,
-        active_seats: tuple[str, ...] | None = None,
-    ) -> None:
-        self.state = state
-        self.active_seats = (
-            active_seats if active_seats is not None else tuple(state.turn_order)
-        )
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
+    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=_DEFAULT_REGISTRY_PATH, replace_existing=False, owns_document=True)
 
 
 def _make_state(
@@ -142,26 +95,16 @@ def _make_state(
     *,
     turn_number: int = 3,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-rakshasa-debaser",
+    return _make_basic_state(
+        "test-rakshasa-debaser",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=40,
+        phase="combat",
+        step="declare_attackers",
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    state.phase = "combat"
-    state.step = "declare_attackers"
-    return state
 
 
 def _add_card(
@@ -179,30 +122,23 @@ def _add_card(
     zone_change_counter: int = 1,
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
-    ann: dict[str, Any] = {
-        "name": name,
-        "type_line": type_line,
-        "keywords": list(keywords),
-    }
-    card = CardInstance(
-        object_id=f"obj-{ref}",
+    card = _build_card_instance(
+        object_id=f'obj-{ref}',
         ref=ref,
-        oracle_id=oracle_id or f"oracle-{ref}",
+        oracle_id=oracle_id or f'oracle-{ref}',
         printed_name=name,
-        owner=owner,
-        controller=controller or owner,
         zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations={'name': name, 'type_line': type_line, 'keywords': list(keywords)},
         is_token=is_token,
         tapped=tapped,
         zone_change_counter=zone_change_counter,
-        annotations=ann,
     )
-    state.cards[ref] = card
-    if zone in ("battlefield", "graveyard", "hand", "exile", "library"):
-        bucket = getattr(state.players[owner], zone, None)
-        if isinstance(bucket, list) and ref not in bucket:
-            bucket.append(ref)
-    return card
+    if zone in ('battlefield', 'graveyard', 'hand', 'exile', 'library'):
+        return place_attr_zone_card(state, card, seat=card.owner, dedup=True, key_by='ref')
+    else:
+        return place_card_only(state, card, key_by='ref')
 
 
 def _make_stack_item(
@@ -212,17 +148,11 @@ def _make_stack_item(
     context: dict[str, Any] | None = None,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind="triggered_ability",
-        controller=controller,
-        label=f"{RAKSHASA_DEBASER_NAME} attack trigger",
-        card_object_id="rakshasa-1",
-        source_object_id="rakshasa-1",
-        targets=targets,
-        context=dict(context or {}),
-        mana_spent_counts=None,
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind="triggered_ability",
+        controller=controller, label=f"{RAKSHASA_DEBASER_NAME} attack trigger",
+        card_object_id="rakshasa-1", source_object_id="rakshasa-1",
+        targets=targets, context=dict(context or {}), mana_spent_counts=None,
     )
 
 

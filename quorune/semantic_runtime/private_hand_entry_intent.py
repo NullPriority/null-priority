@@ -25,6 +25,10 @@ class PrivateHandEntryIntent(MoveObjectsSimultaneouslyIntent):
                 or self.battlefield_tapped != self.selection.tapped
                 or self.selection.maximum is not None and len(self.object_refs) > self.selection.maximum):
             raise ValueError("Selected hand entry requires its complete typed batch instruction")
+        if self.selection.resolving_attack is not None and self.selection.resolving_attack[0] != self.actor:
+            raise ValueError("Only the controller of the resolving attack may put those lands into play")
+        if self.entry_life_payment_refs and self.selection.resolving_attack is None:
+            raise ValueError("Private group entry payments require the original attack selection")
         for field in ("selected_identities", "aura_target_refs"):
             value = getattr(self, field)
             if not isinstance(value, FrozenMap):

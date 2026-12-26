@@ -4,7 +4,7 @@ import scenario_protocol_fixture as scenario
 import unittest
 from unittest import mock
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, reset_rules_fixture_session
 from common import minimal_card_record
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.attachments import attach_objects, attach_to_player, detach_object
@@ -29,7 +29,6 @@ from quorune.oracle_ir import register_generated_programs
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.activation_restrictions import (
@@ -46,13 +45,12 @@ from quorune.semantic_runtime.static_cast_rules import (
 from quorune.semantic_runtime.untap_steps import current_untap_step_plan
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(text: str, *, suffix: int) -> CardRecord:
@@ -242,12 +240,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.state.pending_decision = None
-        session.state.priority_player = None
-        session.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
+        reset_rules_fixture_session(session)
         return session
 
     def add_card(
@@ -274,8 +267,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             known_to=[],
             revealed_to=[],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
+        place_zone_card(engine.state, card, seat=seat, strict=True)
         register_generated_programs(
             self.db,
             engine.semantics,
@@ -735,9 +727,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             if action.get("kind") == "cast"
             and action.get("card") == creature_aura.ref
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         cast = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
@@ -1052,9 +1042,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             if value.get("kind") == "cast" and value.get("card") == creature.ref
         )
         self.assertNotIn(creature.ref, str(session.packet("pilot:A", full=True)))
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "pay": "auto"},

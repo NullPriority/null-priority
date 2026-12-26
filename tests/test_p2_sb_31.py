@@ -16,24 +16,23 @@ Covers:
 
 from __future__ import annotations
 
-from dataclasses import replace
+from stack_item_support import push_engine_spell
+
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from quorune.continuous_effect_state import (
     ResolutionContinuousComponent,
     ResolutionEffectSource,
     create_resolution_continuous_effect_components,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.linked_ability_exile_state import exile_for_linked_ability
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.block_prohibitions import block_prohibition_verdict
 from quorune.rules.capabilities import load_default_capability_registry
@@ -78,9 +77,11 @@ from quorune.semantic_runtime.draw_library_reverse_river_runtime import (
     river_song_draws_from_bottom,
     river_songs_diary_imprint_trigger_items,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.stack_resolution import complete_stack_resolution
+from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from engine_advance_support import set_phase_step
 
 _TARGET_ORACLE_IDS = (
     REVERSE_POLARITY_ORACLE_ID,
@@ -91,51 +92,31 @@ _TARGET_ORACLE_IDS = (
 
 def _build_engine(seed: int = 31031) -> tuple[CardDatabase, CommanderEngine, CommanderSession]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB31 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
+    deck = make_deck("P2 SB31 Test", "Isamaru, Hound of Konda", [("Island", 40)])
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _provenance(prog, closure):
+        prov = dict(prog.provenance or {})
+        fallback_hash = str(closure.get("fingerprint") or ("0" * 64))
+        prov.setdefault("source_oracle_hash", fallback_hash)
+        prov.setdefault("source_rulings_hash", fallback_hash)
+        prov.setdefault("authored_by", "p2-sb-31")
+        prov.setdefault("review_status", "stage_b_runtime_wired")
+        return prov
+
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
         trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_review",
+        promote_predicate=lambda prog: any(hasattr(e, "get") and e.get("op") in P2_B2_16_OPS for e in (prog.effects or ())),
+        promote_provenance_updater=_provenance,
+        promote_default_tests=["tests.test_p2_sb_31"],
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if any(hasattr(e, "get") and e.get("op") in P2_B2_16_OPS for e in (prog.effects or ())):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                prov = dict(prog.provenance or {})
-                fallback_hash = str(closure.get("fingerprint") or ("0" * 64))
-                prov.setdefault("source_oracle_hash", fallback_hash)
-                prov.setdefault("source_rulings_hash", fallback_hash)
-                prov.setdefault("authored_by", "p2-sb-31")
-                prov.setdefault("review_status", "stage_b_runtime_wired")
-                tests_list = list(prog.tests or ["tests.test_p2_sb_31"])
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                        provenance=prov,
-                        tests=tests_list,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
+    engine = create_seeded_engine(db, decks, seed=seed, first_player="A", semantics=sem)
     orig_trusted = engine.semantic_program_is_current_trusted
 
     def _is_trusted(program):
@@ -160,21 +141,17 @@ def _spawn_card(
     zone: str = "battlefield",
 ) -> CardInstance:
     rec = db.lookup(name)
-    ctrl = controller or owner
-    oid = f"obj:{engine._next_ref('C')}"
-    ref = engine._next_ref("C")
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj:{engine._next_ref('C')}",
+        ref=engine._next_ref("C"),
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner if zone in {"library", "hand", "graveyard", "exile"} else ctrl].zones[zone].append(oid)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "private_owner"), strict=True)
 
 
 def _push_spell(
@@ -184,25 +161,19 @@ def _push_spell(
     controller: str,
     currently_resolving: bool = False,
 ) -> StackItem:
-    ref = engine._next_ref("S")
     card.zone = "stack"
     for p in engine.state.players.values():
         for z in ("hand", "graveyard", "exile", "library", "battlefield"):
             if card.object_id in p.zones[z]:
                 p.zones[z].remove(card.object_id)
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind="spell",
+    return push_engine_spell(
+        engine,
         controller=controller,
         label=card.printed_name,
         card_object_id=card.object_id,
-        visibility=list(engine.seats),
         default_destination="graveyard",
         context={"currently_resolving": True} if currently_resolving else {},
     )
-    engine.state.stack.append(item)
-    return item
 
 
 class P2Sb31ReverseThePolarityTests(unittest.TestCase):
@@ -658,9 +629,7 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
 
     def test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast(self) -> None:
         db, engine, _ = _build_engine()
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'A', 'beginning', 'upkeep')
         diary = _spawn_card(engine, db, DIARY_NAME, owner="A", zone="battlefield")
         exiled = self._exile_four_for_diary(engine, db, diary)
         self.assertEqual(len(linked_exile_cards_for_diary(engine, diary)), 4)

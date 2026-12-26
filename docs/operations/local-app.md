@@ -12,6 +12,9 @@ concern: "local-operations"
 
 ## Start and stop
 
+On Windows, first complete the [Codex instruction check](#codex-deck-and-player-instructions)
+for the account that runs the server. Repeat it for each restart and cutover.
+
 From the repository root in PowerShell:
 
 ```powershell
@@ -121,6 +124,7 @@ staging and rerun the check before deployment.
 | `QUORUNE_ARTWORK_CODEX_WORKERS` | Simultaneous Codex artwork renders, including deck-wide recipe runs. Default is 2. Valid values are 1–500. Each active render starts a local Codex process. Size the pool for available memory and provider quotas. The normal per-user limit remains five. |
 | `QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE` | Absolute path to the server's private Codex artwork pairing file. |
 | `QUORUNE_CODEX_PILOT_EXECUTABLE` | Absolute local path to the Codex executable for seats, deck reviews, and primers. |
+| `QUORUNE_CODEX_PILOT_AGENTS_SHA256` | Lowercase SHA-256 of the reviewed global Codex instructions. See the [launcher check](#codex-deck-and-player-instructions). |
 | `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE` | Absolute path to the server's private Codex pilot pairing file. |
 | `MTG_CARD_DB` | Use an explicit existing card database |
 | `MTG_DATA_ROOT` | Managed card-data root |
@@ -216,6 +220,82 @@ The owner can download a self-contained ZIP. Its paths are
 with a manifest alongside the images. The app continues to address shared
 and match-pinned images through its transactional artwork store.
 
+## Guest accounts, recovery and lobby profiles
+
+Select **Continue as guest** to create a player. The browser can restore a valid
+session after a restart. The account owns the decks and preferences. A browser
+cookie alone cannot recover them after the session expires or the user signs out.
+Link a sign-in method in Account settings first. An unlinked guest can choose
+to sign out after a warning. Signing out revokes that session and preserves data.
+Use the same verified identity to return to the account on another device.
+
+Link from the account you want to keep. Each provider subject can belong to one
+account. A provider's contact address, including an Apple relay, never links two
+players automatically. A conflicting link leaves the existing owner intact.
+Verified email uses a short-lived, single-use code in the requesting browser.
+Keep the exact local part of the mailbox, including any alias.
+
+Each of display name, picture and lobby banner has its own source. Choose Custom
+to retain an edit across sign-ins, or choose a linked source offering that field.
+Discord can supply all three. Google can supply a name and picture. The Apple
+flow does not supply profile images or a trusted display name. Sign-in refreshes
+available linked fields and preserves the last good image if retrieval fails.
+Upload a still JPEG, PNG or WebP up to 2 MiB and 12 megapixels. The server stores
+normalized images. Inspect both lobby and settings after changes.
+
+### Migration and recovery
+
+Before switching binaries, stop writes and make a consistent backup of the
+account database and related durable data. Check that a copy opens, passes
+SQLite integrity checks and contains the expected guest, Discord and deck rows.
+Install the server dependencies from the same release, including PyJWT with
+cryptography. Startup adds identity, pending attempt, limit and appearance tables
+and indexes idempotently. Existing player keys, Discord links and deck owners stay
+in place. The session lifetime is seven days for new linked sessions.
+
+Check two browser profiles against a test database. Create a private deck and
+preference, restart, link and sign back in, then confirm that the other account
+cannot read or change either. Check that a signed-out credential fails on reuse.
+The older application cannot interpret new links and may handle sessions
+differently. For rollback, drain traffic, preserve the upgraded database and
+restore the previous application with its matching backup. Reconcile intervening
+writes before reopening. Keep previously revoked sessions invalid, including
+sessions restored from a backup. Never drop identity tables as a logout remedy.
+
+### Provider setup
+
+Configure server-only values in the environment of the actual launcher.
+Restart with that configuration and verify which options appear on the entry
+screen. Keep secrets, codes and tokens out of logs, traces and browser storage.
+Use an HTTPS origin shared by the app and API. Never substitute a callback
+host based on an incoming request. Existing Discord installations retain
+`QUORUNE_DISCORD_CLIENT_ID`, `QUORUNE_DISCORD_CALLBACK`,
+`QUORUNE_DISCORD_TOKEN_AUTH` and, for basic client authentication,
+`QUORUNE_DISCORD_CLIENT_SECRET`. Register the exact path
+`/api/v1/auth/discord/callback`.
+
+For email, set `NULLPRIORITY_EMAIL_ORIGIN` to the HTTPS origin without a trailing
+slash. Supply `NULLPRIORITY_EMAIL_SENDER`, `NULLPRIORITY_EMAIL_HOST`,
+`NULLPRIORITY_EMAIL_PORT`, `NULLPRIORITY_EMAIL_USERNAME` and
+`NULLPRIORITY_EMAIL_PASSWORD`. Use port 465 for implicit TLS or port 587 for
+STARTTLS. Confirm delivery to a controlled inbox before relying on recovery.
+
+### Google
+
+Create an OAuth client of type Web application in the intended Google Cloud project. Configure the consent screen and any required test users. Add the exact authorized redirect URI. Set `QUORUNE_GOOGLE_CLIENT_ID`, `QUORUNE_GOOGLE_CLIENT_SECRET` and `QUORUNE_GOOGLE_CALLBACK`. The callback is the browser-facing origin followed by `/api/v1/auth/google/callback`. Production uses HTTPS. Plain HTTP is limited to exact loopback hosts for local Google development. Keep the configured host, scheme, port and path identical to the registered return URL.
+
+The web client requests an authorization code with `openid email profile`, state, nonce and S256 PKCE. The token service receives the verifier and confidential client credentials in the form body. The provider module returns the canonical Google issuer even for the documented bare issuer spelling. See [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) and [OAuth for web-server applications](https://developers.google.com/identity/protocols/oauth2/web-server).
+
+### Sign in with Apple
+
+Enable Sign in with Apple on the intended primary App ID. Associate a Services ID for the web client with that app, configure the domain and register the exact HTTPS return URL. Use the Services ID as `QUORUNE_APPLE_CLIENT_ID`, the developer Team ID as `QUORUNE_APPLE_TEAM_ID`, and the Sign in with Apple Key ID as `QUORUNE_APPLE_KEY_ID`. Set `QUORUNE_APPLE_PRIVATE_KEY` to the corresponding unencrypted P-256 private PEM from the downloaded .p8 key, using literal newlines or escaped newline sequences. Set `QUORUNE_APPLE_CALLBACK` to the registered HTTPS origin plus `/api/v1/auth/apple/callback`. Apple requires a domain name and does not accept localhost or an IP address. See [web setup](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web) and [creating the private key](https://developer.apple.com/help/account/capabilities/create-a-sign-in-with-apple-private-key).
+
+The authorization request asks for a code and email using `form_post`. Only the returned code and the previously issued state are meaningful inputs to the callback. Client-supplied profile data is ignored. The token request sends the same return URI, Services ID and a fresh five-minute ES256 client secret signed by the app. The Team ID is the issuer, the Services ID is the subject, the audience is `https://appleid.apple.com` and the header identifies the key. For email delivery to relay addresses, register and authenticate authorized outbound senders with Apple’s Private Email Relay Service. See [web authorization](https://developer.apple.com/documentation/signinwithapple/incorporating-sign-in-with-apple-into-other-platforms), [token validation](https://developer.apple.com/documentation/signinwithapplerestapi/generate-and-validate-tokens), [identity claims](https://developer.apple.com/documentation/signinwithapplejs/authorizationi/id_token), and [relay setup](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple).
+
+The local provider tests use signed fixtures and intercepted exchanges. Verify
+the registered clients, callbacks, relay senders and delivery on a controlled
+account before enabling each integration for users.
+
 ## Inspect and recover
 
 The setup panel reports readiness, warnings, and pending activation. Room and
@@ -230,6 +310,10 @@ restart and let durable recovery recreate it. Do not edit checkpoints, SQLite
 rows, journals, or manifests by hand.
 
 ## Update a Windows source ZIP installation
+
+Check the [Codex instructions](#codex-deck-and-player-instructions) in the
+candidate's real launcher environment before starting it. Repeat the check on
+rollback, even when the previous release files are unchanged.
 
 Stop the Null Priority console with `Ctrl+C`. From a directory outside the installed
 app, run the release's `scripts/update_playtest_windows.ps1` and pass its full
@@ -261,10 +345,63 @@ settings and port.
 
 ## Codex deck and player instructions
 
-The operator may set `QUORUNE_CODEX_PILOT_AGENTS_SHA256` to the lowercase SHA-256 of an approved
-global `AGENTS.md` in the Codex home. Review the file before pinning it. The provider accepts
-only that exact regular file up to 32 KiB. Project instructions and additional sources remain
-unsupported. After a file change, review it again and update the pin before restarting.
+Before every Windows launch, managed restart or cutover, check the effective
+environment of the server account. Include the standby and rollback launchers.
+Run the following from the selected release after its launcher has loaded its
+private settings. A separate interactive shell may use a different Codex home.
+
+```powershell
+$python = (Get-Item -LiteralPath .\.venv\Scripts\python.exe).FullName
+$codexHome = & $python -B -c "import os, pathlib as p; print(p.Path(os.getenv('CODEX_HOME') or p.Path.home() / '.codex').resolve(strict=True))"
+if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the server Codex home' }
+$instructions = Join-Path $codexHome 'AGENTS.md'
+$pin = $env:QUORUNE_CODEX_PILOT_AGENTS_SHA256
+if (Test-Path -LiteralPath $instructions -ErrorAction Stop) {
+    $file = Get-Item -LiteralPath $instructions -Force -ErrorAction Stop
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 32768) {
+        throw 'Expected a regular global AGENTS.md of at most 32 KiB'
+    }
+    $observed = (Get-FileHash -LiteralPath $instructions -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($pin -cne $observed) {
+        throw 'Review the global instructions before changing the launcher pin'
+    }
+} elseif ($pin) {
+    throw 'The pinned global instructions are missing'
+}
+```
+
+If the file is new or changed, read it in full and review the difference from
+the previously approved copy. Stop if it is unexpected. Only after approval,
+record the lowercase digest of those exact bytes (`$observed`) in the private configuration
+that supplies `QUORUNE_CODEX_PILOT_AGENTS_SHA256` to the real launch command.
+Never automatically trust the hash found at startup. Keep machine paths,
+instruction contents and pins out of Git. If the installation deliberately
+uses no global file, confirm the file is absent and the pin is unset.
+
+Run the check again after loading the approved settings. Make sure the
+supervisor, each replacement worker and any standalone launcher use the same
+`CODEX_HOME` and approved pin. Restart an environment-inheriting supervisor
+under the new settings if restarting only the worker would reuse stale values.
+For a release launcher that reloads settings, verify its selected configuration
+for each generation.
+
+Verify the selected release's provider in this environment before switching
+traffic. For a pinned file this read-only probe must succeed.
+
+```powershell
+if ($pin) {
+    & $python -B -c "import sys; from pathlib import Path; from server.codex_pilot_provider import _approved_instructions; h = Path(sys.argv[1]); sys.exit(0 if _approved_instructions(h) == h / 'AGENTS.md' else 1)" $codexHome
+    if ($LASTEXITCODE -ne 0) { throw 'The deck pilot rejected the launch environment' }
+}
+```
+
+After an authorized launch, use an approved test deck to start a fresh
+**Codex deck review** and confirm it returns a result. Check the provider's
+failure stage if it cannot open the thread. A healthy HTTP endpoint alone
+does not exercise this check. The provider must still reject project
+instructions, overrides, extra sources and changed bytes on start and resume.
+Do not broaden the allowlist to fix a mismatch. The optional arena harness
+does not verify the server's deck pilot.
 
 ## Prioritize coverage requests
 
@@ -279,6 +416,9 @@ The command rechecks Commander support against the supplied catalog, merges save
 with editor requests, and appends remaining EDHREC entries. Repeated checks do not add votes.
 
 ## Graceful operator restart
+
+Complete the [Codex instruction check](#codex-deck-and-player-instructions)
+before requesting a restart or promoting a standby release.
 
 Run the supervisor with the supported Python interpreter for the installed application. Provision `MTG_SERVER_RESTART_TOKEN` as a private operator credential containing 32–128 URL-safe characters. The normal unsupervised launcher keeps the restart routes disabled.
 

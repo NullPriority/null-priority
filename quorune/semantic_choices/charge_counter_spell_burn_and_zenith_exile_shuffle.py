@@ -29,31 +29,17 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_continuation_phase_controller_source,
+    shared_target_resolution_flags,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-    shared_extract_str_01e289f5 as _extract_str,
-)
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref, shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_bool_tokens
 
 
 def _extract_bool_choice(response: Any, field_name: str) -> bool:
-    if isinstance(response, Mapping) and field_name in response:
-        raw = response[field_name]
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            val = raw.strip().lower()
-            if val in ("true", "yes", "1"):
-                return True
-            if val in ("false", "no", "0"):
-                return False
-    val = _extract_str(response, field_name).strip().lower()
-    if val in ("yes", "true", "1"):
-        return True
-    if val in ("no", "false", "0"):
-        return False
-    raise SemanticChoiceError(f"Expected boolean/yes-no choice for {field_name!r}, got {response!r}")
+    return shared_extract_bool_tokens(response, field_name, _extract_str)
 
 
 # ---------------------------------------------------------------------------
@@ -94,9 +80,7 @@ class SphinxBoneWandChoiceHandler:
             or getattr(item, "ref", "")
             or ""
         )
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
 
         # Step 1: bind a target if not yet chosen.
         if not target_ref:
@@ -205,9 +189,7 @@ class SphinxBoneWandChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
 
         if phase == "choose_target":
             legal_targets = tuple(continuation_effect.get("legal_targets") or ())
@@ -288,9 +270,7 @@ class RedSunsZenithChoiceHandler:
             or getattr(item, "ref", "")
             or ""
         )
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         x_raw = effect.get("x_value", 0)
         x_value = max(0, int(x_raw)) if isinstance(x_raw, (int, str)) and not isinstance(x_raw, bool) else 0
         turn_seq_raw = effect.get("turn_sequence")

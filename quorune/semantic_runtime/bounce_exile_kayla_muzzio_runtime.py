@@ -28,9 +28,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..errors import GameRuleError
+from ..rules.p2_common import mana_value_from_cost
+from ..characteristic_evaluation import type_parts
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -102,33 +105,22 @@ def _lookup_record(host: Any, card: Any) -> Any | None:
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a card object."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return {str(t).casefold() for t in types if t}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None) or {}
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return {str(t).casefold() for t in raw_types if t}
+        raw = chars.get("types")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
         tl = str(chars.get("type_line") or "")
         if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
+            return {str(v).casefold() for v in type_parts(tl)[0] if v}
     rec = _lookup_record(host, card)
-    if rec is not None:
-        tl = str(getattr(rec, "type_line", "") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
-    return set()
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return {str(v).casefold() for v in type_parts(tl)[0] if v} if tl else set()
 
 
 def card_is_artifact(host: Any, card: Any) -> bool:
@@ -137,43 +129,23 @@ def card_is_artifact(host: Any, card: Any) -> bool:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    if not mana_cost:
-        return 0
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(str(mana_cost)):
-        sym = token.strip().upper()
-        if not sym or sym == "X":
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(mana_cost, variable_symbols=frozenset({"X"}))
 
 
 def card_mana_value(host: Any, card: Any) -> int:
     """Return the non-negative integer mana value (CR 202.3) of ``card``."""
-    chars = getattr(card, "characteristics", None) or {}
-    if isinstance(chars, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = chars.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
+    if card is None:
+        return 0
+    ch = getattr(card, "characteristics", None)
+    for obj in (ch if isinstance(ch, Mapping) else None, _lookup_record(host, card)):
+        if obj is None:
+            continue
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
                 return max(0, int(val))
-        mc = chars.get("mana_cost")
-        if isinstance(mc, str) and mc:
-            return _mana_value_from_cost(mc)
-    rec = _lookup_record(host, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return max(0, int(val))
-        mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str) and mc:
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
             return _mana_value_from_cost(mc)
     return 0
 
@@ -197,7 +169,7 @@ def greatest_artifact_mana_value(host: Any, controller: str) -> int:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    return next((c for c in state.cards.values() if c.ref == ref), None)
+    return lookup_card_by_ref(state, ref, guard_empty_ref=False)
 
 
 def _current_turn(state: Any) -> int:

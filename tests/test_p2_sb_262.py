@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -24,7 +24,6 @@ from quorune.semantic_runtime.damage_removal_thunder_auditore_runtime import (
     AUDITORE_AMBUSH_ZONES_OP,
     AUDITORE_MODE_BOTH,
     AUDITORE_MODE_BOUNCE,
-    AUDITORE_MODE_SEARCH,
     AUDITORE_OPTION_DECLINE,
     AUDITORE_ZONE_BOTH,
     AUDITORE_ZONE_GRAVEYARD,
@@ -40,58 +39,24 @@ from quorune.semantic_runtime.damage_removal_thunder_auditore_runtime import (
     compute_thunder_salvo_damage,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 EZIO_ORACLE_ID = "2127a245-d664-45cb-8ed1-0024de1a10df"
 BEARS_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 GIANT_ORACLE_ID = "342199e0-15b6-4824-83da-25caef2592b3"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        eid = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=eid,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(seed: int = 262) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-262",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=("p1", "p2"),
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-        turn_sequence=3,
-    )
+    return make_basic_state('test-p2-sb-262', active_player=None, seed=seed, turn_sequence=3, zones=('stack',), deck_names={'p1': 'D1', 'p2': 'D2'}, commander_empty_tuple=True, turn_order=('p1', 'p2'))
 
 
 def _add_card(
@@ -107,20 +72,17 @@ def _add_card(
 ) -> CardInstance:
     ctrl = controller or owner
     ann = {"type_line": type_line} if type_line else {}
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
     )
-    state.cards[oid] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(oid)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _add_cast_event(

@@ -1,5 +1,6 @@
 //! Browser v3 readout for the resident, empty-table priority profile.
 
+use crate::checkpoint_io::{hex_encode, unsupported};
 use crate::{
     GameEvent, NativePriorityGame, NativePriorityRules, PriorityGrant, VerifiedCheckpoint,
 };
@@ -170,14 +171,13 @@ impl ResidentBrowserView {
             return Ok(snapshot.clone());
         }
         let (state, seat) = snapshot(checkpoint, seat)?;
-        let hash = digest(
-            &SHA256,
-            &serde_json::to_vec(&state).map_err(io::Error::other)?,
-        )
-        .as_ref()[..10]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let hash = hex_encode(
+            &digest(
+                &SHA256,
+                &serde_json::to_vec(&state).map_err(io::Error::other)?,
+            )
+            .as_ref()[..10],
+        );
         let snapshot = Snapshot {
             state: Arc::new(state),
             hash,
@@ -456,8 +456,4 @@ fn diff(old: &Value, new: &Value) -> Option<Vec<Value>> {
             })
             .collect()
     })
-}
-
-fn unsupported(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, message)
 }

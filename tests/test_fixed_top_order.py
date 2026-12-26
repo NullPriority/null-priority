@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import json,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.library_order_model import FixedTopLibraryOrderSpec,TOP_ORDER_OPERATION,TOP_ORDER_CAPABILITY,SHUFFLE_CAPABILITY,fixed_shuffle_effect,validate_fixed_shuffle_effect
+from quorune.library_order_model import FixedTopLibraryOrderSpec, TOP_ORDER_CAPABILITY, SHUFFLE_CAPABILITY, fixed_shuffle_effect, validate_fixed_shuffle_effect
 from quorune.semantic_choices.fixed_top_order import FIXED_TOP_ORDER_HANDLERS
 from quorune.semantic_choices.ordering import LibraryOrderingHandler
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -169,13 +169,12 @@ class FixedTopOrderCompilerTests(unittest.TestCase):
 
     def test_verified_order_or_shuffle_owner_withdrawal_keeps_ordinary_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap,text in ((TOP_ORDER_CAPABILITY,'Look at the top four cards of your library, then put them back in any order.'),(SHUFFLE_CAPABILITY,'You may shuffle.')):
-            changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['library owner withdrawn']);registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['library owner withdrawn']);registry = build_verified_capability_registry(changed, declaration_source=decl, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry).status);self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Sorcery'),capability_registry=registry).status)
 
     def test_omitted_top_order_producer_mutant_is_killed(self):

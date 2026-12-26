@@ -5,16 +5,15 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.ordered_type_sacrifice import (
     ORDERED_TYPE_SACRIFICE_CAPABILITY, SACRIFICE_ORDER_CHOICES, ordered_type_sacrifice_effect,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -38,9 +37,7 @@ class OrderedPermanentTypeSacrificeTests(InheritedNativeFixture, unittest.TestCa
                      for index in range(count))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def order(self, game, order):
         pending = self.resolve(game)

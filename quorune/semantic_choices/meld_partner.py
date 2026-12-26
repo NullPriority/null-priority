@@ -2,7 +2,7 @@
 
 from ..meld_model import MELD_PAIR_FIELD, MeldPairSpec, meld_exile_effect
 from ..replacement.immutable import FrozenMap
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion
 from .model import SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 

@@ -1,7 +1,11 @@
 """One announced X, one damage target and one independent player draw target."""
-from _quorune_rules_native import native_closed_turn_result, native_explosion_two_targets, native_turn_result_fields
+from ..native_rules import native
+native_explosion_two_targets = native.native_explosion_two_targets
+native_turn_result_fields = native.native_turn_result_fields
+from .dependency_validators import require_native_closed_turn_result
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='resolution.spell.announced_x_damage_and_player_draw'
 MECHANIC='announced-x-damage-and-player-draw'
 TEMPLATE='announced-x-damage-and-player-draw-v1'
@@ -26,9 +30,10 @@ def node_dependencies(effects_,schema,mechanics):
 
 def runtime_dependencies(program):
     if MECHANIC not in program.coverage and CAPABILITY not in program.capability_dependencies:return ()
-    if not native_closed_turn_result(program, ('spell:', 'resolve', 'stack'),
-            (effects(), target_schema(), None), (MECHANIC,), None):
-        raise ValueError('Announced X damage and draw require the exact two target roles')
+    require_native_closed_turn_result(
+        program, ('spell:', 'resolve', 'stack'), (effects(), target_schema(), None), (MECHANIC,), None,
+        'Announced X damage and draw require the exact two target roles',
+    )
     return DEPENDENCIES
 
 def bind(host,item,raw):
@@ -47,6 +52,4 @@ def bind(host,item,raw):
             else {'op':'draw','player':target,'count':amount,'private':True})
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

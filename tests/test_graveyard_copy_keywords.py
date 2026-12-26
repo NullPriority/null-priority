@@ -16,6 +16,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class GraveyardCopyCompilerTests(unittest.TestCase):
@@ -76,6 +77,7 @@ class GraveyardCopyCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):self.test_copy_exception_preserves_v1_bytes_and_rejects_forged_versions()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class GraveyardCopyRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -83,12 +85,7 @@ class GraveyardCopyRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/graveyard-copy-keyword-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Graveyard copy')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_fixed_embalm_and_eternalize_pay_exile_create_correct_tokens_and_replay(self):
         for name,color,stats,mana in (('Sacred Cat','W',(1,1),{'W':1}),('Adorned Pouncer','B',(4,4),{'W':2,'C':3})):

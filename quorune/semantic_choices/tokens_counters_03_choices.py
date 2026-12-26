@@ -38,6 +38,10 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_oid,
 )
 from ..semantic_runtime.tokens_counters_10_runtime import (
     EMERGENT_WOODWURM_NAME,
@@ -46,14 +50,6 @@ from ..semantic_runtime.tokens_counters_10_runtime import (
     WOODWURM_ATTACK_OP,
     WoodwurmAttackCommitIntent,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_claim_crossover_runtime import (
     CLAIM_THE_KINGDOM_FOURTH_PLAN_CAPABILITY,
     CLAIM_THE_KINGDOM_FOURTH_PLAN_HANDLER_ID,
@@ -765,7 +761,7 @@ P2_B3_21_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_20_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 from .model import legal_refs_choice_context
 
 
@@ -852,9 +848,7 @@ class ClaimTheKingdomLandfallChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         fourth_plan_target_ref = (
             str(effect["fourth_plan_target_ref"])
             if effect.get("fourth_plan_target_ref")
@@ -963,9 +957,7 @@ class ClaimTheKingdomLandfallChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         fourth_plan_target_ref = (
             str(effect["fourth_plan_target_ref"])
             if effect.get("fourth_plan_target_ref")
@@ -1049,9 +1041,7 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME} (fourth plan)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         legal = legal_controlled_creatures(context, actor)
 
@@ -1144,9 +1134,7 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME} (fourth plan)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         legal = legal_controlled_creatures(context, actor)
         target_ref = _extract_optional_ref(response, "target_ref")
         if target_ref is None or target_ref not in legal:
@@ -1258,9 +1246,7 @@ class CrossoverCollaborationChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CROSSOVER_COLLABORATION_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork, tapped_refs = self._resolve_teamwork(
             effect, context, actor, source_oid, source_ref
         )
@@ -1301,9 +1287,7 @@ class CrossoverCollaborationChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CROSSOVER_COLLABORATION_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork, tapped_refs = self._resolve_teamwork(
             effect, context, actor, source_oid, source_ref
         )

@@ -79,7 +79,11 @@ P2_B3_24_OPS: frozenset[str] = frozenset(
 # Card characteristic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
+def _card_by_ref(sink: Any, ref: str) -> Any | None:
+    return next(
+        (card for card in sink.state.cards.values() if card.ref == ref),
+        None,
+    )
 
 
 def _record_for(card_or_row: Any, card_db: Any = None) -> Any | None:
@@ -169,8 +173,11 @@ def card_mana_value(card_or_row: Any, card_db: Any = None) -> float:
     if mv is not None:
         return float(mv)
     rec = _record_for(card_or_row, card_db)
-    if rec is not None and getattr(rec, "mana_value", None) is not None:
-        return float(rec.mana_value)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return float(raw)
     return 0.0
 
 
@@ -524,7 +531,7 @@ def _execute_expand_the_sphere(
         if isinstance(lib, list):
             rest_set = set(rest_ids)
             remaining_top = [oid for oid in lib if oid not in rest_set]
-            # In Quorune, library[-1] is the top card and library[0] is the bottom card.
+            # In Null Priority, library[-1] is the top card and library[0] is the bottom card.
             lib[:] = rest_ids + remaining_top
 
     proliferate_count = max(0, EXPAND_THE_SPHERE_MAX_LANDS - len(lands_put_refs))

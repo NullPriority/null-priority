@@ -35,7 +35,7 @@ from quorune.evolve import EVOLVED_EVENT
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -44,6 +44,11 @@ from quorune.rules.capabilities import (
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 def _bestow_db(directory: str) -> CardDatabase:
@@ -165,17 +170,13 @@ class B3W3BestowCopyAndPhasingTests(unittest.TestCase):
     def _prepare_main(engine) -> None:
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.stack.clear()
         engine.state.priority_player = "B"
 
     @staticmethod
     def _resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def _cast_bestow(self, engine, card: CardInstance, target: CardInstance) -> None:
@@ -201,15 +202,11 @@ class B3W3BestowCopyAndPhasingTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("B")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act(
             "pilot:B",
             {
@@ -393,9 +390,7 @@ class B3W3EvolveEventTests(unittest.TestCase):
                 raptor_rec.oracle_id,
                 engine.semantics.get(engine.state.stack[-1].semantic_key).oracle_id,
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
 
         self.assertEqual(1, source.counters["+1/+1"])

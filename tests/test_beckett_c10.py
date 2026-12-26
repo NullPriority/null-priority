@@ -1,7 +1,7 @@
 """Distinct committed Pirate damage, not repeated hits or current subtype, gates control."""
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -25,10 +25,12 @@ class BeckettC10Tests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Pirate history',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_c297_pinned_original_and_native_control_mutation(self):
-        record=self.db.lookup('Admiral Beckett Brass',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.pirate_damage_control.native_pirate_damage_control_text',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Admiral Beckett Brass", fuzzy=False),
+            "quorune.rules.pirate_damage_control.native_pirate_damage_control_text",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c297_three_actual_pirates_enable_one_opponent_permanent_control(self):
         game=self.session(930297);source=self.add(game.engine,'Admiral Beckett Brass')

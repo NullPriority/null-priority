@@ -1,13 +1,16 @@
 import { LobbyNavigation } from "./LobbyNavigation";
+import { LobbyProfile } from "./profile/ProfileHost";
 import { ServiceNotices } from "./ServiceNotices";
-import { lazy, Suspense, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
-import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
+import { ApiError, api, beginGuestSession, errorMessage, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
 import type { useAccountTableSettings } from "./useAccountTableSettings";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
-import { DiscordSignIn } from "./DiscordSignIn";
+import { SignInMethods, useSignInMethods } from "./DiscordSignIn";
+import { AccountSettings } from "./account/AccountSettings";
+import { accountLabel } from "./account/auth";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
@@ -198,7 +201,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       const result = await request();
       onRoom(result.room, result.invite_code);
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Couldn’t open the table. Try again.";
+      const message = errorMessage(caught, "Couldn’t open the table. Try again.");
       if (fromInvite && roomJoinRequestPending(caught)) setInviteNotice(message);
       else if (fromInvite) setInviteProblem(message);
       else setError(message);
@@ -223,10 +226,10 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
     setSigningOut(true);
     setSignOutProblem("");
     try {
-      await api.signOut();
+      if (!(await api.signOut()).signed_out) throw new Error("Session still active");
       onSignOut();
-    } catch (caught) {
-      setSignOutProblem(caught instanceof Error ? caught.message : "Couldn’t sign out. Try again.");
+    } catch {
+      setSignOutProblem("Couldn’t sign out. Check the connection and try again.");
       setSigningOut(false);
     } finally {
       pending.current = false;
@@ -329,9 +332,11 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
   const tools = <>
           <FullscreenToggle />
           <BugReport />
-          <DiscordSignIn linkCurrent showButton={!guest.discord_linked} disabled={opening || signingOut} />
-          {guest.discord_linked && <button className="secondary-button" type="button" disabled={signingOut || opening}
-            onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>}
+          <AccountSettings guest={guest} meridian={meridian} disabled={opening} signingOut={signingOut}
+            onSignOut={() => {
+              if (deckGuard.current) deckGuard.current(() => void signOut());
+              else void signOut();
+            }} />
   </>;
   return (
     <main className="page-shell lobby-shell" data-meridian-lobby={meridian || undefined}>
@@ -346,7 +351,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
           <div className="lobby-account-name">
             <span className="lobby-account-status">Signed in as</span>
             <strong>{guest.display_name}</strong>
-            <span className="lobby-account-status">{guest.discord_linked ? "Discord linked" : "Guest"}</span>
+            <span className="lobby-account-status">{accountLabel(guest)}</span>
           </div>
           {tools}
           {signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
@@ -365,6 +370,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
         {hasAdministrationAccess(access) && <a href="#/admin">Administration</a>}
       </nav>
       </>}
+      {tables && !invited && <LobbyProfile />}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
       {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
         <ArtworkPublicGallery embedded />
@@ -417,12 +423,12 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [joining, setJoining] = useState(false);
-  const [openingDiscord, setOpeningDiscord] = useState(false);
+  const methods = useSignInMethods();
   const pending = useRef(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
     const displayName = name.trim();
-    if (pending.current || openingDiscord || !displayName) return;
+    if (pending.current || methods.busy || !displayName) return;
     pending.current = true;
     setJoining(true);
     try {
@@ -456,11 +462,11 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
           {!meridian && <a href={PUBLIC_GALLERY_PATH}>Artwork gallery</a>}
         </div>
         <div className="stack-form entry-form">
-          <DiscordSignIn disabled={joining} onOpeningChange={setOpeningDiscord} />
+          <SignInMethods methods={methods} disabled={joining} />
           <form onSubmit={submit} className="stack-form" aria-labelledby="guest-entry-title">
             <div>
               <h2 id="guest-entry-title">Join as a guest</h2>
-              <p>{meridian ? "Other players see this name. Keep this browser’s site data to retain guest access." : "Choose the name other players will see."}</p>
+              <p>Other players see this name. Link a sign-in method in Account settings to recover your guest account.</p>
             </div>
             <label>
               Display name
@@ -473,7 +479,7 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
                 required
               />
             </label>
-            <button data-testid="create-guest" type="submit" disabled={joining || openingDiscord || !name.trim()}>
+            <button data-testid="create-guest" type="submit" disabled={joining || methods.busy || !name.trim()}>
               {joining ? "Joining…" : invite ? "Continue with invite" : watch ? "Continue to Games"
                 : decks ? "Continue to Decks" : "Continue as guest"}
             </button>

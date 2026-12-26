@@ -6,23 +6,19 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
-from copy import deepcopy
 import json
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fuse_model import FuseHalf, FuseSpec, FUSE_ANNOTATION
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Alive // Well', 'Double Jump // Flying Kick', 'Down // Dirty', 'Far // Away',
     'Profit // Loss', 'Protect // Serve', 'Toil // Trouble', 'Turn // Burn', 'Wear // Tear')
@@ -98,9 +94,7 @@ class FuseTests(unittest.TestCase):
                 and (face is None or row.get('face') == face))), None)
 
     def reject(self, session, command, *, principal='pilot:A'):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, principal, command)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, principal, command)
 
     def cast(self, session, source, payment, targets=(), *, fused=True, face=None, option=None, seat='A'):
         row = self.cast_row(session, source, fused=fused, face=face, seat=seat)
@@ -458,17 +452,11 @@ class FuseTests(unittest.TestCase):
             self.assertIn('capability:undeclared_runtime_dependency:casting.method.fuse', bound['blockers'])
 
     def test_verified_fuse_dependency_withdrawal_is_the_actual_blocker(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'casting.method.fuse').update(
             status='blocked', blockers=['withdrawn hand-only paired casting owner'])
-        registry = CapabilityRegistry(raw)
-        decl = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index = build_index(registry_value=raw, declaration_source=decl,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in NAMES:
             ir = compile_oracle_card(self.db.lookup(name), capability_registry=registry, capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status)

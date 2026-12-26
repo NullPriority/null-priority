@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { driveTo, projectedState, startRulesPod, pressMove } from "./support/playtest";
-import { driveUntil } from "./support/progress";
+import { driveTo, projectedState, startRulesPod, pressMove } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
 
 test("@browser-rules @T33 pays an actual Norn's Annex attack cost through Meridian", async ({ browser }, info) => {
   test.setTimeout(210_000);

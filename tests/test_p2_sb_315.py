@@ -10,9 +10,8 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.tokens_counters_18_runtime import (
@@ -24,6 +23,9 @@ from quorune.semantic_runtime.tokens_counters_18_runtime import (
     STONEBINDERS_FAMILIAR_STATS_KEY,
     bind_p2_b7_15_effect,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import TupleLogHost
 
 STARNHEIM_OID = "495ebe60-f0e5-4f0f-9d99-b2c64c95dbf4"
 STONEBINDER_OID = "87266dec-ac03-4f21-b235-67c14c3024db"
@@ -36,35 +38,13 @@ SPEC_PATH = (
 )
 
 
-class _DummyHost:
+class _DummyHost(TupleLogHost):
     def __init__(self, state: GameState, active_player: str = "p1") -> None:
-        self.state = state
-        self.active_player = active_player
-        self.logged: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+        super().__init__(state, active_player=active_player)
 
 
 def _make_state(turn_sequence: int = 1, active_player: str = "p1") -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test-p2-sb-315",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    state.active_player = active_player
-    return state
+    return make_basic_state('test-p2-sb-315', active_player=active_player, seed=None, turn_sequence=turn_sequence, deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(
@@ -79,24 +59,17 @@ def _add_card(
     is_token: bool = False,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"ref:{object_id}",
+        ref=f'ref:{object_id}',
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations={},
         zone=zone,
         owner=owner,
         controller=ctrl,
         is_token=is_token,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    )
-    zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb315(unittest.TestCase):

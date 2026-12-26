@@ -32,7 +32,6 @@ from ..semantic_runtime.static_control_05_runtime import (
     _is_goblin_or_orc_type_line,
     legal_you_cannot_pass_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -40,25 +39,19 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
+from .response_extraction import shared_extract_flat_single_ref_for_keys
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "ref", "value", "choice"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-                if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                    return val[0]
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    raise SemanticChoiceError(f"Expected single ref for {field_name}, got {type(response).__name__}")
+    return shared_extract_flat_single_ref_for_keys(
+        response, field_name, ('target_ref', 'ref', 'value', 'choice'),
+        error_template='Expected single ref for {field}, got {type}',
+    )
 
 
 @dataclass(frozen=True)

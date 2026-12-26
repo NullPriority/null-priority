@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 from typing import Any, Mapping, Sequence
 
@@ -35,6 +34,7 @@ from scripts.harvest_outcome_history import (
     validated_semantic_transition_declaration,
     verify_admission_recovery,
 )
+from scripts.tooling_io import run_git as _tooling_run_git
 
 
 PR_EVIDENCE_SCHEMA_VERSION = 1
@@ -63,18 +63,13 @@ class PullRequestEvidenceError(ValueError):
 
 
 def _git(root: Path, *args: str) -> bytes:
-    try:
-        return subprocess.run(
-            ["git", *args],
-            cwd=root,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise PullRequestEvidenceError(
+    return _tooling_run_git(
+        root,
+        *args,
+        error_factory=lambda _detail: PullRequestEvidenceError(
             f"Git evidence command failed: git {' '.join(args)}"
-        ) from exc
+        ),
+    )
 
 
 def _git_json(root: Path, commit: str, path: str) -> dict[str, Any]:
@@ -347,15 +342,11 @@ def _capability_closed_retention(
     }
 
 
-def build_pr_evidence(
-    root: str | Path,
-    *,
+def _resolve_evidence_commits(
+    repository: Path,
     base_revision: str,
     head_revision: str,
-    metadata: Mapping[str, Any] | None = None,
-    metadata_path: str = DEFAULT_METADATA_PATH,
-) -> dict[str, Any]:
-    repository = Path(root).resolve()
+) -> tuple[str, str]:
     try:
         base_commit = _canonical_commit(
             repository, base_revision, "base_revision"
@@ -367,14 +358,26 @@ def build_pr_evidence(
         raise PullRequestEvidenceError("PR evidence revisions are invalid") from exc
     if base_commit == head_commit:
         raise PullRequestEvidenceError("PR evidence requires distinct base and head")
-    if subprocess.run(
-        ["git", "merge-base", "--is-ancestor", base_commit, head_commit],
-        cwd=repository,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+    if _tooling_run_git(
+        repository,
+        "merge-base",
+        "--is-ancestor",
+        base_commit,
+        head_commit,
+        check=False,
+        return_result=True,
     ).returncode:
         raise PullRequestEvidenceError("PR base must be an ancestor of its head")
+    return base_commit, head_commit
 
+
+def _load_source_metadata(
+    repository: Path,
+    base_commit: str,
+    head_commit: str,
+    metadata: Mapping[str, Any] | None,
+    metadata_path: str,
+) -> tuple[dict[str, Any], Mapping[str, Any] | None, list[str], list[str], list[str]]:
     if metadata is None:
         base_catalog = _git_json(repository, base_commit, metadata_path)
         head_catalog = _git_json(repository, head_commit, metadata_path)
@@ -403,7 +406,16 @@ def build_pr_evidence(
     capability_ids = _sorted_ids(
         source_metadata["capability_ids"], "capability_ids"
     )
+    return source_metadata, declaration, candidate_ids, family_ids, capability_ids
 
+
+def _load_verified_receipt_transition(
+    repository: Path,
+    base_commit: str,
+    head_commit: str,
+    source_metadata: Mapping[str, Any],
+    declaration: Mapping[str, Any] | None,
+) -> tuple[Mapping[str, Any], Mapping[str, Any], dict[str, Any], Any, Any]:
     verified_recovery = None
     verified_catalog_change = None
     try:
@@ -432,6 +444,22 @@ def build_pr_evidence(
         raise PullRequestEvidenceError(
             f"PR evidence corpus receipts are invalid. {exc}"
         ) from exc
+    return (
+        base_receipt,
+        head_receipt,
+        transition,
+        verified_recovery,
+        verified_catalog_change,
+    )
+
+
+def _load_architecture_evidence(
+    repository: Path,
+    base_commit: str,
+    head_commit: str,
+    base_receipt: Mapping[str, Any],
+    head_receipt: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, int], dict[str, int], dict[str, int], set[str]]:
     base_audit = _git_json(
         repository, base_commit, "coverage/architecture-audit.json"
     )
@@ -461,10 +489,6 @@ def build_pr_evidence(
     generated_paths = _generated_paths(base_manifest) | _generated_paths(
         head_manifest
     )
-
-    oracle_delta = transition["oracle_status_delta"] or {}
-    program_delta = transition["card_program_status_delta"] or {}
-    missing_status_delta = None if verified_catalog_change is not None else 0
     base_architecture = dict(base_receipt["architecture"])
     head_architecture = dict(head_receipt["architecture"])
     base_architecture["printed_name_helpers"] = _printed_name_count(base_audit)
@@ -473,6 +497,26 @@ def build_pr_evidence(
     actual_architecture["printed_name_helpers"] = (
         _printed_name_count(head_audit) - _printed_name_count(base_audit)
     )
+    return (
+        base_architecture,
+        head_architecture,
+        actual_architecture,
+        base_baseline,
+        head_baseline,
+        generated_paths,
+    )
+
+
+def _build_receipt_evidence_sections(
+    base_receipt: Mapping[str, Any],
+    head_receipt: Mapping[str, Any],
+    transition: Mapping[str, Any],
+    *,
+    verified_catalog_change: Any,
+) -> dict[str, Any]:
+    oracle_delta = transition["oracle_status_delta"] or {}
+    program_delta = transition["card_program_status_delta"] or {}
+    missing_status_delta = None if verified_catalog_change is not None else 0
     high_risk_base = int(
         base_receipt["interaction_assurance"].get(
             "applicable_high_risk_pairs", 0
@@ -489,18 +533,7 @@ def build_pr_evidence(
     covered_head = int(
         head_receipt["interaction_assurance"].get("covered_high_risk_pairs", 0)
     )
-
-    payload: dict[str, Any] = {
-        "schema_version": PR_EVIDENCE_SCHEMA_VERSION,
-        "base_sha": base_commit,
-        "exact_head_sha": head_commit,
-        "source_metadata": {
-            **source_metadata,
-            "candidate_ids": candidate_ids,
-            "family_ids": family_ids,
-            "capability_ids": capability_ids,
-            "source_path": metadata_path,
-        },
+    return {
         "versions": {
             "compiler": {
                 "base": base_receipt["compiler_version"],
@@ -572,6 +605,49 @@ def build_pr_evidence(
                 ),
             },
         },
+    }
+
+
+def _assemble_pr_evidence_payload(
+    repository: Path,
+    *,
+    base_commit: str,
+    head_commit: str,
+    metadata_path: str,
+    source_metadata: Mapping[str, Any],
+    candidate_ids: list[str],
+    family_ids: list[str],
+    capability_ids: list[str],
+    base_receipt: Mapping[str, Any],
+    head_receipt: Mapping[str, Any],
+    transition: Mapping[str, Any],
+    verified_recovery: Any,
+    verified_catalog_change: Any,
+    base_architecture: Mapping[str, Any],
+    head_architecture: Mapping[str, Any],
+    actual_architecture: Mapping[str, int],
+    base_baseline: Mapping[str, int],
+    head_baseline: Mapping[str, int],
+    generated_paths: set[str],
+) -> dict[str, Any]:
+    receipt_sections = _build_receipt_evidence_sections(
+        base_receipt,
+        head_receipt,
+        transition,
+        verified_catalog_change=verified_catalog_change,
+    )
+    payload: dict[str, Any] = {
+        "schema_version": PR_EVIDENCE_SCHEMA_VERSION,
+        "base_sha": base_commit,
+        "exact_head_sha": head_commit,
+        "source_metadata": {
+            **source_metadata,
+            "candidate_ids": candidate_ids,
+            "family_ids": family_ids,
+            "capability_ids": capability_ids,
+            "source_path": metadata_path,
+        },
+        **receipt_sections,
         "architecture": {
             "actual_pr_source": {
                 "base": base_architecture,
@@ -614,6 +690,69 @@ def build_pr_evidence(
     return payload
 
 
+def build_pr_evidence(
+    root: str | Path,
+    *,
+    base_revision: str,
+    head_revision: str,
+    metadata: Mapping[str, Any] | None = None,
+    metadata_path: str = DEFAULT_METADATA_PATH,
+) -> dict[str, Any]:
+    repository = Path(root).resolve()
+    base_commit, head_commit = _resolve_evidence_commits(
+        repository, base_revision, head_revision
+    )
+    (
+        source_metadata,
+        declaration,
+        candidate_ids,
+        family_ids,
+        capability_ids,
+    ) = _load_source_metadata(
+        repository, base_commit, head_commit, metadata, metadata_path
+    )
+    (
+        base_receipt,
+        head_receipt,
+        transition,
+        verified_recovery,
+        verified_catalog_change,
+    ) = _load_verified_receipt_transition(
+        repository, base_commit, head_commit, source_metadata, declaration
+    )
+    (
+        base_architecture,
+        head_architecture,
+        actual_architecture,
+        base_baseline,
+        head_baseline,
+        generated_paths,
+    ) = _load_architecture_evidence(
+        repository, base_commit, head_commit, base_receipt, head_receipt
+    )
+    return _assemble_pr_evidence_payload(
+        repository,
+        base_commit=base_commit,
+        head_commit=head_commit,
+        metadata_path=metadata_path,
+        source_metadata=source_metadata,
+        candidate_ids=candidate_ids,
+        family_ids=family_ids,
+        capability_ids=capability_ids,
+        base_receipt=base_receipt,
+        head_receipt=head_receipt,
+        transition=transition,
+        verified_recovery=verified_recovery,
+        verified_catalog_change=verified_catalog_change,
+        base_architecture=base_architecture,
+        head_architecture=head_architecture,
+        actual_architecture=actual_architecture,
+        base_baseline=base_baseline,
+        head_baseline=head_baseline,
+        generated_paths=generated_paths,
+    )
+
+
 def _signed(value: int | None) -> str:
     if value is None:
         return "unknown"
@@ -630,40 +769,29 @@ def _ids(values: Sequence[str], reason: str) -> str:
     return f"N/A — {reason}"
 
 
-def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
+def _line_change_summary(lines: Mapping[str, Any], name: str) -> str:
+    value = lines[name]
+    return (
+        f"additions `{value['additions']}`, deletions `{value['deletions']}`, "
+        f"net `{_signed(value['net'])}`, binary files "
+        f"`{value['binary_files_changed']}`"
+    )
+
+
+def _format_support_markdown_fields(
+    evidence: Mapping[str, Any], reason: str
+) -> dict[str, str]:
     metadata = evidence["source_metadata"]
     versions = evidence["versions"]
     cards = evidence["cards"]
     abilities = evidence["abilities"]
     residuals = evidence["material_residuals"]
-    architecture = evidence["architecture"]
-    actual_source = architecture["actual_pr_source"]
-    actual = actual_source["delta"]
-    baseline = architecture["reviewed_baseline"]
-    lines = evidence["lines"]
-    reason = str(
-        metadata.get("non_harvest_reason")
-        or "The declared transition does not represent this identity kind."
-    )
     compiler = versions["compiler"]
     schema = versions["card_program_schema"]
     transitions = abilities["executable_trust_transitions"] or {}
     carriers = abilities["frontier_structural_carrier_delta"] or {}
     reconciliation = abilities["card_program_structural_reconciliation"] or {}
-    interaction = evidence["interaction_coverage"]
-    interaction_delta = interaction["delta"] or {}
-    missing_interaction_delta = None if interaction["delta"] is None else 0
-    high_risk = interaction["uncovered_high_risk_pairs"]
-
-    def line_value(name: str) -> str:
-        value = lines[name]
-        return (
-            f"additions `{value['additions']}`, deletions `{value['deletions']}`, "
-            f"net `{_signed(value['net'])}`, binary files "
-            f"`{value['binary_files_changed']}`"
-        )
-
-    fields = {
+    return {
         "Represented family IDs": _ids(metadata["family_ids"], reason),
         "Represented capability IDs": _ids(
             metadata["capability_ids"], reason
@@ -714,6 +842,22 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
             f"CardProgram reduction "
             f"`{_signed(residuals['card_program_reduction'])}`"
         ),
+    }
+
+
+def _format_architecture_markdown_fields(
+    evidence: Mapping[str, Any],
+) -> dict[str, str]:
+    architecture = evidence["architecture"]
+    actual_source = architecture["actual_pr_source"]
+    actual = actual_source["delta"]
+    baseline = architecture["reviewed_baseline"]
+    lines = evidence["lines"]
+    interaction = evidence["interaction_coverage"]
+    interaction_delta = interaction["delta"] or {}
+    missing_interaction_delta = None if interaction["delta"] is None else 0
+    high_risk = interaction["uncovered_high_risk_pairs"]
+    fields = {
         "Interaction coverage delta": (
             f"covered high-risk "
             f"`{_signed(interaction_delta.get('covered_high_risk_pairs', missing_interaction_delta))}`; "
@@ -744,8 +888,9 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
         ),
         "Production, test, and generated line delta": (
             f"production logical `{_signed(lines['production_logical_line_delta'])}`; "
-            f"production diff {line_value('production')}; test diff "
-            f"{line_value('test')}; generated diff {line_value('generated')}"
+            f"production diff {_line_change_summary(lines, 'production')}; test diff "
+            f"{_line_change_summary(lines, 'test')}; generated diff "
+            f"{_line_change_summary(lines, 'generated')}"
         ),
         "Evidence fingerprint": f"`{evidence['fingerprint']}`",
         "Evidence command": (
@@ -765,6 +910,18 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
             f"lost `{len(retention['lost_oracle_ids'])}` on the pinned roster"
         )
     return fields
+
+
+def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
+    metadata = evidence["source_metadata"]
+    reason = str(
+        metadata.get("non_harvest_reason")
+        or "The declared transition does not represent this identity kind."
+    )
+    return {
+        **_format_support_markdown_fields(evidence, reason),
+        **_format_architecture_markdown_fields(evidence),
+    }
 
 
 def render_pr_evidence_markdown(evidence: Mapping[str, Any]) -> str:

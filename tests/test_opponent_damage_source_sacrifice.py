@@ -5,7 +5,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
@@ -13,6 +12,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_damage_source_sacrifice import opponent_damage_source_player_set
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_pilot_action_result
 
 
 MICHIKO = "Michiko Konda, Truth Seeker"
@@ -150,11 +150,7 @@ class CountedDamageSourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
     )
 
     def send(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def sacrifice(self, game, seat, cards, *, valid=True):
         self.send(game, seat, {"action_id": "choose", "cards": [card.ref for card in cards]}, valid=valid)

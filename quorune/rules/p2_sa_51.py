@@ -38,7 +38,6 @@ from typing import Any
 
 from .p2_common import (
     card_types as _card_types,
-    normalize_tokens as _normalize_types,
     split_type_line as _split_type_line,
 )
 

@@ -12,7 +12,6 @@ from ..turn_skip_model import (
 from .cost_replay import _prior_casting_zone_cost_event_ids, _priority_action_cost_event_ids
 from .immutable import FrozenMap, thaw_value
 from .model import (
-    ReplaceableEvent,
     ReplacementEffect,
     ReplacementEffectError,
     ReplacementEventBatch,
@@ -1165,6 +1164,7 @@ def _decode_semantic_intent_continuation(
             "place_player_counters",
             "proliferate",
             "surveil_library",
+            "delayed_bottom_draw",
             "zone_move",
         }
         or type(intent_index) is not int

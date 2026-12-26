@@ -29,7 +29,6 @@ from ..semantic_runtime.static_control_risky_squee_runtime import (
     controlled_creature_refs,
     live_opponents,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -37,14 +36,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_vow_go_runtime import (
     GO_NUTS_CAPABILITY,
     GO_NUTS_HANDLER_ID,
     GO_NUTS_MODES,
-    GO_NUTS_MODE_COUNTER,
-    GO_NUTS_MODE_FIGHT,
     GO_NUTS_NAME,
     GO_NUTS_OP,
     GO_NUTS_TEAMWORK_THRESHOLD,
@@ -87,9 +92,12 @@ from ..semantic_runtime.static_control_bruenor_choose_runtime import (
     _legal_flying_creature_target_refs,
     bruenor_first_equip_used_this_turn,
 )
-from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import (
+    shared_extract_normalized_mode_for_keys,
+    shared_extract_optional_ref_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_ref_da9b516e as _extract_single_ref,
+)
 
 
 # === p2_b3_58_choices ===
@@ -128,11 +136,7 @@ class RiskyMoveUpkeepChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Risky Move upkeep effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Risky Move upkeep requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Risky Move upkeep effect version is invalid", "Risky Move upkeep requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Risky Move upkeep requires a valid source_ref")
@@ -152,13 +156,8 @@ class RiskyMoveUpkeepChoiceHandler:
             reason="risky_move_upkeep_transfer",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Risky Move upkeep handler auto-continues and does not accept responses")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Risky Move upkeep handler auto-continues and does not accept responses")
 
 
 # ---------------------------------------------------------------------------
@@ -187,11 +186,7 @@ class RiskyMoveGainControlChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Risky Move gain-control effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Risky Move gain-control requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Risky Move gain-control effect version is invalid", "Risky Move gain-control requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Risky Move gain-control requires a valid source_ref")
@@ -317,11 +312,7 @@ class RiskyMoveChooseOpponentChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Risky Move choose-opponent effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Risky Move choose-opponent requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Risky Move choose-opponent effect version is invalid", "Risky Move choose-opponent requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Risky Move choose-opponent requires a valid source_ref")
@@ -424,11 +415,7 @@ class SqueesRevengeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Squee's Revenge effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Squee's Revenge requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Squee's Revenge effect version is invalid", "Squee's Revenge requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Squee's Revenge requires a valid source_ref")
@@ -494,46 +481,24 @@ P2_B3_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_13_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "equipment_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "card_ref", "equipment_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        val = response.strip().lower()
-        if val in GO_NUTS_MODES:
-            return val
-    if isinstance(response, Mapping):
-        for key in ("mode", "choice", "value"):
-            if key in response and isinstance(response[key], str):
-                val = response[key].strip().lower()
-                if val in GO_NUTS_MODES:
-                    return val
-    raise SemanticChoiceError(f"Unsupported mode response for {GO_NUTS_NAME}: {response!r}")
+    def _norm(v: str) -> str | None:
+        n = v.strip().lower()
+        return n if n in GO_NUTS_MODES else None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("mode", "choice", "value"),
+        _norm,
+        require_str_in_mapping=True,
+        error_template=f"Unsupported mode response for {GO_NUTS_NAME}: {{response!r}}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -580,9 +545,7 @@ class VowToEreborChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_13_version for {VOW_TO_EREBOR_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_controlled_by(context, actor)
         eq_refs = legal_equipment_controlled_by(context, actor)
         equipment_ref = str(effect.get("equipment_ref") or "") or None
@@ -897,9 +860,7 @@ class GoNutsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_13_version for {GO_NUTS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         teamwork_declared = bool(effect.get("teamwork_declared", False))
         raw_tap_refs = effect.get("teamwork_tap_refs") or ()
         teamwork_tap_refs = tuple(str(r) for r in raw_tap_refs)
@@ -1065,15 +1026,9 @@ P2_B5_13_CHOICE_HANDLERS = (
 
 # === p2_b7_07_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode'),
+        error_template="Expected string response for '{field}', got {type}",
     )
 
 

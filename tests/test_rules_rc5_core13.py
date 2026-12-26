@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import unittest
 from dataclasses import replace
@@ -10,8 +9,6 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session
 from common import minimal_card_record
 from quorune.ability_fragments import (
-    ProtectionQualityKind,
-    ProtectionSpec,
     ability_fragment_to_dict,
 )
 from quorune.aura import (
@@ -45,7 +42,6 @@ from quorune.entry_counters import (
     effect_entry_counter_effects,
     intrinsic_entry_counter_effects,
 )
-from quorune.errors import GameRuleError
 from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.delegated_mode_choice import (
@@ -74,6 +70,7 @@ from quorune.state_based_execution import (
 )
 from quorune.attachments import attach_objects
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 def _obj_row(
@@ -147,17 +144,14 @@ class RulesRc5Core13Tests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, *, players: int = 2, seed: int = 70144):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
         engine.state.priority_player = "A"

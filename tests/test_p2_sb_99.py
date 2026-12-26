@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from session_fixture_support import create_deck_spec_engine
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -48,6 +48,7 @@ from quorune.semantic_runtime.mana_casting_01_runtime import (
     spell_colors_p2_b3_39,
     sync_archpriest_of_iona_power,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_39.json"
@@ -64,29 +65,15 @@ def _db_path() -> str:
 
 
 def _make_engine(db: CardDatabase, seed: int = 99) -> CommanderEngine:
-    decks = {
-        "P1": DeckDefinition(
-            name="P1",
-            entries=(
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry(MANA_CANNONS_NAME, 1, "main"),
-                DeckEntry(ARCHPRIEST_NAME, 1, "main"),
-                DeckEntry("Mountain", 20, "main"),
-                DeckEntry("Plains", 20, "main"),
-            ),
-            commanders=("Isamaru, Hound of Konda",),
-        ),
-        "P2": DeckDefinition(
-            name="P2",
-            entries=(
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Mountain", 20, "main"),
-                DeckEntry("Plains", 20, "main"),
-            ),
-            commanders=("Isamaru, Hound of Konda",),
-        ),
-    }
-    return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    return create_deck_spec_engine(
+        db,
+        [
+            ("P1", "P1", "Isamaru, Hound of Konda", ((MANA_CANNONS_NAME, 1), (ARCHPRIEST_NAME, 1), ("Mountain", 20), ("Plains", 20))),
+            ("P2", "P2", "Isamaru, Hound of Konda", (("Mountain", 20), ("Plains", 20))),
+        ],
+        seed=seed,
+        first_player="P1",
+    )
 
 
 def _place_card(
@@ -101,26 +88,23 @@ def _place_card(
     counters: dict | None = None,
     phased_out: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
         zone="battlefield",
+        owner=owner,
+        controller=controller or owner,
+        annotations=annotations,
+        counters=counters or {},
+        phased_out=phased_out,
         zone_timestamp=1,
         entered_battlefield_turn_sequence=1,
         known_to=list(engine.state.turn_order),
         revealed_to=list(engine.state.turn_order),
-        annotations=dict(annotations or {}),
-        counters=dict(counters or {}),
-        phased_out=phased_out,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[ctrl].zones["battlefield"].append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.controller, strict=True)
 
 
 def _choice_context(engine: CommanderEngine, actor: str = "P1", stack_ref: str = "S1"):

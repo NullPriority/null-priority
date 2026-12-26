@@ -22,6 +22,8 @@ from test_controller_creature_keyword_absence import register_card
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class OptionalDrawDiscardCompilerTests(unittest.TestCase):
@@ -46,6 +48,7 @@ class OptionalDrawDiscardCompilerTests(unittest.TestCase):
         self.assertFalse(optional_draw_discard_is_closed(({**effects[0],'count':True},effects[1]),player='$controller'))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class OptionalDrawDiscardRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -53,11 +56,6 @@ class OptionalDrawDiscardRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/optional-draw-discard-sequences.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Optional draw discard')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 
     def resolve_to_choice(self,session):
@@ -241,9 +239,7 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
             offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"].startswith(f"activate:{source.ref}:"))
             command = {"action_id": offer["id"], "cost_objects": [attacker.ref], "pay": "auto"}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:C", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
             self.accept(game, "A", command)
             self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
             self.resolve_top(game)
@@ -268,9 +264,7 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
         command = {"action_id": "choose", "choice": "apply"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         self.assertEqual(hand, set(game.state.players["A"].zones["hand"]))
         game = self.replay(game, load=True)
         self.accept(game, "A", command)
@@ -306,9 +300,7 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
         ref = game.state.cards[drawn].ref
         self.assert_private(game, ref)
         command = {"action_id": "choose", "cards": [ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         self.accept(game, "A", command)
         self.assertIsNone(self.resolve(game))

@@ -1,15 +1,10 @@
+mod common;
+
+use common::sha256;
 use null_priority_game_api::GameRecordDirectory;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
-
-fn sha256(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
 
 #[derive(Deserialize)]
 struct ArchivedCheckpoint {

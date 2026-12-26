@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.upkeep_life_loss_token_and_color_anthem import (
     FIRST_RESPONSE_CAPABILITY,
     FIRST_RESPONSE_HANDLER_ID,
@@ -20,23 +19,20 @@ from ..semantic_runtime.upkeep_life_loss_token_and_color_anthem import (
     SANCTIFIED_CHARGE_OP,
     SanctifiedChargeIntent,
 )
+from .handler_mixins import NonRepeatingHostCompleteMixin
 from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
 )
-from .model import automatic_preparation
 
 
-def _extract_turn_sequence(effect: Mapping[str, Any]) -> int | None:
-    raw = effect.get("turn_sequence")
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
+from .response_extraction import shared_optional_int as _shared_optional_int
 
 
 @dataclass(frozen=True)
-class FirstResponseChoiceHandler:
+class FirstResponseChoiceHandler(NonRepeatingHostCompleteMixin):
     handler_id: str = FIRST_RESPONSE_HANDLER_ID
     operation: str = FIRST_RESPONSE_OP
     capability: str = FIRST_RESPONSE_CAPABILITY
@@ -63,7 +59,7 @@ class FirstResponseChoiceHandler:
         if not controller:
             raise SemanticChoiceError(f"{FIRST_RESPONSE_NAME}: missing controller")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        turn_seq = _extract_turn_sequence(effect)
+        turn_seq = _shared_optional_int(effect.get("turn_sequence"))
         raw_flag = effect.get("lost_life_last_turn")
         lost_flag = bool(raw_flag) if isinstance(raw_flag, bool) else None
         return automatic_preparation(
@@ -76,20 +72,9 @@ class FirstResponseChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        continuation_effect: Mapping[str, Any],
-        response: Mapping[str, Any],
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-            repeat_effect=False,
-        )
-
 
 @dataclass(frozen=True)
-class SanctifiedChargeChoiceHandler:
+class SanctifiedChargeChoiceHandler(NonRepeatingHostCompleteMixin):
     handler_id: str = SANCTIFIED_CHARGE_HANDLER_ID
     operation: str = SANCTIFIED_CHARGE_OP
     capability: str = SANCTIFIED_CHARGE_CAPABILITY
@@ -116,7 +101,7 @@ class SanctifiedChargeChoiceHandler:
         if not controller:
             raise SemanticChoiceError(f"{SANCTIFIED_CHARGE_NAME}: missing controller")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        turn_seq = _extract_turn_sequence(effect)
+        turn_seq = _shared_optional_int(effect.get("turn_sequence"))
         return automatic_preparation(
             reason="sanctified_charge_no_choice",
             intent=SanctifiedChargeIntent(
@@ -124,17 +109,6 @@ class SanctifiedChargeChoiceHandler:
                 source_ref=source_ref,
                 turn_sequence=turn_seq,
             ),
-        )
-
-    def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        continuation_effect: Mapping[str, Any],
-        response: Mapping[str, Any],
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-            repeat_effect=False,
         )
 
 

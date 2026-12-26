@@ -1,28 +1,20 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import copy
-from pathlib import Path
 import tempfile
 import unittest
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from card_setup_support import find_owned_printed_card
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "stack-counter-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "stack-counter-rules.sqlite3", ('scryfall-exact-lists.json', 'targeted-counter-cards.json'))
 
 
 class StackCounterRuleTests(unittest.TestCase):
@@ -56,11 +48,7 @@ class StackCounterRuleTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     def put_spell_on_stack(
         self,

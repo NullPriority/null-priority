@@ -21,6 +21,8 @@ from quorune.semantic_runtime import default_continuous_effect_component_registr
 from quorune.semantic_runtime.context import SemanticNodeError
 from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
@@ -1371,22 +1373,14 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
 
                 def start(seed):
                     sess = make_session(local_db, deck, deck, players=4, seed=seed, auto_pass_empty=False)
-                    keep_all(sess)
-                    eng = sess.engine
-                    eng.permissions.invalidate_current()
-                    eng.state.pending_decision = None
-                    eng.state.priority_player = None
-                    eng.state.priority_passes = []
+                    eng = keep_all_and_reset_priority(sess, keep_all_fn=keep_all, clear_passes=True)
                     register_generated_programs(
                         local_db, eng.semantics, (local_db.lookup("Nessian Hornbeetle"), local_db.lookup("Turret Ogre")),
                         trust_level="trusted", capability_registry=self.capabilities,
                         capability_profile="commander_review",
                         promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
                     )
-                    eng.state.active_player = "A"
-                    eng.state.started = True
-                    eng.state.phase = "precombat_main"
-                    eng.state.step = "main"
+                    start_precombat_main(eng)
                     sess.commands.clear()
                     sess.decisions.clear()
                     return sess
@@ -1400,9 +1394,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
                         owner="A", controller="A", zone=zone,
                         acquired_control_turn_count=-1, known_to=list(eng.seats), revealed_to=[],
                     )
-                    eng.state.cards[card.object_id] = card
-                    eng.state.players["A"].zones[zone].append(card.object_id)
-                    return card
+                    return place_zone_card(eng.state, card, seat="A", strict=True)
 
                 def drain_stack(sess):
                     for _ in range(16):

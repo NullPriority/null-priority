@@ -24,6 +24,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class CommanderCharacteristicQueryTests(unittest.TestCase):
@@ -126,6 +127,7 @@ class CommanderCharacteristicQueryTests(unittest.TestCase):
         self.assertFalse(fixed_resolution_characteristic_query_is_closed(predicate,target_schema=None))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "replay")
 class CommanderCharacteristicGrantRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -134,10 +136,6 @@ class CommanderCharacteristicGrantRuntimeTests(unittest.TestCase):
                                 ROOT/'tests/fixtures/scheduled-half-life-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Commander grant')
     tearDownClass = native_database_teardown()
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 

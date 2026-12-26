@@ -6,6 +6,7 @@ from ..per_player_life_damage_model import (
     PER_PLAYER_LIFE_DAMAGE_KIND as KIND, BOUND_PER_PLAYER_LIFE_DAMAGE_KIND as BOUND_KIND,
     PER_PLAYER_LIFE_DAMAGE_CAPABILITY as CAP,
 )
+from .rdup_5_common import is_closed_typed_program
 
 
 def per_player_life_damage_value_dependencies(value):
@@ -61,11 +62,7 @@ def per_player_life_damage_program_dependencies(program):
 
 
 def is_closed_per_player_life_damage_program(program):
-    try:
-        required = per_player_life_damage_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(per_player_life_damage_program_dependencies, program)
 
 
 def bound_per_player_life_damage_recipients(effect, *, context):

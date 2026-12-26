@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class StaticAttachedControlCompilerTests(unittest.TestCase):
@@ -61,6 +62,7 @@ class StaticAttachedControlCompilerTests(unittest.TestCase):
         self.assertEqual({'one':'A','two':'A','body':'C'},layer_two_controller_map(host,origins,cycle))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class StaticAttachedControlRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -68,12 +70,6 @@ class StaticAttachedControlRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/static-attached-control.json',ROOT/'tests/fixtures/batched-public-assurance-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Static control')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def cast(self,session,spell,target):
         for _ in range(8):

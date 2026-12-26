@@ -17,8 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import card_has_semantic_capability, shared_require_version_flag
+from .zone_move_intent import shared_move_card_to_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -65,53 +66,29 @@ P2_B5_55_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
+from .state_access import card_owner as _card_owner
 
 
 def _card_name(card: Any) -> str:
     return str(getattr(card, "printed_name", None) or getattr(card, "name", "") or "")
 
 
-def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    name = _card_name(card)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
-
-
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_subtypes_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -131,14 +108,13 @@ def _card_subtypes_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
     tl = _card_type_line(host_or_query, card)
     if tl and "creature" in type_parts(tl)[0]:
         return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get("is_creature") is True:
-            return True
-    return False
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _is_lo_and_li_card(card: Any) -> bool:
@@ -153,7 +129,7 @@ def _is_pipsqueak_card(card: Any) -> bool:
     return card_has_semantic_capability(card, PIPSQUEAK_CAPABILITY)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .event_logging import log_event_raw_active as _log_event
 
 
 def _move_card_to_zone(
@@ -165,56 +141,18 @@ def _move_card_to_zone(
     tapped: bool = False,
 ) -> bool:
     """Move ``card`` to ``dest_zone`` (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
-            dest_zone,
-            controller=controller,
-            tapped=tapped,
-        )
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_seat = card_owner if dest_zone in ("graveyard", "hand", "library") else controller
-    dst_pstate = players.get(dst_seat)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.setdefault(dest_zone, [])
-            if isinstance(dst_list, list) and object_id not in dst_list:
-                dst_list.append(object_id)
-
-    card.zone = dest_zone
-    card.controller = controller
-    card.tapped = tapped
-    return True
+    return shared_move_card_to_zone(
+        sink,
+        card,
+        dest_zone,
+        controller=controller,
+        tapped=tapped,
+        controller_fn=_card_controller,
+        owner_fn=_card_owner,
+    )
 
 
-from .semantic_runtime_helpers_03 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library
+from .library_shuffle import shuffle_player_library as _shuffle_player_library
 
 
 # ---------------------------------------------------------------------------
@@ -499,8 +437,7 @@ def bind_p2_b5_55_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_55_OPS:
         return None
-    if raw_effect.get("p2_b5_55_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_55_version for op={op}")
+    shared_require_version_flag(raw_effect, "p2_b5_55_version", op, op_label="op=")
     controller = str(
         getattr(item, "controller", None)
         or raw_effect.get("player")

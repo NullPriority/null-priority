@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import random
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -35,44 +34,24 @@ from quorune.semantic_runtime.draw_library_06_runtime import (
     is_green_creature_spell,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeSeededLoggedSink
 
 MOMIR_OID = "6202d1cf-5359-4783-846d-7f35460e42b4"
 PONTIFF_OID = "3620ef25-d9e2-4460-b25f-592ff7df681b"
 SPEC_PATH = Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_37.json"
 
 
-class _FakeSink:
+class _FakeSink(FakeSeededLoggedSink):
     """Minimal sink mirroring GameState + logging + deterministic RNG."""
 
     def __init__(self, state: GameState, card_db: CardDatabase, seed: int = 17) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.rng = random.Random(seed)
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+        super().__init__(state, card_db, seed=seed)
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    for pstate in players.values():
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            pstate.zones.setdefault(zone, [])
-    return GameState(
-        game_id="test-p2-sb-337",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-337', seats=seats, active_player=None, seed=None, turn_sequence=None, zones=('stack',))
 
 
 def _add_card(
@@ -92,22 +71,17 @@ def _add_card(
         anns["type_line"] = type_line
     if colors is not None:
         anns["colors"] = list(colors)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=anns,
         zone=zone,
         owner=owner,
         controller=controller or owner,
+        annotations=anns,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner, dedup=True)
 
 
 def _make_trigger_item(

@@ -1,14 +1,10 @@
 from __future__ import annotations
 
 import argparse
-import gzip
-import hashlib
 import json
 from pathlib import Path
 import sqlite3
-import struct
 import sys
-import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +37,9 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.util import stable_json
+from quorune.util import stable_json, stable_json_sha256 as _hash
+from scripts.canonical_gzip import canonical_gzip as _canonical_gzip
+from scripts.tooling_io import write_json as _tooling_write_json
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -72,28 +70,8 @@ INTERACTION_EVIDENCE_INPUT = (
 )
 
 
-def _canonical_gzip(payload: bytes) -> bytes:
-    compressor = zlib.compressobj(
-        level=9,
-        method=zlib.DEFLATED,
-        wbits=-zlib.MAX_WBITS,
-    )
-    body = compressor.compress(payload) + compressor.flush()
-    header = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
-    trailer = struct.pack(
-        "<II",
-        zlib.crc32(payload) & 0xFFFFFFFF,
-        len(payload) & 0xFFFFFFFF,
-    )
-    return header + body + trailer
-
-
 def _canonical_json_bytes(value: dict) -> bytes:
     return (stable_json(value) + "\n").encode("utf-8")
-
-
-def _hash(value: dict) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 def _capability_registry() -> dict:
@@ -157,7 +135,7 @@ def _expected_delta(artifacts: dict[str, dict]) -> dict:
 
 
 def _write_json(path: Path, value: dict) -> None:
-    path.write_bytes(_canonical_json_bytes(value))
+    _tooling_write_json(path, value, compact=True, ensure_ascii=False, mkdir=False)
 
 
 def _write_artifacts(artifacts: dict[str, dict]) -> None:

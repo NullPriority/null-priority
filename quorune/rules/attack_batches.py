@@ -383,6 +383,53 @@ def seal_attack_declaration(event, characteristic_contexts):
     }) for member, recipient in declared_attack_groups(event).members())
 
 
+SOLE_PLAYER_ATTACK_FIELD = "controlled_sole_attacker_of_player"
+
+
+def sole_player_attack_condition():
+    return {"field": SOLE_PLAYER_ATTACK_FIELD, "op": "eq", "value": True}
+
+
+def _sole_player_attack(context):
+    """CR 508.3a. Use the complete declaration, including teammates' assignments."""
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    groups = declared_attack_groups(transition)
+    member = next(((attacker, recipient) for attacker, recipient in groups.members()
+                   if attacker.reference == context.get("card")), None)
+    if member is None:
+        raise ValueError("The attack occurrence is absent from its declaration")
+    attacker, recipient = member
+    if (transition.transition_id != context.get("event_id")
+            or attacker.controller != context.get("controller")
+            or recipient.reference != context.get("defender")
+            or recipient.defending_player != context.get("defending_player")
+            or context.get("attacked_recipient_kind", recipient.kind.value) != recipient.kind.value):
+        raise ValueError("The player attack lost its original assignment")
+    if recipient.kind is not AttackRecipientKind.PLAYER or any(
+        other.object_id != attacker.object_id for other, _ in groups.members(recipient)
+    ):
+        return None
+    return attacker, recipient.reference
+
+
+def sole_player_attack_recheck(host, context):
+    """CR 603.4. Only the other creatures attacking that player are a live condition."""
+    from ..event_counter_reference import EVENT_COUNTER_CONTEXT
+    from .casting.public_conditions import current_creature_attacking_controller
+
+    occurrence = _sole_player_attack(context)
+    if occurrence is None or context.get("event") != "creature.attacks":
+        raise ValueError("The intervening condition requires the original sole player attack")
+    attacker, defender = occurrence
+    if context.get(EVENT_COUNTER_CONTEXT) != {
+        "reference": attacker.reference, "logical_object_id": attacker.logical_object_id,
+    }:
+        raise ValueError("The player attack lost its declared creature incarnation")
+    return not current_creature_attacking_controller(
+        host, defender, exclude_logical_object_id=attacker.logical_object_id,
+    )
+
+
 def direct_player_attack_facts(
     event: AttackTransitionEvent | DeclaredAttackGroups | None, initiative_holder: str | None,
 ) -> tuple[FrozenMap, ...]:
@@ -644,7 +691,8 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
             and recipient.logical_object_id == source.logical_object_id
         )
     if field == FIRST_COMBAT_PHASE_FIELD:
-        from _quorune_rules_native import native_first_equipped_combat_condition_closed
+        from ..native_rules import native
+        native_first_equipped_combat_condition_closed = native.native_first_equipped_combat_condition_closed
 
         if not native_first_equipped_combat_condition_closed(thaw_value(condition), True):
             raise ValueError("First-combat Equipment requires the exact combat ordinal condition")
@@ -663,6 +711,10 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, declared_attacker_has_equal_power_and_toughness(context)
     if field == ATTACK_BATCH_CONDITION:
         return True, qualified_attack_match_count(source, condition, context)
+    if field == SOLE_PLAYER_ATTACK_FIELD:
+        if condition != sole_player_attack_condition() or condition["value"] is not True:
+            raise ValueError("A sole player attack needs its closed declaration condition")
+        return True, context.get("controller") == source.controller and _sole_player_attack(context) is not None
     from . import source_attack_legendary_coattacker
 
     if field in (source_attack_legendary_coattacker.EQUIPPED_FIELD, source_attack_legendary_coattacker.SOURCE_FIELD):
@@ -766,82 +818,28 @@ def recheck_equipped_first_combat_phase(host, program, context):
             and transition.active_player == host.state.active_player and first_combat_phase_holds(host.state))
 
 
-def qualified_attack_batch_runtime_dependencies(program):
-    from .source_attack_legendary_coattacker import runtime_dependencies as legendary_coattacker_dependencies
-
+def _attacked_permanent_runtime_dependencies(program):
     spec = AttackedPermanentSpec.subscription(program.event_condition)
-    if spec is not None or ATTACKED_PERMANENT_CAPABILITY in getattr(program, "capability_dependencies", ()):
-        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    if spec is None and ATTACKED_PERMANENT_CAPABILITY not in getattr(program, "capability_dependencies", ()):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
-        draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
-        if (spec is None or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
-                or ("one_or_more_event_batch" in program.coverage) != spec.grouped
-                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-                or "intervening_condition" in program.coverage or program.trigger_limit is not None
-                or program.target_schema is not None or program.cost_schema is not None or program.handlers
-                or len(program.effects) != 1 or program.effects[0] != draw
-                or type(program.effects[0]["count"]) is not int or program.effects[0]["private"] is not True):
-            raise ValueError("An attacked source requires its original multiplicity and fixed draw")
-        return (ATTACKED_PERMANENT_CAPABILITY, "trigger.event.normalized_public_action",
-                "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.draw.library_to_hand")
+    draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+    if (spec is None or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or ("one_or_more_event_batch" in program.coverage) != spec.grouped
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or "intervening_condition" in program.coverage or program.trigger_limit is not None
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or len(program.effects) != 1 or program.effects[0] != draw
+            or type(program.effects[0]["count"]) is not int or program.effects[0]["private"] is not True):
+        raise ValueError("An attacked source requires its original multiplicity and fixed draw")
+    return (ATTACKED_PERMANENT_CAPABILITY, "trigger.event.normalized_public_action",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.draw.library_to_hand")
 
-    if required := legendary_coattacker_dependencies(program):
-        return required
-    from ..extra_combat_model import (
-        equipped_first_combat_program_dependencies,
-    )
 
-    from .modified_attack_extra_combat import modified_attack_extra_combat_program_dependencies
-
-    if modified := modified_attack_extra_combat_program_dependencies(program):
-        return modified
-
-    if equipped_first := equipped_first_combat_program_dependencies(program):
-        return equipped_first
-    from .source_commander_attack import (
-        controlled_commander_solo_runtime_dependencies, source_commander_attack_runtime_dependencies,
-    )
-
-    if required := controlled_commander_solo_runtime_dependencies(program):
-        return required
-
-    if required := source_commander_attack_runtime_dependencies(program):
-        return required
-    from .source_counter_attacking_tokens import source_counter_attacking_tokens_program_dependencies
-
-    if required := source_counter_attacking_tokens_program_dependencies(program):
-        return required
-    from .event_subscriptions import (
-        EVENT_SUBSCRIPTIONS_FIELD, FixedEventSubscriptionSet, opponent_attack_draw_cast_runtime_dependencies,
-    )
+def _attached_player_attack_runtime_dependencies(program, condition, effects, target, cost, handlers):
     from .effect_shape_walkers import contains_nested_key
-    from .per_opponent_attacking_tokens import declared_defender_token_program_dependencies
 
-    if required := declared_defender_token_program_dependencies(program):
-        return required
-    from .attacker_declared_defender_token import program_dependencies as attacker_declared_defender_token_dependencies
-
-    if required := attacker_declared_defender_token_dependencies(program):
-        return required
-    if optional_strike := _optional_attack_batch_strike_dependencies(program):
-        return optional_strike
-    condition = program.event_condition
-    effects = getattr(program, "effects", ())
-    target = getattr(program, "target_schema", None)
-    cost = getattr(program, "cost_schema", None)
-    handlers = getattr(program, "handlers", ())
-    from .attack_discard import dependencies as attack_discard_dependencies
-    if required := attack_discard_dependencies(program):
-        return required
-    from .attack_sacrifice_combat_mana import dependencies as attack_sac_mana_dependencies
-    if required := attack_sac_mana_dependencies(program):
-        return required
-    if required := _attacking_opponent_draw_program_dependencies(program):
-        return required
-    from .attacking_opponent_untap import untap_program_dependencies
-
-    if required := untap_program_dependencies(program):
-        return required
     attached_player = direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT)
     if condition == attached_player:
         from ..attached_defender import is_attacker_choice
@@ -870,6 +868,89 @@ def qualified_attack_batch_runtime_dependencies(program):
                 or not attacking_opponent_token_effects_are_closed(effects)):
             raise ValueError("Attached-player attack creation requires the original two untargeted instructions")
         return (DIRECT_PLAYER_ATTACK_CAPABILITY, ATTACKING_OPPONENT_TOKEN_CAPABILITY)
+    return None
+
+
+def _direct_player_attack_event_dependencies(program, condition):
+    from .faction_trigger_model import faction_condition
+    from .faction_trigger_shapes import faction_branch_for_program
+    from .karazikar_attacks import runtime_dependencies as paired_attack_dependencies
+
+    if required := paired_attack_dependencies(program):
+        return required
+    if thaw_value(condition) == faction_condition("Enclave"):
+        faction_branch_for_program(program)
+        return (DIRECT_PLAYER_ATTACK_CAPABILITY,)
+    for variant in DIRECT_PLAYER_ATTACK_VARIANTS:
+        if (program.event == DIRECT_PLAYER_ATTACK_EVENT and program.active_zone == "battlefield"
+                and condition == direct_player_attack_condition(variant)):
+            return ((DIRECT_PLAYER_ATTACK_CAPABILITY, TAKE_INITIATIVE_CAPABILITY)
+                    if variant == "controller_attacks_initiative_holder" else (DIRECT_PLAYER_ATTACK_CAPABILITY,))
+    raise ValueError("Direct player attack requires a closed battlefield subscription")
+
+
+def qualified_attack_batch_runtime_dependencies(program):
+    from .attack_event_results import player_attack_mode_dependencies
+
+    if required := player_attack_mode_dependencies(program):
+        return required
+    if required := _attacked_permanent_runtime_dependencies(program):
+        return required
+    from .source_attack_legendary_coattacker import runtime_dependencies as legendary_coattacker_dependencies
+
+    if required := legendary_coattacker_dependencies(program):
+        return required
+    from ..extra_combat_model import equipped_first_combat_program_dependencies
+    from .modified_attack_extra_combat import modified_attack_extra_combat_program_dependencies
+
+    if modified := modified_attack_extra_combat_program_dependencies(program):
+        return modified
+    if equipped_first := equipped_first_combat_program_dependencies(program):
+        return equipped_first
+    from .source_commander_attack import (
+        controlled_commander_solo_runtime_dependencies, source_commander_attack_runtime_dependencies,
+    )
+
+    if required := controlled_commander_solo_runtime_dependencies(program):
+        return required
+    if required := source_commander_attack_runtime_dependencies(program):
+        return required
+    from .source_counter_attacking_tokens import source_counter_attacking_tokens_program_dependencies
+
+    if required := source_counter_attacking_tokens_program_dependencies(program):
+        return required
+    from .event_subscriptions import (
+        EVENT_SUBSCRIPTIONS_FIELD, FixedEventSubscriptionSet, opponent_attack_draw_cast_runtime_dependencies,
+    )
+    from .per_opponent_attacking_tokens import declared_defender_token_program_dependencies
+
+    if required := declared_defender_token_program_dependencies(program):
+        return required
+    from .attacker_declared_defender_token import program_dependencies as attacker_declared_defender_token_dependencies
+
+    if required := attacker_declared_defender_token_dependencies(program):
+        return required
+    if optional_strike := _optional_attack_batch_strike_dependencies(program):
+        return optional_strike
+    condition = program.event_condition
+    effects = getattr(program, "effects", ())
+    target = getattr(program, "target_schema", None)
+    cost = getattr(program, "cost_schema", None)
+    handlers = getattr(program, "handlers", ())
+    from .attack_discard import dependencies as attack_discard_dependencies
+    if required := attack_discard_dependencies(program):
+        return required
+    from .attack_sacrifice_combat_mana import dependencies as attack_sac_mana_dependencies
+    if required := attack_sac_mana_dependencies(program):
+        return required
+    if required := _attacking_opponent_draw_program_dependencies(program):
+        return required
+    from .attacking_opponent_untap import untap_program_dependencies
+
+    if required := untap_program_dependencies(program):
+        return required
+    if required := _attached_player_attack_runtime_dependencies(program, condition, effects, target, cost, handlers):
+        return required
     if isinstance(condition, Mapping) and EVENT_SUBSCRIPTIONS_FIELD in condition:
         subscriptions = FixedEventSubscriptionSet.from_condition(condition)
         if subscriptions is not None and any(
@@ -879,21 +960,7 @@ def qualified_attack_batch_runtime_dependencies(program):
                 return required
             raise ValueError("Direct player attack requires one closed event subscription")
     if program.event.removesuffix(".self") == DIRECT_PLAYER_ATTACK_EVENT:
-        from .faction_trigger_model import faction_condition
-        from .faction_trigger_shapes import faction_branch_for_program
-        from .karazikar_attacks import runtime_dependencies as paired_attack_dependencies
-
-        if required := paired_attack_dependencies(program):
-            return required
-        if thaw_value(condition) == faction_condition("Enclave"):
-            faction_branch_for_program(program)
-            return (DIRECT_PLAYER_ATTACK_CAPABILITY,)
-        for variant in DIRECT_PLAYER_ATTACK_VARIANTS:
-            if (program.event == DIRECT_PLAYER_ATTACK_EVENT and program.active_zone == "battlefield"
-                    and condition == direct_player_attack_condition(variant)):
-                return ((DIRECT_PLAYER_ATTACK_CAPABILITY, TAKE_INITIATIVE_CAPABILITY)
-                        if variant == "controller_attacks_initiative_holder" else (DIRECT_PLAYER_ATTACK_CAPABILITY,))
-        raise ValueError("Direct player attack requires a closed battlefield subscription")
+        return _direct_player_attack_event_dependencies(program, condition)
     specs=attack_batch_conditions(condition)
     if specs and (program.event!='creature.attacks' or 'one_or_more_event_batch' not in program.coverage):
         raise ValueError('Qualified attack batches require declared-attack coalescing')

@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -13,6 +12,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.target_controller_information import target_owner_reference
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Oblation"
@@ -205,9 +205,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
                     if "commander" in (row["id"] + row.get("label", "")).casefold()
                     and not row["id"].startswith("decline:")]
         command = {"action_id": "choose", "replacement": option}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))

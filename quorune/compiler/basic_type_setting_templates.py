@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from ..basic_land_types import BASIC_LAND_MANA
 from ..basic_type_setting_model import BASIC_TYPE_SETTING_CAPABILITY,BASIC_TYPE_SETTING_HANDLER,BasicTypeSettingSpec
 
@@ -13,8 +14,7 @@ def fixed_basic_type_setting_handler(text):
         plural={'plains':'plains','islands':'island','swamps':'swamp','mountains':'mountain','forests':'forest'}
         spec=BasicTypeSettingSpec('attached_colorless_forest_permanent',('forest',)) if converted else BasicTypeSettingSpec(
             'all_'+global_type['from'].casefold(),(plural[global_type['to'].casefold()],))
-        return ('fixed-basic-type-setting-v1',{'handler_id':BASIC_TYPE_SETTING_HANDLER,'schema_version':1,
-            'event':'characteristics.evaluate','setting':spec.to_dict()},BASIC_TYPE_SETTING_CAPABILITY)
+        return ('fixed-basic-type-setting-v1',descriptor_envelope(BASIC_TYPE_SETTING_HANDLER, 'characteristics.evaluate', setting=spec.to_dict()),BASIC_TYPE_SETTING_CAPABILITY)
     match=re.fullmatch(r'(?P<subject>Nonbasic lands|Lands you control|Enchanted land) (?P<verb>are|is) (?P<types>.+?)\.?',material,re.I)
     if match is None:return None
     subject=match['subject'].casefold();attached=subject=='enchanted land'
@@ -35,5 +35,4 @@ def fixed_basic_type_setting_handler(text):
         if words not in plural:return None
         types=(plural[words],)
     spec=BasicTypeSettingSpec({'nonbasic lands':'nonbasic_lands','lands you control':'controller_lands','enchanted land':'attached_land'}[subject],types)
-    return ('fixed-basic-type-setting-v1',{'handler_id':BASIC_TYPE_SETTING_HANDLER,'schema_version':1,
-        'event':'characteristics.evaluate','setting':spec.to_dict()},BASIC_TYPE_SETTING_CAPABILITY)
+    return ('fixed-basic-type-setting-v1',descriptor_envelope(BASIC_TYPE_SETTING_HANDLER, 'characteristics.evaluate', setting=spec.to_dict()),BASIC_TYPE_SETTING_CAPABILITY)

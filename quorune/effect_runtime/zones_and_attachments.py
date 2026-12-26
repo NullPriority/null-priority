@@ -1427,16 +1427,10 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         raise GameRuleError("Next-turn expiry requires the resolution effect journal")
     expiry_player = actor if next_turn else None
     from ..rules.source_protection_choice_shapes import (
-        CONTROLLED_CREATURE_PROTECTION_FIELD,
-        WHITE_CREATURE_PROTECTION_FIELD,
-        validate_white_creature_protection_result,
+        PROTECTION_COLOR_FIELDS, validate_creature_protection_result,
     )
 
-    chosen_protection_field = (
-        WHITE_CREATURE_PROTECTION_FIELD if WHITE_CREATURE_PROTECTION_FIELD in effect
-        else CONTROLLED_CREATURE_PROTECTION_FIELD if CONTROLLED_CREATURE_PROTECTION_FIELD in effect
-        else None
-    )
+    chosen_protection_field = next((field for field in PROTECTION_COLOR_FIELDS if field in effect), None)
     keywords = () if chosen_protection_field is not None else _fixed_characteristic_keywords(effect)
     from ..rules.fixed_resolution_characteristic_shapes import (
         EACH_COLOR_PROTECTION_FIELD, fixed_set_each_color_protection_is_closed,
@@ -1483,9 +1477,7 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
 
         try:
-            color = validate_white_creature_protection_result(
-                effect, actor, white_only=chosen_protection_field == WHITE_CREATURE_PROTECTION_FIELD,
-            )
+            color = validate_creature_protection_result(effect, actor, chosen_protection_field)
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         fragments = (ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)),)

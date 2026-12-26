@@ -42,7 +42,6 @@ from .operations import (
     CapResultLifeLoss,
     CreateAffectedObjectCounter,
     CreateCountedEntryCounters,
-    AddAffectedObjectCounter,
     ApplyEntryCounterReplacement,
     GrantAffectedObjectSubtype,
     CreateAdditionalToken,
@@ -954,6 +953,158 @@ def _apply_token_definition_operation(event, payload, operation, entry_scope):
     return entry_scope
 
 
+def _apply_set_field_operation(
+    event: ReplaceableEvent,
+    payload: dict[str, Any],
+    children: list[ReplaceableEvent],
+    entry_scope: EntryReplacementScope | None,
+    operation: SetField,
+    *,
+    effect_id: str,
+) -> EntryReplacementScope | None:
+    _validate_set_field(event, payload, operation, effect_id)
+    from .chosen_basic_land_entry import validate_basic_land_entry_field
+
+    validate_basic_land_entry_field(event, payload, operation, effect_id)
+    if operation.field=='destination' and 'commander_components' in payload and payload.get('destination')!=operation.value:
+        from ..composition_commander_replacement_model import payload_commander_components,EPOCH_FIELD
+        try:payload_commander_components(payload)
+        except ValueError as exc:raise ReplacementEffectError(str(exc)) from exc
+        payload[EPOCH_FIELD]=payload.get(EPOCH_FIELD,0)+1
+    if operation.field == "destination" and operation.value != "exile":
+        # CR 614.14: a later move back to exile is a different cause.
+        payload.pop(EXILE_LINK_FIELD, None)
+    if operation.field == ENTRY_RAD_CHOICE_FIELD:
+        _validate_optional_entry_rad_choice(payload, operation.value, effect_id)
+    if operation.field in {"entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction"}:
+        from ..entry_designations import ENTRY_DESIGNATION_HANDLER_ID, EntryDesignationKind, validate_designation
+
+        try:
+            kind = (EntryDesignationKind.FACTION if operation.field == "entry_chosen_faction"
+                    else EntryDesignationKind.TEMUR_SULTAI_FACTION if operation.field == "entry_chosen_temur_sultai_faction"
+                    else EntryDesignationKind.JESKAI_TEMUR_FACTION)
+            faction = validate_designation(kind, operation.value)
+            component = f"{ENTRY_DESIGNATION_HANDLER_ID}:{payload['object_ref']}:"
+            form = payload.get("entry_copy_form")
+            suffix = f":{faction}"
+            if form is not None:
+                donor = payload.get("entry_copy_source")
+                if type(donor) is not str or donor in ("", "declined") or type(form) is not str or not form:
+                    raise ValueError("A copied faction requires its donor and selected form")
+                component = f"copied-entry:{donor}:{component}"
+                suffix += f":{form}"
+            if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                    or payload.get(operation.field) is not None or len(effect_id) <= len(component) + len(suffix)
+                    or not effect_id.startswith(component) or not effect_id.endswith(suffix)):
+                raise ValueError("The faction choice requires its original entering object")
+        except (KeyError, ValueError) as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == "entry_linked_card_type":
+        from ..linked_card_type import ENTRY_FIELD, LinkedCardTypeChoice
+
+        try:
+            card_type_choice = LinkedCardTypeChoice.from_dict(operation.value)
+            if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                    or payload.get(ENTRY_FIELD) is not None
+                    or card_type_choice.origin_logical_id != payload.get("logical_object_id")
+                    or effect_id != card_type_choice.effect_id(payload["object_ref"])):
+                raise ValueError("The card type requires its original entering subject and component")
+        except (KeyError, ValueError) as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == "entry_chosen_opponent":
+        from ..entry_designations import ENTRY_OPPONENT_FIELD, EntryOpponentChoice, entry_opponent_effect_id
+        try:
+            choice = EntryOpponentChoice.from_dict(operation.value)
+            if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                    or (not choice.any_player and choice.seat == payload.get("destination_controller"))
+                    or (choice.any_player and event.kind != "zone.change")
+                    or payload.get(ENTRY_OPPONENT_FIELD) is not None
+                    or effect_id != entry_opponent_effect_id(payload["object_ref"], choice)):
+                raise ValueError("The selection requires its original entering subject and permitted player")
+        except (KeyError, ValueError) as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    # Declining a further copy preserves the already selected form and
+    # its donor. The journal still records the declined occurrence.
+    if (operation.field == "entry_copy_source" and operation.value == "declined"
+            and payload.get("entry_copy_form") is not None):
+        return entry_scope
+    payload[operation.field] = thaw_value(operation.value)
+    if operation.field == "destination":
+        _retarget_zone_counter_children(event, payload, children)
+    return entry_scope
+
+
+def _apply_prevent_amount_operation(
+    event: ReplaceableEvent,
+    payload: dict[str, Any],
+    operation: PreventAmount,
+    *,
+    effect_id: str,
+) -> None:
+    if event.kind != "damage":
+        raise ReplacementEffectError(
+            "Damage prevention can apply only to a damage event"
+        )
+    available = int(payload.get("amount", 0))
+    if available < 0:
+        raise ReplacementEffectError("Damage amounts cannot be negative")
+    if operation.draw_for_combat_players:
+        from ..rules.combat_prevention_draw import record_prevention_draw
+
+        try:
+            record_prevention_draw(event, payload, available, effect_id)
+        except (TypeError, ValueError) as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    unpreventable = bool(payload.get("unpreventable"))
+    if operation.tracks_unpreventable_amount and unpreventable and available:
+        from .operations import UNPREVENTABLE_DAMAGE_ATTEMPTS
+
+        attempts = dict(payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS) or {})
+        attempts[effect_id] = available
+        payload[UNPREVENTABLE_DAMAGE_ATTEMPTS] = attempts
+    requested = operation.requested_prevention(available)
+    prevented = 0 if unpreventable else min(available, requested)
+    payload["amount"] = available - prevented
+    payload["prevented"] = int(payload.get("prevented", 0)) + prevented
+
+
+def _apply_combat_damage_counters_mill_operation(
+    event: ReplaceableEvent,
+    payload: dict[str, Any],
+    operation: ReplaceCombatDamageWithCountersMill,
+    *,
+    effect_id: str,
+) -> None:
+    if event.kind != "damage":
+        raise ReplacementEffectError(
+            "Combat damage counters/mill replacement can apply only to a damage event"
+        )
+    if payload.get("combat") is not True or payload.get("target_kind") != "player":
+        raise ReplacementEffectError(
+            "Combat damage counters/mill replacement requires combat damage to a player"
+        )
+    if payload.get("source") != operation.source_ref:
+        raise ReplacementEffectError(
+            "Combat damage counters/mill replacement requires its bound source"
+        )
+    available = payload.get("amount")
+    if type(available) is not int or available <= 0:
+        raise ReplacementEffectError(
+            "Combat damage counters/mill replacement requires positive damage"
+        )
+    damaged_player = payload.get("target")
+    if type(damaged_player) is not str or not damaged_player:
+        raise ReplacementEffectError(
+            "Combat damage counters/mill replacement requires the damaged player"
+        )
+    # Non-prevention replacement (CR 614.1a): applies even when damage
+    # can't be prevented (CR 120.7, 615.12) and never increments prevented.
+    receipts = dict(payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED) or {})
+    receipts[effect_id] = available
+    payload[COMBAT_DAMAGE_COUNTERS_MILL_APPLIED] = receipts
+    payload["amount"] = 0
+
+
 def _apply_operation(
     event: ReplaceableEvent,
     payload: dict[str, Any],
@@ -964,135 +1115,19 @@ def _apply_operation(
     effect_id: str,
 ) -> EntryReplacementScope | None:
     if isinstance(operation, SetField):
-        _validate_set_field(event, payload, operation, effect_id)
-        from .chosen_basic_land_entry import validate_basic_land_entry_field
-
-        validate_basic_land_entry_field(event, payload, operation, effect_id)
-        if operation.field=='destination' and 'commander_components' in payload and payload.get('destination')!=operation.value:
-            from ..composition_commander_replacement_model import payload_commander_components,EPOCH_FIELD
-            try:payload_commander_components(payload)
-            except ValueError as exc:raise ReplacementEffectError(str(exc)) from exc
-            payload[EPOCH_FIELD]=payload.get(EPOCH_FIELD,0)+1
-        if operation.field == "destination" and operation.value != "exile":
-            # CR 614.14: a later move back to exile is a different cause.
-            payload.pop(EXILE_LINK_FIELD, None)
-        if operation.field == ENTRY_RAD_CHOICE_FIELD:
-            _validate_optional_entry_rad_choice(payload, operation.value, effect_id)
-        if operation.field in {"entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction"}:
-            from ..entry_designations import ENTRY_DESIGNATION_HANDLER_ID, EntryDesignationKind, validate_designation
-
-            try:
-                kind = (EntryDesignationKind.FACTION if operation.field == "entry_chosen_faction"
-                        else EntryDesignationKind.TEMUR_SULTAI_FACTION if operation.field == "entry_chosen_temur_sultai_faction"
-                        else EntryDesignationKind.JESKAI_TEMUR_FACTION)
-                faction = validate_designation(kind, operation.value)
-                component = f"{ENTRY_DESIGNATION_HANDLER_ID}:{payload['object_ref']}:"
-                form = payload.get("entry_copy_form")
-                suffix = f":{faction}"
-                if form is not None:
-                    donor = payload.get("entry_copy_source")
-                    if type(donor) is not str or donor in ("", "declined") or type(form) is not str or not form:
-                        raise ValueError("A copied faction requires its donor and selected form")
-                    component = f"copied-entry:{donor}:{component}"
-                    suffix += f":{form}"
-                if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
-                        or payload.get(operation.field) is not None or len(effect_id) <= len(component) + len(suffix)
-                        or not effect_id.startswith(component) or not effect_id.endswith(suffix)):
-                    raise ValueError("The faction choice requires its original entering object")
-            except (KeyError, ValueError) as exc:
-                raise ReplacementEffectError(str(exc)) from exc
-        if operation.field == "entry_linked_card_type":
-            from ..linked_card_type import ENTRY_FIELD, LinkedCardTypeChoice
-
-            try:
-                card_type_choice = LinkedCardTypeChoice.from_dict(operation.value)
-                if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
-                        or payload.get(ENTRY_FIELD) is not None
-                        or card_type_choice.origin_logical_id != payload.get("logical_object_id")
-                        or effect_id != card_type_choice.effect_id(payload["object_ref"])):
-                    raise ValueError("The card type requires its original entering subject and component")
-            except (KeyError, ValueError) as exc:
-                raise ReplacementEffectError(str(exc)) from exc
-        if operation.field == "entry_chosen_opponent":
-            from ..entry_designations import ENTRY_OPPONENT_FIELD, EntryOpponentChoice, entry_opponent_effect_id
-            try:
-                choice = EntryOpponentChoice.from_dict(operation.value)
-                if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
-                        or (not choice.any_player and choice.seat == payload.get("destination_controller"))
-                        or (choice.any_player and event.kind != "zone.change")
-                        or payload.get(ENTRY_OPPONENT_FIELD) is not None
-                        or effect_id != entry_opponent_effect_id(payload["object_ref"], choice)):
-                    raise ValueError("The selection requires its original entering subject and permitted player")
-            except (KeyError, ValueError) as exc:
-                raise ReplacementEffectError(str(exc)) from exc
-        # Declining a further copy preserves the already selected form and
-        # its donor. The journal still records the declined occurrence.
-        if (operation.field == "entry_copy_source" and operation.value == "declined"
-                and payload.get("entry_copy_form") is not None):
-            return entry_scope
-        payload[operation.field] = thaw_value(operation.value)
-        if operation.field == "destination":
-            _retarget_zone_counter_children(event, payload, children)
-        return entry_scope
+        return _apply_set_field_operation(
+            event, payload, children, entry_scope, operation, effect_id=effect_id
+        )
     if isinstance(operation, (AddAmount, MultiplyAmount, HalveCounterPlacementAmount)):
         _apply_amount_operation(event, payload, operation)
         return entry_scope
     if isinstance(operation, PreventAmount):
-        if event.kind != "damage":
-            raise ReplacementEffectError(
-                "Damage prevention can apply only to a damage event"
-            )
-        available = int(payload.get("amount", 0))
-        if available < 0:
-            raise ReplacementEffectError("Damage amounts cannot be negative")
-        if operation.draw_for_combat_players:
-            from ..rules.combat_prevention_draw import record_prevention_draw
-
-            try:
-                record_prevention_draw(event, payload, available, effect_id)
-            except (TypeError, ValueError) as exc:
-                raise ReplacementEffectError(str(exc)) from exc
-        unpreventable = bool(payload.get("unpreventable"))
-        if operation.tracks_unpreventable_amount and unpreventable and available:
-            from .operations import UNPREVENTABLE_DAMAGE_ATTEMPTS
-
-            attempts = dict(payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS) or {})
-            attempts[effect_id] = available
-            payload[UNPREVENTABLE_DAMAGE_ATTEMPTS] = attempts
-        requested = operation.requested_prevention(available)
-        prevented = 0 if unpreventable else min(available, requested)
-        payload["amount"] = available - prevented
-        payload["prevented"] = int(payload.get("prevented", 0)) + prevented
+        _apply_prevent_amount_operation(event, payload, operation, effect_id=effect_id)
         return entry_scope
     if isinstance(operation, ReplaceCombatDamageWithCountersMill):
-        if event.kind != "damage":
-            raise ReplacementEffectError(
-                "Combat damage counters/mill replacement can apply only to a damage event"
-            )
-        if payload.get("combat") is not True or payload.get("target_kind") != "player":
-            raise ReplacementEffectError(
-                "Combat damage counters/mill replacement requires combat damage to a player"
-            )
-        if payload.get("source") != operation.source_ref:
-            raise ReplacementEffectError(
-                "Combat damage counters/mill replacement requires its bound source"
-            )
-        available = payload.get("amount")
-        if type(available) is not int or available <= 0:
-            raise ReplacementEffectError(
-                "Combat damage counters/mill replacement requires positive damage"
-            )
-        damaged_player = payload.get("target")
-        if type(damaged_player) is not str or not damaged_player:
-            raise ReplacementEffectError(
-                "Combat damage counters/mill replacement requires the damaged player"
-            )
-        # Non-prevention replacement (CR 614.1a): applies even when damage
-        # can't be prevented (CR 120.7, 615.12) and never increments prevented.
-        receipts = dict(payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED) or {})
-        receipts[effect_id] = available
-        payload[COMBAT_DAMAGE_COUNTERS_MILL_APPLIED] = receipts
-        payload["amount"] = 0
+        _apply_combat_damage_counters_mill_operation(
+            event, payload, operation, effect_id=effect_id
+        )
         return entry_scope
     if isinstance(operation, PreventUsingShield):
         raise ReplacementEffectError(
@@ -1210,33 +1245,186 @@ def validate_nested_move_uniqueness(children):
         raise ReplacementEffectError("Nested moves cannot reuse a zone-change subject")
 
 
+def _apply_card_component_operations(
+    event: ReplaceableEvent,
+    effect: ReplacementEffect,
+    operations: Sequence[Any],
+    *,
+    objects: tuple[str, ...] | None = None,
+) -> ReplaceableEvent:
+    from dataclasses import replace
+    from .composition_scope import COMPONENTS_FIELD, RESULT_FIELD, card_component_event, card_only_replacement
+
+    try:
+        group = card_component_event(event)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ReplacementEffectError(str(exc)) from exc
+    if group is None:
+        raise ReplacementEffectError("Card-component replacement scope is missing")
+    changed_group = _apply_effect_operations(group, effect, operations, objects=objects)
+    if card_only_replacement(effect):
+        payload = thaw_value(event.payload)
+        payload[RESULT_FIELD] = changed_group.to_dict()
+        chooser_history = dict(payload.get("replacement_choosers") or {})
+        chooser_history[effect.effect_id] = event.chooser
+        payload["replacement_choosers"] = chooser_history
+        return event.with_payload(payload, applied_effect=effect.effect_id)
+    payload = thaw_value(event.payload)
+    payload.pop(COMPONENTS_FIELD)
+    payload.pop(RESULT_FIELD, None)
+    changed = _apply_effect_operations(replace(event, payload=payload), effect, operations, objects=objects)
+    payload = thaw_value(changed.payload)
+    payload[COMPONENTS_FIELD] = thaw_value(event.payload[COMPONENTS_FIELD])
+    payload[RESULT_FIELD] = changed_group.to_dict()
+    return replace(changed, payload=payload)
+
+
+def _apply_entry_selection_operation(
+    event: ReplaceableEvent,
+    payload: dict[str, Any],
+    children: list[ReplaceableEvent],
+    entry_scope: EntryReplacementScope | None,
+    operations: Sequence[Any],
+    operation: Any,
+    *,
+    effect_id: str,
+    objects: tuple[str, ...] | None = None,
+) -> tuple[bool, EntryReplacementScope | None]:
+    if isinstance(operation, AmplifyEntryOperation):
+        from .amplify import apply_amplify_entry_operation
+        if len(operations) != 1:
+            raise ReplacementEffectError("Amplify requires one closed entry instruction")
+        apply_amplify_entry_operation(
+            event, payload, children, operation,
+            effect_id=effect_id, objects=objects,
+        )
+        return True, entry_scope
+    if isinstance(operation, GraveyardCopyEntryOperation):
+        from ..rules.graveyard_entry_copy import apply_graveyard_copy_pair_selection
+
+        try:
+            entry_scope = apply_graveyard_copy_pair_selection(event, payload, entry_scope, operation, objects)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+        return True, entry_scope
+    if isinstance(operation, LinkedGraveyardEntryOperation):
+        from ..rules.linked_graveyard_entry import apply_linked_graveyard_entry_selection
+
+        try:
+            entry_scope = apply_linked_graveyard_entry_selection(event, payload, entry_scope, operation, objects)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+        return True, entry_scope
+    if isinstance(operation, DevourEntryOperation):
+        from .devour import apply_devour_entry_operation
+        entry_scope = apply_devour_entry_operation(
+            event, payload, children, entry_scope, operation, effect_id=effect_id, objects=objects
+        )
+        return True, entry_scope
+    return False, entry_scope
+
+
+def _apply_redirect_damage_operation(
+    event: ReplaceableEvent,
+    effect: ReplacementEffect,
+    payload: dict[str, Any],
+    operation: RedirectDamage,
+    affected_player: str | None,
+    affected_object: AffectedObject | None,
+) -> tuple[str | None, AffectedObject | None]:
+    if event.kind != "damage":
+        raise ReplacementEffectError(
+            "Damage redirection can apply only to a damage event"
+        )
+    if operation.maximum_damage is not None:
+        from .damage_redirection import finite_damage_original_recipient_is_supported, same_damage_recipient
+
+        if not finite_damage_original_recipient_is_supported(effect, event) or (
+            payload["amount"] > operation.maximum_damage and not same_damage_recipient(event, operation)
+        ):
+            raise ReplacementEffectError("Finite redirection requires its bounded damage branch")
+    from .damage_redirection import redirect_in_range
+
+    if not redirect_in_range(payload, operation):
+        # The modified instruction fails. It isn't prevention and
+        # does not restore damage to the original recipient.
+        payload["amount"] = 0
+        return affected_player, affected_object
+    payload.update(
+        {
+            "target": operation.target,
+            "target_kind": operation.target_kind,
+            "target_object_id": operation.target_object_id,
+            "target_logical_object_id": (
+                operation.target_logical_object_id
+            ),
+            "target_controller": operation.target_controller,
+            "target_owner": operation.target_owner,
+            "target_types": list(operation.target_types),
+            "target_subtypes": list(operation.target_subtypes),
+            "target_combat_partners": list(operation.target_combat_partners),
+            "target_colors": list(operation.target_colors),
+            "source_and_target_block_pair": operation.target_logical_object_id in payload.get("source_combat_partners", ()),
+            "source_and_target_share_color": bool(set(payload.get("source_colors", ())) & set(operation.target_colors)),
+            "source_and_target_distinct": payload.get("source_logical_object_id") != operation.target_logical_object_id,
+            "target_characteristics": sorted(
+                {*operation.target_types, *operation.target_subtypes, *operation.target_supertypes, *operation.target_scope_facts}
+            ),
+        }
+    )
+    if operation.target_kind == "player":
+        return operation.target, None
+    assert operation.target_object_id is not None
+    assert operation.target_owner is not None
+    return None, AffectedObject(
+        object_id=operation.target_object_id,
+        owner=operation.target_owner,
+        controller=operation.target_controller,
+    )
+
+
+def _apply_create_nested_event_operation(
+    event: ReplaceableEvent,
+    effect: ReplacementEffect,
+    children: list[ReplaceableEvent],
+    entry_scope: EntryReplacementScope | None,
+    operation: CreateNestedEvent,
+    affected_player: str | None,
+    affected_object: AffectedObject | None,
+) -> None:
+    # Inherit the subject at this instruction, even if an earlier
+    # redirection changed it. The original chooser owns the journal.
+    from dataclasses import replace
+
+    parent = replace(event, affected_player=affected_player, affected_object=affected_object, entry_scope=entry_scope)
+    child = _nested_event_from_mapping(
+        parent, thaw_value(operation.event), suffix=str(len(children)),
+    )
+    from .damage_redirection import bind_nested_damage
+
+    child = bind_nested_damage(parent, child, effect)
+    if child is None:
+        # CR 801.13. Skip only the impossible instruction.
+        return
+    if entry_scope is not None:
+        # Check the whole new subtree against earlier siblings. Preserve
+        # the original scope for replay and the actual selection owner.
+        moves = tuple(_nested_move_subjects((child,)))
+        if moves:
+            entry_scope.reserve_zone_changes(moves)
+            validate_nested_move_uniqueness((*children, child))
+    children.append(child)
+
+
 def _apply_effect_operations(
     event: ReplaceableEvent,
     effect: ReplacementEffect,
     operations: Sequence[Any],
     *,objects: tuple[str,...] | None = None,
 ) -> ReplaceableEvent:
-    from .composition_scope import COMPONENTS_FIELD,RESULT_FIELD,card_component_event,card_only_replacement
+    from .composition_scope import COMPONENTS_FIELD,RESULT_FIELD
     if COMPONENTS_FIELD in event.payload or RESULT_FIELD in event.payload:
-        from dataclasses import replace
-        try:group=card_component_event(event)
-        except (ValueError,TypeError,KeyError) as exc:raise ReplacementEffectError(str(exc)) from exc
-        if group is None:raise ReplacementEffectError('Card-component replacement scope is missing')
-        changed_group=_apply_effect_operations(group,effect,operations,objects=objects)
-        if card_only_replacement(effect):
-            payload=thaw_value(event.payload)
-            payload[RESULT_FIELD]=changed_group.to_dict()
-            chooser_history=dict(payload.get('replacement_choosers') or {})
-            chooser_history[effect.effect_id]=event.chooser
-            payload['replacement_choosers']=chooser_history
-            return event.with_payload(payload,applied_effect=effect.effect_id)
-        payload=thaw_value(event.payload)
-        payload.pop(COMPONENTS_FIELD);payload.pop(RESULT_FIELD,None)
-        changed=_apply_effect_operations(replace(event,payload=payload),effect,operations,objects=objects)
-        payload=thaw_value(changed.payload)
-        payload[COMPONENTS_FIELD]=thaw_value(event.payload[COMPONENTS_FIELD])
-        payload[RESULT_FIELD]=changed_group.to_dict()
-        return replace(changed,payload=payload)
+        return _apply_card_component_operations(event, effect, operations, objects=objects)
     payload = thaw_value(event.payload)
     children = list(event.children)
     entry_scope = event.entry_scope
@@ -1248,110 +1436,21 @@ def _apply_effect_operations(
             if isinstance(operation, RevealForOwnerLibraryShuffle) and operation.is_commander:
                 affected_object = AffectedObject(operation.object_id, operation.owner, operation.owner)
             continue
-        if isinstance(operation, AmplifyEntryOperation):
-            from .amplify import apply_amplify_entry_operation
-            if len(operations) != 1:
-                raise ReplacementEffectError("Amplify requires one closed entry instruction")
-            apply_amplify_entry_operation(event, payload, children, operation,
-                effect_id=effect.effect_id, objects=objects)
-            continue
-        if isinstance(operation,GraveyardCopyEntryOperation):
-            from ..rules.graveyard_entry_copy import apply_graveyard_copy_pair_selection
-
-            try:
-                entry_scope=apply_graveyard_copy_pair_selection(event,payload,entry_scope,operation,objects)
-            except ValueError as exc:
-                raise ReplacementEffectError(str(exc)) from exc
-            continue
-        if isinstance(operation, LinkedGraveyardEntryOperation):
-            from ..rules.linked_graveyard_entry import apply_linked_graveyard_entry_selection
-
-            try:
-                entry_scope = apply_linked_graveyard_entry_selection(event, payload, entry_scope, operation, objects)
-            except ValueError as exc:
-                raise ReplacementEffectError(str(exc)) from exc
-            continue
-        if isinstance(operation,DevourEntryOperation):
-            from .devour import apply_devour_entry_operation
-            entry_scope=apply_devour_entry_operation(event,payload,children,entry_scope,operation,effect_id=effect.effect_id,objects=objects)
+        handled, entry_scope = _apply_entry_selection_operation(
+            event, payload, children, entry_scope, operations, operation,
+            effect_id=effect.effect_id, objects=objects,
+        )
+        if handled:
             continue
         if isinstance(operation, RedirectDamage):
-            if event.kind != "damage":
-                raise ReplacementEffectError(
-                    "Damage redirection can apply only to a damage event"
-                )
-            if operation.maximum_damage is not None:
-                from .damage_redirection import finite_damage_original_recipient_is_supported, same_damage_recipient
-
-                if not finite_damage_original_recipient_is_supported(effect, event) or (
-                    payload["amount"] > operation.maximum_damage and not same_damage_recipient(event, operation)
-                ):
-                    raise ReplacementEffectError("Finite redirection requires its bounded damage branch")
-            from .damage_redirection import redirect_in_range
-
-            if not redirect_in_range(payload, operation):
-                # The modified instruction fails. It isn't prevention and
-                # does not restore damage to the original recipient.
-                payload["amount"] = 0
-                continue
-            payload.update(
-                {
-                    "target": operation.target,
-                    "target_kind": operation.target_kind,
-                    "target_object_id": operation.target_object_id,
-                    "target_logical_object_id": (
-                        operation.target_logical_object_id
-                    ),
-                    "target_controller": operation.target_controller,
-                    "target_owner": operation.target_owner,
-                    "target_types": list(operation.target_types),
-                    "target_subtypes": list(operation.target_subtypes),
-                    "target_combat_partners":list(operation.target_combat_partners),
-                    "target_colors":list(operation.target_colors),
-                    "source_and_target_block_pair":operation.target_logical_object_id in payload.get('source_combat_partners',()),
-                    "source_and_target_share_color":bool(set(payload.get('source_colors',()))&set(operation.target_colors)),
-                    "source_and_target_distinct":payload.get('source_logical_object_id')!=operation.target_logical_object_id,
-                    "target_characteristics": sorted(
-                        {*operation.target_types, *operation.target_subtypes,*operation.target_supertypes,*operation.target_scope_facts}
-                    ),
-                }
+            affected_player, affected_object = _apply_redirect_damage_operation(
+                event, effect, payload, operation, affected_player, affected_object
             )
-            if operation.target_kind == "player":
-                affected_player = operation.target
-                affected_object = None
-            else:
-                assert operation.target_object_id is not None
-                assert operation.target_owner is not None
-                affected_player = None
-                affected_object = AffectedObject(
-                    object_id=operation.target_object_id,
-                    owner=operation.target_owner,
-                    controller=operation.target_controller,
-                )
             continue
         if isinstance(operation, CreateNestedEvent):
-            # Inherit the subject at this instruction, even if an earlier
-            # redirection changed it. The original chooser owns the journal.
-            from dataclasses import replace
-
-            parent = replace(event, affected_player=affected_player, affected_object=affected_object, entry_scope=entry_scope)
-            child = _nested_event_from_mapping(
-                parent, thaw_value(operation.event), suffix=str(len(children)),
+            _apply_create_nested_event_operation(
+                event, effect, children, entry_scope, operation, affected_player, affected_object
             )
-            from .damage_redirection import bind_nested_damage
-
-            child = bind_nested_damage(parent, child, effect)
-            if child is None:
-                # CR 801.13. Skip only the impossible instruction.
-                continue
-            if entry_scope is not None:
-                # Check the whole new subtree against earlier siblings. Preserve
-                # the original scope for replay and the actual selection owner.
-                moves = tuple(_nested_move_subjects((child,)))
-                if moves:
-                    entry_scope.reserve_zone_changes(moves)
-                    validate_nested_move_uniqueness((*children, child))
-            children.append(child)
             continue
         prevented_before = int(payload.get("prevented", 0))
         entry_scope = _apply_operation(

@@ -23,7 +23,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
@@ -37,24 +37,18 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.damage_removal_fiery_fireball_runtime import (
-    FIERY_JUSTICE_CAPABILITY,
     FIERY_JUSTICE_EVENT,
     FIERY_JUSTICE_FIZZLE_EVENT,
-    FIERY_JUSTICE_HANDLER_ID,
     FIERY_JUSTICE_NAME,
     FIERY_JUSTICE_OP,
     FIERY_JUSTICE_ORACLE_ID,
     FIERY_JUSTICE_STATS_KEY,
     FIERY_JUSTICE_TEMPLATE_ID,
-    FIREBALL_COST_CAPABILITY,
     FIREBALL_COST_EVENT,
-    FIREBALL_COST_HANDLER_ID,
     FIREBALL_COST_OP,
     FIREBALL_COST_STATS_KEY,
     FIREBALL_COST_TEMPLATE_ID,
-    FIREBALL_DAMAGE_CAPABILITY,
     FIREBALL_DAMAGE_EVENT,
-    FIREBALL_DAMAGE_HANDLER_ID,
     FIREBALL_DAMAGE_OP,
     FIREBALL_DAMAGE_TEMPLATE_ID,
     FIREBALL_FIZZLE_EVENT,
@@ -74,6 +68,8 @@ from quorune.semantic_runtime.damage_removal_fiery_fireball_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
+from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -87,13 +83,7 @@ def _build_engine(seed: int = 170) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
     d1 = _make_deck("P1", "Grizzly Bears", [("Mountain", 99)])
     d2 = _make_deck("P2", "Hill Giant", [("Plains", 99)])
-    engine = CommanderEngine.create(
-        db,
-        {"p1": d1, "p2": d2},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
-    return db, engine
+    return db, create_seeded_engine(db, {"p1": d1, "p2": d2}, seed=seed, first_player="p1")
 
 
 def _place_permanent(
@@ -108,24 +98,19 @@ def _place_permanent(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     rec = db.lookup(name)
-    inst = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        marked_damage=0,
-        annotations={"type_line": rec.type_line},
-        zone=zone,
         owner=controller,
         controller=controller,
+        zone=zone,
+        annotations={"type_line": rec.type_line},
+        counters=counters if counters else None,
     )
-    if counters:
-        inst.counters = dict(counters)
-    engine.state.cards[object_id] = inst
-    zlist = engine.state.players[controller].zones.setdefault(zone, [])
-    if object_id not in zlist:
-        zlist.append(object_id)
-    return inst
+    return place_zone_card(target, card, seat=card.controller, dedup=True)
 
 
 class TestP2SB170(unittest.TestCase):

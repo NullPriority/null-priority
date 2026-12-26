@@ -1,20 +1,17 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Sunderflock (p1_res2 row 2)."""
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.public_characteristic_aggregate_model import (
@@ -25,29 +22,27 @@ from quorune.public_characteristic_aggregate_model import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.self_cost_numeric_counts import self_cost_numeric_count_dependencies
 from quorune.self_cast_reductions import CastReductionMetric, CastReductionMetricKind
-from scripts.build_test_database import build_fixture_database
+from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_cap = next(
-        row for row in raw["capabilities"] if row["id"] == PUBLIC_STAT_AGGREGATE_CAPABILITY
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY,
+                PUBLIC_STAT_AGGREGATE_CAPABILITY,
+                {
+                    "dependencies": [PUBLIC_STAT_AGGREGATE_CAPABILITY],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
     )
-    raw["capabilities"] = [
-        row for row in raw["capabilities"] if row["id"] != CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY
-    ]
-    raw["capabilities"].append({
-        **template_cap,
-        "id": CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY,
-        "dependencies": [PUBLIC_STAT_AGGREGATE_CAPABILITY],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
 
 
 class SunderflockCompilerTests(unittest.TestCase):
@@ -149,27 +144,16 @@ class SunderflockCompilerTests(unittest.TestCase):
 class SunderflockReplayTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        database = Path(cls.temporary.name) / "p1-res2a-sunderflock.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/p1-res2a-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.base_registry = load_default_capability_registry()
-        cls.registry = _extended_registry(cls.base_registry)
-        cls.deck = DeckDefinition(
-            "Sunderflock Replay",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 20),
-            ],
-            ["Generic Bound Commander"],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/p1-res2a-cards.json'],
+            db_filename='p1-res2a-sunderflock.sqlite3',
+            deck_name='Sunderflock Replay',
+            fillers=(('Generic Bound Plains', 20),),
+            commander='Generic Bound Commander',
+            extended_registry_fn=_extended_registry,
+            register_cleanup=True,
+            set_base_registry=True,
         )
 
     def test_cast_uses_own_elemental_max_mv_bounces_non_elementals_and_replays(self) -> None:

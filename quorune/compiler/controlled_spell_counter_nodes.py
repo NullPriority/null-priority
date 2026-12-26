@@ -9,7 +9,7 @@ from ..rules.controlled_spell_counter import (
 from . import regex_working_set as re
 from .dependency_gate import dependency_gate
 from .fixed_counter_trigger_nodes import fixed_typed_event_effect_trigger_node
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .optional_effect_templates import fixed_optional_effect_template
 from .spell_history_transform_nodes import paid_noncreature_counter_transform_node
 
@@ -32,13 +32,10 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=(CONTROLLED_SPELL_COUNTER_CAPABILITY,),
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span, blockers=gate.blockers,
-            reason="A controlled spell counter requires a committed effect occurrence and closed optional loot",
-        ),)
-    closure = gate.closure
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="A controlled spell counter requires a committed effect occurrence and closed optional loot",
+    )
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=CONTROLLED_SPELL_COUNTER_EVENT, event_condition=controlled_spell_counter_condition(),
@@ -64,13 +61,10 @@ def _shortfall_node(*, node_id, line, span, trusted_mechanics, capability_regist
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=SHORTFALL_DEPENDENCIES,
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span, blockers=gate.blockers,
-            reason="Cast shortfall requires committed payment and a targeted intervening life loss",
-        ),)
-    closure = gate.closure
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Cast shortfall requires committed payment and a targeted intervening life loss",
+    )
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="spell.cast", event_condition=shortfall_condition(), target_schema=target,

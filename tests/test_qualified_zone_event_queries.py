@@ -39,6 +39,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from scripts.build_test_database import build_fixture_database
 from scripts.work_selection_cohort_measurements import _bound_effect_program_measurement
 from native_database_fixture import native_database_teardown
+from engine_advance_support import start_precombat_main
 
 
 def query_record(text: str) -> CardRecord:
@@ -236,10 +237,7 @@ class QualifiedZoneEventRuntimeTests(unittest.TestCase):
         self.assertTrue(engine._trusted_generic_spell(engine.card_record(source)))
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
         engine.pump()

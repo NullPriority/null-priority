@@ -20,9 +20,13 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..landwalk_vocabulary import BASIC_LAND_TYPES
-from .context import SemanticNodeError
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
+from .context import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,16 +97,15 @@ P2_B5_36_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
 def _stack_item_by_ref_or_id(host_or_query: Any, identifier: str) -> Any | None:
@@ -115,52 +118,124 @@ def _stack_item_by_ref_or_id(host_or_query: Any, identifier: str) -> Any | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
+from .card_type_queries import is_creature_card_or_flag as _is_creature
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
-    mv = getattr(card, "mana_value", None)
-    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-        return float(mv)
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_mv = annotations.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return float(ann_mv)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return float(rec_mv)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _lookup_card_record(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
     return 0.0
 
 
-from .semantic_runtime_helpers_03 import shared_card_has_indestructible_fad24fe8 as _card_has_indestructible
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .event_logging import log_event_raw_active as _log_event
 
 
-from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+
+def _destroy_permanent(sink: Any, card: Any) -> bool:
+    """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
+    from .state_access import (
+        card_controller as shared_card_controller_0e92d43a,
+        card_owner as shared_card_owner_b8fc6491,
+        on_battlefield as shared_on_battlefield_b40dc9a3,
+        resolve_state as shared_resolve_state_87928090,
+    )
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
+
+    if not shared_on_battlefield_b40dc9a3(card):
+        return False
+    _indestructible = False
+    _annotations = getattr(card, "annotations", None)
+    if isinstance(_annotations, Mapping):
+        if _annotations.get("indestructible") is True:
+            _indestructible = True
+        else:
+            _kws = _annotations.get("keywords")
+            if isinstance(_kws, (list, tuple, set, frozenset)):
+                if any(str(k).lower() == "indestructible" for k in _kws):
+                    _indestructible = True
+    if not _indestructible:
+        _rec = shared_lookup_card_record_f7917812(sink, card)
+        if _rec is not None:
+            _kws = getattr(_rec, "keywords", None) or ()
+            if any(str(k).lower() == "indestructible" for k in _kws):
+                _indestructible = True
+    if _indestructible:
+        return False
+    state = shared_resolve_state_87928090(sink)
+    object_id = str(getattr(card, "object_id", "") or "")
+    card_owner = shared_card_owner_b8fc6491(card)
+    if not object_id or not card_owner:
+        return False
+
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        owner.move_card(object_id, "graveyard", controller=card_owner)
+        return True
+    except Exception:
+        pass
+
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_ctrl = shared_card_controller_0e92d43a(card)
+    players = getattr(state, "players", None) or {}
+    for seat in dict.fromkeys((old_ctrl, card_owner)):
+        pstate = players.get(seat)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict):
+            src_list = zones.get(old_zone)
+            if isinstance(src_list, list):
+                src_list[:] = [
+                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
+                ]
+
+    dst_pstate = players.get(card_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            gy_list = zones.setdefault("graveyard", [])
+            if isinstance(gy_list, list) and object_id not in gy_list:
+                gy_list.append(object_id)
+
+    card.zone = "graveyard"
+    card.controller = card_owner
+    card.tapped = False
+    return True
+
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _apply_case(src: str, dst: str) -> str:
@@ -204,19 +279,14 @@ def apply_basic_land_type_text_change(text: str, from_type: str, to_type: str) -
 
 def legal_blight_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of creatures on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_creature,
+        sort=True,
+    )
 
 
 def legal_requiting_hex_targets(
@@ -225,8 +295,7 @@ def legal_requiting_hex_targets(
     max_mana_value: int = REQUITING_HEX_MAX_MV,
 ) -> tuple[str, ...]:
     """Return sorted refs of creatures on the battlefield with MV <= ``max_mana_value``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -248,9 +317,7 @@ def requiting_hex_additional_cost_was_paid(
     """Read whether Requiting Hex's optional blight 1 additional cost was paid."""
     if not source_ref:
         return False
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None)
@@ -330,10 +397,7 @@ def bind_p2_b5_36_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_36_OPS:
         return None
-    if raw_effect.get("p2_b5_36_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_36_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_36_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

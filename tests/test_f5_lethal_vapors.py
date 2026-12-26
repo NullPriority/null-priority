@@ -12,7 +12,7 @@ from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.scheduled_turn_skip_templates import self_destroy_then_turn_skip_template
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.entry_permanent_results import (
     ENTRY_DESTROY_OPERATION,
     ENTRY_PERMANENT_RESULT_CAPABILITY,

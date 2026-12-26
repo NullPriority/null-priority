@@ -10,6 +10,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_meld_pair as fixtures
 from quorune.meld_model import MeldPairSpec
 from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 SOURCE, PARTNER, RESULT = fixtures.SOURCE, fixtures.PARTNER, fixtures.RESULT
 
@@ -228,17 +229,13 @@ class MeldIntegrityTests(InheritedNativeFixture, unittest.TestCase):
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         self.assertEqual(2, len(options))
         choice = {"action_id": "choose", "replacement": options[1]["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", choice).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choice)
         selected = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertEqual(["pilot:B"], list(game.pending_principals()))
         self.assertNotIn(partner.object_id, game.state.cards)
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": [partner.ref, source.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         for member in (partner, source):

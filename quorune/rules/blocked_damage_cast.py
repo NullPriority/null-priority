@@ -6,7 +6,8 @@ from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_fr
 from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
+from .condition_schema_common import combat_player_damage_condition
 
 
 GRANT_VERSION = 34
@@ -60,11 +61,7 @@ def damage_window(actor="$controller", amount=DAMAGE_REFERENCE):
 def damage_condition():
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
 
-    return {"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        source_damage_incarnation_condition(),
-    ]}
+    return combat_player_damage_condition(source_damage_incarnation_condition())
 
 
 def represents_grant(effect):
@@ -208,10 +205,9 @@ def validate_window_partition(host, *, actor, player, arrangement, cards, source
 
 
 def validate_grant_resolution(host, effect, instruction, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True

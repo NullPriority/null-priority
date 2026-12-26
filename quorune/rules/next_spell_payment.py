@@ -1,10 +1,13 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Temporary player-rule shapes and the next spell payment window."""
 
 from dataclasses import dataclass
 from typing import Any, Mapping
 from ..casting_payment_keywords import PAYMENT_GRANT_SCOPE_FIELD
+from .rdup_5_common import single_effect_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program
 from ..target_source import (
     TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY, TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,
     TURN_SPELL_SOURCE_COLOR_PROTECTION_OPERATION, TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW,
@@ -43,18 +46,15 @@ def next_spell_payment_payload_dependencies(effect: Mapping[str, Any]) -> tuple[
 
 
 def next_spell_payment_node_capabilities(*, effects, target_schema, mechanic_ids, **_kwargs):
-    if target_schema is not None or len(effects) != 1 or NEXT_SPELL_PAYMENT_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return next_spell_payment_payload_dependencies(effects[0])
-    except (TypeError, ValueError):
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=NEXT_SPELL_PAYMENT_MECHANIC,
+        payload_dependencies_fn=next_spell_payment_payload_dependencies,
+    )
 
 
 def is_closed_next_spell_payment_program(program):
-    required = next_spell_payment_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(next_spell_payment_node_capabilities, program)
 
 
 def _turn_color_spell_protection_pair(effects, target_schema):
@@ -89,9 +89,7 @@ def turn_color_spell_protection_runtime_dependencies(program):
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
     result = _turn_color_spell_protection_pair(program.effects, program.target_schema)
-    if (not result or program.event != "resolve" or program.active_zone != "stack"
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")):
+    if (not result or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Turn-long color protection requires its ordered unconditional spell body")
     return result
 
@@ -107,13 +105,12 @@ def is_closed_turn_color_spell_protection_program(program):
 
 
 def turn_spell_source_color_protection_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        turn_spell_source_color_grant(effects[0])
-    except (TypeError, ValueError):
-        return ()
-    return (TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY,)
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,
+        payload_dependencies_fn=turn_spell_source_color_grant,
+        capabilities=(TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY,),
+    )
 
 
 def turn_spell_source_color_protection_runtime_dependencies(program):
@@ -126,8 +123,7 @@ def turn_spell_source_color_protection_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=(TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,),
     )
-    if (not required or program.event != "resolve" or program.active_zone != "stack"
-            or program.event_condition is not None or program.handlers or not program.ability_id.startswith("spell:")):
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Turn-long spell-source protection requires the complete non-targeted spell result")
     return required
 

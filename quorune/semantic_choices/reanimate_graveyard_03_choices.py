@@ -18,10 +18,18 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    build_auto_prepare_with_source,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.reanimate_graveyard_sinister_sudden_runtime import (
     SINISTER_WALTZ_CAPABILITY,
@@ -49,20 +57,14 @@ from ..semantic_runtime.reanimate_graveyard_ghouls_hour_runtime import (
     active_players_apnap,
     graveyard_creature_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.reanimate_graveyard_thassa_growth_runtime import (
     GROWTH_CYCLE_CAPABILITY,
     GROWTH_CYCLE_HANDLER_ID,
-    GROWTH_CYCLE_NAME,
     GROWTH_CYCLE_OP,
     THASSAS_INTERVENTION_CAPABILITY,
     THASSAS_INTERVENTION_HANDLER_ID,
     THASSAS_INTERVENTION_MAX_TO_HAND,
     THASSAS_INTERVENTION_MODE_COUNTER,
-    THASSAS_INTERVENTION_MODE_LOOK,
     THASSAS_INTERVENTION_NAME,
     THASSAS_INTERVENTION_OP,
     GrowthCyclePumpIntent,
@@ -90,6 +92,10 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
     GruesomeMenagerieIntent,
     gruesome_menagerie_candidates,
 )
+from .response_extraction import (
+    shared_extract_optional_single_ref_recursive,
+    shared_extract_strict_choice_value,
+)
 
 
 # === p2_b3_18_choices ===
@@ -107,14 +113,13 @@ def _eligible_opponent_creatures(query: Any, controller: str) -> FrozenMap[str, 
 
 
 def _extract_voted_ref(response: Mapping[str, Any]) -> str:
-    raw = response.get("creature")
-    if isinstance(raw, (list, tuple)):
-        if len(raw) != 1 or type(raw[0]) is not str or not raw[0]:
-            raise SemanticChoiceError("Secret council vote must select exactly one creature ref")
-        return raw[0]
-    if type(raw) is str and raw:
-        return raw
-    raise SemanticChoiceError("Secret council vote must select a creature ref")
+    return shared_extract_strict_choice_value(
+        response,
+        "creature",
+        require_mapping=True,
+        len_error="Secret council vote must select exactly one creature ref",
+        invalid_error="Secret council vote must select a creature ref",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,11 +358,7 @@ class SinisterWaltzChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_125",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_05_version") != 1:
-            raise SemanticChoiceError("Sinister Waltz effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Sinister Waltz requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_05_version", "Sinister Waltz effect version is invalid", "Sinister Waltz requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Sinister Waltz requires a valid source_ref")
@@ -457,11 +458,7 @@ class SuddenSalvationChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_125",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_05_version") != 1:
-            raise SemanticChoiceError("Sudden Salvation effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Sudden Salvation requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_05_version", "Sudden Salvation effect version is invalid", "Sudden Salvation requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Sudden Salvation requires a valid source_ref")
@@ -895,25 +892,16 @@ P2_B4_09_CHOICE_HANDLERS = (
 
 
 # === p2_b7_30_choices ===
-from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .response_extraction import shared_extract_bool_for_keys
+from .response_ref_lists import shared_extract_string_ref_tuple as _extract_ref_tuple
 from .model import choice_source_binding
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in ("pay", "yes", "true", "1"):
-            return True
-        if norm in ("decline", "no", "false", "0"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_bool(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected pay/decline choice for '{field_name}', got {response!r}"
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'value', 'choice', 'selected'), true_tokens=('pay', 'yes', 'true', '1'),
+        false_tokens=('decline', 'no', 'false', '0'),
+        error_template="Expected pay/decline choice for '{field}', got {response!r}", field_name=field_name,
     )
 
 
@@ -945,11 +933,9 @@ class ThassasInterventionChoiceHandler:
         x_value = _resolve_x_value(effect, item)
         mode = _resolve_mode(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["x_value"] = x_value
         cont["mode"] = mode
 
@@ -1105,26 +1091,9 @@ class GrowthCycleChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 608.2", "CR 611.2", "CR 613.4c")
     capability_dependencies: tuple[str, ...] = (GROWTH_CYCLE_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = _resolve_target_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        cont["target_ref"] = target_ref
-        return automatic_preparation(
-            reason="resolve_growth_cycle_pump",
-            continuation_effect=FrozenMap(cont),
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(
+            effect, item, reason="resolve_growth_cycle_pump", target_ref=_resolve_target_ref(effect, item),
         )
 
     def complete(
@@ -1134,11 +1103,7 @@ class GrowthCycleChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         intent = GrowthCyclePumpIntent(
             controller=controller,
             source_ref=source_ref,
@@ -1156,20 +1121,14 @@ P2_B7_30_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_32_choices ===
 def _extract_selected_ref(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in ("selected_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_selected_ref(response[key])
-        for key in ("selected_refs", "refs", "values"):
-            val = response.get(key)
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-    raise SemanticChoiceError(
-        f"Expected single creature card ref for '{GRUESOME_MENAGERIE_NAME}', got {response!r}"
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        "selected_ref",
+        ("ref", "value", "choice"),
+        secondary_list_keys=("selected_refs", "refs", "values"),
+        allow_none=False,
+        allow_empty_list=False,
+        error_template=f"Expected single creature card ref for '{GRUESOME_MENAGERIE_NAME}', got {{response!r}}",
     )
 
 
@@ -1216,9 +1175,7 @@ class GruesomeMenagerieChoiceHandler:
                 excluded_refs=chosen_refs,
             )
             if legal_refs:
-                continuation = dict(effect)
-                continuation["controller"] = controller
-                continuation["source_ref"] = source_ref
+                continuation = shared_bind_continuation_source(effect, controller, source_ref)
                 continuation["mv_step"] = mv_step
                 continuation["chosen_refs"] = chosen_refs
                 continuation["legal_refs"] = legal_refs
@@ -1288,9 +1245,7 @@ class GruesomeMenagerieChoiceHandler:
         updated_chosen = chosen_refs + (selected_ref,)
         max_mv = GRUESOME_MENAGERIE_MANA_VALUES[-1]
         if mv_step < max_mv:
-            next_effect = dict(effect)
-            next_effect["controller"] = controller
-            next_effect["source_ref"] = source_ref
+            next_effect = shared_bind_continuation_source(effect, controller, source_ref)
             next_effect["mv_step"] = mv_step + 1
             next_effect["chosen_refs"] = updated_chosen
             next_effect.pop("legal_refs", None)

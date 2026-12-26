@@ -2,11 +2,10 @@ import {miningCrew,inclineWinch} from "./miningCrew";
 import {CatmullRomCurve3,Group,InstancedMesh,Mesh,Object3D,Vector3} from "three";
 import {Sculpt,brass,gold,enamel,metal,shine,sides,type V} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
+import { ease } from "./ease.ts";
 
 const {sin,cos,PI}=Math;
 const steel=metal("#455062"), copper=metal("#b75b2e"), basalt="#322938";
-const ease=(t:number)=>{const u=Math.max(0,Math.min(t,1));return u*u*(3-2*u);};
-
 // Turn out of the centre lane and climb behind the furnace. The rail
 // compensates for the bank's yaw so the crossing stays screen-horizontal.
 export function oreRail(set:LivingSet, span:number, angle:number) {

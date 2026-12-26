@@ -7,7 +7,7 @@ from typing import Any
 
 from quorune import DeckDefinition
 
-from .deck_discovery import public_deck_definition, public_deck_details, public_deck_row
+from .deck_discovery import public_deck_details, public_deck_row
 from .store_errors import StoreConflict, StoreNotFound
 
 

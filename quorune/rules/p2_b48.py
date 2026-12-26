@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import card_types, non_empty_str, state_replay_hash
+from .p2_common import card_types, non_empty_str, state_replay_hash, token_spec
 
 
 FAMILY_ID = "p2-b48"
@@ -204,16 +204,9 @@ def resolve_wreck_and_rebuild(
 # 2. Xyris, the Writhing Storm ({2}{G}{U}{R} Legendary Creature — Snake Leviathan)
 # ---------------------------------------------------------------------------
 
-XYRIS_SNAKE_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Snake",
-    "characteristics": {
-        "type_line": "Token Creature — Snake",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+XYRIS_SNAKE_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Snake", "Token Creature — Snake", "1", "1", ["G"], []
+)
 
 
 def should_xyris_trigger_on_draw(

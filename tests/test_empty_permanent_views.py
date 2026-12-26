@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -51,7 +50,7 @@ class EmptyPermanentViewTests(unittest.TestCase):
             self.assertTrue(old,name);self.assertFalse(old & set(s.engine.semantics.keys()))
 
     def test_supersession_requires_complete_current_source_and_every_generated_dependency(self):
-        from quorune.card_programs.empty_permanent_equivalence import shadowed_reviewed_empty_permanent_keys as shadow
+        from quorune.card_programs.reviewed_view_equivalence import shadowed_reviewed_empty_permanent_keys as shadow
         s=self.session(822010);source=self.add(s.engine,NAMES[2]);record=self.db.lookup(NAMES[2])
         current=s.engine.semantics.programs_for_oracle(source.oracle_id)
         reviewed=SemanticRegistry().programs_for_oracle(source.oracle_id);old=next(p for p in reviewed if p.ability_id=='spell:front')
@@ -153,5 +152,5 @@ class EmptyPermanentViewTests(unittest.TestCase):
         self.cast(s,counter2,[protected_stack],seat='B',payment={'U':2});self.assertIsNone(self.resolve(s));self.assertEqual('battlefield',s.state.cards[protected.object_id].zone);self.assertEqual('graveyard',s.state.cards[counter2.object_id].zone);self.private_replay(s,private)
 
     def test_fresh_supersession_omission_keeps_original_cards_unclosed(self):
-        with patch('quorune.card_programs.empty_permanent_equivalence.shadowed_reviewed_empty_permanent_keys',return_value=set()):
+        with patch('quorune.card_programs.reviewed_view_equivalence.shadowed_reviewed_empty_permanent_keys',return_value=set()):
             with self.assertRaises(AssertionError):type(self)('test_all_originals_have_normal_complete_binding_and_single_current_cast_authority').test_all_originals_have_normal_complete_binding_and_single_current_cast_authority()

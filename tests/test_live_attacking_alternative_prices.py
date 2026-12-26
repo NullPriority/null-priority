@@ -28,6 +28,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -132,9 +133,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
         return {"action_id": action["id"], "cost_option": choice["id"], "pay": "auto"}
 
     def _reject(self, game, command):
-        before = authoritative_state_hash(game.state)
-        invalid = scenario.rejected_action(self, game.act, "pilot:B", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
 
     def _no_price(self, game, trap, targets=()):
         action = self._quote(game, trap)
@@ -218,10 +217,9 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
             self.assertTrue(retained["strict_capability_ready"], retained["blockers"])
 
     def test_genuine_withdrawals_block_both_live_attacking_price_originals(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -231,9 +229,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
                 document = deepcopy(original)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Live attacking price authority withdrawn"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

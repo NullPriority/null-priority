@@ -23,7 +23,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -41,7 +40,6 @@ from quorune.semantic_runtime.creation_execution import (
 )
 from quorune.semantic_runtime.bounce_exile_02_runtime import (
     BOUNTY_FLOOD_COUNTER,
-    BOUNTY_OF_THE_LUXA_CAPABILITY,
     BOUNTY_OF_THE_LUXA_EVENT,
     BOUNTY_OF_THE_LUXA_HANDLER_ID,
     BOUNTY_OF_THE_LUXA_NAME,
@@ -49,7 +47,6 @@ from quorune.semantic_runtime.bounce_exile_02_runtime import (
     BOUNTY_OF_THE_LUXA_ORACLE_ID,
     BOUNTY_OF_THE_LUXA_STATS_KEY,
     BOUNTY_OF_THE_LUXA_TEMPLATE_ID,
-    FLOORBOARDS_MADNESS_CAPABILITY,
     FLOORBOARDS_MADNESS_CAST_EVENT,
     FLOORBOARDS_MADNESS_DECLINED_EVENT,
     FLOORBOARDS_MADNESS_HANDLER_ID,
@@ -58,7 +55,6 @@ from quorune.semantic_runtime.bounce_exile_02_runtime import (
     FLOORBOARDS_MADNESS_TEMPLATE_ID,
     FLOORBOARDS_NAME,
     FLOORBOARDS_ORACLE_ID,
-    FLOORBOARDS_RESOLVE_CAPABILITY,
     FLOORBOARDS_RESOLVE_HANDLER_ID,
     FLOORBOARDS_RESOLVE_OP,
     FLOORBOARDS_RESOLVED_STATS_KEY,
@@ -74,13 +70,8 @@ from quorune.semantic_runtime.bounce_exile_02_runtime import (
     flood_counter_count,
     floorboards_madness_rider,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb152(unittest.TestCase):
@@ -134,9 +125,7 @@ class TestP2Sb152(unittest.TestCase):
             owner=owner,
             controller=owner,
         )
-        engine.state.cards[object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_wire_spec_and_registry_registration_p2_sb_152(self) -> None:
         spec_path = (

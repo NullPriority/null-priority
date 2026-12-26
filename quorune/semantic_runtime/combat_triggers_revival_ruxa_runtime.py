@@ -21,8 +21,10 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
+from ..rules.p2_host_helpers import host_card_record
+from .card_type_queries import is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,35 +89,17 @@ _REMINDER_RE = re.compile(r"\([^()]*\)")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    getter = getattr(host_or_query, "card_record", None)
-    if callable(getter):
-        try:
-            rec = getter(card)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        card_db = getattr(host_or_query, "db", None)
-    if card_db is not None:
-        for method_name in ("lookup", "get_by_name", "get"):
-            fn = getattr(card_db, method_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(card.printed_name)
-                    if rec is not None:
-                        return rec
-                except Exception:
-                    continue
-    return None
+    return host_card_record(
+        host_or_query, card, db_attrs=("card_db", "db"),
+        lookup_order=(("lookup", "printed_name"), ("get_by_name", "printed_name"), ("get", "printed_name")),
+    )
 
 
 def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
@@ -131,24 +115,7 @@ def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    data = _card_data(host_or_query, card)
-    tl = data.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def strip_reminder_text(text: str) -> str:
@@ -172,12 +139,11 @@ def card_permanent_types(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(t for t in types if t in PERMANENT_TYPE_SET)
 
 
+from .event_logging import log_minimal_event
+
+
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def graveyard_cards_of_permanent_type(
@@ -321,21 +287,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    from ..entity_models import Event
-
-    state.events.append(
-        Event(
-            code=code,
-            summary=summary,
-            details=dict(details),
-            turn_sequence=getattr(state, "turn_sequence", 0),
-        )
-    )
+    log_minimal_event(sink, actor, code, summary, details, require_events_list=False)
 
 
 # ---------------------------------------------------------------------------
@@ -374,8 +326,7 @@ def bind_p2_b4_22_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_22_OPS:
         return None
-    if raw_effect.get("p2_b4_22_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_22_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_22_version", op)
 
     actor = getattr(item, "controller", None) or raw_effect.get("player")
     if type(actor) is not str or not actor:

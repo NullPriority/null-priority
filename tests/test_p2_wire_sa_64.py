@@ -4,7 +4,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -34,42 +33,13 @@ from quorune.rules.p2_sa_64 import (
     resolve_magmarch_spell_copy,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_preserving_missing_dependencies,
-)
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_face_blockers as _all_blockers
+from runtime_assertion_support import assert_p2_wire_exact_and_fail_closed
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_64_capabilities.json")
 PROFILE = "commander_review"
-
-
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for face in ir.faces
-        for residual in face.residuals
-        for blocker in residual.blockers
-    }
 
 
 class P2WireSa64Tests(unittest.TestCase):
@@ -77,7 +47,7 @@ class P2WireSa64Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.reg_with_caps = _registry_with_fragment_caps(cls.base_reg)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_exact_and_fail_closed(
         self,
@@ -87,39 +57,12 @@ class P2WireSa64Tests(unittest.TestCase):
         expected_node_count: int,
         preserved_templates: dict[int, str] | None = None,
     ) -> None:
-        card = self.db.lookup(card_name)
-
-        ir = compile_oracle_card(card, capability_registry=self.reg_with_caps, capability_profile=PROFILE)
-        self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status} ({ir.material_residuals})")
-        self.assertEqual(len(ir.material_residuals), 0)
-        face = ir.faces[0]
-        self.assertTrue(face.exact)
-        self.assertEqual(len(face.nodes), expected_node_count)
-        if preserved_templates:
-            for idx, tpl in preserved_templates.items():
-                self.assertEqual(face.nodes[idx].template_id, tpl)
-                self.assertTrue(face.nodes[idx].exact)
-                self.assertTrue(face.nodes[idx].lowerable)
-
-        progs = generated_programs(
-            self.db,
-            card,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+        assert_p2_wire_exact_and_fail_closed(
+            self, card_name, self.db.lookup(card_name), cap_ids,
+            expected_node_count=expected_node_count, preserved_templates=preserved_templates,
+            compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers, capability_profile=PROFILE,
         )
-        self.assertIsInstance(progs, list)
-
-        for cap_id in cap_ids:
-            stripped = _registry_without(self.reg_with_caps, cap_id)
-            bad_ir = compile_oracle_card(card, capability_registry=stripped, capability_profile=PROFILE)
-            self.assertNotEqual(bad_ir.status, "exact")
-            self.assertIn(f"capability:missing:{cap_id}", _all_blockers(bad_ir))
-
-        none_ir = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
-        self.assertNotEqual(none_ir.status, "exact")
-        blockers = _all_blockers(none_ir)
-        for cap_id in cap_ids:
-            self.assertIn(f"capability:{cap_id}", blockers)
 
     def test_p2_wire_sa_64_corrupted_crossroads_remains_exact(self) -> None:
         card = self.db.lookup("Corrupted Crossroads")

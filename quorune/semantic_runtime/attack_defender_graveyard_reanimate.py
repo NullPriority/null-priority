@@ -17,17 +17,17 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .context import SemanticNodeError, shared_bind_controller_source
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -82,11 +82,7 @@ ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_zcc(card: Any) -> int | None:
@@ -149,12 +145,10 @@ def _active_seat_order(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return active seats other than ``controller`` in turn order."""
-    return tuple(
-        seat for seat in _active_seat_order(host_or_query) if seat and seat != controller
-    )
+    return tuple(seat for seat in _active_seat_order(host_or_query) if seat and seat != controller)
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -168,15 +162,9 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_zone_list(player_state: Any, zone: str) -> list[str]:
-    zones = getattr(player_state, "zones", None)
-    if isinstance(zones, dict):
-        bucket = zones.setdefault(zone, [])
-        if isinstance(bucket, list):
-            return bucket
-    bucket = getattr(player_state, zone, None)
-    if isinstance(bucket, list):
-        return bucket
-    return []
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(player_state, zone, ensure=True, fallback_attr=True)
 
 
 def _ensure_battlefield_placement(state: Any, controller: str, ref: str) -> None:
@@ -428,9 +416,7 @@ def bind_attack_defender_graveyard_reanimate_effect(
     )
     source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
 
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     item_ctx = getattr(item, "context", None)
     item_targets = getattr(item, "targets", None) or ()

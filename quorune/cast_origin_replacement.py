@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native
+from .native_rules import native as _native
 
 from .graveyard_cast_reanimation_copy import (
     GRAVEYARD_REANIMATION_COPY_VERSION, validate_graveyard_reanimation_copy_results,

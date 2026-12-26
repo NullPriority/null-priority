@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from ..rules.kinetic_ooze import DEPENDENCIES, MECHANIC, effect_spec, target_schema
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _LINE_1 = re.compile(r"This creature enters with X \+1/\+1 counters on it\.", re.I)
@@ -31,33 +31,21 @@ def compile_kinetic_ooze_faces(faces, *, material_line_for, capability_registry,
         span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         text = face.oracle_text[span.start:span.end]
         residuals = [r for r in face.residuals if r.residual_id in nodes[0].residual_ids]
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        etb_node = build_gated_triggered_node(
+            node_id=f"{face.face_id}:n2",
+            line=text,
+            span=span,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason="Kinetic Ooze requires X-threshold ETB destroy/draw/counter-doubling authority.",
-        )
-        closure = gate.closure
-        etb_node = OracleNode(
-            node_id=f"{face.face_id}:n2",
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
+            residuals=residuals,
             event="permanent.enter.self",
-            lowerable=True,
-            exact=not blocked,
+            reason="Kinetic Ooze requires X-threshold ETB destroy/draw/counter-doubling authority.",
             template_id="kinetic-ooze-etb-x-thresholds-v1",
             effects=(effect_spec(),),
             target_schema=target_schema(),
             mechanics=(MECHANIC, "cr-603-handling-triggered-abilities", "cr-107-3m-x-counters", "cr-115-targets"),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
+            runtime_coverage=(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

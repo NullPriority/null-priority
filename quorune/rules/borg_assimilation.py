@@ -1,13 +1,13 @@
-"""One ability-pair may return its exiled creature or exile an optional target."""
+"""Assimilate a linked exiled creature using the printed trigger's choice policy."""
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
-from _quorune_rules_native import native_borg_assimilation_text
 from ..replacement.immutable import FrozenMap
 from ..rules.event_subscriptions import FixedEventSubscription,fixed_event_subscription_condition
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX,validate_linked_ability_binding
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
+from .rdup_5_common import is_closed_native_program
 
 
 class AssimilationSubject(Enum):
@@ -18,8 +18,7 @@ class AssimilationSubject(Enum):
 
     @classmethod
     def for_operation(cls, operation):
-        # Only the Cube operation has a trusted printed producer. Never take
-        # an unrestricted subject from a submitted choice or replay payload.
+        # Both printed producers restrict this operation to creature cards.
         if operation != OPERATION:
             raise ValueError("Unknown assimilation operation")
         return CUBE_SUBJECT
@@ -67,7 +66,7 @@ class AssimilationLink:
         linked = current_linked_ability_exile(host, source=self.source, ability_pair=self.ability_pair)
         for identity in linked:
             card = host.state.cards[identity.object_id]
-            if card.face_down:
+            if card.face_down or not card.is_card_object or card.is_token or card.is_spell_copy:
                 continue
             types, _, _ = host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))
             if subject.accepts(types):
@@ -102,6 +101,50 @@ DEPENDENCIES=(CAPABILITY,'zone.exile.linked_ability_pair','trigger.subscription.
     'trigger.event.normalized_zone_change','trigger.event.normalized_public_action','trigger.placement.apnap',
     'target.revalidate_resolution','counter.placement.quantity_replacement')
 
+ATTACK_CAPABILITY = "trigger.attack.assimilate_linked_exiled_creature"
+ATTACK_VERSION = 2
+EXILE_TEMPLATE = "linked-opponent-graveyard-exile-v20"
+ATTACK_TEMPLATE = "linked-creature-attack-assimilation-v2"
+ATTACK_DEPENDENCIES = (
+    ATTACK_CAPABILITY, "zone.exile.linked_ability_pair", "trigger.effect.fixed_event",
+    "trigger.event.normalized_self_attack", "trigger.event.normalized_public_action",
+    "trigger.placement.apnap", "zone.change.destination_replacement",
+    "counter.producer.effect_entry", "counter.placement.quantity_replacement",
+)
+
+
+def graveyard_pair(face, entry_line, attack_line):
+    """The link key is scoped again by physical source and logical incarnation."""
+    if (type(face) is not str or not face or type(entry_line) is not int or type(attack_line) is not int
+            or not 0 < entry_line < attack_line):
+        raise ValueError("Linked assimilation requires ordered source lines on one face")
+    return pair(EXILE_TEMPLATE, face, f"{entry_line}:{attack_line}")
+
+
+def attack_condition():
+    return {"field": "card", "op": "eq", "value": "$source.ref"}
+
+
+def attack_effect(binding):
+    validate_linked_ability_binding(binding)
+    return {"op": OPERATION, "schema_version": ATTACK_VERSION, "binding_id": binding, "player": "$controller"}
+
+
+def _attack_dependencies(program):
+    from .dependency_validators import require_exact_trigger_effects
+
+    if len(program.effects) != 1 or program.provenance.get("template_id") != ATTACK_TEMPLATE:
+        raise ValueError("Linked attack assimilation needs one original instruction")
+    result, = program.effects
+    if type(result.get("schema_version")) is not int:
+        raise ValueError("Linked attack assimilation needs an integer version")
+    require_exact_trigger_effects(
+        program, "creature.attacks", attack_condition(), (attack_effect(result.get("binding_id")),),
+        "Linked attack assimilation requires its untargeted source attack",
+    )
+    return ATTACK_DEPENDENCIES
+
+
 def pair(oracle_id,face_id,line):
     raw=f'{oracle_id}:{face_id}:{line}'.encode('utf8')
     return LINKED_ABILITY_BINDING_PREFIX+sha256(raw).hexdigest()[:24]
@@ -114,6 +157,12 @@ def effect(binding):
     return {'op':OPERATION,'schema_version':1,'binding_id':binding,'cards':'$targets','player':'$controller'}
 
 def runtime_dependencies(program):
+    template = getattr(program, "provenance", {}).get("template_id")
+    if (template == ATTACK_TEMPLATE
+            or ATTACK_CAPABILITY in getattr(program, "capability_dependencies", ()) and template != EXILE_TEMPLATE
+            or any(row.get("op") == OPERATION and row.get("schema_version") == ATTACK_VERSION
+                   for row in program.effects)):
+        return _attack_dependencies(program)
     if not any(row.get('op')==OPERATION for row in program.effects):return ()
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     if (len(program.effects)!=1 or program.event!='permanent.enter' or program.active_zone!='battlefield'
@@ -129,10 +178,15 @@ def runtime_dependencies(program):
 
 def bind(host,item,raw):
     program=host.semantics.get(item.semantic_key) if item.semantic_key else None
-    if (item.kind!='triggered_ability' or item.context.get('currently_resolving') is not True or program is None
+    attack = raw.get('schema_version') == ATTACK_VERSION
+    copied = item.kind == "triggered_ability_copy" and type(item.context.get("copied_from_stack")) is str
+    if (item.kind != 'triggered_ability' and not (attack and copied and item.context["copied_from_stack"])
+        or item.context.get('currently_resolving') is not True or program is None
         or not host.semantic_program_is_current_trusted(program) or not runtime_dependencies(program)
         or FrozenMap(raw)!=FrozenMap(program.effects[0]) or item.context.get('targets_revalidated') is not True):
         raise ValueError('Assimilation lost its original resolving ability')
+    if attack and (item.targets or item.context.get("event") != "creature.attacks"):
+        raise ValueError("Linked attack assimilation cannot carry targets or another occurrence")
     source=ContinuousObjectIdentity(item.source_object_id,item.context.get('source_logical_object_id'))
     link = AssimilationLink(source, raw['binding_id'])
     if type(raw.get('schema_version')) is not int:
@@ -144,9 +198,7 @@ def bind(host,item,raw):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 def commit_assimilation_return(host, card, intent, replacement_selections):
     from ..errors import GameRuleError

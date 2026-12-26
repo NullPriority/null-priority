@@ -19,11 +19,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .event_logging import emit_log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .context import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -71,7 +76,8 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as shared_ensure_stats_list_789c30e6
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:
@@ -81,42 +87,54 @@ def _player_state(host_or_query: Any, seat: str) -> Any | None:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    return shared_ensure_stats_list_789c30e6(pstate, key)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card_type_line
+from .card_type_queries import card_record_for_oid_hasattr as shared_card_record_for_1d70c5ca
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        ann_tl = annotations.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl.strip():
+            return ann_tl
+    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl.strip():
+            return rec_tl
+    return ""
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    type_line = _card_type_line(host_or_query, card)
-    if type_line:
-        types, subtypes, _supertypes = type_parts(type_line)
-        return frozenset(types), frozenset(subtypes)
-    annotations = getattr(card, "annotations", None)
-    types_set: set[str] = set()
-    subtypes_set: set[str] = set()
-    if isinstance(annotations, Mapping):
-        for t in annotations.get("types") or ():
-            types_set.add(str(t).strip().lower())
-        for st in annotations.get("subtypes") or ():
-            subtypes_set.add(str(st).strip().lower())
-    return frozenset(types_set), frozenset(subtypes_set)
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and not tl:
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -154,9 +172,11 @@ def _parse_mana_cost_value(mana_cost: str) -> int:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and "mana_value" in annotations:
-        raw = annotations["mana_value"]
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("mana_value")
         if isinstance(raw, (int, float)) and not isinstance(raw, bool):
             return max(0, int(raw))
     rec = _card_record_for(host_or_query, card)
@@ -165,17 +185,23 @@ def card_mana_value(host_or_query: Any, card: Any) -> int:
             raw = getattr(rec, attr, None)
             if isinstance(raw, (int, float)) and not isinstance(raw, bool):
                 return max(0, int(raw))
-        mana_cost = getattr(rec, "mana_cost", None)
-        if isinstance(mana_cost, str) and mana_cost.strip():
-            return _parse_mana_cost_value(mana_cost)
-    if isinstance(annotations, Mapping):
-        mana_cost = annotations.get("mana_cost")
-        if isinstance(mana_cost, str) and mana_cost.strip():
-            return _parse_mana_cost_value(mana_cost)
+        mc = getattr(rec, "mana_cost", None)
+        if isinstance(mc, str) and mc.strip():
+            return max(0, int(_parse_mana_cost_value(mc)))
+    for mc in (ann.get("mana_cost") if isinstance(ann, Mapping) else None, getattr(card, "mana_cost", None)):
+        if isinstance(mc, str) and mc.strip():
+            return max(0, int(_parse_mana_cost_value(mc)))
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _deal_damage_to_permanent(
@@ -239,8 +265,7 @@ def draconic_roar_controls_dragon(
     host_or_query: Any,
     controller: str,
 ) -> bool:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -252,8 +277,7 @@ def draconic_roar_controls_dragon(
 
 
 def draconic_roar_legal_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys(), key=str):
         card = cards[oid]
@@ -270,10 +294,8 @@ def draconic_roar_cast_rider(
     source_ref: str,
 ) -> Mapping[str, Any] | None:
     pstate = _player_state(host_or_query, controller)
-    if pstate is None:
-        return None
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return None
     riders = stats.get(DRACONIC_ROAR_RIDER_KEY)
     if not isinstance(riders, Mapping):
@@ -377,8 +399,7 @@ def _execute_draconic_roar_reveal_cost(
     sink: Any,
     intent: DraconicRoarRevealCostIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     pstate = _player_state(sink, intent.controller)
 
     revealed_valid = False
@@ -439,9 +460,8 @@ def _execute_draconic_roar(
     sink: Any,
     intent: DraconicRoarIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
 
     rider = draconic_roar_cast_rider(sink, intent.controller, intent.source_ref)
     revealed_dragon = bool(
@@ -514,8 +534,7 @@ def _execute_riddle_of_lightning(
     sink: Any,
     intent: RiddleOfLightningIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     players = getattr(state, "players", None) or {}
     pstate = players.get(intent.controller)
 

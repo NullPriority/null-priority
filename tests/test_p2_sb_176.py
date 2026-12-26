@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from fake_runtime_support import FakeEventSink
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_08_choices import (
@@ -32,7 +34,6 @@ from quorune.semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     WIDESPREAD_PANIC_SKIPPED_EVENT,
     WIDESPREAD_PANIC_STATS_KEY,
     TemptWithReflectionsIntent,
-    WidespreadPanicIntent,
     bind_p2_b4_56_effect,
     legal_cards_for_widespread_panic,
     legal_targets_for_tempt_with_reflections,
@@ -54,16 +55,8 @@ def _make_card(
     zone: str = "battlefield",
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, annotations=annotations,
     )
 
 
@@ -98,11 +91,10 @@ def _make_state(
     )
 
 
-class _Host:
+class _Host(FakeEventSink):
     def __init__(self, state: SimpleNamespace, actor: str = "p1") -> None:
-        self.state = state
+        super().__init__(state, None)
         self.actor = actor
-        self.card_db = None
 
 
 class TestP2Sb176(unittest.TestCase):
@@ -355,7 +347,7 @@ class TestP2Sb176(unittest.TestCase):
         self.assertEqual(res["status"], "resolved")
         self.assertTrue(res["moved"])
         self.assertEqual(secret_card.zone, "library")
-        # Top of library in Quorune is index -1
+        # Top of library in Null Priority is index -1
         self.assertEqual(state.players["p2"].zones["library"], ["l-1", "h-1"])
         self.assertEqual(state.players["p2"].zones["hand"], ["h-2"])
         ev = state.events[-1]

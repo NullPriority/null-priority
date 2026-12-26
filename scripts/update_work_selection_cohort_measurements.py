@@ -8,11 +8,19 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 from urllib import error as url_error
 from urllib import request as url_request
 
+
+if __package__:
+    from .tooling_io import read_json, run_git
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json, run_git
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -49,7 +57,7 @@ HARVEST_HISTORY = ROOT / "coverage" / "harvest-outcome-history.json"
 
 def _inputs() -> tuple[dict, dict, list[dict], dict[str, str]]:
     frontier = unpack_frontier_document(json.loads(gzip.decompress(FRONTIER.read_bytes())))
-    catalog = json.loads(POLICY.read_text(encoding="utf-8"))
+    catalog = read_json(POLICY)
     coverage = catalog["work_selection"]["coverage_family"]
     bundles = list(coverage["candidate_bundles"])
     fingerprints = {
@@ -154,12 +162,12 @@ def _durable_main_frontier(*, expected_fingerprint: str) -> dict:
     """Recover the current durable-main frontier in shallow CI clones."""
 
     for reference in ("origin/main", "main"):
-        completed = subprocess.run(
-            ["git", "show", f"{reference}:coverage/card-unlock-frontier.json.gz"],
-            cwd=ROOT,
+        completed = run_git(
+            ROOT,
+            "show",
+            f"{reference}:coverage/card-unlock-frontier.json.gz",
             check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            return_result=True,
         )
         if completed.returncode:
             continue
@@ -172,7 +180,7 @@ def _durable_main_frontier(*, expected_fingerprint: str) -> dict:
     event_path = os.environ.get("GITHUB_EVENT_PATH")
     try:
         event = (
-            json.loads(Path(event_path).read_text(encoding="utf-8"))
+            read_json(Path(event_path))
             if event_path
             else {}
         )
@@ -182,24 +190,23 @@ def _durable_main_frontier(*, expected_fingerprint: str) -> dict:
     base = pull_request.get("base") if isinstance(pull_request, dict) else None
     base_sha = base.get("sha") if isinstance(base, dict) else None
     if isinstance(base_sha, str) and re.fullmatch(r"[0-9a-f]{40}", base_sha):
-        fetched = subprocess.run(
-            ["git", "fetch", "--no-tags", "--depth=1", "origin", base_sha],
-            cwd=ROOT,
+        fetched = run_git(
+            ROOT,
+            "fetch",
+            "--no-tags",
+            "--depth=1",
+            "origin",
+            base_sha,
             check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            return_result=True,
         )
         if fetched.returncode == 0:
-            completed = subprocess.run(
-                [
-                    "git",
-                    "show",
-                    f"{base_sha}:coverage/card-unlock-frontier.json.gz",
-                ],
-                cwd=ROOT,
+            completed = run_git(
+                ROOT,
+                "show",
+                f"{base_sha}:coverage/card-unlock-frontier.json.gz",
                 check=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                return_result=True,
             )
             if completed.returncode == 0:
                 value = _decode_frontier(
@@ -254,9 +261,9 @@ def _measurement_frontier_before_non_harvest_updates(
         object_id, blob = next(iter(predecessors.items()))
         if object_id in visited:
             raise ValueError('Measurement frontier non-harvest history is cyclic')
-        completed = subprocess.run(
-            ['git', 'cat-file', 'blob', object_id], cwd=ROOT, check=False,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        completed = run_git(
+            ROOT, 'cat-file', 'blob', object_id,
+            check=False, return_result=True,
         )
         raw = completed.stdout if completed.returncode == 0 else _remote_git_blob(object_id)
         if raw is None:
@@ -271,7 +278,7 @@ def _measurement_frontier_before_non_harvest_updates(
 
 def _source_checkpoint_frontier(transition_id: str) -> dict:
     try:
-        history = json.loads(HARVEST_HISTORY.read_text(encoding="utf-8"))
+        history = read_json(HARVEST_HISTORY)
     except (OSError, UnicodeError, json.JSONDecodeError):
         history = {}
     entries = history.get("entries", ()) if isinstance(history, dict) else ()
@@ -288,7 +295,7 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
     if landed is not None and not isinstance(landed.get('measurement_frontier_fingerprint'), str):
         # An unpublished legacy prediction may be upgraded to the generated
         # measurement contract only while its exact committed head is current.
-        catalog = json.loads(POLICY.read_text(encoding='utf-8'))
+        catalog = read_json(POLICY)
         declaration = catalog.get('work_selection', {}).get('semantic_transition_declaration')
         if (isinstance(declaration, dict)
                 and declaration.get('transition_id') == transition_id
@@ -299,12 +306,12 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
                 and not _prior_frontier_is_current_main(landed)
                 and _legacy_upgrade_is_checkpoint_bound(landed)):
             head = landed.get('head_receipt', {}).get('blobs', {}).get('coverage/card-unlock-frontier.json.gz', {})
-            checkpoint = subprocess.run(['git', 'rev-parse', 'HEAD:coverage/card-unlock-frontier.json.gz'],
-                cwd=ROOT, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            checkpoint = run_git(ROOT, 'rev-parse', 'HEAD:coverage/card-unlock-frontier.json.gz',
+                check=False, return_result=True)
             inherited_unmerged = (checkpoint.returncode == 0
                 and checkpoint.stdout.decode('ascii').strip() == head.get('git_blob_oid'))
     if landed is None:
-        catalog = json.loads(POLICY.read_text(encoding="utf-8"))
+        catalog = read_json(POLICY)
         declaration = catalog.get("work_selection", {}).get("semantic_transition_declaration")
         if isinstance(declaration, dict) and declaration.get("transition_id") == transition_id:
             prior = next((row for row in reversed(tuple(entries))
@@ -312,8 +319,8 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
                           and row.get("receipt_identity_kind") == "semantic_content"), None)
             if prior is not None and not _prior_frontier_is_current_main(prior):
                 head = prior.get("head_receipt", {}).get("blobs", {}).get("coverage/card-unlock-frontier.json.gz", {})
-                checkpoint = subprocess.run(["git", "rev-parse", "HEAD:coverage/card-unlock-frontier.json.gz"],
-                    cwd=ROOT, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                checkpoint = run_git(ROOT, "rev-parse", "HEAD:coverage/card-unlock-frontier.json.gz",
+                    check=False, return_result=True)
                 if checkpoint.returncode == 0 and checkpoint.stdout.decode("ascii").strip() == head.get("git_blob_oid"):
                     landed = prior
                     inherited_unmerged = True
@@ -328,7 +335,7 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
         object_id = blob.get("git_blob_oid") if isinstance(blob, dict) else None
         expected = landed.get("measurement_frontier_fingerprint")
         if inherited_unmerged and not isinstance(expected, str) and isinstance(object_id, str):
-            raw = subprocess.run(["git", "cat-file", "blob", object_id], cwd=ROOT, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            raw = run_git(ROOT, "cat-file", "blob", object_id, check=False, return_result=True)
             if raw.returncode:
                 recovered = _remote_git_blob(object_id)
                 if recovered is None:
@@ -342,12 +349,13 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
             raise ValueError(
                 "Landed transition lacks its immutable base-frontier identity"
             )
-        completed = subprocess.run(
-            ["git", "cat-file", "blob", object_id],
-            cwd=ROOT,
+        completed = run_git(
+            ROOT,
+            "cat-file",
+            "blob",
+            object_id,
             check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            return_result=True,
         )
         if completed.returncode:
             raw = _remote_git_blob(object_id)
@@ -376,12 +384,12 @@ def _source_checkpoint_frontier(transition_id: str) -> dict:
                 "Landed transition base-frontier identity is inconsistent"
             )
         return value
-    completed = subprocess.run(
-        ["git", "show", "HEAD:coverage/card-unlock-frontier.json.gz"],
-        cwd=ROOT,
+    completed = run_git(
+        ROOT,
+        "show",
+        "HEAD:coverage/card-unlock-frontier.json.gz",
         check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        return_result=True,
     )
     if completed.returncode:
         raise ValueError(
@@ -399,7 +407,7 @@ def _prior_frontier_is_current_main(prior: dict) -> bool:
     event_path = os.environ.get("GITHUB_EVENT_PATH")
     if event_path:
         try:
-            event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+            event = read_json(Path(event_path))
             base_sha = event.get("pull_request", {}).get("base", {}).get("sha")
             if isinstance(base_sha, str) and re.fullmatch(r"[0-9a-f]{40}", base_sha):
                 references.append(base_sha)
@@ -407,14 +415,14 @@ def _prior_frontier_is_current_main(prior: dict) -> bool:
             pass
     references.extend(("origin/main", "main"))
     for reference in references:
-        completed = subprocess.run(["git", "rev-parse", f"{reference}:coverage/card-unlock-frontier.json.gz"],
-                                   cwd=ROOT, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        completed = run_git(ROOT, "rev-parse", f"{reference}:coverage/card-unlock-frontier.json.gz",
+                            check=False, return_result=True)
         if completed.returncode and re.fullmatch(r"[0-9a-f]{40}", reference):
-            fetched = subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", reference],
-                                     cwd=ROOT, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            fetched = run_git(ROOT, "fetch", "--no-tags", "--depth=1", "origin", reference,
+                              check=False, return_result=True)
             if fetched.returncode == 0:
-                completed = subprocess.run(["git", "rev-parse", f"{reference}:coverage/card-unlock-frontier.json.gz"],
-                                           cwd=ROOT, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                completed = run_git(ROOT, "rev-parse", f"{reference}:coverage/card-unlock-frontier.json.gz",
+                                    check=False, return_result=True)
         if completed.returncode == 0 and completed.stdout.decode("ascii").strip() == expected:
             return True
     return False
@@ -424,7 +432,7 @@ def _preserved_transition_measurement(
     *, transition_id: str, measurement_id: str
 ) -> dict | None:
     try:
-        value = json.loads(OUTPUT.read_text(encoding="utf-8"))
+        value = read_json(OUTPUT)
     except (OSError, UnicodeError, json.JSONDecodeError):
         return None
     for row in value.get("transition_measurements", []):
@@ -497,7 +505,7 @@ def _completed_transition_measurement_receipts(
     transition_id: str,
 ) -> frozenset[str]:
     try:
-        value = json.loads(HARVEST_HISTORY.read_text(encoding="utf-8"))
+        value = read_json(HARVEST_HISTORY)
     except (OSError, UnicodeError, json.JSONDecodeError):
         return frozenset()
     return frozenset(
@@ -549,7 +557,7 @@ def _transition_measurement_is_eligible(
 
 def _transition_coverage(coverage: dict, *, transition_id: str) -> dict:
     history = validate_harvest_history(
-        json.loads(HARVEST_HISTORY.read_text(encoding="utf-8")),
+        read_json(HARVEST_HISTORY),
         minimum_gain=int(coverage["minimum_complete_card_gain"]),
     )
     consecutive = 0
@@ -570,7 +578,7 @@ def _transition_coverage(coverage: dict, *, transition_id: str) -> dict:
 def _transition_measurements(
     *, records: dict, coverage: dict, bundles: list[dict], database=None
 ) -> list[dict]:
-    catalog = json.loads(POLICY.read_text(encoding="utf-8"))
+    catalog = read_json(POLICY)
     declaration = catalog["work_selection"].get(
         "semantic_transition_declaration"
     )
@@ -657,7 +665,7 @@ def _transition_measurements(
 
 
 def _validate_transition_binding(value: dict) -> None:
-    catalog = json.loads(POLICY.read_text(encoding="utf-8"))
+    catalog = read_json(POLICY)
     declaration = catalog["work_selection"].get(
         "semantic_transition_declaration"
     )
@@ -708,7 +716,7 @@ def main() -> int:
         return 0
     if not OUTPUT.is_file():
         raise ValueError("Work-selection cohort measurement artifact is missing")
-    value = json.loads(OUTPUT.read_text(encoding="utf-8"))
+    value = read_json(OUTPUT)
     frontier, _coverage, bundles, fingerprints = _inputs()
     validate_work_selection_cohort_measurements(
         value,

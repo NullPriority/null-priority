@@ -19,7 +19,6 @@ from test_qualified_zone_event_queries import query_record
 from quorune.activation_cost_modifiers import (FixedActivationCostModifierSpec,
     ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY, PUBLIC_QUANTITY_ACTIVATION_COST_CAPABILITY, activation_cost_prices)
 from quorune.activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
-from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.ability_kinds import activation_matches_cost_scope
@@ -202,10 +201,9 @@ class PublicValueCostCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=registry).status)
 
     def test_missing_quantity_power_or_base_capabilities_fail_closed_with_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
@@ -215,9 +213,7 @@ class PublicValueCostCompilerTests(unittest.TestCase):
                 'casting.cost.modifier.fixed_query', 'activation.mana_cost.static_generic', 'variant.monarch.designate'):
             value = deepcopy(raw)
             next(row for row in value['capabilities'] if row['id'] == omitted).update(status='blocked', blockers=['public value owner omitted'])
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             for i, clause in enumerate(clauses):
                 expected = omitted == 'variant.monarch.designate' or (i == 0 and omitted in {PUBLIC_QUANTITY_ACTIVATION_COST_CAPABILITY, 'activation.mana_cost.static_generic'}) or (i == 1 and omitted == 'casting.cost.modifier.fixed_query')
                 self.assertEqual(expected, compile_oracle_card(query_record(clause), capability_registry=registry).status == 'exact', (omitted, i))

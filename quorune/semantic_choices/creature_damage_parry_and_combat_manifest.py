@@ -10,7 +10,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.creature_damage_parry_and_combat_manifest import (
     ARASHIN_WAR_BEAST_CAPABILITY,
     ARASHIN_WAR_BEAST_HANDLER_ID,
-    ARASHIN_WAR_BEAST_NAME,
     ARASHIN_WAR_BEAST_OP,
     SOUL_PARRY_CAPABILITY,
     SOUL_PARRY_HANDLER_ID,
@@ -28,12 +27,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
-)
-from .model import capability_choice_context
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -43,8 +42,7 @@ def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
     return raw
 
 
-def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+from .model import shared_resolve_source_ref as _resolve_source_ref
 
 
 @dataclass(frozen=True)
@@ -109,9 +107,7 @@ class SoulParryChoiceHandler:
             )
 
         max_targets = min(SOUL_PARRY_MAX_TARGETS, len(legal_refs))
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(

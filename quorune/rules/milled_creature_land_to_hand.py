@@ -7,11 +7,13 @@ from dataclasses import dataclass
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
 from .milled_permanent_battlefield import MilledPermanent
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 MILL_HAND_CAPABILITY = "zone.mill.committed_creature_land_hand_choice"
@@ -19,6 +21,8 @@ MILL_HAND_KIND = "choose_up_to_two_creature_or_land_to_hand"
 MILL_ATTACK_LAND_CAPABILITY = "zone.mill.committed_attack_land_hand_choice"
 MILL_ATTACK_LAND_KIND = "attack_choose_one_land_to_hand"
 MILL_ATTACK_LAND_TEMPLATE = "mill-committed-attack-land-hand-choice-v1"
+MILL_ATTACK_ARTIFACT_TEMPLATE = "mill-committed-attack-artifact-creature-or-vehicle-hand-choice-v1"
+_ATTACK_HAND_SELECTOR = "artifact creature or vehicle"
 MILL_REQUIRED_CREATURE_CAPABILITY = "zone.mill.committed_required_creature_hand_choice"
 MILL_REQUIRED_CREATURE_KIND = "require_one_creature_to_hand"
 MILL_REQUIRED_CREATURE_TEMPLATE = "mill-committed-required-creature-hand-choice-v1"
@@ -134,15 +138,19 @@ class FilteredMillHandChoice(MillCreatureLandToHand):
     selector: str
 
     def __post_init__(self):
-        from _quorune_rules_native import ScopedCommittedMill
-
         if (type(self.selector) is not str or any(type(n) is not int or not 0 <= n <= 5
                 for n in (self.count, self.minimum, self.maximum))
-                or not ScopedCommittedMill.valid_hand_filter(self.count, self.minimum, self.maximum, self.selector)):
+                or not native.ScopedCommittedMill.valid_hand_filter(self.count, self.minimum, self.maximum, self.selector)):
             raise ValueError("Unsupported Mill count and hand selection")
 
     @property
+    def attack_only(self):
+        return self.selector == _ATTACK_HAND_SELECTOR
+
+    @property
     def prompt(self):
+        if self.attack_only:
+            return "You may put one milled artifact creature card or Vehicle card into your hand."
         amount = "one" if self.minimum else f"up to {self.maximum}"
         noun = "card" if self.maximum == 1 else "cards"
         return f"Put {amount} milled {self.selector} {noun} into your hand."
@@ -161,9 +169,7 @@ class FilteredMillHandChoice(MillCreatureLandToHand):
         return result
 
     def eligible(self, types, subtypes=(), keywords=()):
-        from _quorune_rules_native import ScopedCommittedMill
-
-        return ScopedCommittedMill.hand_card_matches(self.selector, tuple(types), tuple(subtypes),
+        return native.ScopedCommittedMill.hand_card_matches(self.selector, tuple(types), tuple(subtypes),
                                                      any(k.casefold() == "changeling" for k in keywords))
 
     def receipt(self, candidates):
@@ -199,6 +205,14 @@ def mill_hand_node_capabilities(effects, target_schema):
     return spec.dependencies if type(effect.get("count")) is int and FrozenMap(effect) == FrozenMap(spec.effect()) else ()
 
 
+def _is_source_attack_mill(program, marked):
+    return (tuple(program.effects) == marked and not program.handlers
+            and program.target_schema is None and program.cost_schema is None and program.trigger_limit is None
+            and (program.event, program.active_zone) == ("creature.attacks", "battlefield")
+            and CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
+            and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"})
+
+
 def mill_hand_program_dependencies(program):
     marked = tuple(effect for effect in nested_effects((program.effects, program.handlers, program.target_schema))
                    if uses_milled_creature_land_to_hand(effect) or MILL_HAND_CHOICE in effect or MILL_HAND_MOVE in effect)
@@ -209,6 +223,13 @@ def mill_hand_program_dependencies(program):
         return ()
     dependencies = mill_hand_node_capabilities(marked, None)
     if dependencies == DEPENDENCIES and marked[0]["followup"].get("kind") == FilteredMillHandChoice.kind:
+        if marked[0]["followup"]["selector"] == _ATTACK_HAND_SELECTOR:
+            if (not _is_source_attack_mill(program, marked)
+                    or type(program.ability_id) is not str or not program.ability_id.startswith("trigger:")
+                    or program.destination is not None or program.requires_arbiter
+                    or declared.intersection({MILL_ATTACK_LAND_CAPABILITY, MILL_REQUIRED_CREATURE_CAPABILITY})):
+                raise ValueError("Filtered attack Mill requires the original source attack trigger")
+            return dependencies
         from ..shared_type_doors import DOOR_UNLOCKED_EVENT, ROOM_UNLOCK_EVENT_CAPABILITY
 
         site = (program.event, program.active_zone)
@@ -241,19 +262,12 @@ def mill_hand_program_dependencies(program):
             raise ValueError("Unsupported source for a filtered Mill")
         return dependencies
     if dependencies == ATTACK_LAND_DEPENDENCIES:
-        if (MILL_REQUIRED_CREATURE_CAPABILITY in declared or tuple(program.effects) != marked
-                or program.handlers or program.target_schema is not None
-                or program.cost_schema is not None or program.trigger_limit is not None
-                or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
-                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-                or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}):
+        if MILL_REQUIRED_CREATURE_CAPABILITY in declared or not _is_source_attack_mill(program, marked):
             raise ValueError("Committed Mill land selection requires its original source attack trigger")
         return dependencies
     if dependencies == REQUIRED_CREATURE_DEPENDENCIES:
-        if (tuple(program.effects) != marked or program.target_schema is not None or program.cost_schema is not None
-                or program.handlers or program.event_condition is not None or program.trigger_limit is not None
-                or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:")):
+        if (tuple(program.effects) != marked or program.target_schema is not None
+                or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None):
             raise ValueError("Required creature return needs its complete untargeted resolving spell")
         return dependencies
     if (dependencies != DEPENDENCIES or declared.intersection({
@@ -310,6 +324,8 @@ def is_committed_mill_hand_subset_choice(effect):
 
 def _hand_move_requires_original_program(host, item, spec):
     if isinstance(spec, FilteredMillHandChoice):
+        if spec.attack_only and (item.kind != "triggered_ability" or item.context.get("event") != "creature.attacks"):
+            return False
         program = host.semantics.get(item.semantic_key) if item.semantic_key else None
         return (program is not None and host.semantic_program_is_current_trusted(program)
                 and set(spec.dependencies) <= set(mill_hand_program_dependencies(program))

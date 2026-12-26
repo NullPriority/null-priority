@@ -38,6 +38,10 @@ from quorune.rules.node_capability_shapes import (
 )
 from quorune.semantics import SemanticProgram
 from tests.common import DB_PATH, keep_all, load_assets, make_session, register_current_fixture_programs
+from engine_advance_support import (
+    keep_all_and_reset_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -306,11 +310,7 @@ class AmassRuntimeTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.stack.clear()
         session.commands.clear()
@@ -598,9 +598,7 @@ class AmassRuntimeTests(unittest.TestCase):
             for object_id in engine.state.players[seat].zones["hand"]:
                 self.assertNotIn(engine.state.cards[object_id].ref, serialized)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, self.choose_army, session, "A", second.ref)
         self.assertNotIn("+1/+1", first.counters)
         self.assertEqual(2, second.counters["+1/+1"])
@@ -655,9 +653,7 @@ class AmassRuntimeTests(unittest.TestCase):
         for card in (first, chosen):
             card.counters["+1/+1"] = 1
         self.stack_amass(engine)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         with observe_amass(engine) as before_replacement:
             accepted = self.choose_army(session, "A", chosen.ref)
         self.assertEqual([], before_replacement)
@@ -744,9 +740,7 @@ class AmassRuntimeTests(unittest.TestCase):
             StateProjector(self.database, engine.state)._decision("pilot:B")
         )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.choose_replacement(session, "A")
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertNotIn(completed, [event.code for event in engine.state.events])

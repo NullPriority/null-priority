@@ -9,6 +9,7 @@ from quorune.compiled_cast_timing import compiled_conditional_flash_stack_effect
 from quorune.deck_copy_limits import DeckCopyLimitSpec
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_runtime.activation_restrictions import (
     ActivationRestrictionContext,
     SemanticNodeError,
@@ -26,6 +27,7 @@ from quorune.stack_target_change_model import (
     matches_single_announced_stack_target,
 )
 from quorune.token_creation import PreparedTokenObject, _card_from_token_plan
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 def _make_card(
@@ -39,16 +41,9 @@ def _make_card(
     annotations: dict | None = None,
     face_down: bool = False,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"oracle-{ref}",
-        printed_name=name,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        annotations=dict(annotations or {}),
-        face_down=face_down,
+    return build_card_instance(
+        object_id, ref, f"oracle-{ref}", name, owner,
+        controller=controller, zone=zone, annotations=annotations, face_down=face_down,
     )
 
 
@@ -64,18 +59,10 @@ def _make_stack_item(
     modes: list[int] | None = None,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack:{ref}",
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=f"{kind}:{ref}",
-        card_object_id=card_object_id,
-        source_object_id=source_object_id,
-        semantic_key=semantic_key,
-        targets=list(targets or []),
-        modes=list(modes or []),
-        context=dict(context or {}),
+    return _build_stack_item(
+        stack_id=f"stack:{ref}", ref=ref, kind=kind, controller=controller, label=f"{kind}:{ref}",
+        card_object_id=card_object_id, source_object_id=source_object_id, semantic_key=semantic_key,
+        targets=list(targets or []), modes=list(modes or []), context=dict(context or {}),
     )
 
 

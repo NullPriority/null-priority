@@ -21,7 +21,6 @@ from quorune.rules.opponent_block_control import (
     _validate_payment_frame,
 )
 from quorune.selection.apnap import (
-    RESOLVED_RELATIVE_ORDER_CONTEXT,
     read_resolved_relative_action_order,
 )
 from quorune.semantic_choices.master_warcraft import (
@@ -29,6 +28,8 @@ from quorune.semantic_choices.master_warcraft import (
     resolve_master_warcraft,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import put_battlefield_creature_from_deck
+from engine_advance_support import clear_engine_priority
 
 
 class B6w8EngineHooksTests(unittest.TestCase):
@@ -51,10 +52,7 @@ class B6w8EngineHooksTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         if combat:
             engine.state.phase_index = 5
             engine.state.phase = "combat"
@@ -83,23 +81,7 @@ class B6w8EngineHooksTests(unittest.TestCase):
         return engine._resolve_object(seat, ref, zones={"battlefield"})
 
     def put_battlefield_creature(self, engine, owner: str, *, ref: str) -> CardInstance:
-        for card in engine.state.cards.values():
-            if (
-                card.owner == owner
-                and not card.is_commander
-                and card.zone != "battlefield"
-                and "creature" in str(engine._effective_card_data(card).get("type_line") or "").casefold()
-            ):
-                engine._remove_from_zone(card)
-                engine._reset_zone_change(card, "battlefield")
-                card.zone = "battlefield"
-                card.controller = owner
-                card.ref = ref
-                card.known_to = list(engine.seats)
-                card.revealed_to = list(engine.seats)
-                engine.state.players[owner].zones["battlefield"].append(card.object_id)
-                return card
-        raise AssertionError(f"No creature found for seat {owner}")
+        return put_battlefield_creature_from_deck(engine, owner, ref=ref)
 
     def test_b6w8_choice_forms_combat_attackers_accepts_string_refs_and_dicts(self) -> None:
         _, engine = self.make_engine(6088001, players=4, combat=True)

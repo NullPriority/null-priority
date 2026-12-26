@@ -5,14 +5,15 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
+from stack_item_support import make_semantic_choice_continuation
+
 import json
 from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState
+from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import CapabilityRegistry
@@ -30,12 +31,10 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_runtime.escalate_stat_modifiers import (
-    BORROWED_GRACE_CAPABILITY,
     BORROWED_GRACE_EVENT,
     BORROWED_GRACE_OP,
     BORROWED_GRACE_ORACLE_ID,
     BORROWED_GRACE_SPEC,
-    BORROWED_MALEVOLENCE_CAPABILITY,
     BORROWED_MALEVOLENCE_EVENT,
     BORROWED_MALEVOLENCE_FIZZLE_EVENT,
     BORROWED_MALEVOLENCE_OP,
@@ -56,6 +55,9 @@ from quorune.semantic_runtime.escalate_stat_modifiers import (
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from session_fixture_support import add_state_card as _add_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -80,63 +82,17 @@ SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "escalate_stat_mod
 FRAGMENT_PATH = ROOT / "local" / "cap-fragments" / "escalate_stat_modifiers.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), active_player: str = "p1") -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-escalate-stat-modifiers",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-escalate-stat-modifiers",
+        seats=seats,
+        active_player=active_player,
+        seed=42,
+        turn_sequence=1,
     )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
-
-
-def _add_card(
-    state: GameState,
-    *,
-    object_id: str,
-    ref: str,
-    oracle_id: str,
-    printed_name: str,
-    zone: str,
-    owner: str,
-    controller: str | None = None,
-    annotations: dict | None = None,
-) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-    )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
 
 
 def _make_frame(controller: str = "p1", stack_object: str = "stack:1") -> SemanticChoiceFrame:
@@ -164,15 +120,14 @@ def _make_context(query: _FakeSink, controller: str = "p1", stack_ref: str = "st
 
 
 def _make_continuation(handler_id: str, effect: dict, controller: str = "p1") -> SemanticChoiceContinuation:
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler_id,
-        handler_version=1,
         stack_ref="stack:1",
-        effect=FrozenMap(effect),
-        remaining=(),
+        effect=effect,
         destination="graveyard",
         note="escalate test",
         semantic_frame=_make_frame(controller=controller),
+        freeze_effect=True,
     )
 
 

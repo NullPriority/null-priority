@@ -19,6 +19,12 @@ def registered_component_capabilities(descriptor,registered):
     if descriptor.get("handler_id") == CROSS_ZONE_TYPE_ADDITION_HANDLER:
         return CrossZoneTypeAdditionHandler().required_capabilities(descriptor)
 
+    from ..entry_copy import ENTRY_COPY_HANDLER
+    if descriptor.get("handler_id") == ENTRY_COPY_HANDLER:
+        from ..semantic_runtime.entry_copy import EntryCopyHandler
+
+        return EntryCopyHandler().required_capabilities(descriptor)
+
     from ..semantic_runtime.sunburst import SUNBURST_HANDLER_ID, SunburstEntryCounterHandler
     if descriptor.get("handler_id") == SUNBURST_HANDLER_ID:
         return SunburstEntryCounterHandler().required_capabilities(descriptor)
@@ -218,6 +224,14 @@ def keyword_runtime_dependencies(program):
         required.add(CIPHER_CAPABILITY)
     if 'fixed_keyword_event_grant' in program.coverage:
         required.add('continuous.ability.fixed_keyword_event_grant')
+    # Generic ward supplies a handler, but the same printed line can also
+    # grant intrinsic flying without a second descriptor.
+    from ..semantic_runtime.ability_fragments import WARD_FRAGMENT_HANDLER_ID
+    if (program.event == "continuous" and program.active_zone == "battlefield"
+            and program.provenance.get("template_id") == "printed-keyword-list-v1"
+            and "flying" in program.coverage
+            and any(d.get("handler_id") == WARD_FRAGMENT_HANDLER_ID for d in program.handlers)):
+        required.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Flying"])
     if 'banding' in program.coverage:
         required.add('combat.banding')
     required.update(_fragment_descriptor_requirements((program.handlers, program.effects)))

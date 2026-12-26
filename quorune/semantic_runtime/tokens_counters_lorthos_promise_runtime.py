@@ -20,7 +20,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from ..mana import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -107,9 +108,9 @@ def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _emit_event(sink: Any, actor: str, event_type: str, summary: str, payload: dict[str, Any]) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, event_type, summary, payload, importance=1)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, event_type, summary, dict(payload), importance=1)
         return
     events = getattr(getattr(sink, "state", None), "events", None)
     if isinstance(events, list):
@@ -162,26 +163,13 @@ def spend_generic_mana(state: Any, seat: str, amount: int) -> dict[str, int]:
     available = sum(
         int(v) for v in pool.values() if isinstance(v, int) and not isinstance(v, bool) and v > 0
     )
-    if available < amount:
-        raise SemanticNodeError(
-            f"Seat {seat!r} cannot pay {{{amount}}}: only {available} mana available"
-        )
-    remaining = amount
-    spent: dict[str, int] = {}
-    ordered_keys = list(_MANA_SPEND_ORDER) + sorted(
-        k for k in pool.keys() if k not in _MANA_SPEND_ORDER
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_SPEND_ORDER,
+        error_cls=SemanticNodeError,
+        insufficient_message=f"Seat {seat!r} cannot pay {{{amount}}}: only {available} mana available",
     )
-    for key in ordered_keys:
-        if remaining <= 0:
-            break
-        have = pool.get(key, 0)
-        if not (isinstance(have, int) and not isinstance(have, bool) and have > 0):
-            continue
-        take = min(have, remaining)
-        pool[key] = have - take
-        spent[key] = take
-        remaining -= take
-    return spent
 
 
 # ---------------------------------------------------------------------------
@@ -387,8 +375,7 @@ def bind_p2_b4_48_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_48_OPS:
         return None
-    if raw_effect.get("p2_b4_48_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_48_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_48_version", op, repr_op=True)
 
     source_ref = ""
     if getattr(item, "source_object_id", None) is not None:

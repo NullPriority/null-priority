@@ -23,15 +23,19 @@ from ..semantic_runtime.reanimate_graveyard_miraculous_ob_runtime import (
     legal_battlefield_creatures,
     legal_own_graveyard_creatures,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.reanimate_graveyard_03_runtime import (
     OBLIVIONS_HUNGER_CAPABILITY,
     OBLIVIONS_HUNGER_HANDLER_ID,
@@ -54,9 +58,8 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
 
 
 # === p2_b6_46_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 @dataclass(frozen=True)
@@ -184,22 +187,10 @@ P2_B6_46_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_16_choices ===
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if all(isinstance(r, str) for r in response):
-            return tuple(r for r in response if r)
-        raise SemanticChoiceError(
-            f"Expected list of string refs for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected object ref list for '{field_name}', got {response!r}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), skip_empty=True,
+        entry_error="Expected list of string refs for '{field}', got {response!r}",
+        error_template="Expected object ref list for '{field}', got {response!r}",
     )
 
 
@@ -301,9 +292,7 @@ class WizardsSpellbookChoiceHandler:
                 "Copy that card. You may cast the copy."
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_ref"] = target_ref
         continuation["_d20_roll"] = roll
         continuation["_branch"] = branch

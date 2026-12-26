@@ -13,8 +13,6 @@ from unittest.mock import patch
 from common import ROOT
 import test_job_select as actions
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
 from quorune.oracle_ir import compile_oracle_card
@@ -22,8 +20,11 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.targeted_costs import target_cost_fact
 from quorune.semantic_runtime.targeted_spell_costs import _public_target_cost_source
-from quorune.targeted_spell_costs import (TargetedSpellCostSpec, TargetedCostSubject,
-    PUBLIC_TARGET_COST_CAPABILITY, TARGETED_SPELL_COST_HANDLER)
+from quorune.targeted_spell_costs import (
+    TargetedSpellCostSpec,
+    TargetedCostSubject,
+    PUBLIC_TARGET_COST_CAPABILITY,
+)
 from quorune.compiler.targeted_spell_costs import targeted_spell_cost_template
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
@@ -107,19 +108,16 @@ class PublicTargetSpellCostCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
 
     def test_missing_public_subject_or_base_owner_fails_closed_with_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for omitted in (PUBLIC_TARGET_COST_CAPABILITY,'casting.cost.targeted_fixed_generic','variant.monarch.designate'):
             value=deepcopy(raw)
             next(row for row in value['capabilities'] if row['id']==omitted).update(status='blocked',blockers=['public target owner omitted'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertEqual(omitted=='variant.monarch.designate',
                 compile_oracle_card(query_record(KOPALA),capability_registry=registry).status=='exact',omitted)
 

@@ -710,9 +710,8 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
     def test_canonically_verified_withdrawal_names_the_actual_quantity_owner(self):
         import json
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
@@ -720,9 +719,7 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
                 ('Civic Saber','quantity_expression.attached_object_value'),
                 ('Sliver Legion','continuous.power_toughness.live_quantity')):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn live quantity owner'])
-            registry=CapabilityRegistry(raw)
-            index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status)
             blockers=[b for r in ir.material_residuals for b in r.blockers]

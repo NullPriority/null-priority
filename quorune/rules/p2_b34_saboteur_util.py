@@ -15,7 +15,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
-from .p2_common import apnap_order, state_replay_hash
+from .dependency_validators import is_creature_mapping
+from .p2_common import apnap_order, state_replay_hash, token_spec
 
 
 FAMILY_ID = "p2-b34-saboteur-util"
@@ -49,12 +50,7 @@ def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
 
 
 def _is_creature(obj: Mapping[str, Any]) -> bool:
-    if obj.get("is_creature") is not None:
-        return bool(obj["is_creature"])
-    types = {str(t).strip().casefold() for t in obj.get("card_types", ())}
-    if "creature" in types:
-        return True
-    return "creature" in str(obj.get("type_line", "")).casefold()
+    return is_creature_mapping(obj, flag_is_authoritative=True, types_key="card_types")
 
 
 def _is_soldier(obj: Mapping[str, Any]) -> bool:
@@ -76,16 +72,9 @@ def _is_token(obj: Mapping[str, Any]) -> bool:
 # Deekah, Fractal Theorist ({4}{U} Legendary Creature — Human Wizard, 3/3)
 # ---------------------------------------------------------------------------
 
-DEEKAH_FRACTAL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Fractal",
-    "characteristics": {
-        "type_line": "Token Creature — Fractal",
-        "power": "0",
-        "toughness": "0",
-        "colors": ["G", "U"],
-        "keywords": [],
-    },
-}
+DEEKAH_FRACTAL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Fractal", "Token Creature — Fractal", "0", "0", ["G", "U"], []
+)
 
 
 def deekah_magecraft_triggers(event: Mapping[str, Any], controller: str) -> bool:
@@ -360,16 +349,9 @@ def resolve_guiltfeeder_trigger(
 # Heidegger, Shinra Executive ({3}{W} Legendary Creature — Human Soldier, 3/3)
 # ---------------------------------------------------------------------------
 
-HEIDEGGER_SOLDIER_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Soldier",
-    "characteristics": {
-        "type_line": "Token Creature — Soldier",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": [],
-    },
-}
+HEIDEGGER_SOLDIER_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Soldier", "Token Creature — Soldier", "1", "1", ["W"], []
+)
 
 
 def heidegger_soldier_count(

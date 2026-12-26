@@ -30,9 +30,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.reanimate_graveyard_02_choices import (
@@ -64,40 +64,17 @@ from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     resolve_out_of_the_tombs_upkeep,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 def _make_deck(commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(commander, 1, "commander")]
-    for name, qty in fillers:
-        entries.append(DeckEntry(name, qty, "mainboard"))
-    return DeckDefinition(
-        name=f"deck-{commander.lower().replace(' ', '-')}",
-        commanders=(commander,),
-        entries=tuple(entries),
-    )
+    return make_deck(f"deck-{commander.lower().replace(' ', '-')}", commander, fillers)
 
 
 def _make_engine(db: CardDatabase, seed: int = 95) -> CommanderEngine:
-    p1_deck = _make_deck(
-        "Neyam Shai Murad",
-        [
-            ("Out of the Tombs", 1),
-            ("Plains", 49),
-            ("Swamp", 49),
-        ],
-    )
-    p2_deck = _make_deck(
-        "Isamaru, Hound of Konda",
-        [
-            ("Plains", 99),
-        ],
-    )
-    return CommanderEngine.create(
-        db,
-        {"p1": p1_deck, "p2": p2_deck},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    p1_deck = _make_deck("Neyam Shai Murad", [("Out of the Tombs", 1), ("Plains", 49), ("Swamp", 49)])
+    p2_deck = _make_deck("Isamaru, Hound of Konda", [("Plains", 99)])
+    return create_seeded_engine(db, {"p1": p1_deck, "p2": p2_deck}, seed=seed, first_player="p1")
 
 
 def _find_or_place_card(

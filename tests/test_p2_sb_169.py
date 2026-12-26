@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.damage_removal_14_choices import (
@@ -40,6 +40,8 @@ from quorune.semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_opponents,
     legal_own_nonland_targets,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from session_fixture_support import create_seeded_engine
 
 
 def _build_deck(name: str, commander: str, fillers: list[str]) -> DeckDefinition:
@@ -56,12 +58,7 @@ def _make_engine(seed: int = 49) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     d1 = _build_deck("P1", "Capricious Efreet", ["Mountain"] * 99)
     d2 = _build_deck("P2", "Cruel Ultimatum", ["Swamp"] * 99)
-    return CommanderEngine.create(
-        db,
-        {"p1": d1, "p2": d2},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    return create_seeded_engine(db, {"p1": d1, "p2": d2}, seed=seed, first_player="p1")
 
 
 def _place_card(
@@ -76,23 +73,17 @@ def _place_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller or owner,
+        annotations=annotations,
     )
-    engine.state.cards[object_id] = card
-    zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, dedup=True)
 
 
 class TestP2Sb169WireAndRegistration(unittest.TestCase):
@@ -292,7 +283,7 @@ class TestCruelUltimatumP2Sb169(unittest.TestCase):
 
         # Clear default starting zones for controlled test setup.
         for pid in ("p1", "p2"):
-            for z in ("hand", "library", "graveyard", "battlefield"):
+            for z in ("hand", "library", "graveyard", "battlefield", "command"):
                 engine.state.players[pid].zones[z] = []
         engine.state.cards.clear()
 

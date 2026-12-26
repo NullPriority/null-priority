@@ -13,7 +13,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
@@ -23,13 +22,13 @@ from quorune.self_cast_reductions import (
 )
 from quorune.rules.self_cost_turn_counts import CAPABILITY
 from quorune.semantic_runtime.cast_costs import SelfSpellCostReductionHandler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_self_cast_restrictions as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAMES = ('Diregraf Rebirth', 'Delightful Discovery', 'Inspired Fire')
@@ -79,9 +78,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         self.assertEqual('graveyard', session.state.cards[victim.object_id].zone)
         self.assertEqual({'GENERIC': 2, 'B': 1, 'G': 1}, dict(self.price(session, source)))
         command = {'action_id': 'cast:' + source.ref, 'targets': [victim.ref], 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(1, session.state.players['A'].mana_pool['C'])
         session = self.replay(session, load=True)
@@ -135,10 +132,8 @@ class TurnCountSelfCostTests(unittest.TestCase):
             foreign_packet = json.dumps(session.packet('pilot:' + viewer, full=True))
             for ref in refs:
                 self.assertNotIn(ref, foreign_packet)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', {'action_id': 'choose',
-            'cards': {'top': refs, 'bottom': []}}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', {'action_id': 'choose',
+            'cards': {'top': refs, 'bottom': []}})
         result = session.act('pilot:A', {'action_id': 'choose', 'cards': {'top': refs, 'bottom': []}})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
+from ..continuous_effect_state import ResolutionEffectSource
 from ..damage_modifier_state import CreateTokensPreventionAftermath
 from ..damage import DamageError, recipient_snapshot
 from ..damage_modifier_state import (
@@ -74,6 +75,11 @@ def _source_predicate(effect: Mapping[str, Any]) -> ObjectQuerySpec:
         raise GameRuleError(str(exc)) from exc
 
 
+_REDIRECTION_METADATA_FIELDS = frozenset(
+    {"_runtime_source", "_replacement_selections", "reason"}
+)
+
+
 def _damage_subject(snapshot: Any) -> DamageSubject:
     return DamageSubject(
         ref=snapshot.ref,
@@ -83,6 +89,101 @@ def _damage_subject(snapshot: Any) -> DamageSubject:
         logical_object_id=snapshot.logical_object_id,
         owner=snapshot.owner,
     )
+
+
+def _permanent_damage_subject(card: Any) -> DamageSubject:
+    return DamageSubject(
+        ref=card.ref,
+        kind="permanent",
+        controller=card.controller,
+        object_id=card.object_id,
+        logical_object_id=card.logical_object_id,
+        owner=card.owner,
+    )
+
+
+def _redirection_instruction_fields(effect: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in effect.items()
+        if key not in _REDIRECTION_METADATA_FIELDS
+    }
+
+
+def _stack_item_by_ref(host: Any, stack_ref: str) -> Any:
+    return next((row for row in host.state.stack if row.ref == stack_ref), None)
+
+
+def _validated_redirection_stack_item(
+    host: Any,
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    allowed_kinds: set[str] | frozenset[str],
+    error_message: str,
+    require_active_seat: bool = False,
+    require_targets_revalidated: bool = False,
+    require_source_identity: bool = False,
+    required_grantor: str | None = None,
+) -> tuple[ResolutionEffectSource, Any]:
+    source = ResolutionEffectSource.from_effect(effect)
+    item = _stack_item_by_ref(host, source.stack_ref)
+    if (
+        item is None
+        or item.kind not in allowed_kinds
+        or item.controller != actor
+        or item.context.get("currently_resolving") is not True
+        or (require_active_seat and actor not in host.active_seats)
+        or (
+            require_targets_revalidated
+            and item.context.get("targets_revalidated") is not True
+        )
+        or (
+            require_source_identity
+            and (
+                item.source_object_id != source.object_id
+                or item.context.get("source_logical_object_id")
+                != source.logical_object_id
+            )
+        )
+        or (
+            required_grantor is not None
+            and item.context.get("activation_grantor") != required_grantor
+        )
+    ):
+        raise GameRuleError(error_message)
+    return source, item
+
+
+def _trusted_redirection_program(
+    host: Any,
+    item: Any,
+    *,
+    dependency_check: Callable[[Any], Any],
+    error_message: str,
+) -> Any:
+    program = host.semantics.get(item.semantic_key)
+    if (
+        program is None
+        or not host.semantic_program_is_current_trusted(program)
+        or not dependency_check(program)
+    ):
+        raise GameRuleError(error_message)
+    return program
+
+
+def _battlefield_source_card(
+    host: Any,
+    source: ResolutionEffectSource,
+) -> Any | None:
+    card = host.state.cards.get(source.object_id)
+    if (
+        card is None
+        or card.zone != "battlefield"
+        or card.logical_object_id != source.logical_object_id
+    ):
+        return None
+    return card
 
 
 def _prevention_scope(effect: Mapping[str, Any]) -> DamagePreventionScope:

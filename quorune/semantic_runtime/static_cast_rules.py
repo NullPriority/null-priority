@@ -608,9 +608,9 @@ def _condition_applies(host: StaticCastRuleHost, rule: StaticCastRule, *, player
     if rule.condition is StaticCastCondition.ALWAYS:
         return True
     if rule.condition is StaticCastCondition.FIRST_CREATURE_THIS_TURN:
-        from _quorune_rules_native import native_first_creature_cast_available
+        from ..native_rules import native
 
-        return native_first_creature_cast_available(host._current_turn_history("spell_cast"), rule.source_controller)
+        return native.native_first_creature_cast_available(host._current_turn_history("spell_cast"), rule.source_controller)
     if rule.condition is StaticCastCondition.COMBAT:
         return host.state.phase == "combat"
     if rule.condition is StaticCastCondition.SOURCE_CONTROLLER_TURN:

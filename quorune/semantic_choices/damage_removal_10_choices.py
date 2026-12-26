@@ -36,7 +36,6 @@ from ..semantic_runtime.damage_removal_combustion_joo_runtime import (
     legal_battlefield_permanent_refs,
     legal_sacrifice_refs,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -44,6 +43,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    shared_actor_source_fallback,
+    shared_bind_continuation_source,
 )
 from ..semantic_runtime.damage_removal_thunder_auditore_runtime import (
     AUDITORE_AMBUSH_BOUNCE_HANDLER_ID,
@@ -97,14 +101,10 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     legal_back_for_more_graveyard_refs,
     tavern_swindler_flip_coin,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
+from .response_extraction import (
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_single_for_keys,
 )
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_45_choices ===
@@ -135,8 +135,7 @@ class CombustionManChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {COMBUSTION_MAN_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         raw_damage = effect.get("damage_amount")
         damage_amount = (
             int(raw_damage)
@@ -197,8 +196,7 @@ class CombustionManChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {COMBUSTION_MAN_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         raw_damage = effect.get("damage_amount")
         damage_amount = (
             int(raw_damage)
@@ -389,8 +387,7 @@ class JooDeeOneOfManyChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_has_lib = effect.get("has_library_card")
         has_library_card = (
@@ -462,8 +459,7 @@ class JooDeeOneOfManyChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         if not isinstance(response, Mapping):
@@ -521,8 +517,7 @@ class JooDeeSacrificeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME} sacrifice"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         raw_refs = effect.get("legal_sacrifice_refs")
         if raw_refs is not None:
             legal_refs = tuple(str(r) for r in raw_refs if r)
@@ -575,8 +570,7 @@ class JooDeeSacrificeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME} sacrifice"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal_refs = set(
             effect.get("legal_sacrifice_refs") or legal_sacrifice_refs(context, actor)
@@ -612,31 +606,12 @@ P2_B5_45_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_22_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_creature_ref",
-            "target_player",
-            "selected_card_ref",
-            "search_zones",
-            "mode",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_creature_ref", "target_player", "selected_card_ref", "search_zones", "mode", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)
@@ -1052,30 +1027,14 @@ P2_B6_22_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_18_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] or None
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return _extract_optional_ref(response[field_name], field_name)
-        for key in ("selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Expected optional object ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), return_empty_on_miss=True,
     )
 
 
@@ -1196,9 +1155,7 @@ class BackForMoreChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=(
                 f"{BACK_FOR_MORE_NAME}: Choose target creature card in your graveyard "
@@ -1282,9 +1239,7 @@ class BackForMoreFightChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["reanimated_ref"] = reanimated_ref
         request = SemanticChoiceRequest(
             prompt=(

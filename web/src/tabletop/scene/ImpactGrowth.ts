@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from "three";
-import { hash, rad } from "./atlas/motionMath";
+import { hash, rad } from "./atlas/motionMath.ts";
 
 type Point = [number, number];
 const offset = ([x,y]: Point, a:number, distance:number):Point =>

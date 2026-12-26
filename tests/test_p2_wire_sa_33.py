@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 ERIETTE_CAPABILITY = 'static.aura_enchanted_cant_attack_controller_or_planeswalkers'
 ERIETTE_CAPS: tuple[str, ...] = (
@@ -62,9 +62,9 @@ from p2_wire_compiler_assertions import (
     assert_wire_card_exact,
     assert_wire_card_missing_capability,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fragment_manifest_well_formed, assert_p2_wire_handlers_discovered
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -107,44 +107,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_33",
-                    "quorune.rules.p2_sa_33",
-                ],
-                summary=f"Dedicated sa-33 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-33 clause"],
-                positive_tests=["test_p2_wire_sa_33_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_33_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_33_preserves_exact_nodes_and_cards"],
-                multiplayer_tests=["test_p2_wire_sa_33_ruling_fateful_tempest_councils_dilemma"],
-                privacy_tests=["test_p2_wire_sa_33_ruling_expansion_algorithm_proliferate"],
-                replay_tests=["test_p2_wire_sa_33_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_33.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_33', 'quorune.rules.p2_sa_33'],
+        summary_template='Dedicated sa-33 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-33 clause'],
+        positive_tests=['test_p2_wire_sa_33_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_33_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_33_preserves_exact_nodes_and_cards'],
+        multiplayer_tests=['test_p2_wire_sa_33_ruling_fateful_tempest_councils_dilemma'],
+        privacy_tests=['test_p2_wire_sa_33_ruling_expansion_algorithm_proliferate'],
+        replay_tests=['test_p2_wire_sa_33_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_33.',
+    )
 
 
 class P2WireSA33CompilerTests(unittest.TestCase):
@@ -156,16 +132,9 @@ class P2WireSA33CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_33_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_33"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
-        for exact_card in ALREADY_EXACT_CARDS:
-            self.assertNotIn(exact_card, claimed)
+        assert_p2_wire_handlers_discovered(
+            self, "p2_wire_sa_33", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+        )
 
     def test_p2_wire_sa_33_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -213,20 +182,11 @@ class P2WireSA33CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 assert_wire_card_missing_capability(
                     self, record, cap_id,
-                    lambda: compile_oracle_card, lambda: _registry_without_cap,
+                    lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),
                 )
 
     def test_p2_wire_sa_33_fragment_manifest_well_formed(self) -> None:
-        fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(fragment["wave"], "sa-33")
-        self.assertEqual(fragment["status"], "ready-to-wire")
-        cap_ids = {cap["id"] for cap in fragment["capabilities"]}
-        expected_ids = {spec[1] for spec in _WIRED_CAP_SPECS}
-        self.assertEqual(cap_ids, expected_ids)
-        for cap in fragment["capabilities"]:
-            self.assertEqual(cap["status"], "ready-to-wire")
-            self.assertEqual(cap["blockers"], [])
-            self.assertTrue(cap["tests"])
+        assert_p2_wire_fragment_manifest_well_formed(self, _FRAGMENT_PATH, "sa-33", _WIRED_CAP_SPECS)
 
 
 class P2WireSA33RulesTests(unittest.TestCase):

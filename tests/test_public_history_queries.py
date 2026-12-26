@@ -2,7 +2,6 @@
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
 from pathlib import Path
@@ -200,13 +199,9 @@ class PublicHistoryQueryCompilerTests(unittest.TestCase):
         with patch.object(owner,'public_history_query_value',return_value=1),self.assertRaises(AssertionError):witness()
 
     def test_verified_history_query_withdrawal_preserves_unrelated_flying(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in value['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['history query owner withdrawn'])
-        registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(value)
         text='At the beginning of your end step, if a creature died under your control this turn, draw a card.'
         self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(query_record('Flying'),capability_registry=registry).status)

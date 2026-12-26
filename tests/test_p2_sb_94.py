@@ -19,10 +19,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.mana_provenance import mana_provenance_lots
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import (
@@ -54,6 +53,8 @@ from quorune.semantic_runtime.static_control_10_runtime import (
     legal_necron_overlord_artifact_candidates,
     nexos_is_active_for_controller,
 )
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_34.json"
@@ -61,38 +62,15 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_34.j
 
 def _make_engine(seed: int = 94) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="SeatA",
-        commanders=("Isamaru, Hound of Konda",),
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Forest", 20, "mainboard"),
-            DeckEntry("Swamp", 20, "mainboard"),
-        ),
-    )
-    deck_b = DeckDefinition(
-        name="SeatB",
-        commanders=("Isamaru, Hound of Konda",),
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 20, "mainboard"),
-            DeckEntry("Island", 20, "mainboard"),
-        ),
-    )
-    deck_c = DeckDefinition(
-        name="SeatC",
-        commanders=("Isamaru, Hound of Konda",),
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Mountain", 20, "mainboard"),
-            DeckEntry("Forest", 20, "mainboard"),
-        ),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b, "P3": deck_c},
+        [
+            ("P1", "SeatA", "Isamaru, Hound of Konda", (("Forest", 20), ("Swamp", 20))),
+            ("P2", "SeatB", "Isamaru, Hound of Konda", (("Plains", 20), ("Island", 20))),
+            ("P3", "SeatC", "Isamaru, Hound of Konda", (("Mountain", 20), ("Forest", 20))),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
     )
 
 
@@ -107,7 +85,8 @@ def _put_on_battlefield(
     tapped: bool = False,
     summoning_sick: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=f"ref:{object_id}",
         oracle_id=oracle_id or f"oracle:{name.lower().replace(' ', '-')}",
@@ -116,17 +95,10 @@ def _put_on_battlefield(
         controller=seat,
         zone="battlefield",
         tapped=tapped,
-        entered_battlefield_turn_sequence=(
-            int(getattr(engine.state, "turn_sequence", 1) or 1) if summoning_sick else 0
-        ),
-        annotations={
-            "type_line": type_line,
-            **({"summoning_sick": True} if summoning_sick else {}),
-        },
+        entered_battlefield_turn_sequence=int(getattr(engine.state, "turn_sequence", 1) or 1) if summoning_sick else 0,
+        annotations={"type_line": type_line, **({"summoning_sick": True} if summoning_sick else {})},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones["battlefield"].append(object_id)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 class P2Sb94WireAndRegistryTests(unittest.TestCase):
@@ -134,12 +106,14 @@ class P2Sb94WireAndRegistryTests(unittest.TestCase):
         raw = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))
         self.assertEqual(raw["schema_version"], 1)
         handler_names = [h["card_name"] for h in raw["handlers"]]
-        self.assertEqual(handler_names, [NECRON_OVERLORD_NAME, NEXOS_NAME])
+        # The X-tap activation now lowers through ordinary activated costs.
+        # Historical operation readers remain for saved records.
+        self.assertEqual(handler_names, [NEXOS_NAME])
 
         loaded_face_names = {
             name for h in load_p2_wire_spec_handlers() for name in h.face_names
         }
-        self.assertIn(NECRON_OVERLORD_NAME, loaded_face_names)
+        self.assertNotIn(NECRON_OVERLORD_NAME, loaded_face_names)
         self.assertIn(NEXOS_NAME, loaded_face_names)
 
         db = CardDatabase(resolve_pinned_card_db())

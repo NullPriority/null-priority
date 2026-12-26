@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from damage_replacement_support import DamageReplacementPipelineBase
@@ -20,7 +18,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.damage_prevention import (
     ChosenDamageSource,
@@ -39,6 +36,7 @@ from quorune.replacement_effects import (
 from quorune.semantics import SemanticProgram
 from quorune.rules.capabilities import load_default_capability_registry
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class DamagePreventionShieldTests(DamageReplacementPipelineBase):
@@ -995,9 +993,7 @@ class DamagePreventionShieldTests(DamageReplacementPipelineBase):
                 source_characteristics_all=("creature",),
             ),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         assignments = [
             {"source": source_a.ref, "target": "B", "amount": 3},
             {"source": source_c.ref, "target": "B", "amount": 3},
@@ -1015,9 +1011,7 @@ class DamagePreventionShieldTests(DamageReplacementPipelineBase):
             shield.effect_id
         ]["events"]
         event_ids = [row["event_id"] for row in allocation_rows]
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = session.act(
             "pilot:B",

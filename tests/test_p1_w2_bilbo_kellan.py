@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -53,6 +51,8 @@ from quorune.rules.kellan_the_kid import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from stub_state_support import ZoneTrackingFakeHost as _FakeHost
+from tests.engine_card_fixture_support import make_namespace_card
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -71,8 +71,8 @@ def _make_card(
     zone_timestamp: int = 1,
     phased_out: bool = False,
 ) -> SimpleNamespace:
-    return SimpleNamespace(
-        object_id=object_id,
+    return make_namespace_card(
+        object_id,
         ref=ref,
         name=name,
         type_line=type_line,
@@ -83,28 +83,8 @@ def _make_card(
         logical_object_id=logical_object_id or f"log:{object_id}",
         zone_timestamp=zone_timestamp,
         phased_out=phased_out,
-        annotations={},
+        include_annotations=True,
     )
-
-
-class _FakeHost:
-    def __init__(self, cards: list[SimpleNamespace]) -> None:
-        self.state = SimpleNamespace(cards={card.object_id: card for card in cards})
-        self.zone_removals: list[str] = []
-        self.zone_resets: list[tuple[str, str]] = []
-
-    def _effective_card_data(self, card: SimpleNamespace) -> dict[str, object]:
-        return {
-            "name": card.name,
-            "type_line": card.type_line,
-            "mana_value": card.mana_value,
-        }
-
-    def _remove_from_zone(self, card: SimpleNamespace) -> None:
-        self.zone_removals.append(card.ref)
-
-    def _reset_zone_change(self, card: SimpleNamespace, destination: str) -> None:
-        self.zone_resets.append((card.ref, destination))
 
 
 class NonhandPermanentCastTests(InheritedNativeFixture, unittest.TestCase):

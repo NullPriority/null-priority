@@ -11,8 +11,10 @@ import json
 from pathlib import Path
 import unittest
 
+from fake_runtime_support import FakeLoggedSink
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -34,6 +36,7 @@ from quorune.semantic_runtime.combat_triggers_slimy_battlefield_runtime import (
     bind_p2_b6_01_effect,
     count_controlled_creatures,
 )
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_01.json"
@@ -50,16 +53,8 @@ def _make_card(
     controller: str = "p1",
     type_line: str = "Creature — Human",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, type_line=type_line,
     )
 
 
@@ -68,44 +63,31 @@ def _make_state(
     *,
     p1_library: list[str] | None = None,
 ) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    card_map: dict[str, CardInstance] = {}
+    state = _make_basic_state(
+        "test_p2_sb_241",
+        active_player="p1",
+        seed=241,
+        turn_sequence=None,
+        phase="combat",
+        step="declare_attackers",
+        deck_names={"p1": "deck1", "p2": "deck2"},
+        commander_oracle_ids={"p1": (), "p2": ()},
+    )
     for card in cards:
-        card_map[card.object_id] = card
-        zone_list = players[card.owner if card.zone != "battlefield" else card.controller].zones.setdefault(
-            card.zone, []
-        )
+        state.cards[card.object_id] = card
+        seat = card.owner if card.zone != "battlefield" else card.controller
+        zone_list = state.players[seat].zones.setdefault(card.zone, [])
         if card.zone != "library" and card.object_id not in zone_list:
             zone_list.append(card.object_id)
     if p1_library is not None:
-        players["p1"].zones["library"] = list(p1_library)
-    return GameState(
-        game_id="test_p2_sb_241",
-        config=GameConfig(seed=241),
-        cards=card_map,
-        deck_names={"p1": "deck1", "p2": "deck2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        players=players,
-        turn_order=["p1", "p2"],
-        active_player="p1",
-        phase="combat",
-        step="declare_attackers",
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+        state.players["p1"].zones["library"] = list(p1_library)
+    return state
 
 
-class _Sink:
+class _Sink(FakeLoggedSink):
     def __init__(self, state: GameState) -> None:
-        self.state = state
+        super().__init__(state)
         self.actor = "p1"
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
 
 
 class TestP2Sb241(unittest.TestCase):

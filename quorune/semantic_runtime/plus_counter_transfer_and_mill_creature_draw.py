@@ -6,25 +6,39 @@ each creature card put into their graveyard this way).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict,
-    shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
-    shared_on_battlefield_19a2d8a1 as _on_battlefield,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from ..object_query import is_battlefield_creature
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
+
+
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,22 +130,30 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
+def _iter_state_cards(host_or_query: Any) -> list[Any]:
+    from collections.abc import Sequence as _Sequence
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    if isinstance(cards, _Sequence) and not isinstance(cards, (str, bytes)):
+        return list(cards)
+    return []
 
 
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-
-
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state
+from .state_access import player_state as _player_state
 
 
 def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
+    if player is None:
+        return None
     zones = getattr(player, "zones", None)
     if isinstance(zones, Mapping):
-        zone = zones.get(zone_name)
-        if isinstance(zone, list):
-            return zone
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
     return None
 
 
@@ -140,17 +162,12 @@ def _is_legal_battlefield_creature(
     card: Any | None,
     caster: str,
 ) -> bool:
-    if card is None:
+    if not is_battlefield_creature(
+        host_or_query, card, check_phased_out=True, is_creature_fn=is_creature_card
+    ):
         return False
-    if getattr(card, "phased_out", False):
+    if hasattr(host_or_query, "_combat_keywords") and not _is_targetable_by(host_or_query, card, caster):
         return False
-    if not _on_battlefield(card):
-        return False
-    if not is_creature_card(host_or_query, card):
-        return False
-    if hasattr(host_or_query, "_combat_keywords"):
-        if not _is_targetable_by(host_or_query, card, caster):
-            return False
     return True
 
 
@@ -436,7 +453,7 @@ def execute_coerced_confession(
         for _ in range(COERCED_CONFESSION_MILL_COUNT):
             if not target_library:
                 break
-            # Quorune canonical library top is the end of zones["library"]
+            # Null Priority canonical library top is the end of zones["library"]
             # (matching quorune.milling._mandatory_top / CR 401.1).
             entry = str(target_library.pop())
             card = _resolve_card_from_zone_entry(host_or_query, entry)

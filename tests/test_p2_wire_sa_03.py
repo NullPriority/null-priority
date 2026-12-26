@@ -1,17 +1,22 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.shared_type_library import land_count_reveal_program_dependencies
+from quorune.rules.shared_type_library_model import (
+    LAND_COUNT_TRIGGER_CAPABILITY as COMMANDER_SPOCK_CAPABILITY,
+    LAND_COUNT_RESULT_CAPABILITY,
+)
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
-COMMANDER_SPOCK_CAPABILITY = 'trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands'
-COMMANDER_SPOCK_CAPS = ('casting.permission.one_shot_exile_without_mana', 'trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands', 'trigger.event.normalized_public_action', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
 COMMAND_CHAIR_CAPABILITY = 'mana.activated.any_color_greatest_commander_mv'
 COMMAND_CHAIR_CAPS = ('mana.activated.any_color_greatest_commander_mv', 'mana.activated.fixed_output')
 CONCERTED_EFFORT_CAPABILITY = 'trigger.upkeep.share_keywords_until_eot'
@@ -37,7 +42,6 @@ from quorune.rules.p2_sa_03 import (
     resolve_ensign_kim_trigger,
     should_trigger_ensign_kim,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -56,7 +60,8 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
     (
         "Commander Spock",
         COMMANDER_SPOCK_CAPABILITY,
-        tuple(c for c in COMMANDER_SPOCK_CAPS if c != COMMANDER_SPOCK_CAPABILITY),
+        (LAND_COUNT_RESULT_CAPABILITY, "trigger.subscription.fixed_multi_event", "trigger.effect.fixed_event",
+         "trigger.event.normalized_public_action", "trigger.event.normalized_zone_change", "trigger.placement.apnap"),
         ("107.3b", "118.9", "118.9d", "201.2", "202.3e", "603.2"),
     ),
     (
@@ -81,44 +86,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_03",
-                ],
-                summary=f"Dedicated p2-sa-03 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-03 clause"],
-                positive_tests=["test_p2_wire_sa_03_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_03_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_03_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_03_ruling_concerted_effort_and_command_chair"],
-                privacy_tests=["test_p2_wire_sa_03_ruling_commander_spock_and_curzon_dax"],
-                replay_tests=["test_p2_wire_sa_03_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_03'],
+        summary_template='Dedicated p2-sa-03 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-03 clause'],
+        positive_tests=['test_p2_wire_sa_03_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_03_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_03_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_03_ruling_concerted_effort_and_command_chair'],
+        privacy_tests=['test_p2_wire_sa_03_ruling_commander_spock_and_curzon_dax'],
+        replay_tests=['test_p2_wire_sa_03_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
+    )
 
 
 class TestP2WireSa03Compiler(unittest.TestCase):
@@ -130,7 +111,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
     def test_p2_wire_sa_03_handlers_discovered_without_already_exact(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
         claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_01_14:sa-03-") for name in h.face_names}
-        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort"})
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort", "Commander Spock", "Conquest Mission"})
         for card_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(card_name, claimed)
 
@@ -182,7 +163,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
 
             ir_missing = compile_oracle_card(
                 card,
-                capability_registry=_registry_without_cap(cap_id),
+                capability_registry=registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id),
                 capability_profile="commander_duel",
             )
             blockers_missing = {
@@ -206,18 +187,22 @@ class TestP2WireSa03Compiler(unittest.TestCase):
                 for b in res.blockers
             }
             self.assertNotEqual(ir_none.status, "exact")
-            if cap_id == CONCERTED_EFFORT_CAPABILITY:
+            if cap_id in {CONCERTED_EFFORT_CAPABILITY, COMMANDER_SPOCK_CAPABILITY}:
                 self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
-                self.assertIn("mechanic:cr-611-continuous-effects", blockers_none)
+                if cap_id == CONCERTED_EFFORT_CAPABILITY:
+                    self.assertIn("mechanic:cr-611-continuous-effects", blockers_none)
+            elif cap_id == CONQUEST_MISSION_CAPABILITY:
+                self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
+                self.assertIn("mechanic:source-counter-token-threshold", blockers_none)
             else:
                 self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_03_generated_programs_smoke(self) -> None:
         expected_counts = {
             "Command Chair": 3,
-            "Commander Spock": 0,
+            "Commander Spock": 1,
             "Concerted Effort": 1,
-            "Conquest Mission": 0,
+            "Conquest Mission": 1,
             "Curzon Dax, Bound by Blood": 2,
             "Ensign Harry Kim, Operations": 2,
         }
@@ -226,10 +211,96 @@ class TestP2WireSa03Compiler(unittest.TestCase):
             programs = generated_programs(
                 self.db,
                 card,
-                capability_registry=self.reg_with_caps,
+                capability_registry=load_default_capability_registry() if card_name == "Commander Spock" else self.reg_with_caps,
                 capability_profile="commander_duel",
             )
             self.assertEqual(len(programs), expected, card_name)
+            if card_name == "Commander Spock":
+                program, = programs
+                required = set(land_count_reveal_program_dependencies(program))
+                self.assertTrue(required <= set(program.capability_dependencies))
+                self.assertTrue({
+                    COMMANDER_SPOCK_CAPABILITY, LAND_COUNT_RESULT_CAPABILITY,
+                    "trigger.subscription.fixed_multi_event", "quantity_expression.distinct_public_names",
+                    "zone.entry.tapped_state", "zone.draw.library_to_hand",
+                } <= required)
+                self.assertNotIn("casting.permission.one_shot_exile_without_mana", program.capability_dependencies)
+                self._assert_registered_revealed_top_guards(card)
+                with self.assertRaises(ValueError):
+                    land_count_reveal_program_dependencies(replace(program, event_condition=None))
+                for original, changed in (
+                    ("equal to or less than", "less than"), ("differently named lands", "lands"),
+                    ("onto the battlefield tapped", "onto the battlefield"),
+                    ("If that card is still on top of your library, draw a card.", "Draw a card."),
+                ):
+                    with self.subTest(changed=changed):
+                        self.assertIn(original, card.oracle_text)
+                        altered = replace(card, oracle_text=card.oracle_text.replace(original, changed))
+                        denied = compile_oracle_card(altered, capability_registry=load_default_capability_registry(),
+                                                     capability_profile="commander_review")
+                        self.assertNotEqual("exact", denied.status)
+
+
+    def _assert_registered_revealed_top_guards(self, card):
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules import shared_type_library as owner, shared_type_library_model as model
+
+        profile = "commander_review"
+        registry = load_default_capability_registry()
+        kwargs = {"capability_registry": registry, "capability_profile": profile}
+        program, = generated_programs(self.db, card, trust_level="trusted", **kwargs)
+
+        def bind(value):
+            return bind_semantic_program_runtime(value, capability_registry=registry, profile=profile)
+
+        baseline = bind(program)
+        self.assertTrue(baseline["strict"], baseline["blockers"])
+        required = {
+            COMMANDER_SPOCK_CAPABILITY, LAND_COUNT_RESULT_CAPABILITY, "trigger.subscription.fixed_multi_event",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "trigger.event.normalized_zone_change",
+            "trigger.event.normalized_public_action", "library.select.fixed_controller",
+            "quantity_expression.distinct_public_names", "target.revalidate_resolution",
+            "zone.entry.tapped_state", "zone.change.destination_replacement", "zone.draw.library_to_hand",
+        }
+        self.assertTrue(required <= set(baseline["required_registered_capabilities"]))
+        checked = set()
+        for cap in sorted(required):
+            remaining = sorted(set(program.capability_dependencies) - {cap})
+            closure = registry.closure(remaining, profile=profile)
+            self.assertTrue(closure.trusted, closure.blockers)
+            denied = bind(replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict()))
+            self.assertFalse(denied["strict"], cap)
+            self.assertEqual([f"capability:undeclared_runtime_dependency:{cap}"], denied["blockers"])
+            checked.add(cap)
+        self.assertEqual(required, checked)
+
+        self.assertTrue(owner.is_closed_shared_type_library_program(program))
+        with patch.object(owner, "land_count_reveal_program_dependencies", return_value=()) as omitted:
+            self.assertFalse(owner.is_closed_shared_type_library_program(program))
+            omitted.assert_called_once_with(program)
+        self.assertTrue(owner.is_closed_shared_type_library_program(program))
+
+        # Feed the unchanged original to the actual compiler with the distinct-land
+        # producer replaced by the older creature-type result. No registry is edited.
+        normal = compile_oracle_card(card, **kwargs)
+        self.assertEqual("exact", normal.status)
+        observed, = normal.faces[0].nodes
+        self.assertEqual(3, observed.effects[0]["result"]["schema_version"])
+        older = model.SharedTypeLibraryResult(
+            ({"op": model.SHARED_TYPE_PLAY_OPERATION},), (model.SHARED_TYPE_PLAY_MECHANIC,), 2,
+        )
+        with patch.object(model, "revealed_land_count_result", return_value=older) as substituted:
+            rejected = compile_oracle_card(card, **kwargs)
+            self.assertGreater(substituted.call_count, 0)
+            self.assertNotEqual("exact", rejected.status)
+            self.assertTrue(rejected.material_residuals)
+            changed, = rejected.faces[0].nodes
+            self.assertEqual(2, changed.effects[0]["result"]["schema_version"])
+        restored = compile_oracle_card(card, **kwargs)
+        self.assertEqual("exact", restored.status)
+        self.assertEqual(observed.effects, restored.faces[0].nodes[0].effects)
+        self.assertEqual(baseline["fingerprint"], bind(program)["fingerprint"])
 
 
 class TestP2WireSa03Rulings(unittest.TestCase):

@@ -56,7 +56,8 @@ def fixed_public_history_condition(text, *, source_pattern=None):
     qualified = qualified_creature_death_exclusion(text)
     if qualified is not None:return qualified
     text=' '.join(text.strip().rstrip('.').casefold().replace('’',"'").split())
-    from _quorune_rules_native import native_eowyn_human_entry_condition
+    from ..native_rules import native
+    native_eowyn_human_entry_condition = native.native_eowyn_human_entry_condition
     if native_eowyn_human_entry_condition(text):
         from ..rules.human_entry_history import query as human_entry_query
         return history_count_condition(human_entry_query())

@@ -99,9 +99,7 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
         capability_registry=registry, capability_profile=profile)
     if gate.blockers or gate.closure is None:
         return None
-    return replace(child, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint)
+    return replace(child, **gate.node_capabilities(closure_is_not_none=True))
 
 
 def _command_emblem_step_template(body):
@@ -145,8 +143,7 @@ def _cast_target_control_emblem_child(body, *, node_id, span, registry, profile)
         node_id=node_id, kind="triggered_ability", text=body, span=span, active_zone="command",
         event="spell.cast", event_condition=emblem_cast_target_control_condition(), lowerable=True, exact=True,
         template_id="emblem-original-cast-permanent-control-v1", effects=(emblem_cast_target_control_effect(),),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -170,8 +167,7 @@ def _artifact_graveyard_emblem_child(body, *, node_id, span, registry, profile):
         event=ARTIFACT_GRAVEYARD_RETURN_EVENT, event_condition=artifact_graveyard_return_condition(),
         lowerable=True, exact=True, template_id="emblem-original-artifact-delayed-return-v1",
         effects=(artifact_graveyard_return_effect(),), mechanics=(DELAYED_OBJECT_MECHANIC,),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -195,8 +191,7 @@ def _artifact_animation_emblem_child(body, *, node_id, span, registry, profile):
         event=binding.event.value, event_condition=binding.event_condition, lowerable=True, exact=True,
         template_id="emblem-combat-counters-then-artifact-animation-v1", effects=effects, target_schema=target_schema,
         mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics, *COMBAT_MECHANICS),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -237,8 +232,7 @@ def _emblem_land_mana_nodes(body, *, record, face_id, node_id, slot, span, regis
     return (
         replace(command, node_id=node_id, kind="granted_static_ability", active_zone="command",
                 runtime_coverage=(*command.runtime_coverage, EMBLEM_CHILD_COVERAGE, EMBLEM_LAND_MANA_COVERAGE),
-                capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-                capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint),
+                **gate.node_capabilities(closure_is_not_none=True)),
         granted,
     )
 
@@ -258,9 +252,8 @@ def _opponent_draw_loss_emblem_child(body, *, node_id, span, registry, profile):
         node_id=node_id, kind="granted_triggered_ability", text=body, span=span,
         active_zone="command", event="card.drawn", lowerable=True, exact=True,
         template_id="command-opponent-draw-loss-v1", effects=(opponent_draw_loss_emblem_child_effect(),),
-        runtime_coverage=(EMBLEM_CHILD_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        runtime_coverage=(EMBLEM_CHILD_COVERAGE,),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -290,10 +283,7 @@ def _each_opponent_upkeep_damage_emblem_child(body, *, node_id, span, registry, 
         effects=(each_opponent_upkeep_damage_emblem_child_effect(),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage", *binding.event_mechanics),
         runtime_coverage=(EMBLEM_CHILD_COVERAGE,),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -454,7 +444,5 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
             explicit_capabilities=(*parent.capability_dependencies, *spec.capabilities))
         if gate.blockers or gate.closure is None:
             return None
-        closed.append(replace(parent, capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-            capability_fingerprint=gate.closure.fingerprint))
+        closed.append(replace(parent, **gate.node_capabilities(closure_is_not_none=True)))
     return (*closed, *children, *granted_abilities)

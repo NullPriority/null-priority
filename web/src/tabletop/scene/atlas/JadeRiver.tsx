@@ -7,6 +7,7 @@ import { brass, enamel, gold, metal, Sculpt, shine, sides, type V } from "../cha
 import { disposeRelic } from "./RelicStage";
 import { swimmer } from "./shallowsCurrent";
 import type { Splash } from "./WorldMoment";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 const {sin,cos,PI}=Math;
 const bend=(x:number)=>3.52*sin(x*.017)+1.95*sin(x*.036+.45);
@@ -178,7 +179,7 @@ export function JadeRiver({layout,size,enabled,signal,perspective}:{perspective:
   const river=useMemo(()=>span?build(span,edge):undefined,[span,edge]);
   const canvas=useThree(s=>s.gl.domElement);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   useAmbientDraw(!!river && enabled);
   useLayoutEffect(()=>{
     if(!river)return;

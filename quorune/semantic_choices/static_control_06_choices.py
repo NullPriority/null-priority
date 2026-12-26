@@ -28,6 +28,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.static_control_10_runtime import (
     NECRON_OVERLORD_CAPABILITY,
@@ -37,11 +43,6 @@ from ..semantic_runtime.static_control_10_runtime import (
     activate_necron_overlord_ability,
     legal_necron_overlord_artifact_candidates,
     legal_necron_overlord_opponents,
-)
-from .model import (
-    AutoContinue,
-    SemanticChoiceError,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.static_control_mogg_planar_runtime import (
     MOGG_ASSASSIN_CAPABILITY,
@@ -61,15 +62,7 @@ from ..semantic_runtime.static_control_mogg_planar_runtime import (
     legal_all_creature_refs,
     legal_opponent_creature_refs,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .public_selection import shared_controlled_creature_rows
 from ..semantic_runtime.static_control_12_runtime import (
     DONNIE_APRIL_CAPABILITY,
     DONNIE_APRIL_HANDLER_ID,
@@ -95,7 +88,7 @@ from ..semantic_runtime.static_control_12_runtime import (
     validate_donnie_april_modes,
     validate_leos_guidance_targets,
 )
-from .semantic_choice_helpers_01 import shared_extract_optional_str_ba64c083 as _extract_optional_str
+from .response_extraction import shared_extract_optional_str_ba64c083 as _extract_optional_str
 
 
 # === p2_b2_26_choices ===
@@ -107,12 +100,10 @@ def _dalek_options(stack_ref: str, opponent: str, controller: str) -> tuple[str,
 
 
 def _controlled_creatures(query: Any, player: str) -> dict[str, str]:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("battlefield",), controller=player):
-        types = {str(t).casefold() for t in row.types}
-        if "creature" in types:
-            rows[row.ref] = row.logical_object_id
-    return rows
+    return {
+        row.ref: row.logical_object_id
+        for row in shared_controlled_creature_rows(query, player, case_insensitive=True, sort=False)
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,11 +491,7 @@ class MoggAssassinChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_117",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_57_version") != 1:
-            raise SemanticChoiceError("Mogg Assassin effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Mogg Assassin requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_57_version", "Mogg Assassin effect version is invalid", "Mogg Assassin requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         stack_ref = effect.get("_stack_ref") or ""
         ctrl_target_ref = effect.get("controller_target_ref") or ""
@@ -741,14 +728,8 @@ class PlanarChaosUpkeepChoiceHandler:
             reason=f"{PLANAR_CHAOS_NAME} upkeep trigger flips a coin",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Planar Chaos upkeep trigger does not accept choices")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Planar Chaos upkeep trigger does not accept choices")
 
 
 # ---------------------------------------------------------------------------
@@ -806,14 +787,8 @@ class PlanarChaosCastChoiceHandler:
             reason=f"{PLANAR_CHAOS_NAME} cast trigger flips a coin for {caster}",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Planar Chaos cast trigger does not accept choices")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Planar Chaos cast trigger does not accept choices")
 
 
 P2_B3_57_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -824,7 +799,7 @@ P2_B3_57_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_39_choices ===
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .response_ref_lists import shared_extract_str_tuple_recursive as _extract_str_tuple
 from .model import legal_refs_choice_context
 
 
@@ -1233,9 +1208,7 @@ class LeosGuidanceChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_39_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_39_version for {LEOS_GUIDANCE_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creature_refs(context)
 
         if "target_refs" in effect:
@@ -1321,9 +1294,7 @@ class LeosGuidanceChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_39_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_39_version for {LEOS_GUIDANCE_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         target_refs = _extract_str_tuple(
             response, "target_refs", "selected_refs", "refs"
         )

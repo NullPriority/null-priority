@@ -7,6 +7,7 @@ from quorune.permanent_designations import apply_suspect_designation
 from quorune.record import authoritative_state_hash
 from quorune.saddle import SADDLE_OPERATION, apply_saddle_effect, is_saddled
 from quorune.suspect_model import SuspectIntent
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DesignationBoundaries218(InheritedNativeFixture, unittest.TestCase):
@@ -58,9 +59,6 @@ class CloakedMorph218(InheritedNativeFixture, unittest.TestCase):
 
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "cloak-morph.sqlite3"
@@ -69,12 +67,7 @@ class CloakedMorph218(InheritedNativeFixture, unittest.TestCase):
             cards / "bound-effect-program-cards.json",
             cards / "morph-partial-card.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cloak and morph", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Cloak and morph')
 
     def test_cloaked_elemental_offers_both_prices_only_to_its_controller(self):
         import test_cloak_library_entry as fixtures

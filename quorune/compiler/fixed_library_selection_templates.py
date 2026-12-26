@@ -123,7 +123,8 @@ def _term_predicates(term: str) -> tuple[dict[str, Any], ...] | None:
     if normalized.endswith(' creature') and normalized[:-9] in CREATURE_SUBTYPES:
         return (_query(types_any=('creature',), subtypes_any=(normalized[:-9],)),)
     if normalized.startswith('non-') and normalized.endswith(' creature'):
-        from _quorune_rules_native import native_excluded_creature_subtype_library_term
+        from ..native_rules import native
+        native_excluded_creature_subtype_library_term = native.native_excluded_creature_subtype_library_term
 
         subtype = native_excluded_creature_subtype_library_term(normalized)
         if subtype in CREATURE_SUBTYPES:

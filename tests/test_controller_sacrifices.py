@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 """Pinned CR701.21a and 608.2c: the resolving controller sacrifices its permanent."""
 
 from pathlib import Path
@@ -8,8 +10,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -52,15 +52,10 @@ class ControllerSacrificeCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record('Sacrifice a creature.','Sorcery'),capability_registry=cap).status)
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay", "session")
 class ControllerSacrificeActionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
 
     @classmethod
     def setUpClass(cls):
@@ -254,8 +249,6 @@ class SacrificeLesserOptionalReturnTests(InheritedNativeFixture, unittest.TestCa
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
@@ -282,12 +275,7 @@ class SacrificeLesserOptionalReturnTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "original-lesser-return.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original lesser return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original lesser return')
 
     def _sacrifice(self, game, payer):
         self.priority(game, "A")
@@ -366,8 +354,6 @@ class OriginalSacrificeSourcePowerTests(InheritedNativeFixture, unittest.TestCas
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
@@ -393,12 +379,7 @@ class OriginalSacrificeSourcePowerTests(InheritedNativeFixture, unittest.TestCas
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "sacrifice-original-source-power.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original sacrifice source power", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original sacrifice source power')
 
     def _trigger(self, *, active, mode):
         from quorune.record import authoritative_state_hash

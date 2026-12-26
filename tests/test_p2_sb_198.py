@@ -17,12 +17,8 @@ from quorune.carddb import CardDatabase
 from quorune.connive import CONNIVE_CAPABILITY, FixedConniveSpec
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -41,8 +37,6 @@ from quorune.semantic_runtime.static_control_06_runtime import (
     WE_SAY_THEE_NAY_NAME,
     WE_SAY_THEE_NAY_OP,
     WE_SAY_THEE_NAY_ORACLE_ID,
-    WE_SAY_THEE_NAY_TAX_OP,
-    WE_SAY_THEE_NAY_TEAMWORK_OP,
     WE_SAY_THEE_NAY_TEAMWORK_TAX,
     WE_SAY_THEE_NAY_TEAMWORK_THRESHOLD,
     UnstableExperimentIntent,
@@ -53,65 +47,20 @@ from quorune.semantic_runtime.static_control_06_runtime import (
     build_teamwork_declaration,
     we_say_thee_nay_tax,
 )
+from runtime_assertion_support import make_history_state as _make_history_state
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_18.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-198",
-        config=GameConfig(seed=198),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        turn_sequence=turn_seq,
-        phase="main",
-        step="main",
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
-    )
+    return _make_history_state("test-p2-sb-198", seats=seats, turn_seq=turn_seq, seed=198, phase="main", step="main")
 
 
 def _add_card(
@@ -127,22 +76,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    zone_seat = ctrl if zone == "battlefield" else owner
-    if zone in state.players[zone_seat].zones:
-        state.players[zone_seat].zones[zone].append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 class TestP2Sb198(unittest.TestCase):

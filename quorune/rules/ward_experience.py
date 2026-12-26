@@ -44,7 +44,8 @@ def ward_price_on_resolution(players, item, *, host=None):
     if version != WARD_EXPERIENCE_VERSION:
         return price
 
-    from _quorune_rules_native import experience_ward_generic_price
+    from ..native_rules import native
+    experience_ward_generic_price = native.experience_ward_generic_price
 
     declaration = WardSpec.from_dict(price)
     controller = players.get(item.controller)

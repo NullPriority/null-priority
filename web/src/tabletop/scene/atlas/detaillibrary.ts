@@ -1,11 +1,7 @@
 import {Group, Mesh, Vector3} from "three";
 import {Sculpt, brass, enamel, gold, ink, metal, shine, tau, type V} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-
-function ease(t:number){
-  const q=Math.max(0,Math.min(1,t));
-  return q*q*(3-2*q);
-}
+import {ease} from "./ease.ts";
 
 /** The archive's scribe replenishes the nib while the next folio opens. */
 export function enrich(set:LivingSet):void{

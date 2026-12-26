@@ -32,13 +32,14 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    capability_dependencies_for_node,
 )
 from quorune.rules.hand_inspection_capability_shapes import (
     fixed_hand_inspection_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import load_trusted_registry
+from fixture_db_support import attach_fixture_db_deck
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -46,11 +47,7 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "fixed-hand-inspection-cards.json"
 
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
-    registry = CapabilityRegistry(
-        value or read_capability_registry_document(REGISTRY_PATH)
-    )
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(value, registry_path=REGISTRY_PATH)
 
 
 def base_record() -> CardRecord:
@@ -846,8 +843,6 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
 class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -871,12 +866,7 @@ class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps({**rows, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "original-public-linked-hand-exile.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original linked hand reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original linked hand reveal')
 
     def _scenario(self, seed):
         game = self.session(seed)

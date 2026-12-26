@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 from dataclasses import replace
 from unittest.mock import patch
 from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer

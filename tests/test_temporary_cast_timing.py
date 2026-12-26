@@ -3,19 +3,13 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import test_event_spell_copy as native
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.land_play_permissions import (
     TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_FIELD, TURN_LAND_PLAY_ALLOWANCE_STAT,
     additional_land_plays_this_turn, turn_land_plays_effect_amount,
@@ -25,8 +19,8 @@ from quorune.rules.temporary_cast_timing import (
     TEMPORARY_CAST_TIMING_CAPABILITY, TEMPORARY_CAST_TIMING_FIELD, TemporaryCastTimingScope,
     temporary_cast_timing_effect_scope,
 )
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class TemporaryCastTimingTests(unittest.TestCase):
@@ -254,9 +248,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertIsNone(self.offer(session, "A", creature, "cast"))
         offered = self.offer(session, "A", dryad, "play_land")
         self.assertIsNotNone(offered)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", {"action_id": f"play-land:{ordinary.ref}"}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {"action_id": f"play-land:{ordinary.ref}"})
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"]})
         self.assertEqual("battlefield", engine.state.cards[dryad.object_id].zone)
         self.assertEqual([shock.object_id], [item.card_object_id for item in session.state.stack])
@@ -277,9 +269,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.cast_for(session, "A", warning, reserve={"G": 3})
         self.assertIsNone(self.resolve(session))
         self.assertIsNone(self.offer(session, "A", dryad, "play_land"))
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", {"action_id": f"play-land:{dryad.ref}"}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {"action_id": f"play-land:{dryad.ref}"})
         offered = self.offer(session, "A", baloth, "suspend")
         self.assertIsNotNone(offered)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
@@ -345,9 +335,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertEqual(4, len(land_play_permission_options(engine, "A")))
 
         command = {"action_id": f"play-land:{lands[1].ref}"}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:D", command)
         for land in lands[1:5]:
             accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.assertEqual((1, 5), land_play_accounting(engine, "A"))

@@ -14,7 +14,6 @@ Covers:
 from __future__ import annotations
 
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_created_entry_aura_attachment as aura_fixture
@@ -27,7 +26,6 @@ from quorune.ability_fragments import (
 )
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.keyword_event_effect_nodes import (
-    FixedKeywordEventEffectSpec,
     fixed_keyword_event_effect_node,
     fixed_keyword_event_effect_spec,
 )
@@ -81,6 +79,7 @@ from quorune.rules.transfigure import (
     transfigure_candidate_ids,
 )
 from native_database_fixture import native_database_teardown
+from session_fixture_support import make_kept_session_engine
 
 
 def _make_dredge_effect(source, mill_count: int) -> ReplacementEffect:
@@ -116,16 +115,7 @@ class B5w2DredgeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     @staticmethod
     def _dredge_source(engine, seat: str = "B", name: str = "Life from the Loam"):
@@ -359,16 +349,7 @@ class B5w2FrenzyAndPoisonousTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_b5w2_702_68a_68b_frenzy_unblocked_trigger_and_multiple_instances(self):
         spec = fixed_keyword_event_effect_spec("Frenzy 3")
@@ -483,16 +464,7 @@ class B5w2IsolatedKeywordsTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_b5w2_702_50a_50b_epic_blocks_casting_and_copies_without_epic(self):
         self.assertTrue(parse_epic_line("Epic"))

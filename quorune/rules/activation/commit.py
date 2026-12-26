@@ -34,6 +34,7 @@ from ...counter_placement import (
     CounterPlacementRequest,
     prepare_counter_placements,
 )
+from ...activation_x import announced_artifact_tap_choice
 from ...errors import GameRuleError
 from ...crew import CrewAbilityError, pay_crew_cost
 from ...life_state import LifeStateError, pay_life_cost
@@ -162,6 +163,34 @@ def _recheck_waterbend(host, seat, source, ability, requirements, receipt):
     return plan[0]
 
 
+def _revalidate_activation_authority(host, proposal, source, ability):
+    """Check current activation permission and conditions before the timing window."""
+    from .query import activation_actor_allowed
+
+    if not activation_actor_allowed(host, proposal.seat, source, ability):
+        if ability.activation_grantor is not None:
+            raise ActivationProposalError("Only the original grantor may activate this ability", reason="wrong_grantor")
+        if ability.tap_source or ability.untap_source:
+            raise ActivationProposalError("The source activation permission changed", reason="stale_source")
+        raise ActivationProposalError("Activation permission changed", reason="stale_activation_authority")
+    condition_status, condition_reason = activation_condition_status(
+        host,
+        proposal.seat,
+        ability,
+        source,
+    )
+    if condition_status != "payable":
+        raise ActivationProposalError(
+            "The activation condition changed after proposal construction",
+            status=(
+                "unresolved"
+                if condition_status == "unresolved"
+                else "unpayable"
+            ),
+            reason=condition_reason or "stale_activation_condition",
+        )
+
+
 def _revalidate_activation(
     host: ActivationCommitHost, proposal: ActivationProposal
 ) -> tuple[Any, ActivatedAbility, ActivationManaCostOption | None, ActivatedAbility]:
@@ -189,30 +218,7 @@ def _revalidate_activation(
             reason="stale_ability",
         )
     validate_activation_price(source, ability)
-    from .query import activation_actor_allowed
-
-    if not activation_actor_allowed(host, proposal.seat, source, ability):
-        if ability.activation_grantor is not None:
-            raise ActivationProposalError("Only the original grantor may activate this ability", reason="wrong_grantor")
-        if ability.tap_source or ability.untap_source:
-            raise ActivationProposalError("The source activation permission changed", reason="stale_source")
-        raise ActivationProposalError("Activation permission changed", reason="stale_activation_authority")
-    condition_status, condition_reason = activation_condition_status(
-        host,
-        proposal.seat,
-        ability,
-        source,
-    )
-    if condition_status != "payable":
-        raise ActivationProposalError(
-            "The activation condition changed after proposal construction",
-            status=(
-                "unresolved"
-                if condition_status == "unresolved"
-                else "unpayable"
-            ),
-            reason=condition_reason or "stale_activation_condition",
-        )
+    _revalidate_activation_authority(host, proposal, source, ability)
     validate_activation_window(host, proposal.seat, source, ability)
     details = thaw_json(proposal.details)
     if ability.loyalty_delta is not None:
@@ -271,7 +277,8 @@ def _revalidate_activation(
                     raise ValueError("The activation black-to-life cost changed after proposal construction")
                 expected = dict(mana_option.requirements)
             if expected != dict(thaw_json(proposal.requirements)):raise ValueError('Activation mana price changed after proposal')
-            if ability.waterbend is None:validate_activation_x_payment(host,proposal.seat,source,ability,expected)
+            if ability.waterbend is None and not announced_artifact_tap_choice(ability):
+                validate_activation_x_payment(host, proposal.seat, source, ability, expected)
         except ValueError as exc:raise ActivationProposalError(str(exc),reason='stale_activation_price') from exc
     raw_option = details.get("mana_cost_option")
     mana_option = None
@@ -325,7 +332,8 @@ def _commit_symbol_costs(
     source: Any,
     ability: ActivatedAbility,
 ) -> None:
-    if ability.tap_source and not any(choice.fixed_tap_cost() is not None for choice in ability.choices):
+    if (ability.tap_source and getattr(proposal, "artifact_taps", None) is None
+            and not any(choice.fixed_tap_cost() is not None for choice in ability.choices)):
         set_permanent_tapped(
             host,
             source.ref,
@@ -525,6 +533,10 @@ def _craft_exile_receipt(cards, materials, paid_objects):
 
 
 def _pay_activation_object_choices(host, proposal, source, ability, response):
+    if announced_artifact_tap_choice(ability):
+        from .announced_artifact_payment import commit_announced_artifact_taps
+
+        return commit_announced_artifact_taps(host, proposal), None
     if ability.saddle_threshold is not None:
         try:
             paid_objects, context = pay_crew_cost(host, seat=proposal.seat, source=source,
@@ -612,9 +624,15 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
             if materials != craft_materials(host, proposal.seat, source, ability, response):
                 raise ActivationProposalError("Craft material changed during payment")
         from .. import artifact_model_activation as model
+        from ...delayed_object_model import PAID_RETURN_CAPABILITY
+        from ..sacrifice_battlefield_return import pay_delayed_sacrifice
+
+        payment_program = host.semantics.get(proposal.semantic_key) if proposal.semantic_key and ability.choices else None
         if model.kind(ability) == "paid":
             paid_objects = model.pay(host, proposal.seat, source, ability, response)
             paid_stat_context = model.receipt(host, paid_objects)
+        elif payment_program is not None and PAID_RETURN_CAPABILITY in payment_program.capability_dependencies:
+            paid_objects, paid_stat_context = pay_delayed_sacrifice(host, proposal, source, ability, response)
         else:
             paid_objects = _pay_selected_object_costs(host, proposal, source, ability, response)
         if materials:
@@ -1374,6 +1392,10 @@ def _commit_activation_costs_and_stack(
         validate_activation_announcement(proposal, source, response, host=host, original=original)
         if proposal.delegated is not None:
             response = proposal.delegated.response()
+        if announced_artifact_tap_choice(ability):
+            from .announced_artifact_payment import revalidate_announced_artifact_taps
+
+            revalidate_announced_artifact_taps(host, proposal, source, ability, response)
         loyalty_payment = capture_planeswalker_loyalty_payment(host, proposal.seat, source, ability)
         program = host.semantics.get(proposal.semantic_key)
 

@@ -8,24 +8,24 @@ of turn; destroy it at the beginning of the next end step).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,7 +131,7 @@ LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_INTENT_TYPES: tuple[type[An
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:
@@ -157,16 +157,17 @@ def _iter_player_seats(host_or_query: Any) -> list[str]:
 
 
 def _current_turn_sequence(host_or_query: Any, override: int | None = None) -> int:
-    if isinstance(override, int) and not isinstance(override, bool):
-        return override
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 0
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    return 0
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return int(
+        current_turn_sequence(
+            host_or_query,
+            override,
+            resolve_state_fn=_resolve_state,
+            default=0,
+        )
+        or 0
+    )
 
 
 def _is_end_step(host_or_query: Any) -> bool:
@@ -186,39 +187,7 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        eff = getattr(host_or_query, "_effective_card_data", None)
-        if callable(eff):
-            try:
-                eff_data = eff(card)
-                if isinstance(eff_data, Mapping):
-                    type_line = str(eff_data.get("type_line") or "")
-            except Exception:
-                pass
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
-        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
-        supertypes = frozenset(str(s).casefold() for s in (ann.get("supertypes") or ()) if s)
-        return types, subtypes, supertypes
-    return frozenset(), frozenset(), frozenset()
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn", "eff", "rec", "ann"), type_parts_fn=type_parts, type_line_fn=_card_type_line, record_for_fn=_card_record_for, require_card=True, eff_catch=True, ann_parts_fallback=True)
 
 
 def _is_phased_out(card: Any) -> bool:
@@ -228,31 +197,28 @@ def _is_phased_out(card: Any) -> bool:
 def _is_on_battlefield(card: Any) -> bool:
     return (
         card is not None
-        and str(getattr(card, "zone", "") or "") == "battlefield"
-        and not _is_phased_out(card)
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
     )
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    kws: set[str] = set()
+    if card is None:
+        return set()
+    out: list[str] = []
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        raw_kws = getattr(rec, "keywords", None) or ()
-        for k in raw_kws:
-            if k:
-                kws.add(str(k).casefold())
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().casefold() for k in rk if k)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         for key in ("keywords", "temp_keywords", "granted_keywords"):
             vals = ann.get(key)
-            if isinstance(vals, (list, tuple, set, frozenset)):
-                for k in vals:
-                    if k:
-                        kws.add(str(k).casefold())
-        for flag in ("hexproof", "shroud", "indestructible", "flying"):
-            if ann.get(flag):
-                kws.add(flag)
-    return kws
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().casefold() for k in vals if k)
+        out.extend(f for f in ("hexproof", "shroud", "indestructible", "flying") if ann.get(f))
+    return set(out)
 
 
 def _is_card_targetable_by(host_or_query: Any, card: Any, controller: str) -> bool:
@@ -292,10 +258,7 @@ def _is_player_targetable_by(host_or_query: Any, seat: str, controller: str) -> 
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if not _is_on_battlefield(card):
-        return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -591,9 +554,7 @@ def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> int:
         return 0
     stats = getattr(pstate, "stats", None)
     if isinstance(stats, Mapping):
-        if stats.get("damage_prevention_all"):
-            return 0
-        if stats.get("cant_lose_life"):
+        if stats.get("damage_prevention_all") or stats.get("cant_lose_life"):
             return 0
     cur_life = getattr(pstate, "life", 0)
     if isinstance(cur_life, int) and not isinstance(cur_life, bool):
@@ -1044,14 +1005,12 @@ def execute_landfall_player_creature_burn_and_fling_smaller_ally_intent(
     return None
 
 
-def bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(
+def _bind_landfall_player_creature_burn_and_fling_smaller_ally_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
 
@@ -1103,6 +1062,12 @@ def bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_landfall_player_creature_burn_and_fling_smaller_ally_effect = make_op_guarded_host_effect_binder(
+    LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS,
+    _bind_landfall_player_creature_burn_and_fling_smaller_ally_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

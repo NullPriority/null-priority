@@ -1,5 +1,6 @@
 """Payload-derived requirements for exact cast and damage occurrence results."""
 from collections.abc import Mapping
+from importlib import import_module
 from math import isfinite
 
 from ..life_change import LIFE_LOSS_CAPABILITY, LIFE_LOSS_EVENT
@@ -365,7 +366,10 @@ def _cast_trigger_sacrifice_counter_program_dependencies(program):
 def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
     from .combat_damage_controller_reflection import reflection_node_capabilities
     from .received_damage_watch import watched_damage_node_capabilities
+    from .creature_power_damage_capability_shapes import entry_fight_draw_node_capabilities
 
+    if required := entry_fight_draw_node_capabilities(effects, target_schema, mechanic_ids):
+        return required
     if required := reflection_node_capabilities(effects, target_schema):
         return required
     if required := watched_damage_node_capabilities(effects, target_schema):
@@ -408,182 +412,90 @@ def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
     return ()
 
 
+_EVENT_OUTCOME_PRE_YANGCHEN_RESOLVERS = (
+    ("first_multicolored_cast_draw", "first_multicolored_draw_runtime_dependencies"),
+    ("combat_point_counters", "attack_win_runtime_dependencies"),
+    ("controlled_creature_main_combat", "attacking_keywords_combat_runtime_dependencies"),
+    ("controlled_creature_main_combat", "controlled_main_combat_runtime_dependencies"),
+    ("paid_attacking_extra_combat", "paid_attacking_extra_combat_runtime_dependencies"),
+    ("apnap_library_reveals", "library_reveal_round_program_dependencies"),
+    ("airbend", "airbend_creature_set_program_dependencies"),
+    ("airbend_target_announcement", "target_announcement_airbend_program_dependencies"),
+    ("legend_of_yangchen", "airbend_other_nonland_program_dependencies"),
+    ("legend_of_yangchen", "yangchen_ch2_program_dependencies"),
+)
+_EVENT_OUTCOME_PRE_SUBTYPE_RESOLVERS = (
+    ("summon_brynhildr", "summon_brynhildr_program_dependencies"),
+    ("liliana_heretical_healer", "liliana_front_program_dependencies"),
+    ("liliana_heretical_healer", "liliana_minus_x_program_dependencies"),
+    ("liliana_heretical_healer", "liliana_emblem_program_dependencies"),
+    ("attack_trigger_copy", "program_dependencies"),
+    ("cast_or_attack_source_exile", "cast_or_attack_source_exile_runtime_dependencies"),
+    ("blocked_damage_cast", "program_dependencies"),
+    ("meld_pair_shapes", "meld_pair_runtime_dependencies"),
+    ("redoubled_stormsinger", "redoubled_stormsinger_runtime_dependencies"),
+    ("main_phase_combats", "main_phase_combat_program_dependencies"),
+    ("tap_attack_result", "tap_attack_program_dependencies"),
+    ("library_creature_arrival", "arrival_program_dependencies"),
+    ("combat_damage_controller_reflection", "reflection_runtime_dependencies"),
+    ("received_damage_watch", "watched_damage_runtime_dependencies"),
+    ("creature_power_damage_capability_shapes", "entry_fight_draw_program_dependencies"),
+    ("combat_receiving_life", "combat_receiving_life_runtime_dependencies"),
+    ("source_subtype_progression", "ring_damage_outcome_program_dependencies"),
+    ("paid_creature_library_search", "paid_creature_search_program_dependencies"),
+    ("paid_artifact_library_search", "paid_artifact_search_runtime_dependencies"),
+    ("faction_trigger_shapes", "faction_trigger_runtime_dependencies"),
+    ("opponent_draw_followup", "distinct_draw_runtime_dependencies"),
+)
+_EVENT_OUTCOME_POST_SUBTYPE_RESOLVERS = (
+    ("fixed_opponent_land_search", "opponent_land_search_program_dependencies"),
+    ("created_token_fights", "created_token_fight_program_dependencies"),
+    ("repeated_apnap_payment", "payment_round_program_dependencies"),
+    ("private_search_play", "private_search_play_program_dependencies"),
+    ("bargain_search", "bargain_search_program_dependencies"),
+    ("library_search_capability_shapes", "target_player_basic_land_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "creature_subset_mana_value_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "creature_stat_library_search_runtime_dependencies"),
+    ("exiled_target_search_shapes", "exiled_target_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "recruiting_library_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "literal_name_any_number_runtime_dependencies"),
+    ("library_search_capability_shapes", "target_name_library_search_runtime_dependencies"),
+    ("search_source_counter", "runtime_dependencies"),
+    ("dragon_graveyard_search_copy", "dragon_graveyard_copy_search_runtime_dependencies"),
+    ("extra_turn_shapes", "opponent_color_extra_turn_runtime_dependencies"),
+    ("extra_turn_shapes", "fixed_extra_turn_end_step_loss_runtime_dependencies"),
+)
+_EVENT_OUTCOME_TAIL_RESOLVERS = (
+    ("private_hand_entry_shapes", "draw_then_land_entry_runtime_dependencies"),
+    ("shared_type_library", "mandatory_shared_type_cast_program_dependencies"),
+    ("event_counter_threshold", "source_depletion_counter_program_dependencies"),
+    ("paid_noncreature_counter_transform", "paid_cast_transform_runtime_dependencies"),
+)
+
+
+def _first_runtime_dependency(program, resolvers):
+    for module_name, attr_name in resolvers:
+        resolver = getattr(import_module(f"{__package__}.{module_name}"), attr_name)
+        if dependencies := resolver(program):
+            return dependencies
+    return ()
+
+
 def event_outcome_runtime_dependencies(program):
-    from .first_multicolored_cast_draw import first_multicolored_draw_runtime_dependencies
-
-    if first_multicolored := first_multicolored_draw_runtime_dependencies(program):
-        return first_multicolored
-    from .combat_point_counters import attack_win_runtime_dependencies
-
-    if required := attack_win_runtime_dependencies(program):
-        return required
-    from .controlled_creature_main_combat import (
-        attacking_keywords_combat_runtime_dependencies, controlled_main_combat_runtime_dependencies,
-    )
-    from .paid_attacking_extra_combat import paid_attacking_extra_combat_runtime_dependencies
-
-    if dependencies := (attacking_keywords_combat_runtime_dependencies(program)
-                        or controlled_main_combat_runtime_dependencies(program)
-                        or paid_attacking_extra_combat_runtime_dependencies(program)):
+    if dependencies := _first_runtime_dependency(program, _EVENT_OUTCOME_PRE_YANGCHEN_RESOLVERS):
         return dependencies
-    from .apnap_library_reveals import library_reveal_round_program_dependencies
-    if dependencies := library_reveal_round_program_dependencies(program):
-        return dependencies
-    from .airbend import airbend_creature_set_program_dependencies
-    if dependencies := airbend_creature_set_program_dependencies(program):
-        return dependencies
-    from .airbend_target_announcement import target_announcement_airbend_program_dependencies
-    if dependencies := target_announcement_airbend_program_dependencies(program):
-        return dependencies
-    from .legend_of_yangchen import (
-        YANGCHEN_CH1_OPERATION,
-        airbend_other_nonland_program_dependencies,
-        yangchen_ch1_dependencies,
-        yangchen_ch2_program_dependencies,
-    )
-    if dependencies := airbend_other_nonland_program_dependencies(program):
-        return dependencies
-    if dependencies := yangchen_ch2_program_dependencies(program):
-        return dependencies
+    from .legend_of_yangchen import YANGCHEN_CH1_OPERATION, yangchen_ch1_dependencies
     if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in getattr(program, "effects", ())):
         required = yangchen_ch1_dependencies(program.effects, program.target_schema)
         if not required:
             raise ValueError("Yangchen chapter I requires its exact APNAP exile choice")
         return required
-    from .summon_brynhildr import summon_brynhildr_program_dependencies
-    if dependencies := summon_brynhildr_program_dependencies(program):
-        return dependencies
-    from .liliana_heretical_healer import (
-        liliana_emblem_program_dependencies,
-        liliana_front_program_dependencies,
-        liliana_minus_x_program_dependencies,
-    )
-    if dependencies := (
-        liliana_front_program_dependencies(program)
-        or liliana_minus_x_program_dependencies(program)
-        or liliana_emblem_program_dependencies(program)
-    ):
-        return dependencies
-    from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
-
-    if dependencies := attack_copy_dependencies(program):
-        return dependencies
-    from .cast_or_attack_source_exile import cast_or_attack_source_exile_runtime_dependencies
-
-    if dependencies := cast_or_attack_source_exile_runtime_dependencies(program):
-        return dependencies
-    from .blocked_damage_cast import program_dependencies as blocked_damage_dependencies
-
-    if dependencies := blocked_damage_dependencies(program):
-        return dependencies
-    from .meld_pair_shapes import meld_pair_runtime_dependencies
-
-    if dependencies := meld_pair_runtime_dependencies(program):
-        return dependencies
-    from .redoubled_stormsinger import redoubled_stormsinger_runtime_dependencies
-
-    if dependencies := redoubled_stormsinger_runtime_dependencies(program):
-        return dependencies
-    from .main_phase_combats import main_phase_combat_program_dependencies
-    if dependencies := main_phase_combat_program_dependencies(program):
-        return dependencies
-    from .tap_attack_result import tap_attack_program_dependencies
-
-    if owned := tap_attack_program_dependencies(program):
-        return owned
-    from .library_creature_arrival import arrival_program_dependencies
-
-    if dependencies := arrival_program_dependencies(program):
-        return dependencies
-    from .combat_damage_controller_reflection import reflection_runtime_dependencies
-    from .received_damage_watch import watched_damage_runtime_dependencies
-
-    if required := reflection_runtime_dependencies(program):
-        return required
-    if required := watched_damage_runtime_dependencies(program):
-        return required
-    from .combat_receiving_life import combat_receiving_life_runtime_dependencies
-
-    if required := combat_receiving_life_runtime_dependencies(program):
-        return required
-    from .source_subtype_progression import ring_damage_outcome_program_dependencies
-
-    if outcome := ring_damage_outcome_program_dependencies(program):
-        return outcome
-    from .faction_trigger_shapes import faction_trigger_runtime_dependencies
-    from .paid_creature_library_search import paid_creature_search_program_dependencies
-    if dependencies := paid_creature_search_program_dependencies(program):
-        return dependencies
-    from .paid_artifact_library_search import paid_artifact_search_runtime_dependencies
-
-    if dependencies := paid_artifact_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := faction_trigger_runtime_dependencies(program):
-        return dependencies
-    from .opponent_draw_followup import distinct_draw_runtime_dependencies
-
-    if dependencies := distinct_draw_runtime_dependencies(program):
+    if dependencies := _first_runtime_dependency(program, _EVENT_OUTCOME_PRE_SUBTYPE_RESOLVERS):
         return dependencies
     from .controlled_subtype_damage_batch import controlled_subtype_damage_runtime_dependencies
-
     if (grouped := controlled_subtype_damage_runtime_dependencies(program)) is not None:
         return grouped
-    from .fixed_opponent_land_search import opponent_land_search_program_dependencies
-
-    if dependencies := opponent_land_search_program_dependencies(program):
-        return dependencies
-    from .created_token_fights import created_token_fight_program_dependencies
-
-    if dependencies := created_token_fight_program_dependencies(program):
-        return dependencies
-    from .repeated_apnap_payment import payment_round_program_dependencies
-
-    if dependencies := payment_round_program_dependencies(program):
-        return dependencies
-    from .private_search_play import private_search_play_program_dependencies
-
-    if dependencies := private_search_play_program_dependencies(program):
-        return dependencies
-    from .bargain_search import bargain_search_program_dependencies
-
-    if dependencies := bargain_search_program_dependencies(program):
-        return dependencies
-    from .extra_turn_shapes import (
-        fixed_extra_turn_end_step_loss_runtime_dependencies, opponent_color_extra_turn_runtime_dependencies,
-    )
-    from .library_search_capability_shapes import (
-        creature_subset_mana_value_search_runtime_dependencies,
-        creature_stat_library_search_runtime_dependencies,
-        literal_name_any_number_runtime_dependencies, recruiting_library_search_runtime_dependencies,
-        target_name_library_search_runtime_dependencies, target_player_basic_land_search_runtime_dependencies,
-    )
-
-    from .exiled_target_search_shapes import exiled_target_search_runtime_dependencies
-
-    if dependencies := target_player_basic_land_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := creature_subset_mana_value_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := creature_stat_library_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := exiled_target_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := recruiting_library_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := literal_name_any_number_runtime_dependencies(program):
-        return dependencies
-    if dependencies := target_name_library_search_runtime_dependencies(program):
-        return dependencies
-    from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_runtime_dependencies
-
-    from .search_source_counter import runtime_dependencies as search_counter_runtime
-    if dependencies := search_counter_runtime(program):
-        return dependencies
-    if dependencies := dragon_graveyard_copy_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := opponent_color_extra_turn_runtime_dependencies(program):
-        return dependencies
-    if dependencies := fixed_extra_turn_end_step_loss_runtime_dependencies(program):
+    if dependencies := _first_runtime_dependency(program, _EVENT_OUTCOME_POST_SUBTYPE_RESOLVERS):
         return dependencies
     controller_draw = controller_life_loss_draw_node_capabilities(
         effects=program.effects, target_schema=program.target_schema,
@@ -600,17 +512,7 @@ def event_outcome_runtime_dependencies(program):
         return _cast_event_counter_birds_program_dependencies(program)
     if required := cast_reveal_counter_program_dependencies(program):
         return required
-    from .shared_type_library import mandatory_shared_type_cast_program_dependencies
-
-    if required := mandatory_shared_type_cast_program_dependencies(program):
-        return required
-    from .event_counter_threshold import source_depletion_counter_program_dependencies
-
-    if required := source_depletion_counter_program_dependencies(program):
-        return required
-    from .paid_noncreature_counter_transform import paid_cast_transform_runtime_dependencies
-
-    if required := paid_cast_transform_runtime_dependencies(program):
+    if required := _first_runtime_dependency(program, _EVENT_OUTCOME_TAIL_RESOLVERS):
         return required
     return _conditional_event_outcome_dependencies(program)
 
@@ -662,6 +564,7 @@ def _conditional_event_outcome_dependencies(program):
 
 
 def event_outcome_program_is_closed(program):
+    from .private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_CAPABILITY
     from ..meld_model import MELD_CAPABILITY
     from .combat_receiving_life import uses_combat_receiving_life
     from .faction_trigger_model import FACTION_DRAW_CAPABILITY
@@ -676,6 +579,7 @@ def event_outcome_program_is_closed(program):
         and (len(program.effects) == 1 or MELD_CAPABILITY in required or uses_combat_receiving_life(program.effects)
              or CAST_TRIGGER_SACRIFICE_COUNTER_CAPABILITY in required
              or CAST_EVENT_COUNTER_BIRDS_CAPABILITY in required
+             or DRAW_THEN_LAND_ENTRY_CAPABILITY in required
              or SOURCE_DEPLETION_THRESHOLD_CAPABILITY in required
              or PAID_CAST_TRANSFORM_CAPABILITY in required
              or FACTION_DRAW_CAPABILITY in required

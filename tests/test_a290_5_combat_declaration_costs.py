@@ -1,21 +1,19 @@
 """Recovered regression cases from test_combat_declaration_costs."""
 import scenario_protocol_fixture as scenario
 from tests.test_combat_declaration_costs import (
-    CombatState,
     Path,
     _TAP_COLORLESS_ABILITY,
     authoritative_state_hash,
     checkpoint_envelope,
     compiled_declaration_fragments,
-    keep_all,
     load_assets,
     load_default_capability_registry,
-    make_session,
     replay_record,
     tempfile,
     unittest,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class CombatDeclarationCostTests(unittest.TestCase):
@@ -27,27 +25,11 @@ class CombatDeclarationCostTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 3):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
+            combat_step="declare_attackers", combat_phase_index=5, include_combat_state=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def creature(

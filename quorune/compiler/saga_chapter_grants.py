@@ -3,7 +3,8 @@ from __future__ import annotations
 """Lower a Saga chapter's fixed, quoted self-grant and its activation."""
 
 from dataclasses import replace
-from _quorune_rules_native import native_saga_grant_quote
+from ..native_rules import native
+native_saga_grant_quote = native.native_saga_grant_quote
 
 from ..read_ahead import saga_chapter_line
 from ..rules.saga_chapter_grants import (

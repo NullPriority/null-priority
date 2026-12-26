@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -15,6 +14,7 @@ from quorune.rules.artifact_destruction_treasure import (
     ARTIFACT_DESTRUCTION_TREASURE_CAPABILITY, ArtifactDestructionTreasure,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -35,9 +35,7 @@ class TargetArtifactDestructionTreasureTests(InheritedNativeFixture, unittest.Te
         scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1})
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def treasure(self, game, expected):
         tokens = [card for card in game.state.cards.values()

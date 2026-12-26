@@ -361,7 +361,10 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         from .qualified_attack_model import ATTACK_RECIPIENT_KIND_FIELD
         declaration_context = ({ATTACK_BATCH_CONTEXT:seal_attack_declaration(groups, characteristic_contexts)}
             if any(characteristic_contexts.values()) else {})
+        from .rules.eminence_event_sources import command_attack_sources
+
         semantic_sources, declaration_refs = _begin_attack_event_discovery(engine, event, stack_items)
+        declared_sources = (*semantic_sources, *command_attack_sources(engine))
         semantic_trigger_refs.extend(declaration_refs)
         # Discovery may change the live battlefield. The completed declaration
         # still identifies each original attacker and its original recipient.
@@ -385,7 +388,7 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
                         **declaration_context,
                         **({ATTACK_RECIPIENT_KIND_FIELD: recipient.kind.value} if declaration_context else {}),
                     },
-                    sources=semantic_sources,
+                    sources=declared_sources,
                     trigger_batch=stack_items,
                 )
             )

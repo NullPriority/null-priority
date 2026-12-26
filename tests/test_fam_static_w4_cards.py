@@ -20,7 +20,7 @@ from quorune.continuous_conditions import (
     FixedPublicStateConditionSpec,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 
 
 class FamilyStaticWave4Tests(InheritedNativeFixture, unittest.TestCase):

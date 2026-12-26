@@ -5,14 +5,13 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.life_change import LIFE_LOSS_EVENT
-from quorune.record import authoritative_state_hash
 from quorune.rules.event_outcome_shapes import controller_life_loss_draw_condition, controller_life_loss_draw_effect
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Vilis, Broker of Blood"
@@ -92,9 +91,7 @@ class ControllerLifeLossDrawTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": activate, "targets": [target.ref], "pay": "auto"}
         life = game.state.players["A"].life
         hand = len(game.state.players["A"].zones["hand"])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual((life - 2, hand), (game.state.players["A"].life, len(game.state.players["A"].zones["hand"])))
         self.assertEqual(["activated_ability", "triggered_ability"], [item.kind for item in game.state.stack])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """CR 704.3, 704.5f-g and 616.1: choose before the complete SBA moves."""
 
 from copy import deepcopy
@@ -15,16 +16,12 @@ from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
+@bind_witness_methods(controls.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class StateBasedDestinationReplacementTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.BoundEffectProgramRuntimeTests.session
-    add = controls.BoundEffectProgramRuntimeTests.add
-    ready = controls.BoundEffectProgramRuntimeTests.ready
-    checkpoint = controls.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = controls.BoundEffectProgramRuntimeTests.resolve
-    replay = controls.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):
@@ -131,9 +128,7 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     session.state.pending_decision.continuation = deepcopy(original)
             for principal, choice in (('pilot:B', selected), ('pilot:A', selected), ('pilot:C', 'unknown')):
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act(principal, {'action_id':'choose', 'replacement':choice}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, principal, {'action_id':'choose', 'replacement':choice})
             from quorune.state_based_replacement_coordination import decode_state_based_replacement
             with patch('quorune.state_based_replacement_coordination.decode_state_based_replacement',
                        wraps=decode_state_based_replacement) as decoder:
@@ -171,14 +166,10 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
         session = self.replay(session, load=True)
         options = session.packet('pilot:B', full=True)['decision']['ctx']['options']
         for principal, value in (('pilot:A', options[0]['id']), ('pilot:B', 'not-an-offered-replacement')):
-            before = authoritative_state_hash(session.state)
-            self.assertFalse(session.act(principal, {'action_id':'choose', 'replacement':value}).ok)
-            self.assertEqual(before, authoritative_state_hash(session.state))
+            assert_rejected_action_preserves_state_hash(self, session, principal, {'action_id':'choose', 'replacement':value})
         # A forged saved frame cannot authorize a choice for changed public facts.
         session.state.cards[target.object_id].marked_damage += 1
-        before=authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', {'action_id':'choose', 'replacement':options[0]['id']}).ok)
-        self.assertEqual(before,authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', {'action_id':'choose', 'replacement':options[0]['id']})
         session.state.cards[target.object_id].marked_damage -= 1
         self.choose(session)
         self.assertIsNone(self.resolve(session))
@@ -326,15 +317,11 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
         )
         options = session.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         command = {"action_id": "choose", "replacement": options[0]["id"]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:C", command)
 
         retained = session.state.pending_decision.continuation["effect"]["_replacement_selections"]
         retained[0]["event_id"] = "destroy:" + auras[1].logical_object_id
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         session.state.pending_decision.continuation = original
         assert_uncommitted()
 

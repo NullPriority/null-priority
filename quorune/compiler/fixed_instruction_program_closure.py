@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .counter_program_closure import _node_capabilities_close_program
+
 from ..rules.artifact_sacrifice_return import is_closed_artifact_sacrifice_return_program
 from ..rules.airbend import is_closed_airbend_creature_set_program
 from ..rules.excess_damage_treasure import is_closed_excess_treasure_program
@@ -88,12 +90,10 @@ if TYPE_CHECKING:
 def is_closed_fixed_next_turn_draw_program(program: SemanticProgram) -> bool:
     """Recognize only the canonical single-use delayed controller draw."""
 
-    required = set(fixed_next_turn_draw_node_capabilities(
-        effects=program.effects,
-        target_schema=program.target_schema,
-        mechanic_ids=program.coverage,
-    ))
-    return bool(required) and required.issubset(program.capability_dependencies)
+    return _node_capabilities_close_program(
+        program,
+        fixed_next_turn_draw_node_capabilities,
+    )
 
 
 def is_closed_fixed_instruction_program(program):
@@ -206,6 +206,7 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.transform_capability_shapes import is_closed_counter_end_step_flip_program
     from ..rules.target_land_type import is_closed_target_land_type_program
     from ..rules.graveyard_recycling import is_closed_graveyard_recycling_program
+    from ..rules.graveyard_return_subtype_draw import is_closed_graveyard_return_subtype_draw_program
     from ..rules.target_library_inspection import is_closed_target_library_inspection_program
     from ..semantic_runtime.random_hand_look import is_closed_random_hand_look_program
     from ..semantic_runtime.announced_unblockable_power import is_closed_announced_unblockable_power2_program
@@ -254,6 +255,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_counter_end_step_flip_program,
         is_closed_target_land_type_program,
         is_closed_graveyard_recycling_program,
+        is_closed_graveyard_return_subtype_draw_program,
         is_closed_target_library_inspection_program,
         is_closed_random_hand_look_program,
         is_closed_announced_unblockable_power2_program,

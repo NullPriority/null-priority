@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.damage_source import DamageError
 from quorune.model import DelayedTrigger, GameState, StackItem
@@ -20,6 +20,7 @@ from quorune.trigger_batches import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session, put_battlefield_creature_from_deck
 
 
 class B1f2w2Rules120Tests(unittest.TestCase):
@@ -32,41 +33,16 @@ class B1f2w2Rules120Tests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
+        session = make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, priority_player=None,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        return session, engine
+        return session, session.engine
 
     def card_by_ref(self, engine, ref: str):
         return next(card for card in engine.state.cards.values() if card.ref == ref)
 
     def put_battlefield_creature(self, engine, owner: str, *, ref: str):
-        for card in engine.state.cards.values():
-            if (
-                card.owner == owner
-                and not card.is_commander
-                and card.zone != "battlefield"
-                and "creature" in str(engine._effective_card_data(card).get("type_line") or "").casefold()
-            ):
-                engine._remove_from_zone(card)
-                engine._reset_zone_change(card, "battlefield")
-                card.zone = "battlefield"
-                card.controller = owner
-                card.ref = ref
-                card.known_to = list(engine.seats)
-                card.revealed_to = list(engine.seats)
-                engine.state.players[owner].zones["battlefield"].append(card.object_id)
-                return card
-        raise AssertionError(f"No creature found for seat {owner}")
+        return put_battlefield_creature_from_deck(engine, owner, ref=ref)
 
     def test_b1f2w2_120_1_all_recipient_kinds_and_replay(self) -> None:
         session, engine = self.make_engine(1202001, players=2)

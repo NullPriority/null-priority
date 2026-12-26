@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 
@@ -114,8 +114,12 @@ _MANA_POOL_KEYS: tuple[str, ...] = ("W", "U", "B", "R", "G", "C")
 def _card_by_ref(sink: Any, ref: str) -> Any | None:
     if not ref:
         return None
-    for card in sink.state.cards.values():
-        if card.ref == ref:
+    state = getattr(sink, "state", sink)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
             return card
     return None
 
@@ -126,16 +130,16 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.kind not in allowed_kinds
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Effect requires its current resolving stack item")
-    return item
+    from ..stack_resolution import shared_find_resolving_item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message="Effect requires its current resolving stack item",
+        top_only=True,
+        allowed_kinds=allowed_kinds,
+    )
 
 
 def _subtypes_of_type_line(type_line: str) -> tuple[str, ...]:
@@ -170,14 +174,7 @@ def is_land_card(card_type_line: str) -> bool:
 
 
 def _effective_type_line(sink_or_state: Any, card: Any) -> str:
-    if hasattr(sink_or_state, "_effective_card_data"):
-        try:
-            data = sink_or_state._effective_card_data(card)
-            if isinstance(data, Mapping) and data.get("type_line"):
-                return str(data["type_line"])
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(sink_or_state, card)
 
 
 def _unwrap_state(engine_or_state: Any) -> Any:

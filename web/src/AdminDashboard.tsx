@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import "./adminDashboard.css";
 import { useAdminSnapshot } from "./useAdminSnapshot";
 import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
+import { mediumDateTimeFormat as date } from "./formatLabel";
 
 type Usage = {
   estimated_tokens: number; tokens_per_turn: number; measured_tokens: number | null;
@@ -30,7 +31,6 @@ type Dashboard = {
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format;
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 function time(value: string | null) {
   return value ? <time dateTime={value} title={value}>{date.format(new Date(value))}</time> : "Unknown";
 }
@@ -249,7 +249,7 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       if (result.failed.length) setMessage(`Hold enabled. Could not pause ${result.failed.length} matches. Retry the pause.`);
       refresh();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Could not update match controls.");
+      setMessage(errorMessage(e, "Could not update match controls."));
     } finally { setPending(false); }
   }
   return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen}>

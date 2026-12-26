@@ -16,9 +16,9 @@ from quorune.emblem_program_model import (
     EMBLEM_LAND_MANA_CAPABILITY, EMBLEM_LAND_MANA_COVERAGE, EMBLEM_PROGRAM_ANNOTATION, CompiledEmblemSpec,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.temporary_target_interactions import LAND_COUNT_SIGN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 NAME = "Liliana of the Dark Realms"
@@ -43,11 +43,7 @@ class DarkRealmsLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana={"C": 0})
 
     def act(self, game, seat, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def loyalty(self, game, source, delta, target=None):
         self.priority(game, "A")

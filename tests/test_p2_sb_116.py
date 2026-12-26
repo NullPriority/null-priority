@@ -11,8 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fake_runtime_support import FakeTupleLogSink
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceError
 from quorune.semantic_choices.static_control_03_choices import (
@@ -46,21 +46,11 @@ from quorune.semantic_runtime.static_control_11_runtime import (
     sample_coins_with_krarks_thumb,
     simulate_mirror_march_flips,
 )
+from stub_state_support import StubFiveZonePlayer as _FakeZonePlayer
 
 # Real DB oracle_ids
 BEAR_NAME = "Grizzly Bears"
 BEAR_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
-
-
-class _FakeZonePlayer:
-    def __init__(self) -> None:
-        self.zones: dict[str, list[int]] = {
-            "battlefield": [],
-            "exile": [],
-            "graveyard": [],
-            "hand": [],
-            "library": [],
-        }
 
 
 class _FakeCard:
@@ -106,17 +96,19 @@ class _FakeCard:
             self.annotations["colors"] = list(colors)
 
 
-class _FakeSink:
+class _FakeSink(FakeTupleLogSink):
+    _log_attr = "events"
+
     def __init__(self, *, seed: int = 42, players: tuple[str, ...] = ("p1", "p2")) -> None:
-        self.events: list[tuple[str, str, str, dict[str, object]]] = []
         self._next_oid = 100
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             cards={},
             players={p: _FakeZonePlayer() for p in players},
             annotations=[],
             turn_sequence=1,
             config=SimpleNamespace(seed=seed),
         )
+        super().__init__(state)
         self.db = None
 
     def add_card(self, card: _FakeCard) -> _FakeCard:
@@ -138,17 +130,6 @@ class _FakeSink:
         dest_list = self.state.players[new_ctrl].zones.setdefault(dest_zone, [])
         if object_id not in dest_list:
             dest_list.append(object_id)
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, object],
-        *,
-        importance: int = 2,
-    ) -> None:
-        self.events.append((actor, code, summary, dict(details)))
 
     def make_fake_create_tokens(self):
         def _create(sink, actor, *, name, quantity, tapped=False, characteristics=None, reason=""):

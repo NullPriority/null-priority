@@ -7,19 +7,18 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.characteristic_fragments import CharacteristicQuantityScope
 from quorune.dynamic_characteristics import query_characteristic_count
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.fixed_characteristic_settings import (
     AURA_COUNT_SETTING_HANDLER_ID, FIXED_SETTING_CAPABILITY, attached_aura_count_setting_condition,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Timber Paladin"
@@ -114,9 +113,7 @@ class SourceAuraCountBaseCharacteristicsTests(InheritedNativeFixture, unittest.T
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{sword.ref}:")]
         command = {"action_id": offer["id"], "targets": [knight.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
 

@@ -29,10 +29,16 @@ from ..semantic_runtime.reanimate_graveyard_reincarnation_serene_runtime import 
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     SCRAP_WELDER_CAPABILITY,
@@ -52,7 +58,6 @@ from ..semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     SOUL_TRANSFER_RETURN_TARGET_OP,
     ScrapWelderSacrificeAndReturnIntent,
     SoulTransferIntent,
-    _card_by_object_id,
     _card_by_ref,
     _card_mana_value,
     controls_artifact_and_enchantment,
@@ -61,17 +66,14 @@ from ..semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     legal_soul_transfer_exile_refs,
     legal_soul_transfer_return_refs,
 )
-from .model import (
-    ScalarChoice,
+from .response_extraction import (
+    shared_extract_flat_str_for_keys,
+    shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
+    shared_extract_ref_a51c3ee8 as _extract_ref,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_ref_a51c3ee8 as _extract_ref
 
 
 # === p2_b4_54_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
-from .model import legal_refs_choice_context
-from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -118,9 +120,7 @@ class ReincarnationChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_54_version for {REINCARNATION_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_for_reincarnation(context)
 
         if "target_ref" in effect:
@@ -440,9 +440,7 @@ class SereneMasterChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_54_version for {SERENE_MASTER_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         raw_blocking = effect.get("blocking_refs")
         blocking_refs = (
             tuple(str(x) for x in raw_blocking)
@@ -577,16 +575,7 @@ P2_B4_54_CHOICE_HANDLERS = (
 
 # === p2_b6_60_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "selected"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "mode", "selected"))
 
 
 

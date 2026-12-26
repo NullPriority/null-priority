@@ -11,7 +11,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -30,6 +31,8 @@ from quorune.semantic_runtime.draw_library_roku_stand_runtime import (
     StandUnitedIntent,
     bind_p2_b5_46_effect,
 )
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 
 def _make_card(
@@ -44,72 +47,38 @@ def _make_card(
     type_line: str = "",
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    if type_line:
-        ann.setdefault("type_line", type_line)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line or None, annotations=annotations, ann_mode="setdefault",
     )
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: Any = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.events.append((actor, code, summary, dict(details)))
-        self.state.events.append(
-            Event(
-                event_id=self._next_event_id,
-                revision=self._next_event_id,
-                turn_sequence=1,
-                active_player="p1",
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-        self._next_event_id += 1
+class _DummySink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _turn_seq_mode = "one"
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main1"
+    _also_log_attr = "events"
 
 
 def _make_state(cards: list[CardInstance], *, p1_library: list[str] = ()) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.zones["library"] = list(p1_library)
-    p2.zones["library"] = []
-    cards_map: dict[str, CardInstance] = {}
-    for card in cards:
-        cards_map[card.object_id] = card
-        if card.zone == "battlefield":
-            owner_ps = p1 if card.controller == "p1" else p2
-            owner_ps.zones.setdefault("battlefield", []).append(card.object_id)
-        elif card.zone == "library":
-            pass
-    return GameState(
-        game_id="test-p2-sb-226",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards=cards_map,
+    state = _make_basic_state(
+        "test_p2_sb_226",
+        active_player=None,
+        seed=42,
+        turn_sequence=None,
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
+    state.players["p1"].zones["library"] = list(p1_library)
+    state.players["p2"].zones["library"] = []
+    for card in cards:
+        state.cards[card.object_id] = card
+        if card.zone == "battlefield":
+            owner_ps = state.players["p1"] if card.controller == "p1" else state.players["p2"]
+            owner_ps.zones.setdefault("battlefield", []).append(card.object_id)
+    return state
 
 
 class TestP2Sb226(unittest.TestCase):

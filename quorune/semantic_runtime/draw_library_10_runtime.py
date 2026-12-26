@@ -4,22 +4,27 @@ Bundles: p2_b7_05_runtime, p2_b7_34_runtime
 """
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .zone_move_intent import (
+    ZoneMoveRequest,
+    dispatch_zone_move,
+    remove_from_all_player_zones as _remove_from_all_zones,
+)
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .library_shuffle import shuffle_library
 
 
 # === p2_b7_05_runtime ===
@@ -110,15 +115,24 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping) and "colors" in ann:
         return _normalize_color_set(ann.get("colors"))
-    direct = getattr(card, "colors", None)
-    if direct is not None:
-        return _normalize_color_set(direct)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if rec_colors is not None:
-            return _normalize_color_set(rec_colors)
-    return frozenset()
+    raw: set[str] = set()
+    if card is not None:
+        c_colors = getattr(card, "colors", None)
+        if isinstance(c_colors, (list, tuple, set, frozenset)):
+            for c in c_colors:
+                s = str(c).strip().upper()
+                if s:
+                    raw.add(s)
+        if not raw:
+            rec = _card_record_for(host_or_query, card)
+            if rec is not None:
+                r_colors = getattr(rec, "colors", None)
+                if isinstance(r_colors, (list, tuple, set, frozenset)):
+                    for c in r_colors:
+                        s = str(c).strip().upper()
+                        if s:
+                            raw.add(s)
+    return _normalize_color_set(raw)
 
 
 def _is_dungeon_record(record: Any) -> bool:
@@ -178,15 +192,9 @@ def _is_legal_outside_card(host_or_query: Any, card: Any, owner: str) -> bool:
 
 
 def _ensure_zone_list(pstate: Any, zone: str) -> list[str]:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        zones = {}
-        setattr(pstate, "zones", zones)
-    zlist = zones.get(zone)
-    if not isinstance(zlist, list):
-        zlist = list(zlist) if isinstance(zlist, (tuple, set)) else []
-        zones[zone] = zlist
-    return zlist
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone, ensure=True, create="zones_dict", coerce="tuple_set")
 
 
 def _remove_from_stack(state: Any, card: Any) -> None:
@@ -213,25 +221,7 @@ def _increment_zcc(card: Any) -> None:
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    if hasattr(sink, "shuffle_library") and callable(sink.shuffle_library):
-        try:
-            sink.shuffle_library(seat)
-            return True
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    lib = _ensure_zone_list(pstate, "library")
-    if len(lib) <= 1:
-        return True
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if isinstance(rng, random.Random):
-        rng.shuffle(lib)
-    else:
-        random.Random(f"p2_b7_05:{seat}:{len(lib)}:{_current_turn_sequence(state)}").shuffle(lib)
-    return True
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"p2_b7_05:{seat}:{len(lib)}:{_current_turn_sequence(st)}", require_random_instance=True, try_sink_method_first=True, ensure_zone_list_fn=_ensure_zone_list)
 
 
 # ---------------------------------------------------------------------------
@@ -242,8 +232,7 @@ def legal_aether_gust_targets(
     host_or_query: Any,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -257,8 +246,7 @@ def legal_masterminds_library_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -273,8 +261,7 @@ def legal_masterminds_outside_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -543,16 +530,7 @@ def execute_p2_b7_05_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_05_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_05_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b7_05_effect = make_op_guarded_effect_binder(P2_B7_05_OPS, _bind_source_fields)
 
 
 # === p2_b7_34_runtime ===
@@ -612,33 +590,29 @@ P2_B7_34_OPS: frozenset[str] = frozenset(
 
 
 
-def _card_types_and_subtypes(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str]]:
-    types_found: set[str] = set()
-    subtypes_found: set[str] = set()
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
     tl = _card_type_line(host_or_query, card)
     if tl:
-        # Handle split type lines like "Instant // Sorcery" as well as single faces.
-        for segment in tl.split("//"):
-            seg = segment.strip()
-            if not seg:
-                continue
-            types, subtypes, _ = type_parts(seg)
-            types_found.update(t.lower() for t in types)
-            subtypes_found.update(s.lower() for s in subtypes)
+        for seg in tl.split("//"):
+            s = seg.strip()
+            if s:
+                t_p, s_p, _ = type_parts(s)
+                types_out.update(t.lower() for t in t_p)
+                subs_out.update(st.lower() for st in s_p)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(str(t).strip().lower() for t in added_types if str(t).strip())
-        added_subtypes = ann.get("added_subtypes")
-        if isinstance(added_subtypes, (list, tuple, set, frozenset)):
-            subtypes_found.update(
-                str(s).strip().lower() for s in added_subtypes if str(s).strip()
-            )
-    return frozenset(types_found), frozenset(subtypes_found)
+        for k, target in (("added_types", types_out), ("added_subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
 
@@ -685,8 +659,7 @@ def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
 
 def legal_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         ref = getattr(card, "ref", None)
@@ -750,8 +723,7 @@ def is_sorcery_card(host_or_query: Any, card: Any | None) -> bool:
 
 def legal_invent_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of instant and/or sorcery cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -955,8 +927,7 @@ def _execute_invent(
     sink: Any,
     intent: InventIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     moved_refs: list[str] = []
     revealed_refs: list[str] = []
     skipped_refs: list[str] = []
@@ -974,17 +945,7 @@ def _execute_invent(
                     skipped_refs.append(ref)
                     continue
                 revealed_refs.append(ref)
-                owner = str(getattr(card, "owner", "") or intent.controller)
-                owner_state = (getattr(state, "players", None) or {}).get(owner) or pstate
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "hand")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("hand", []).append(oid)
-                    card.zone = "hand"
-                    card.controller = owner
+                dispatch_zone_move(sink, card, ZoneMoveRequest(oid, "hand"))
                 moved_refs.append(ref)
         else:
             skipped_refs.extend(intent.selected_refs)

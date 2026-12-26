@@ -1,6 +1,5 @@
 """Resolve Vehicle animation and an independent two-stage Equipment attachment choice."""
 
-from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
@@ -8,7 +7,8 @@ from ..continuous_effect_state import (
 )
 from ..errors import GameRuleError
 from ..object_query import ObjectQuerySpec, query_objects
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import thaw_value
+from .dependency_validators import require_resolving_stack_node_capabilities
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
 
 
@@ -56,11 +56,11 @@ def program_dependencies(program):
     if (CAPABILITY not in program.capability_dependencies and MECHANIC not in program.coverage
             and not any(ANIMATION_FIELD in effect or effect.get("op") == OPERATION for effect in program.effects)):
         return ()
-    required = node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.cost_schema is not None or program.event_condition is not None or program.handlers):
-        raise ValueError("The Vehicle and Dwarf instructions require the complete original nontargeting spell")
-    return required
+    return require_resolving_stack_node_capabilities(
+        program, node_capabilities,
+        "The Vehicle and Dwarf instructions require the complete original nontargeting spell",
+        forbid_cost_schema=True,
+    )
 
 
 def validate_choice(effect):

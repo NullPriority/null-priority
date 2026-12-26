@@ -298,7 +298,8 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context, *, se
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
 
     if permission and permission.get("permanent_only"):
-        from _quorune_rules_native import native_private_permanent_face
+        from .native_rules import native
+        native_private_permanent_face = native.native_private_permanent_face
         if not native_private_permanent_face(selected_type_line or ""):
             return spend_context
     if exiled_spell_any_type_payer(spend_context) == seat:

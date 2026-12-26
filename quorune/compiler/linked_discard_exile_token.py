@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from hashlib import sha256
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from ..rules.currency_converter_linked import (
     EXILE_DEPENDENCIES,
@@ -24,8 +22,9 @@ from ..semantic_runtime.activated_abilities import (
     ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
     activated_abilities_from_descriptors,
 )
+from .capability_gate_helpers import replace_with_gate
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import append_residual
+from .linked_exile_play_templates import _normalize as _norm
 
 _TRIGGER_TEXT = "whenever you discard a card, you may exile that card from your graveyard."
 _ACTIVATE_TEXT = (
@@ -35,40 +34,8 @@ _ACTIVATE_TEXT = (
 )
 
 
-def _norm(value: str) -> str:
-    return " ".join(value.replace("\u2019", "'").casefold().split())
-
-
 def _apply_gate(node, gate, residuals, *, kind, reason, **changes):
-    residuals[:] = [r for r in residuals if r.residual_id not in node.residual_ids]
-    if gate.blockers or gate.closure is None:
-        rid = append_residual(
-            residuals, kind=kind, text=node.text, span=node.span, reason=reason, blockers=gate.blockers,
-        )
-        return replace(
-            node,
-            exact=False,
-            lowerable=True,
-            residual_ids=(rid,),
-            capability_dependencies=gate.capabilities,
-            capability_closure=(),
-            capability_profile=None,
-            capability_fingerprint=None,
-            runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))),
-            **changes,
-        )
-    return replace(
-        node,
-        exact=True,
-        lowerable=True,
-        residual_ids=(),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
-        runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))),
-        **changes,
-    )
+    return replace_with_gate(node, gate, residuals, kind=kind, reason=reason, **changes)
 
 
 def _is_plain_tap_ability(node) -> bool:

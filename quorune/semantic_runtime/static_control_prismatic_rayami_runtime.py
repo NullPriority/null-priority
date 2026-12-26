@@ -21,8 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -129,25 +129,24 @@ P2_B4_33_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
 
 
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
+from .state_access import is_battlefield_permanent as _on_battlefield
 
 
 def _in_exile(card: Any) -> bool:
@@ -158,10 +157,16 @@ def _in_graveyard(card: Any) -> bool:
     return getattr(card, "zone", None) == "graveyard"
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
+def _is_token(card: Any) -> bool:
+    if bool(getattr(card, "is_token", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
+        return True
+    return False
 
 
 def _normalize_color(value: Any) -> str | None:
@@ -172,30 +177,28 @@ def _normalize_color(value: Any) -> str | None:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    raw: list[Any] = []
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            c = data.get("colors")
-            if isinstance(c, (list, tuple, set, frozenset)):
-                raw.extend(c)
-    if not raw:
-        c = getattr(card, "colors", None)
-        if isinstance(c, (list, tuple, set, frozenset)):
-            raw.extend(c)
-    if not raw:
+    if card is None:
+        return frozenset()
+    vals: Any = None
+    fn = getattr(host_or_query, "_effective_card_data", None)
+    if callable(fn):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and isinstance(data.get("colors"), (list, tuple, set, frozenset)):
+                vals = data["colors"]
+        except Exception:
+            pass
+    if vals is None:
+        cc = getattr(card, "colors", None)
+        if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+            vals = cc
+    if vals is None:
         ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            c = ann.get("colors")
-            if isinstance(c, (list, tuple, set, frozenset)):
-                raw.extend(c)
-    normalized = set()
-    for item in raw:
-        norm = _normalize_color(item)
-        if norm is not None:
-            normalized.add(norm)
-    return frozenset(normalized)
+        if isinstance(ann, Mapping) and isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
+            vals = ann["colors"]
+    if vals is None:
+        return frozenset()
+    return frozenset(n for item in vals if (n := _normalize_color(item)))
 
 
 def _card_is_white(host_or_query: Any, card: Any) -> bool:
@@ -254,13 +257,16 @@ def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
     return tuple(result)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
+from .event_logging import log_event_main1_callable as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
 # ---------------------------------------------------------------------------
@@ -624,43 +630,38 @@ P2_B4_33_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_33_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
+
+
+def _bind_p2_b4_33_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_33_OPS:
-        return None
-    if raw_effect.get("p2_b4_33_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_33_version for {op}")
+    op: Any,
+) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_33_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
 
-    ctx = getattr(item, "context", None) or {}
-    if op == PRISMATIC_STRANDS_PREVENT_OP:
-        if "color" not in bound and "color" in ctx:
-            bound["color"] = str(ctx["color"])
-    elif op == PRISMATIC_STRANDS_FLASHBACK_OP:
-        if "creature_ref" not in bound and "creature_ref" in ctx:
-            bound["creature_ref"] = str(ctx["creature_ref"])
-    elif op == RAYAMI_REPLACE_OP:
-        if "dying_card_ref" not in bound and "dying_card_ref" in ctx:
-            bound["dying_card_ref"] = str(ctx["dying_card_ref"])
-    return bound
+bind_p2_b4_33_effect = make_declarative_op_effect_binder(
+    P2_B4_33_OPS,
+    _bind_p2_b4_33_base,
+    {
+        PRISMATIC_STRANDS_PREVENT_OP: OpBindRule(
+            context_fields=(ContextField("color", when="present", coerce=str),)
+        ),
+        PRISMATIC_STRANDS_FLASHBACK_OP: OpBindRule(
+            context_fields=(ContextField("creature_ref", when="present", coerce=str),)
+        ),
+        RAYAMI_REPLACE_OP: OpBindRule(
+            context_fields=(ContextField("dying_card_ref", when="present", coerce=str),)
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

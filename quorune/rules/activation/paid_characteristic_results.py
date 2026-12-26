@@ -22,6 +22,7 @@ from .paid_characteristic_price import (
     activation_creature_sacrifice_choice, activation_paid_creature_choice, activation_paid_suspected_choice,
     source_sacrifice_power_price_is_closed, source_tap_sacrifice_price_is_closed,
 )
+from ..rdup_5_common import is_closed_native_program
 
 SOURCE_SACRIFICE_POWER_LIFE_MECHANIC = "source-sacrifice-power-life"
 PAID_TOUGHNESS_FOOD_CAPABILITY = "resolution.effect.paid_creature_toughness_food"
@@ -173,11 +174,7 @@ def sacrificed_source_counter_token_program_dependencies(program):
 
 
 def is_closed_sacrificed_source_counter_token_program(program):
-    try:
-        required = sacrificed_source_counter_token_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(sacrificed_source_counter_token_program_dependencies, program)
 
 
 def _activation_price_matches(ability, program, choice, *, card_type="creature", allow_life_payment=False):

@@ -395,10 +395,10 @@ navigates the user's browser.
 
 ## Generated artifact finalization
 
-The finalizer is development-time certification, not an application runtime
-dependency. Neither the server nor browser invokes it. Its purpose is to keep
-tracked coverage, architecture, protocol, and status artifacts synchronized
-with their authoritative source before Git publishes a commit.
+The finalizer coordinates generated evidence and explicit local certification.
+Neither the server nor browser invokes it. Required CI validates the submitted
+source and its tracked and artifact-delivered outputs. Ordinary source pushes
+do not require a complete local finalization pass first.
 
 Before the first database-backed writer, the local coordinator runs the existing
 semantic-transition policy validator. A stale compiler/declaration identity
@@ -448,9 +448,9 @@ The pre-corpus change-impact contract checks every path and symbol rule's
 module and suite references against the shard manifest, including rules not
 selected by the current change. A stale reference fails before generation.
 
-Run write mode after the coherent source/test/documentation worktree is complete
-and before the final commit; inspect and stage its outputs with the source
-change:
+When explicit complete local finalization is needed, run write mode after the
+source, tests and documentation are coherent. Review tracked derived changes
+with their authoritative source:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\finalize_generated.py --write
@@ -474,12 +474,71 @@ arguments. Its behavioral suites use their separate compact fixture database.
 .\.venv\Scripts\python.exe scripts/audit_card_program_fingerprints.py --db data/scryfall-current.sqlite3 --db path/to/release.sqlite3 --output local/card-program-fingerprints.json
 ```
 
-Compiler, capability, CardProgram, and card-support changes require the pinned
-database census in the same finalization run:
+Complete local finalization of compiler, capability, CardProgram or card-support
+changes requires the pinned database in that run. Matching owner keys reuse
+their prior verified results. The normal PR pipeline can satisfy this obligation
+when local certification is not required:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\finalize_generated.py --write --db data\scryfall-current.sqlite3
 ```
+
+### Incremental local report reuse
+
+Local `--write`, `--warm-cache`, and CI `run-owner` use the same manifest and
+owner runner. Each owner key includes its declared source and implementation
+closure, owner contract, dependency output fingerprints and governed database
+identity. A valid key restores the verified payload; a miss executes that owner.
+Inputs are checked again before publication and staging. A source change while
+the writer is running cannot certify or publish a mixed-source artifact.
+
+The default local store is `generated-owner-cache` in the absolute Git common
+directory. Linked worktrees share these immutable keys without sharing writable
+environments or working files. CI retains `local/generated-owner-cache` so its
+existing upload/download paths remain valid. A local store is not visible to
+GitHub runners. CI continues to obtain reusable artifacts through its own
+verified workflow transport; local receipt files do not grant CI acceptance.
+Valid legacy checkout-local keys are verified and promoted on demand.
+
+Use warm mode when a consolidation or card implementation task needs reports:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\finalize_generated.py --warm-cache `
+  --db "C:\path\to\the\pinned\scryfall-current.sqlite3" `
+  --owner compact-ci-card-dependencies
+```
+
+The manifest supplies dependency ordering. This target warms corpus, frontier,
+reusable-piece, architecture and compact dependency evidence, while leaving
+cohort measurements and harvest-history work outside that request. Repeated
+`--owner` selects more products; no selection means all reusable owners. Warm
+mode checks tracked prerequisites without writing them. A stale prerequisite
+defers its dependents rather than repairing tracked source in the background.
+It never writes the manual harvest ledger or a finalization receipt and does
+not replace focused tests, cross-cutting policy checks, or required CI.
+
+Completed owner keys survive a later failure. Optional `--max-seconds` checks a
+budget between owners; it does not interrupt a writer. `--max-owners` counts
+newly generated artifact owners, allowing prerequisite validation and cache hits
+to progress on subsequent attempts. Each result records execution, hit/miss
+reason, elapsed time, and any deferred dependency. Use
+the [periodic controller hook](agent-workflow.md#periodic-generated-cache-refresh)
+for an unchanged-source fast path that skips even the owner orchestration.
+
+Artifact publication verifies a complete temporary directory before an atomic
+rename. Exclusive per-key producer leases prevent duplicate local producers
+across linked worktrees. Waiting is bounded and leases are never stolen by age.
+Restoration validates every payload and destination before copying any file.
+Corrupt or contradictory immutable keys fail explicitly. A cache entry or
+background checkpoint is never an acceptance receipt.
+
+The local finalizer rebinds optional owner envelopes to current inputs, including
+dirty source at the same HEAD, before substituting them for duplicate owner
+checks. Missing or stale optional envelopes fall back to canonical checks.
+Required `--assemble` envelopes remain strict; missing or stale evidence rejects
+assembly. Database-free assembly retains a trusted producer's database identity
+only when its envelope attests the current pinned manifest and builder inputs.
+This attestation does not claim to inspect an unavailable database.
 
 ### Cloud-generated artifact bundles
 
@@ -547,13 +606,28 @@ changed. During source-checkpoint assembly, an inherited cache miss validates
 against the staged dependency outputs and regenerates only when that check
 proves the tracked output stale. Tooling-only changes must not launch the
 compiler census through a validation-only dependency.
-The staged envelope and complete
-`cloud-generated-<commit>` bundle remain exact-commit and exact-source bound.
-Cross-run lookup accepts artifacts only from a completed execution of this
-workflow whose head repository is Null Priority itself. A successfully checked owner
-receipt remains reusable when a later downstream job fails or the workflow is
-cancelled; a failed/cancelled owner that published no receipt is a cache miss
-and retries. Fork artifacts cannot seed `main` reuse.
+
+Architecture audit and compact dependency closure keep their exact Actions cache
+keys and local cache steps in the producer job and share cross-run lookup and
+download. GitHub.com runners with version 2.336.0 or newer resolve the `$/`
+action reference at the workflow revision. Manual runs can therefore select an
+older source checkout. An exact Actions cache hit skips remote lookup. A local
+miss downloads the exact owner artifact when lookup returns a run ID, or
+publishes a new owner cache after a clean remote miss and successful owner
+verification. Lookup or download failures fail the job. The owner checks the
+receipt, output identity, and metadata when the recomputed cache directory
+exists. A missing, stale, or corrupt receipt in that directory fails the owner.
+An absent directory takes the inherited output check or generation path even
+after a reported hit, which still suppresses cross-run publication. The workflow
+overlays verified architecture output before computing the compact cache key.
+
+Lookup accepts completed same-repository runs of the generated workflow or its
+approved PR caller referencing it. Such a run can supply a checked owner
+artifact after a downstream failure or cancellation. A failed or cancelled
+owner that leaves no reusable artifact is a cache miss. Fork artifacts cannot
+seed `main` reuse. The staged envelope and `generated-reports-<sha>` bundle
+remain exact-source bound. Whole-bundle certification requires successful
+governed verification even when that bundle was uploaded for diagnostics.
 
 One stable semantic fingerprint receives one corpus census and downstream work
 reuses it. A real semantic correction creates a new fingerprint; prose,
@@ -614,6 +688,13 @@ can still restore its own cache or rebuild from the pinned database.
 The work-selection measurements run alongside reusable pieces. The
 scheduler waits for both, while architecture can proceed independently of
 the measurements.
+
+Local cold generation uses the same existing corpus collector to produce its
+companion frontier once. The local handoff validates the corpus receipt, frontier
+input key, complete output set and byte hashes before installation; it does not
+pretend to be a GitHub Actions run. Each owner still receives its own cache key
+and receipt. A compiler cache hit without a cached frontier cannot reconstruct
+unrecorded companion output and may require a frontier build.
 
 On high-risk PRs, Plan publishes the Linux native extension that it already
 built. Functional shards compare the manifest digest, build inputs, Python
@@ -752,6 +833,8 @@ worktree interpreter and `scripts/update_rules_scheduler.py --update-history`,
 review the ledger diff, and run the full `--check-history`. The ordinary scheduler
 `--write` reads the existing ledger and writes its queue; it does not refresh
 history. Generated CI checks the tracked history without rewriting it.
+Each full history build uses one worktree ledger snapshot for all tracked rows
+and reuses the current report receipt for the pending-outcome comparison.
 
 An unchanged support outcome can still require this explicit refresh when the
 architecture audit or interaction assurance report changes. Retain the current
@@ -761,6 +844,17 @@ for the final integrated source. An artifact from the prior head can explain a
 failure but cannot certify later source edits. `--check-history --tracked-only`
 is a pre-corpus source-identity check and does not replace the full assembled
 history comparison. Refresh downstream scheduler outputs after the ledger.
+
+An explicit history update can read durable-main reports from the exact-commit
+generated bundle when main stores them as artifacts. Pass the ZIP as
+`--base-bundle` to `scripts/update_rules_scheduler.py --update-history` and
+the subsequent `--check-history`. The reader matches the bundle's source
+fingerprint and report manifest to the durable commit and verifies the report
+bytes against its committed ledger before calculating any outcomes. It reads
+the base independently of the assembled candidate reports. The generated
+workflow may fetch the exact event base bundle during full history validation
+when those Git paths are absent. Retain a verified base bundle before it
+expires when a transition still needs its reports.
 
 Base and head semantic
 receipts plus the transition-measurement receipt are content identities with no
@@ -829,26 +923,22 @@ dependency roots. The canonical coordinator reruns the named owners and their
 descendants, then performs every normal freshness and policy check. This
 avoids repeating the expensive corpus while preserving dependency and final
 verification guarantees. Use the canonical coordinator for these recoveries.
-The normal first run and pre-push hook use complete writes.
+An explicit first local finalization uses a complete write. The fast pre-push
+hook does not run generated writers or require a finalization receipt.
 
 The final verification phase includes the architecture policy validator, not
 only generated-file freshness. This closes the failure mode where every report
 was current but a new semantic operation, direct write, or oversized boundary
-had not been added to the reviewed architecture baseline. Run write mode before
-the final commit. A successful write stores a worktree-local receipt in Git
-metadata. The pre-push hook verifies that receipt and blocks publication on
-either generated drift or architecture-policy failure without repeating the
-full corpus when the finalized inputs and outputs are identical.
-Before accepting either receipt or checkpoint push paths, the hook runs the
-repository's tracked-file and HEAD-ancestry safety scan before dependency
-validation, followed by the existing changed-file text-I/O sentinel. The same
-artifact scan starts both quick-gate plans, including cloud pre-corpus checks.
-It rejects oversized current or historical blobs, forbidden paths, and exposed
-secrets before costly generation. A current generated receipt cannot skip these
-checks. To run only this early scan:
+had not been added to the reviewed architecture baseline. An explicitly
+requested local write stores a worktree-local receipt in Git metadata and may
+reuse verified results with identical inputs. Ordinary source pushes use the
+normal PR pipeline; CI retains required generation and architecture validation.
+The fast pre-push hook validates outgoing refs and scans tracked files for
+secrets, forbidden paths and oversized blobs. Full-history and source-contract
+checks remain in CI. To run the same fast local safety scan:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\validate_repository.py --tracked-only
+.\.venv\Scripts\python.exe scripts\validate_repository.py --fast-push
 ```
 
 Cloud source resolution checks out complete blob history so this ancestry scan
@@ -858,11 +948,9 @@ each missing historical blob separately while the scan runs.
 The default repository validator still performs all generated, architecture,
 documentation, and safety checks.
 
-The local hook verifies the outgoing ref, clean worktree and repository safety.
-Ordinary pushes require a current generated receipt and the architecture source
-readiness check. Missing receipts stop publication without writing local files.
-Use the checkpoint workflow above to refresh them. The workflow runs the full
-pre-corpus gate against the chosen base, then verifies compact fixture closure.
+The local hook verifies outgoing ref alignment and tracked-file safety; it
+does not require a local generated receipt, architecture rebuild or corpus
+scan. Explicit checkpoint/recovery workflows retain their own declared gates.
 Public PR planning
 checks compact dependency closure independently. It publishes the exact report
 for the generated-output and Windows compatibility jobs. Both consumers verify
@@ -885,16 +973,13 @@ The hook-only installer remains available when repairing an existing setup:
 .\.venv\Scripts\python.exe scripts\install_dev_hooks.py
 ```
 
-This is deliberately a pre-push hook, not a pre-commit generator. Derived
-changes must be reviewed and committed with their authoritative source, while
-database-backed corpus generation is too expensive for every checkpoint
-commit. Maintainers and coding agents run the finalizer before the final commit;
-the hook requires an exact receipt and never invokes a generated writer. The receipt is
-bound to tracked source blobs, every registered output, manifest completeness,
-and the selected database file identity. A commit containing the already
-finalized bytes preserves the receipt; any later relevant edit invalidates it.
-New files intended for that commit must already be Git-tracked or staged when
-the finalizer runs so they participate in the source fingerprint.
+The hook is a fast publication safety check, not a generated writer or local
+receipt gate. When explicit local finalization is needed, review its tracked
+derived changes with their authoritative source. Its optional local receipt
+binds source blobs, registered outputs, manifest completeness and the selected
+database identity. Relevant later edits invalidate that reuse. New files must
+be tracked or staged before explicit finalization to participate in its source
+fingerprint. The normal PR pipeline retains its required generation and checks.
 
 | Identity | What it verifies |
 | --- | --- |
@@ -910,8 +995,10 @@ A configured worktree reports `.githooks` from `git config --get
 core.hooksPath`.
 
 The installer sets the local `core.hooksPath` to `.githooks` and refuses to
-overwrite another hook policy. The hook is a backstop that uses the
-worktree-local Python. Its quick gate runs `scripts/test_shards.py validate`, because
+overwrite another hook policy. The hook uses worktree-local Python for outgoing
+ref validation and the fast tracked-file safety scan. It does not run the
+following planning and generation checks. The impact planner and CI run
+`scripts/test_shards.py validate`, because
 an unassigned discovered test module or an unknown module or suite reference in
 the change-impact policy makes PR planning fail before any matrix job can run.
 These references are checked before test collection and dependency inspection.
@@ -924,20 +1011,12 @@ most 2,048 retained summaries within the process. The summaries contain no
 mutable AST nodes or cached partition verdicts. Source changes, including changes
 that preserve file size and timestamp, and changed parser or analysis policy
 produce fresh facts. Unreadable or malformed current source continues to reject.
-It next runs
-`scripts/build_test_database.py validate-ci-dependencies`, so a compact-database
-card, Oracle ID, deck, fixture, or shard-closure omission fails before the push.
-It accepts the exact existing receipt before inferring another database. A
-database-bound receipt verifies the database path and fingerprint recorded by
-the successful finalization, so a secondary worktree can reuse the canonical
-worktree's pinned database without repeating the corpus. An ordinary receipt
-still proves every database-backed freshness check; compiler or corpus drift
-therefore makes either receipt stale. If no receipt matches, the hook uses the
-worktree database when present. An explicit `MTG_CARD_DB` selection always
-requires a receipt bound to that exact database. The fallback runs generated
-write mode and rejects the push when outputs need a commit. It never amends a
-commit.
-Pull-request CI remains check-only and authoritative.
+`scripts/build_test_database.py validate-ci-dependencies` verifies compact card,
+Oracle ID, deck, fixture and shard closure. Its verified compact artifact can
+avoid another inference pass when source and dependency identities still match.
+Select an existing pinned database with `--db` or `MTG_CARD_DB` instead of
+rebuilding it in each worktree. Full generated checks and required behavioral
+checks remain authoritative in CI.
 
 Keep generated-governance tests tied to identities from the canonical manifest
 or registry rather than separately maintained totals or copied identifier sets.
@@ -1022,9 +1101,11 @@ test errors.
 
 The Ubuntu pull-request matrix, focused Windows compatibility suite, and
 nightly functional suites use the same declared compact fixture closure.
-After installing a verified cloud bundle, pre-push can reuse its
-compact dependency artifact when the source, owner inputs, and installed report
-bytes match. A missing or invalid proof blocks ordinary publication until a fresh receipt is installed.
+Explicit local finalization or the applicable CI consumer can reuse a verified
+compact dependency artifact when source, owner inputs and installed report
+bytes match. Missing or invalid proof requires that consumer to obtain fresh
+evidence; the fast pre-push hook does not consume this artifact or require a
+downloaded finalization receipt for ordinary publication.
 
 During local generated finalization, a later stabilization pass can reuse
 its compact dependency write after checking the source tree, upstream owner
@@ -1060,7 +1141,11 @@ checks/tests on an existing rule remains ordinary. Removed or moved modules,
 reduced overlays or evidence, changed risk contracts, malformed documents, new
 primary shards, and every workflow, planner, sentinel, comparator, or certifier
 change remain high risk. The candidate revision never evaluates its own
-authority change to obtain this exception.
+authority change to obtain this exception. The workflow edit that introduces
+generated-owner restore selects the complete gate. After the sentinel update
+reaches the base revision, the exact restore action path also triggers the base
+sentinel for action-only changes. The impact policy selects cloud-owner
+evidence for that path.
 
 For an ordinary change that needs complete pre-merge certification, apply
 `ci-complete` before its next source event. The existing high-risk planner
@@ -1414,6 +1499,15 @@ overlays: they preserve focused change-impact routing while neutral
 `functional-NN` primary shards distribute complete modules by measured cloud
 duration.
 
+Define tests as methods on `unittest.TestCase` classes. Partition validation
+reports standalone `test_*` functions before parallel collection because
+each shard needs the same test identities from unittest and pytest.
+
+The manifest rebalance and PR planner use the same duration-based module
+placement and tie ordering. The rebalance validates both the input and output
+partitions. The PR planner still selects the affected modules and handles
+missing timing data before calculating placement.
+
 The PR workflow has a checked public concurrency budget of 20 jobs and reserves
 at least one for recovery. The full Ubuntu matrix can run all 12 functional
 shards concurrently. Windows runs one focused compatibility job and a wheel
@@ -1623,13 +1717,21 @@ the versioned source tree and the pinned snapshot declared in
 `rules/manifest.json`, including for older revisions whose temporary Actions
 artifacts have expired:
 
-- Download the verified bundle from a workflow run with
-  `gh run download <id> --name generated-reports-<sha> --dir local/reports`.
-- Regenerate locally into the gitignored repository paths with
-  `scripts/finalize_generated.py --write` (and `--db <path>` for corpus-backed
-  owners). Run `scripts/finalize_generated.py --check --tracked-only` when
-  verifying only committed runtime/pinned outputs.
-- Build a pinned offline catalog for any revision with
+- Reuse an exact-source CI bundle through
+  `scripts/cloud_generated_artifacts.py download-bundle --repository NullPriority/null-priority --expected-commit <full-sha> --bundle-dir local/reports --db <existing-pinned-db>`.
+  This command verifies transport and source before accepting the installation.
+  If the bundle was already downloaded, use `install-bundle --bundle-dir
+  local/reports --expected-commit <full-sha> --db <existing-pinned-db>` through
+  the same script. A plain `gh run download` only retrieves bytes; it does not
+  validate or install them. Matching owner keys are promoted to the local shared
+  cache. Omitting `--db` leaves DB-backed promotion deferred, and
+  `download-bundle --no-receipt` does not promote owners or grant finalization.
+- Warm selected reports with `scripts/finalize_generated.py --warm-cache
+  --owner <id> --db <existing-pinned-db>`. Reserve complete `--write` for explicit
+  local finalization. Use `--check --tracked-only` to verify committed runtime
+  and pinned outputs without reconstructing artifact reports.
+- Reuse the existing governed database with `--db` or `MTG_CARD_DB`. Bootstrap
+  only when the required pinned database is missing or invalid, using
   `scripts/bootstrap_data.py --from-rules-manifest --rules-manifest rules/manifest.json`.
 
 ### Concurrency accounting

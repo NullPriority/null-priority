@@ -6,24 +6,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    is_in_game_player as _is_player_in_game,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -111,17 +112,7 @@ def _iter_state_cards(host_or_query: Any) -> list[tuple[str, Any]]:
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(type_line)
-    return (frozenset(types), frozenset(subtypes), frozenset(supertypes))
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def legal_players_in_game(host_or_query: Any) -> tuple[str, ...]:
@@ -148,10 +139,7 @@ def is_dragon_card(host_or_query: Any, card: Any) -> bool:
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     """Return True if ``card`` is a creature permanent on the battlefield."""
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
 
 
 def is_dragon_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -248,24 +236,32 @@ def qualifies_for_dragon_bonus(
     return bool(revealed_dragon) or (bool(controlled_dragon_on_cast) and not bool(is_copy))
 
 
-def _move_to_graveyard(state: Any, card: Any) -> None:
+def _move_to_graveyard(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
+    if not oid:
+        return
     owner = _card_owner(card)
-    card_ref = str(getattr(card, "ref", "") or "")
-    _remove_from_all_zones(state, card)
-    card.zone = "graveyard"
-    card.controller = owner
-    if hasattr(card, "attacking"):
-        card.attacking = False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        ann.pop("attacking", None)
-        ann.pop("in_combat_attacking", None)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(owner)
-    if pstate is not None:
-        gy = getattr(pstate, "graveyard", None)
-        if isinstance(gy, list) and card_ref and card_ref not in gy:
-            gy.append(card_ref)
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
+    )
+    if outcome.backend == "minimal_state":
+        if hasattr(card, "attacking"):
+            card.attacking = False
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict):
+            ann.pop("attacking", None)
+            ann.pop("in_combat_attacking", None)
+        state = _resolve_state(sink)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            gy = getattr(pstate, "graveyard", None)
+            card_ref = str(getattr(card, "ref", "") or "")
+            if isinstance(gy, list) and card_ref and card_ref not in gy:
+                gy.append(card_ref)
 
 
 def _change_life(state: Any, seat: str, delta: int) -> tuple[int, int]:
@@ -306,7 +302,7 @@ def _execute_foul_tongue_invocation(
         if card is not None and _card_controller(card) == intent.target_player and is_creature_on_battlefield(sink, card):
             sacrificed_ref = str(getattr(card, "ref", intent.sacrifice_ref) or intent.sacrifice_ref)
             sacrificed_name = str(getattr(card, "name", "") or "")
-            _move_to_graveyard(state, card)
+            _move_to_graveyard(sink, card)
 
     bonus = qualifies_for_dragon_bonus(
         revealed_dragon=intent.revealed_dragon,
@@ -410,14 +406,12 @@ def execute_dragon_reveal_edict_and_attack_drain_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_dragon_reveal_edict_and_attack_drain_effect(
+def _bind_dragon_reveal_edict_and_attack_drain_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -454,6 +448,12 @@ def bind_dragon_reveal_edict_and_attack_drain_effect(
                 bound["target_opponent"] = str(item_targets[0])
 
     return bound
+
+
+bind_dragon_reveal_edict_and_attack_drain_effect = make_op_guarded_host_effect_binder(
+    DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS,
+    _bind_dragon_reveal_edict_and_attack_drain_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

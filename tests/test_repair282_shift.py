@@ -1,4 +1,3 @@
-import unittest
 
 import test_conversion_eligibility as conversion
 import test_spell_history_transformations as history

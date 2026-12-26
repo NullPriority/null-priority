@@ -30,10 +30,9 @@ from native_database_fixture import native_database_teardown, finish_bound_nativ
 
 class ChampionCompilerTests(unittest.TestCase):
     def test_missing_link_choice_or_zone_dependency_rejects_with_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         record=replace(query_record('Champion a creature'),type_line='Creature — Human',keywords=('Champion',))
         self.assertEqual('exact',compile_oracle_card(record,
             capability_registry=load_default_capability_registry()).status)
@@ -46,9 +45,7 @@ class ChampionCompilerTests(unittest.TestCase):
             value=deepcopy(raw)
             next(row for row in value['capabilities'] if row['id']==capability).update(
                 status='blocked',blockers=['omitted tested owner'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             with self.subTest(capability=capability):
                 self.assertEqual(capability=='variant.monarch.designate',
                     compile_oracle_card(record,capability_registry=registry).status=='exact')

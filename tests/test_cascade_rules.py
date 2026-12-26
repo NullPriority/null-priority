@@ -19,15 +19,20 @@ from quorune.compiler.program_generation import register_generated_programs
 from quorune.compiler.ability_keyword_fragment_model import (
     AbilityKeywordFragmentLowering,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -284,9 +289,7 @@ class CascadeRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats) if zone in {"battlefield", "exile"} else [seat],
             revealed_to=list(engine.seats) if zone in {"battlefield", "exile"} else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register(self, engine, *names: str) -> None:
         register_generated_programs(
@@ -318,9 +321,7 @@ class CascadeRuntimeTests(unittest.TestCase):
     def cast_cascade_source(self, engine, name: str, *, ref: str):
         self.register(engine, name)
         source = self.add_card(engine, seat="A", name=name, ref=ref, zone="hand")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["C"] = 20
         engine.state.players["A"].mana_pool["G"] = 20
@@ -329,9 +330,7 @@ class CascadeRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def begin_top_resolution(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def prepare_cast_choice(self, session, *, candidate_name: str = "Sol Ring"):
@@ -504,9 +503,7 @@ class CascadeRuntimeTests(unittest.TestCase):
                         before = authoritative_state_hash(engine.state)
                         self.assertFalse(session.act("pilot:A", command).ok)
                         self.assertEqual(before, authoritative_state_hash(engine.state))
-                    session.initial_checkpoint = checkpoint_envelope(engine.state)
-                    session.commands.clear()
-                    session.decisions.clear()
+                    reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                     result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     entered = engine.state.cards[island.object_id]
                     self.assertEqual(("battlefield", True, "A"), (entered.zone, entered.tapped, entered.controller))
@@ -586,9 +583,7 @@ class CascadeRuntimeTests(unittest.TestCase):
                     self.assertNotIn("object_id", projected)
                     self.assertNotIn("fixture:return", projected)
                 self.assertNotIn("cascade-hidden-tail", json.dumps(session.packet(principal, full=True)))
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
             result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cascade:0"})
             self.assertEqual("hand", engine.state.cards[island.object_id].zone)
             self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
@@ -1048,9 +1043,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         self.assertNotIn("logical_object_id", serialized)
         for seat in ("B", "C", "D"):
             self.assertIsNone(StateProjector(self.db, engine.state)._decision(f"pilot:{seat}"))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
         expected_hash = authoritative_state_hash(engine.state)

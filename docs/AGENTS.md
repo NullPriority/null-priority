@@ -62,12 +62,17 @@ consequences future contributors need. Supersede accepted ADRs; do not rewrite
 their historical decision. Keep historical narrative only in ADRs and
 `CHANGELOG.md`.
 
-Run the documentation fitness functions after any Markdown change:
+Run documentation policy after a Markdown change:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\validate_documentation.py --check
-.\.venv\Scripts\python.exe scripts\finalize_generated.py --check
 ```
+
+Use the impact plan to identify generated owners whose declared inputs changed.
+When their reports are needed locally, warm those owners through the canonical
+finalizer and reuse matching content keys. A Markdown-only edit does not itself
+require a complete corpus census, manual history rewrite, or full finalization.
+CI retains the complete generated and documentation acceptance checks.
 
 If a document disagrees with code or generated evidence, fix or remove the
 document. Never preserve a stale statement for continuity.

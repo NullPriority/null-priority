@@ -16,11 +16,15 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -73,43 +77,43 @@ P2_B5_04_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .state_access import in_graveyard as _in_graveyard
 
 
-from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
+from .state_access import in_library as _in_library
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
 def _is_spacecraft(host_or_query: Any, card: Any) -> bool:
@@ -140,8 +144,8 @@ def _is_basic_land_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _mana_pool_dict(pstate: Any) -> dict[str, int] | None:
@@ -153,8 +157,7 @@ def _mana_pool_dict(pstate: Any) -> dict[str, int] | None:
 
 def can_pay_genesis_cost(host_or_query: Any, actor: str) -> bool:
     """Return True if ``actor`` can pay ``{2}{G}`` from their mana pool."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     pool = _mana_pool_dict(pstate)
@@ -169,8 +172,7 @@ def can_pay_genesis_cost(host_or_query: Any, actor: str) -> bool:
 
 def _pay_genesis_cost(sink: Any, actor: str) -> bool:
     """Deduct ``{2}{G}`` from ``actor``'s mana pool. Returns False if unable."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(actor)
+    state, pstate = shared_resolve_state_player(sink, actor, _resolve_state)
     if pstate is None:
         return False
     pool = _mana_pool_dict(pstate)
@@ -210,78 +212,30 @@ def _move_card(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> bool:
-    """Move ``card`` to ``destination`` via ZoneTransitionOwner with safe fallback."""
-    state = _resolve_state(sink)
+    """Move ``card`` to ``destination`` via ``dispatch_zone_move``."""
+    if card is None:
+        return False
     object_id = str(getattr(card, "object_id", "") or "")
     if not object_id:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        kwargs: dict[str, Any] = {}
-        if controller is not None:
-            kwargs["controller"] = controller
-        if exiling_controller is not None:
-            kwargs["exiling_controller"] = exiling_controller
-        owner.move_card(object_id, destination, **kwargs)
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    card_ctrl = controller if controller is not None else _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    pstate_owner = players.get(card_owner)
-    if pstate_owner is not None:
-        zones = getattr(pstate_owner, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-    dst_player = players.get(card_owner) if destination in ("hand", "library", "graveyard") else (players.get(card_ctrl) or pstate_owner)
-    if destination == "exile":
-        dst_player = players.get(card_owner) or pstate_owner
-    if dst_player is not None:
-        zones = getattr(dst_player, "zones", None)
-        if isinstance(zones, dict):
-            dst_zone = zones.get(destination)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination
-    if controller is not None:
-        card.controller = controller
-    if destination == "battlefield":
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            destination,
+            controller=controller or None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
+    )
+    if outcome.backend == "minimal_state" and destination == "battlefield":
         card.tapped = False
-    return True
+    return outcome.moved
 
 
 def _shuffle_library(sink: Any, seat: str) -> int:
     """Shuffle ``seat``'s library deterministically when RNG is available."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return 0
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return 0
-    lib = zones.get("library")
-    if not isinstance(lib, list):
-        return 0
-    if len(lib) <= 1:
-        return len(lib)
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        seed = getattr(getattr(state, "config", None), "seed", 0) or 0
-        seq = _current_turn_sequence(state)
-        local_rng = random.Random(f"p2-b5-04:{seed}:{seq}:{seat}:{len(lib)}")
-        local_rng.shuffle(lib)
-    return len(lib)
+    return shuffle_library_count(sink, seat, seed_fn=lambda _sk, st, lib: f"p2-b5-04:{getattr(getattr(st, 'config', None), 'seed', 0) or 0}:{_current_turn_sequence(st)}:{seat}:{len(lib)}")
 
 
 # ---------------------------------------------------------------------------
@@ -302,41 +256,25 @@ def genesis_in_owner_graveyard(
     return _in_graveyard(card) and _card_owner(card) == actor
 
 
-def legal_graveyard_creatures_for_player(
-    host_or_query: Any,
-    owner_seat: str,
-) -> tuple[str, ...]:
+from ..target_predicates import legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner
+from .library_shuffle import shuffle_library_count
+
+
+def legal_graveyard_creatures_for_player(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:
     """Return refs of all creature cards in ``owner_seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _in_graveyard(card):
-            continue
-        if _card_owner(card) != owner_seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return _shared_legal_gy_creatures_for_owner(
+        host_or_query, owner_seat,
+        in_graveyard_fn=_in_graveyard, card_owner_fn=_card_owner, is_creature_card_fn=_is_creature_card,
+    )
 
 
 def legal_targets_for_light_years(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures and Spacecrafts currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_or_spacecraft(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_or_spacecraft,
+    )
 
 
 def legal_basic_lands_in_library(
@@ -344,8 +282,7 @@ def legal_basic_lands_in_library(
     owner_seat: str,
 ) -> tuple[str, ...]:
     """Return refs of all basic land cards in ``owner_seat``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_library(card):
@@ -409,48 +346,42 @@ P2_B5_04_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_04_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_04_OPS:
-        return None
-    if raw_effect.get("p2_b5_04_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_04_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    coerce_str_or_none,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == GENESIS_OP:
-            if "pay" not in bound and "pay" in item_ctx:
-                bound["pay"] = bool(item_ctx["pay"])
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-        elif op == GENESIS_RETURN_OP:
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-        elif op == LIGHT_YEARS_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == LIGHT_YEARS_SEARCH_OP:
-            if "card_ref" not in bound and "card_ref" in item_ctx:
-                raw_cr = item_ctx["card_ref"]
-                bound["card_ref"] = str(raw_cr) if raw_cr else None
-            if "decline" not in bound and "decline" in item_ctx:
-                bound["decline"] = bool(item_ctx["decline"])
-
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if op == LIGHT_YEARS_OP and "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-        elif op == GENESIS_RETURN_OP and "card_ref" not in bound and isinstance(first_target, str):
-            bound["card_ref"] = first_target
-
-    return bound
+bind_p2_b5_04_effect = make_declarative_op_effect_binder(
+    P2_B5_04_OPS,
+    from_versioned_actor_source("p2_b5_04_version", shared_bind_actor_source_fields),
+    rules={
+        GENESIS_OP: OpBindRule(
+            context_fields=(
+                ContextField("pay", coerce=bool),
+                ContextField("card_ref", when="truthy", coerce=str),
+            ),
+        ),
+        GENESIS_RETURN_OP: OpBindRule(
+            context_fields=(ContextField("card_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("card_ref"),
+        ),
+        LIGHT_YEARS_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+        LIGHT_YEARS_SEARCH_OP: OpBindRule(
+            context_fields=(
+                ContextField("card_ref", coerce=coerce_str_or_none),
+                ContextField("decline", coerce=bool),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from stack_item_support import make_semantic_choice_continuation
+
 import scenario_protocol_fixture as scenario
 import copy
 import json
-import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 
-from common import keep_all, pass_current, resolve_pinned_card_db
-from quorune import CommanderSession, GameConfig
+from common import pass_current, resolve_pinned_card_db
+from quorune import CommanderSession
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,7 +29,6 @@ from quorune.rules.ashling_the_limitless import (
     END_STEP_PAYMENT_HANDLER_ID,
     END_STEP_PAYMENT_OPERATION,
     GRANTED_EVOKE_OPTION_ID,
-    GRANTED_EVOKE_REQUIREMENTS,
     GRANTED_EVOKE_SOURCE_FIELD,
 )
 from quorune.rules.casting.commit import _revalidate_cast_contracts, commit_cast
@@ -46,9 +46,9 @@ from quorune.rules.unbound_flourishing import (
 )
 from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame
 from native_database_fixture import native_database_teardown
-from common import assert_saved_fixture_replay
+from runtime_assertion_support import assert_fixture_replay_matches_state_hash, enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -82,27 +82,14 @@ def _make_five_color_deck(name: str, extra_cards: tuple[str, ...] = ()) -> DeckD
 def _make_session(
     db: CardDatabase, seed: int, *, seats: str = "AB", extra_cards: tuple[str, ...] = (),
 ) -> CommanderSession:
-    session = CommanderSession.create(
+    return _make_duel_session(
         db,
         {seat: _make_five_color_deck(f"P115-{seat}", extra_cards) for seat in seats},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            **({"profile": "commander_duel"} if len(seats) == 2 else {}),
-            auto_pass_empty_priority=False,
-        ),
+        seed,
+        profile="commander_duel" if len(seats) == 2 else None,
+        main_phase=True,
+        clear_stack=True,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.active_player = "A"
-    engine.state.priority_player = "A"
-    engine.state.phase = "precombat_main"
-    engine.state.step = "main"
-    engine.state.stack.clear()
-    return session
 
 
 def _place_card(
@@ -117,24 +104,23 @@ def _place_card(
 ) -> CardInstance:
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
-    oid = f"p115:{ref}"
-    card = CardInstance(
-        object_id=oid,
+    is_pub = zone in ("battlefield", "graveyard", "stack", "exile")
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"p115:{ref}",
         ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
         owner=seat,
         controller=seat,
         zone=zone,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        active_face=(rec.faces[0]["name"] if rec.faces else None),
+        active_face=rec.faces[0]["name"] if rec.faces else None,
         zone_timestamp=engine._next_zone_timestamp(),
         phased_out=phased_out,
-        known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
-        revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
+        known_to=list(engine.seats) if is_pub else [seat],
+        revealed_to=list(engine.seats) if is_pub else [seat],
     )
-    engine.state.cards[oid] = card
-    engine.state.players[seat].zones[zone].append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _move_card_zone(engine, card: CardInstance, new_zone: str) -> None:
@@ -178,20 +164,6 @@ def _quote_cast_options(engine, seat: str, card: CardInstance, *, submission=Non
     return list(initial[0])
 
 
-def _enqueued_triggers(engine, semantic_key: str) -> list[dict]:
-    found: list[dict] = []
-    for item in engine.state.stack:
-        if item.semantic_key == semantic_key:
-            found.append(item.to_dict())
-    for batch in getattr(engine.state, "pending_trigger_batches", ()):
-        for group in getattr(batch, "groups", ()):
-            for row in getattr(group, "items", ()):
-                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
-                if tpl.get("semantic_key") == semantic_key:
-                    found.append(tpl)
-    return found
-
-
 def _all_enqueued_unbound_triggers(engine) -> list[dict]:
     found: list[dict] = []
     for item in engine.state.stack:
@@ -207,21 +179,13 @@ def _all_enqueued_unbound_triggers(engine) -> list[dict]:
 
 
 def _make_continuation(handler, eff):
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler.handler_id,
-        handler_version=1,
         stack_ref="S:P115",
         effect=eff,
-        remaining=(),
-        destination=None,
+        semantic_program_id="prog:p115",
+        controller="A",
         note="P1-15",
-        semantic_frame=SemanticChoiceFrame(
-            semantic_program_id="prog:p115",
-            semantic_program_version=1,
-            stack_object="S:P115",
-            instruction_pointer=0,
-            controller="A",
-        ),
     )
 
 
@@ -528,9 +492,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         self.assertEqual("battlefield" if blink or ability_loss else "graveyard", creature.zone)
         self.assertNotIn("evoked", creature.annotations)
 
-        expected_hash = authoritative_state_hash(engine.state)
-        replay = assert_saved_fixture_replay(self, session, "granted-evoke")
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        replay = assert_fixture_replay_matches_state_hash(self, session, "granted-evoke", state=engine.state)
 
     def test_granted_evoke_survives_ashling_departure(self):
         self._play_granted_evoke()

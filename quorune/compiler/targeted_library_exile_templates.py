@@ -83,7 +83,8 @@ class TargetOpponentPrivateTopTemplate:
 def targeted_library_exile_template(text):
     material = " ".join(text.strip().split())
     if material.casefold().startswith("exile the top two cards of target opponent"):
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native
+        EventPlayerTargets = native.EventPlayerTargets
 
         if EventPlayerTargets.private_top_two_spell_text(material):
             return TargetOpponentPrivateTopTemplate()

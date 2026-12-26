@@ -34,8 +34,8 @@ from random import Random
 import re
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
+from ..characteristic_evaluation import effective_type_line, type_parts
+from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, apnap_order, mana_value_from_cost
 from .context import card_has_semantic_capability, SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -108,7 +108,7 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
 def _card_by_object_id(sink: Any, object_id: str | None) -> Any | None:
@@ -118,81 +118,49 @@ def _card_by_object_id(sink: Any, object_id: str | None) -> Any | None:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "printed_name", None):
-        lookup_fn = getattr(db, "lookup", None)
-        if callable(lookup_fn):
-            rec = lookup_fn(card.printed_name)
-            if rec is not None and isinstance(getattr(rec, "type_line", None), str):
-                return rec.type_line
-    return str(getattr(card, "type_line", "") or "")
+    return effective_type_line(host, card)
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    if not mana_cost:
-        return 0
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(str(mana_cost)):
-        sym = symbol.strip().upper()
-        if not sym or sym in {"X", "Y", "Z"}:
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            numeric = next((int(p) for p in parts if p.isdigit()), None)
-            total += numeric if numeric is not None else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(
+        mana_cost,
+        variable_symbols=VARIABLE_MANA_SYMBOLS,
+        hybrid_mode="first_numeric",
+    )
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            mv = data.get("mana_value")
-            if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                return max(0, int(mv))
-            cmc = data.get("cmc")
-            if isinstance(cmc, (int, float)) and not isinstance(cmc, bool):
-                return max(0, int(cmc))
-            cost = data.get("mana_cost")
-            if isinstance(cost, str) and cost:
-                return _mana_value_from_cost(cost)
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return max(0, int(val))
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
+        return None
+    if callable(fn := getattr(host, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (res := _extract(data)) is not None:
+                return res
+        except Exception:
+            pass
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        mv = ann.get("mana_value")
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return max(0, int(mv))
-        cost = ann.get("mana_cost")
-        if isinstance(cost, str) and cost:
-            return _mana_value_from_cost(cost)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
     db = getattr(host, "db", None)
-    if db is not None and getattr(card, "printed_name", None):
-        lookup_fn = getattr(db, "lookup", None)
-        if callable(lookup_fn):
-            rec = lookup_fn(card.printed_name)
-            if rec is not None:
-                mv = getattr(rec, "mana_value", None)
-                if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                    return max(0, int(mv))
-                cost = getattr(rec, "mana_cost", None)
-                if isinstance(cost, str) and cost:
-                    return _mana_value_from_cost(cost)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
     return 0
 
 
@@ -222,25 +190,27 @@ def _library_top_card(sink: Any, player: str) -> Any | None:
     return None
 
 
+from .event_logging import emit_log_event
+
+
 def _emit_event(
     sink: Any,
     kind: str,
     message: str,
     details: Mapping[str, Any],
     *,
-    actor: str,
+    actor: str | None = None,
     changed_players: list[str] | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            kind,
-            message,
-            dict(details),
-            importance=2,
-            changed_players=changed_players or [],
-        )
+    emit_log_event(
+        sink,
+        kind,
+        message,
+        details,
+        actor=actor,
+        changed_players=changed_players or [],
+        importance=2,
+    )
 
 
 def _move_to_zone(

@@ -2,7 +2,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
-from dataclasses import replace
 import json,tempfile,unittest
 from common import ROOT
 from quorune.waterbend import FixedWaterbendCost,WaterbendObject,WaterbendPayment

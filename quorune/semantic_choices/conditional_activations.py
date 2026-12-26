@@ -11,10 +11,13 @@ from ..semantic_runtime.conditional_activations import (
 from ..semantic_runtime.intents import PlaceCountersIntent
 from .captured_draw_cast import _submitted_cast
 from .model import (
-    AutoContinue, CastOrDeclineChoice, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import intent_completion, requested_preparation
+from .model import shared_automatic_preparation
 
 _COPY = "copy_committed_hand_spell"
 _CHECK_DRAW = "check_artifact_reveal_draw"
@@ -25,12 +28,7 @@ def _draw(player):
 
 
 def _auto(effect, reason, *, effects=(), intents=()):
-    return automatic_preparation(
-        continuation_effect=FrozenMap(effect),
-        intents=intents,
-        reason=reason,
-        prepend_effects=effects,
-    )
+    return shared_automatic_preparation(effect, reason, intents=intents, prepend_effects=effects)
 
 
 def _source_counters(effect, query):

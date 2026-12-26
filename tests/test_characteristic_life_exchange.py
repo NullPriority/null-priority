@@ -3,11 +3,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
-from quorune.effect_runtime import characteristic_life_exchange as resolution
+from quorune.effect_runtime import life_effects as resolution
 from quorune.errors import GameRuleError
 from quorune.life_gain_permission import ALLOW_ALL_LIFE_GAIN, LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash
@@ -123,9 +122,18 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
         )
 
     def test_inconsistent_life_permissions_cannot_commit_just_the_characteristic(self):
+        original_prepare = resolution.prepare_life_effect_changes
+
+        def stale_prepare(host, changes, **kwargs):
+            with patch.object(
+                resolution,
+                "collect_life_gain_permissions",
+                return_value=LifeGainPermissionSnapshot(denied_loss_players=("A",)),
+            ):
+                return original_prepare(host, changes, **kwargs)
+
         self.check_exchange_fault(
-            patch("quorune.effect_runtime.life_effects.collect_life_gain_permissions",
-                  return_value=LifeGainPermissionSnapshot(denied_loss_players=("A",))),
+            patch.object(resolution, "prepare_life_effect_changes", side_effect=stale_prepare),
             "Life permissions changed during exchange preparation",
         )
 

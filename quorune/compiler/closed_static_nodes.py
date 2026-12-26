@@ -30,41 +30,11 @@ from .public_alternative_cost_nodes import (
     fixed_public_alternative_cost_static_node,
 )
 from .static_runtime_nodes import runtime_handler_node, static_runtime_node
+from .descriptor_template_common import descriptor_envelope
 
 
-def closed_static_card_node(*, record, node_id, line, material_line, span,
-        face_name, type_line, permanent_card_types, capability_registry, capability_profile, residuals):
-    """Bind a printed card face before dispatching ordinary static semantics.
-
-    Synthetic token abilities use the record-free dispatcher below and cannot
-    acquire a printed additional-cost instance from their creating card.
-    """
-    if retention := _static_mana_retention_node(
-        material_line, node_id, line, span, capability_registry, capability_profile, residuals,
-    ):
-        return retention
-    from .battlefield_activation_grant_nodes import battlefield_activation_grant_node
-
-    grant = battlefield_activation_grant_node(source_name=face_name or record.name, node_id=node_id,
-        line=line, material_line=material_line, span=span, capability_registry=capability_registry,
-        capability_profile=capability_profile, residuals=residuals)
-    if grant is not None:
-        return grant
-    if " ".join(material_line.casefold().split()) == (
-        "if a nontoken creature an opponent controls would die, instead exile it and you gain 2 life."
-    ):
-        from ..rules.linked_death_exile_life import (
-            DEATH_EXILE_LIFE_DEPENDENCIES, death_exile_life_descriptor, linked_death_exile_pair,
-        )
-
-        pair = linked_death_exile_pair(face_name or record.name)
-        return runtime_handler_node(
-            node_id=node_id, line=line, span=span, kind="replacement_effect", event="zone.change",
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            compiled=("linked-opponent-death-exile-life-v1", death_exile_life_descriptor(pair), DEATH_EXILE_LIFE_DEPENDENCIES),
-            dependency_reason="Linked death exile needs selected life preparation and actual exile linkage.",
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-        )
+def _closed_printed_cost_and_cast_node(*, record, face_name, node_id, line, material_line, span,
+        capability_registry, capability_profile, residuals):
     from .boast_allowance_nodes import boast_allowance_node
     if allowance := boast_allowance_node(node_id=node_id, line=line, material_line=material_line, span=span,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
@@ -108,6 +78,11 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             dependency_reason="Transform designation requires its prospective face and controller choice",
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    return None
+
+
+def _closed_printed_replacement_node(*, record, face_name, type_line, node_id, line, material_line, span,
+        capability_registry, capability_profile, residuals):
     from .opponent_discard_entry_nodes import opponent_discard_entry_node
     if discard_entry := opponent_discard_entry_node(type_line=type_line, node_id=node_id, line=line,
             material_line=material_line, span=span, capability_registry=capability_registry,
@@ -182,11 +157,56 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     if graveyard is not None:
         return graveyard
     from .conditional_recipients import conditional_recipient_node
-    recipients = conditional_recipient_node(node_id=node_id, line=line, material_line=material_line,
+    return conditional_recipient_node(node_id=node_id, line=line, material_line=material_line,
         span=span, source_name=face_name or record.name, capability_registry=capability_registry,
         capability_profile=capability_profile, residuals=residuals)
-    if recipients is not None:
-        return recipients
+
+
+def closed_static_card_node(*, record, node_id, line, material_line, span,
+        face_name, type_line, permanent_card_types, capability_registry, capability_profile, residuals):
+    """Bind a printed card face before dispatching ordinary static semantics.
+
+    Synthetic token abilities use the record-free dispatcher below and cannot
+    acquire a printed additional-cost instance from their creating card.
+    """
+    if retention := _static_mana_retention_node(
+        material_line, node_id, line, span, capability_registry, capability_profile, residuals,
+    ):
+        return retention
+    from .battlefield_activation_grant_nodes import battlefield_activation_grant_node
+
+    grant = battlefield_activation_grant_node(source_name=face_name or record.name, node_id=node_id,
+        line=line, material_line=material_line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals)
+    if grant is not None:
+        return grant
+    if " ".join(material_line.casefold().split()) == (
+        "if a nontoken creature an opponent controls would die, instead exile it and you gain 2 life."
+    ):
+        from ..rules.linked_death_exile_life import (
+            DEATH_EXILE_LIFE_DEPENDENCIES, death_exile_life_descriptor, linked_death_exile_pair,
+        )
+
+        pair = linked_death_exile_pair(face_name or record.name)
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span, kind="replacement_effect", event="zone.change",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            compiled=("linked-opponent-death-exile-life-v1", death_exile_life_descriptor(pair), DEATH_EXILE_LIFE_DEPENDENCIES),
+            dependency_reason="Linked death exile needs selected life preparation and actual exile linkage.",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+    if cost_node := _closed_printed_cost_and_cast_node(
+        record=record, face_name=face_name, node_id=node_id, line=line, material_line=material_line,
+        span=span, capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    ):
+        return cost_node
+    if replacement_node := _closed_printed_replacement_node(
+        record=record, face_name=face_name, type_line=type_line, node_id=node_id, line=line,
+        material_line=material_line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+    ):
+        return replacement_node
     card_types, subtypes, _supertypes = type_parts(type_line)
     redirection = _attached_creature_redirection_node(
         material_line, card_types, subtypes, node_id, line, span, capability_registry, capability_profile, residuals,
@@ -294,12 +314,11 @@ def _attached_combat_template(text: str, card_types: set[str], subtypes: set[str
             AttackHasteScope,
         )
 
-        descriptor = {
-            "handler_id": ATTACHED_ATTACK_HASTE_HANDLER,
-            "schema_version": 1,
-            "event": ATTACK_PERMISSION_EVENT,
-            "scope": AttackHasteScope.ENCHANTED_CREATURE.value,
-        }
+        descriptor = descriptor_envelope(
+            ATTACHED_ATTACK_HASTE_HANDLER,
+            ATTACK_PERMISSION_EVENT,
+            scope=AttackHasteScope.ENCHANTED_CREATURE.value,
+        )
         return (
             ("attached-attack-as-haste-v1", descriptor, ATTACHED_ATTACK_HASTE_CAPABILITY),
             ATTACK_PERMISSION_EVENT,

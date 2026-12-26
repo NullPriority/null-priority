@@ -18,7 +18,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_self_exile_return_spells as controls
 import test_scheduled_player_triggers as upkeep_controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
@@ -452,16 +451,12 @@ class RandomGraveyardReturnTests(unittest.TestCase):
         self.assertEqual(0,sum(session.state.players['A'].mana_pool.values()));self.private_replay(session,private)
 
     def test_canonically_verified_random_owner_withdrawal_rejects_full_originals(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         cap='zone.return.random_own_graveyard'
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn random selection owner'])
-        registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in ('Make a Wish','Reap the Past','Ghoulraiser','Haunted Fengraf','Woodland Sleuth','Charmbreaker Devils','Viconia, Drow Apostate','Exalted Flamer of Tzeentch','Surreal Memoir'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name)

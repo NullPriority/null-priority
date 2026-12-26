@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from ..gift_card_model import GIFT_CARD_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 COST_FIELD = "gift_card_graveyard_limits"
 TEMPLATE = "gift-card-graveyard-reanimation-limits-v1"
@@ -102,11 +103,7 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 RETURN_COPY_COST_FIELD = "gift_card_return_copy"
@@ -182,13 +179,12 @@ def gift_graveyard_resolution(program, promised):
 
 
 def _resolving_return_copy(host, effect, actor, field):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..gift_card_model import GIFT_CARD_PROMISE_FIELD, GiftCardPromise
 
     if type(effect.get(field)) is not int or effect[field] != 1:
         raise ValueError("Gift return capture requires its explicit version")
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True or len(item.targets) != 1

@@ -6,9 +6,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -35,25 +34,10 @@ from quorune.semantic_runtime.upkeep_discard_and_cant_block_ping import (
     cant_block_refs_for_turn,
     execute_upkeep_discard_and_cant_block_ping_intent,
 )
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
-
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
-
-
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
+from session_fixture_support import open_recovery_db as _open_recovery_db
+from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
+from runtime_assertion_support import make_basic_state
 
 
 class _FakeHost:
@@ -74,21 +58,7 @@ class _FakeHost:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), *, life: int = 40, turn_number: int = 1) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=life) for seat in seats}
-    state = GameState(
-        game_id="test-upkeep-discard-gambit",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    return state
+    return make_basic_state('test-upkeep-discard-gambit', seats=seats, active_player=seats[0], seed=None, turn_sequence=turn_number, life=life)
 
 
 def _add_card(
@@ -126,7 +96,7 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_ability", targets: tuple[str, ...] = (), context: dict[str, Any] | None = None) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
         kind=kind,
@@ -140,17 +110,8 @@ def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_abilit
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
     frag_path = Path(__file__).resolve().parents[1] / "local" / "cap-fragments" / "upkeep_discard_and_cant_block_ping.json"
-    if frag_path.exists():
-        frag = json.loads(frag_path.read_text(encoding="utf-8"))
-        existing = {c["id"] for c in raw["capabilities"]}
-        for entry in frag["capabilities"]:
-            if entry["id"] not in existing:
-                raw["capabilities"].append(entry)
-                existing.add(entry["id"])
-    return CapabilityRegistry(raw)
+    return registry_appending_fragment(frag_path, skip_missing_fragment=True, verify_evidence=False)
 
 
 class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):

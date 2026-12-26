@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { errorMessage } from "./api";
+import { fetchPngFile } from "./fetchSameOriginBlob";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { composeTransparentCard, type LetteringProofRows } from "./cardLettering";
 import { defaultOverartLettering, overartTrimInset, suggestOverartLettering } from "./overartGeometry";
@@ -51,14 +53,14 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     setError("");
     try {
       const file = useCurrent
-        ? new File([await (await fetch(currentArtwork)).blob()], "backing.png", { type: "image/png" })
+        ? await fetchPngFile(currentArtwork, "backing.png")
         : backing!;
       setResult(await composeTransparentCard(file, foreground, face, title, Number(row),
         titleSource ? { file: titleSource, bounds: titleBounds } : undefined, isOverartBlank ? layout : undefined, inset,
         originalPicture ? { file: originalPicture, placement: picturePlacement } : undefined,
         isOverartBlank ? underprint : undefined));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t make the card layers.");
+      setError(errorMessage(caught, "Couldn’t make the card layers."));
     } finally {
       setBusy(false);
     }
@@ -71,7 +73,7 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     try {
       await downloadPrintPortrait(result.image, title.trim() || face.name, true);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t make the print proof.");
+      setError(errorMessage(caught, "Couldn’t make the print proof."));
     } finally {
       setBusy(false);
     }
@@ -84,7 +86,7 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     try {
       await onReview(result.image, title.trim(), result.proof);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t import the card for text verification.");
+      setError(errorMessage(caught, "Couldn’t import the card for text verification."));
     } finally {
       setBusy(false);
     }
@@ -186,10 +188,10 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     {error && <p className="error-banner" role="alert">{error}</p>}
     {result && <>
       <img src={result.image} alt="Card assembled from separate artwork and lettering layers" />
-      <a href={result.image} download="quorune-layered-card-draft.png">Download composite draft PNG</a>
+      <a href={result.image} download="null-priority-layered-card-draft.png">Download composite draft PNG</a>
       {result.expandedImage && <>
         <img src={result.expandedImage} alt="Overart extending outside the print trim" />
-        <a href={result.expandedImage} download="quorune-expanded-overart.png">Download expanded overart PNG</a>
+        <a href={result.expandedImage} download="null-priority-expanded-overart.png">Download expanded overart PNG</a>
       </>}
       <button type="button" className="secondary-button" disabled={busy}
         onClick={() => void downloadPrintProof()}>Download 609.6 ppi print proof</button>

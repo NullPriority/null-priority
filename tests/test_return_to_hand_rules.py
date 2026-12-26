@@ -17,6 +17,7 @@ from quorune import return_to_hand as return_module
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from inherited_composition_fixture import InheritedNativeFixture
+from fake_runtime_support import find_priority_action_hint
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.replacement.immutable import thaw_value
@@ -39,19 +40,12 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
 from quorune.semantics import SemanticProgram
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "return-to-owner-hand.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-return-to-hand-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "return-to-owner-hand.sqlite3", ('scryfall-exact-lists.json', 'targeted-return-to-hand-cards.json'))
 
 
 class ReturnToOwnerHandRuleTests(unittest.TestCase):
@@ -347,24 +341,9 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         )
         engine.move_card(source.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool["U"] = 1
-        engine.state.priority_player = "A"
-        hints = engine._priority_action_hints("A")
-        action = next(
-            row for row in hints["actions"] if row.get("card") == source.ref
+        action, before = find_priority_action_hint(
+            self, session, engine, source, target
         )
-        self.assertEqual("cast", action["action"])
-        self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        self.assertFalse(
-            {"A", "B", "C", "D"}.intersection(
-                action["target_schema"]["legal_refs"]
-            )
-        )
-        engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
-
-        before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {

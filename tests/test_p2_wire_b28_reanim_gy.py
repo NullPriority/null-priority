@@ -2,7 +2,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +11,7 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
+from capability_registry_support import build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b28_reanim_gy to p2_wire_specs/sb_1.json.
 CAP_CAULDRON_OF_SOULS = "activation.grant_persist.any_number_target_creatures_eot"
 CAP_DIABOLIC_SERVITUDE = "enchantment.linked_reanimate_dies_exile_bounce_ltb_exile"
@@ -98,40 +98,24 @@ _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments"
 
 
 def _registry_entry(cap_id: str, deps: tuple[str, ...]) -> dict:
-    return {
-        "applicability": {
-            "exclusions": ["Cards not matched by exact P2 face handler"],
-            "inputs": ["Verified oracle face IR and active capability registry"],
-            "outputs": ["Capability-gated exact OracleNode with lowerable=False"],
-            "summary": f"Wire P2 capability {cap_id} under strict fail-closed gating.",
-        },
-        "blockers": [],
-        "dependencies": list(deps),
-        "dependency_fail_closed_rationale": "Handler declares required_capabilities and fails closed when missing or untrusted.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": ["quorune.compiler.p2_wire_b28_reanim_gy"],
-        "implementation_mutation_rationale": "Removing the capability from the registry flips exact back to residual.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": ["test_p2_wire_b28_reanim_gy_diabolic_n0_and_angel_untouched"],
-        "multiplayer_tests": ["test_p2_wire_b28_reanim_gy_dredge_and_grave_sifter_rulings"],
-        "negative_tests": ["test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap"],
-        "official_rules": ["608.2b"],
-        "positive_tests": ["test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps"],
-        "privacy_tests": ["test_p2_wire_b28_reanim_gy_dredge_and_grave_sifter_rulings"],
-        "replay_tests": ["test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps"],
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["608.2b"],
+        dependencies=deps,
+        implementation_components=["quorune.compiler.p2_wire_b28_reanim_gy"],
+        summary=f"Wire P2 capability {cap_id} under strict fail-closed gating.",
+        inputs=["Verified oracle face IR and active capability registry"],
+        outputs=["Capability-gated exact OracleNode with lowerable=False"],
+        exclusions=["Cards not matched by exact P2 face handler"],
+        positive_tests=["test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps"],
+        negative_tests=["test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap"],
+        interaction_tests=["test_p2_wire_b28_reanim_gy_diabolic_n0_and_angel_untouched"],
+        multiplayer_tests=["test_p2_wire_b28_reanim_gy_dredge_and_grave_sifter_rulings"],
+        privacy_tests=["test_p2_wire_b28_reanim_gy_dredge_and_grave_sifter_rulings"],
+        replay_tests=["test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps"],
+        dependency_fail_closed_rationale="Handler declares required_capabilities and fails closed when missing or untrusted.",
+        implementation_mutation_rationale="Removing the capability from the registry flips exact back to residual.",
+    )
 
 
 def _load_temp_registry(

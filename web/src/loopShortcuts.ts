@@ -1,13 +1,12 @@
 import type { JsonValue, LegalAction } from "./generated/protocol";
+import { asJsonRecord, isJsonRecord } from "./jsonRecord.ts";
 import type { ProjectedView } from "./protocol";
 
-function fields(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
+const fields = asJsonRecord;
 
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === "object" && !Array.isArray(item)
+    isJsonRecord(item)
       ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0))
       : item);
 }

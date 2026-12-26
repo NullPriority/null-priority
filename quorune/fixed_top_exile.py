@@ -47,6 +47,25 @@ TYPE_GRANT_SCOPE = "top_exile_one_per_type"
 TYPE_GRANT_MECHANIC = "top-exile-one-per-type"
 TYPE_GRANT_CAPABILITY = "zone.exile.turn_one_per_nonland_type"
 ANNOUNCED_SUBSET = "announced_instant_sorcery_subset"
+DISTINCT_LANDS_PREFIX = "opponent_prefix_distinct_lands_one_spell"
+DISTINCT_LANDS_MECHANIC = "opponent-top-distinct-lands-one-spell"
+DISTINCT_LANDS_CAPABILITY = "activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random"
+DISTINCT_LANDS_DEPENDENCIES = (
+    DISTINCT_LANDS_CAPABILITY, "activation.mana_cost.static_generic",
+    "quantity_expression.distinct_public_names",
+    "target.revalidate_resolution", FIXED_TOP_EXILE_CAPABILITY,
+    "casting.permission.one_shot_exile_without_mana", "zone.change.destination_replacement",
+    "library.exile_until_instant_or_sorcery.cast_and_return",  # supplier-scoped cleanup handler
+)
+
+
+def distinct_lands_prefix(*, player="$controller", supplier="$target.0", count=None):
+    instruction = {"op": FIXED_TOP_EXILE_OPERATION, "schema_version": 1,
+                   "scope": DISTINCT_LANDS_PREFIX, "player": player, "supplier": supplier}
+    # Only the resolving activation binds the current count. It is never an announced X.
+    if count is not None:
+        instruction["count"] = count
+    return instruction
 
 
 def announced_spell_subset(player="$controller", count="$x"):
@@ -68,6 +87,7 @@ def uses_type_grant(effect):
     return isinstance(effect, Mapping) and effect.get("scope") == TYPE_GRANT_SCOPE
 _CHOSEN_DURATIONS = {ImpulseAccessDuration.END_OF_TURN.value, ImpulseAccessDuration.END_OF_NEXT_TURN.value}
 FIXED_TOP_EXILE_MECHANIC_CAPABILITIES = {
+    DISTINCT_LANDS_MECHANIC: DISTINCT_LANDS_DEPENDENCIES,
     TYPE_GRANT_MECHANIC: (FIXED_TOP_EXILE_CAPABILITY, TYPE_GRANT_CAPABILITY),
     FIXED_TOP_EXILE_MECHANIC: (FIXED_TOP_EXILE_CAPABILITY,),
     CHOSEN_IMPULSE_MECHANIC: (CHOSEN_IMPULSE_CAPABILITY,),
@@ -138,6 +158,17 @@ def opponent_chosen_impulse_instruction(count):
 def validate_fixed_top_exile(effect, *, resolved=False):
     from .rules.wand_of_wonder import CAST_SCOPE, MARKER_FIELD, effect_spec
 
+    if isinstance(effect, Mapping) and effect.get("scope") == DISTINCT_LANDS_PREFIX:
+        expected = distinct_lands_prefix()
+        if resolved:
+            player, supplier, count = (effect.get(key) for key in ("player", "supplier", "count"))
+            if (not _seat(player) or not _seat(supplier) or player == supplier
+                    or type(count) is not int or count < 0):
+                raise ValueError("The fixed opponent prefix needs a separate supplier and a current land count")
+            expected = distinct_lands_prefix(player=player, supplier=supplier, count=count)
+        if type(effect.get("schema_version")) is not int or dict(effect) != expected:
+            raise ValueError("The fixed opponent prefix requires its original instruction")
+        return DISTINCT_LANDS_PREFIX
     if isinstance(effect, Mapping) and effect.get("scope") == CAST_SCOPE:
         expected = effect_spec()
         if resolved:
@@ -305,6 +336,8 @@ def fixed_top_exile_dependencies(effect):
     scope = validate_fixed_top_exile(effect)
     from .rules.wand_of_wonder import CAST_SCOPE, DEPENDENCIES
 
+    if scope == DISTINCT_LANDS_PREFIX:
+        return DISTINCT_LANDS_DEPENDENCIES
     if scope == CAST_SCOPE:
         return DEPENDENCIES
     from .rules import opponent_nonland_permission as targeted_nonland
@@ -358,6 +391,7 @@ def fixed_top_exile_result_rows(effect):
     if len({identity.object_id for _, identity in results}) != len(results):
         raise ValueError("Fixed top exile results require distinct cards")
     if (scope in OWN_LIBRARY_EXILE_SCOPES
+            or scope == DISTINCT_LANDS_PREFIX
             or scope == ANNOUNCED_SUBSET
             or scope == OPPONENT_CHOSEN_IMPULSE_SCOPE
             or scope == ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE):
@@ -365,7 +399,8 @@ def fixed_top_exile_result_rows(effect):
             raise ValueError("Fixed top exile captured too many cards")
     elif scope != TOTAL_MANA_EXILE_SCOPE and len({owner for owner, _ in results}) != len(results):
         raise ValueError("Fixed top exile results require one distinct card per library")
-    owner = (instruction["supplier"] if scope in {"cast_event_library", LAND_EXILE_RETURN_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
+    owner = (instruction["supplier"] if scope in {"cast_event_library", LAND_EXILE_RETURN_SCOPE, DISTINCT_LANDS_PREFIX,
+                                                  OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
              else instruction["player"])
     from .rules.wand_of_wonder import CAST_SCOPE
 

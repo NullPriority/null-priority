@@ -15,24 +15,18 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.conspire_model import CONSPIRE_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import temporary_play_permission_is_current
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing import commit_untap_phasing, plan_untap_phasing
 from quorune.projection import StateProjector
@@ -40,7 +34,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.casting.conspire_costs import (
     conspire_candidates,
@@ -59,30 +52,27 @@ from quorune.rules.zone_action_permissions import (
 )
 from quorune.semantic_runtime.mana_casting_06_runtime import (
     P2_B2_15_CAPABILITIES,
-    RASSILON_CONSPIRE_CAPABILITY,
-    RASSILON_CONSPIRE_RUNTIME_DEPS,
     RASSILON_NAME,
     RASSILON_ORACLE_ID,
-    RASSILON_UPKEEP_CAPABILITY,
     RASSILON_UPKEEP_OP,
-    RASSILON_UPKEEP_RUNTIME_DEPS,
-    RENEGADE_SILENT_CAPABILITY,
     RENEGADE_SILENT_END_STEP_OP,
     RENEGADE_SILENT_NAME,
     RENEGADE_SILENT_ORACLE_ID,
-    RENEGADE_SILENT_RUNTIME_DEPS,
-    RETURN_THE_PAST_CAPABILITY,
     RETURN_THE_PAST_NAME,
     RETURN_THE_PAST_ORACLE_ID,
-    RETURN_THE_PAST_RUNTIME_DEPS,
     RenegadeSilentEndStepIntent,
     execute_renegade_silent_end_step_intent,
     rassilon_conspire_specs,
     return_the_past_flashback_grants,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
+from session_fixture_support import (
+    resolve_until_choice_or_clear as _resolve_all_stack,
+    build_predicate_promoted_session,
+)
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -99,12 +89,6 @@ _TARGET_OPS = frozenset({
 })
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb30_program(prog) -> bool:
     return any(
         hasattr(e, "get") and e.get("op") in _TARGET_OPS
@@ -113,41 +97,17 @@ def _is_sb30_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB30 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB30 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb30_program,
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb30_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -160,30 +120,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb30_seq"):
-        engine._p2_sb30_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb30_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb30obj{engine._p2_sb30_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:10]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb30_seq",
+        id_format="sb30obj{seq:08d}",
+        ref_suffix_mode="id_prefix10",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -197,34 +145,6 @@ def _add_card(
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     return _attach_card(engine, record, seat, zone, ref=ref)
-
-
-def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _trigger_step_begin(engine: CommanderEngine, source: CardInstance, player: str, phase: str, step: str) -> None:

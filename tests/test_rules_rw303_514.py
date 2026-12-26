@@ -5,8 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.ability_fragments import (
     ProtectionQualityKind,
     ProtectionSpec,
@@ -26,13 +25,13 @@ from quorune.aura.model import (
 )
 from quorune.aura.runtime import (
     effect_aura_target_ref,
-    legal_aura_target_refs,
     legal_aura_target_refs_for_specs,
     prepare_aura_entry,
     simple_aura_attachment_is_legal,
 )
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, PlayerState
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.state_based_execution import (
     commit_state_based_zone_and_attachment_changes,
     prepare_state_based_pass,
@@ -40,6 +39,7 @@ from quorune.state_based_execution import (
 from quorune.targets import TargetGroup
 import quorune.token_creation as token_creation
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 def _make_card(
@@ -50,14 +50,8 @@ def _make_card(
     controller: str | None = None,
     zone: str = "battlefield",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"oracle:{object_id}",
-        printed_name=object_id,
-        owner=owner,
-        controller=owner if controller is None else controller,
-        zone=zone,
+    return build_card_instance(
+        object_id, ref, f"oracle:{object_id}", object_id, owner, controller=controller, zone=zone,
     )
 
 
@@ -164,16 +158,9 @@ class RulesRw303514Tests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def test_rw303_514_303_4_interaction_protection_and_compound_enchant(self):
         # Unusual-zone Enchant restrictions remain cleanly fail-closed.

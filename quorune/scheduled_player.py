@@ -12,7 +12,7 @@ from .rules.scheduled_player_shapes import (
     scheduled_player_result_step,
     scheduled_player_subject_instruction,
 )
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

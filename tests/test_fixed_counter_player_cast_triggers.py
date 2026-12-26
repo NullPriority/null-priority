@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
 from common import ROOT, pass_current
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.attachments import attach_objects
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
@@ -48,11 +48,17 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantic_runtime import LifeChangeIntent
 from quorune.zone_trigger_events import ZoneTransitionKind
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+    start_precombat_main,
+)
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,9 +109,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register_typed_event_trigger(self, engine, source: CardInstance):
         from common import current_fixture_program_for_templates
@@ -399,9 +403,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         self.assertIsNotNone(projected)
         self.assertNotIn(source.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertIn(source.counters.get("+1/+1"), {3, 4})
         expected_hash = authoritative_state_hash(engine.state)
@@ -599,9 +601,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 ref=f"cast-{name.casefold().replace(' ', '-')}",
                 zone="hand",
             )
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             engine.state.priority_player = "A"
             engine.state.priority_passes = []
             engine.permissions.invalidate_current()
@@ -690,9 +690,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 ref=ref,
                 zone="hand",
             )
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             engine.state.priority_player = "A"
             engine.state.priority_passes = []
             engine.permissions.invalidate_current()
@@ -794,9 +792,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             self_engine,
             self_spell,
         )
-        self_engine.state.active_player = "A"
-        self_engine.state.phase = "precombat_main"
-        self_engine.state.step = "main"
+        set_phase_step(self_engine, 'A')
         self_engine.state.priority_player = "A"
         self_engine.state.players["A"].mana_pool["C"] += 1
         self_engine._cast("A", {"card": self_spell.ref, "pay": "auto"})
@@ -1017,9 +1013,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine.state.priority_passes = []
         enchantment = self.deck_card(engine, "B", "Mystic Remora")
@@ -1062,9 +1056,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         before_life = engine.state.players["A"].life
 
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
@@ -1345,10 +1337,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_runtime_handlers=True,
         )
         engine.state.players["A"].mana_pool["C"] = 3
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -1408,10 +1397,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_runtime_handlers=True,
         )
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -1454,10 +1440,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_effect_programs=True,
         )
         engine.state.players["B"].mana_pool["C"] = 4
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -1629,9 +1612,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             zone="battlefield",
         )
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
@@ -1715,9 +1696,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             engine._effective_card_data(muted)["ability_fragments"],
         )
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         declared = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1804,9 +1783,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         self.assertIsNotNone(projector._decision("pilot:A"))
         for seat in ("B", "C", "D"):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         applied = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -2173,9 +2150,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             for index in (1, 2)
         ]
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         declared = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -2931,10 +2906,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         top_id = engine.state.players["A"].zones["library"][-1]
         top_card = engine.state.cards[top_id]
         life_before = engine.state.players["B"].life
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -2947,9 +2919,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             if item.choices and item.choices[0].zone == "hand"
         )
         action_id = f"activate:{source.ref}:{ability.ability_id}"
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -3149,10 +3119,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         attack_engine.state.phase = "combat"
         attack_engine.state.step = "declare_attackers"
         attack_engine.state.combat = CombatState()
-        attack_engine.permissions.invalidate_current()
-        attack_engine.state.pending_decision = None
-        attack_engine.state.priority_player = None
-        attack_engine.state.priority_passes = []
+        clear_engine_priority(attack_engine, clear_passes=True)
         attack_engine._issue_attackers()
         attack_session.initial_checkpoint = checkpoint_envelope(
             attack_engine.state
@@ -3390,10 +3357,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_runtime_handlers=True,
         )
         cycle_engine.state.players["A"].mana_pool["C"] = 3
-        cycle_engine.state.active_player = "A"
-        cycle_engine.state.started = True
-        cycle_engine.state.phase = "precombat_main"
-        cycle_engine.state.step = "main"
+        start_precombat_main(cycle_engine)
         cycle_engine.state.priority_player = None
         cycle_engine.state.priority_passes = []
         cycle_engine.state.pending_decision = None
@@ -3445,9 +3409,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 for item in entry_engine.state.stack
             )
         )
-        entry_engine.permissions.invalidate_current()
-        entry_engine.state.pending_decision = None
-        entry_engine.state.priority_player = None
+        clear_engine_priority(entry_engine)
         entry_engine.create_token(
             "A",
             name="Small entry positive witness",

@@ -10,6 +10,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..target_forms import SharedPermanentTypeScope
 from ..targets import TargetGroup, TargetPlan
+from ..util import unique_preserving_order
 
 
 def _cost_representatives(host, plan, candidates, eligible_sets, required, extra_targets):
@@ -209,6 +210,34 @@ def target_choice_requirement(
             if target_assignment_can_include(host, plan, candidates, {**fixed_counts, **counts}, refs):
                 conditions.append({group: [count, count] for group, count in counts.items()})
     return {**requirement, "when_target_counts": conditions} if conditions else None
+
+
+def public_modal_target_schema(schema, legal_modes, mode_schemas, minimum, maximum, requirements):
+    """Keep cross-mode relations in both the issued form and its live recheck."""
+    groups = [group for mode in legal_modes for group in mode_schemas[mode]["groups"]]
+    refs = unique_preserving_order(ref for group in groups for ref in group["legal_refs"])
+    distinct = schema.get("globally_distinct") is True
+    if (distinct and groups
+            and all(len(mode_schemas[mode]["groups"]) == 1 for mode in legal_modes)
+            and all(group["min"] == group["max"] == 1 and group["legal_refs"] == refs for group in groups)):
+        # A shared pool with one mandatory slot per mode admits at most
+        # one mode per candidate. Optional or dissimilar pools are different.
+        maximum = min(maximum, len(refs))
+        if maximum < minimum:
+            return None
+    result = {
+        "mode_count": int(schema.get("mode_count", 1)),
+        "min_modes": minimum,
+        "max_modes": maximum,
+        "legal_modes": legal_modes,
+        "mode_schemas": mode_schemas,
+        "legal_refs": refs,
+    }
+    if distinct:
+        result["globally_distinct"] = True
+    if requirements:
+        result["combined_target_choice_requirements"] = requirements
+    return result
 
 
 def public_target_schema_for_witnesses(schema, witnesses):

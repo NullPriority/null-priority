@@ -1,4 +1,5 @@
 import type { Decision, JsonValue } from "../generated/protocol";
+import { isJsonRecord } from "../jsonRecord.ts";
 
 const operations = new Set([
   "choose_attacking_token_destinations", "choose_fixed_attacking_token_destinations",
@@ -21,7 +22,7 @@ export function myriadCopyPlan(decision: Decision | null | undefined) {
   const field = form.fields[0];
   if (field.control !== "object_map" || field.name !== "attacking" || !strings(field.keys)
     || field.minimum !== field.keys.length || !Array.isArray(field.options) || field.options.length !== 2) return;
-  const values = field.options.flatMap(row => row && typeof row === "object" && !Array.isArray(row)
+  const values = field.options.flatMap(row => isJsonRecord(row)
     && row.available !== false ? [row.value] : []);
   if (!values.includes("create") || !values.includes("decline")) return;
   const refs = decision.ctx.opponents;
@@ -44,7 +45,7 @@ export function enteringAttackPlan(decision: Decision | null | undefined) {
   const field = form.fields[0];
   if (field.control !== "object_map" || field.name !== "attacking" || !strings(field.keys)
     || field.minimum !== field.keys.length || !Array.isArray(field.options)) return;
-  const options = field.options.flatMap(row => row && typeof row === "object" && !Array.isArray(row)
+  const options = field.options.flatMap(row => isJsonRecord(row)
     && row.available !== false ? [row.value] : []);
   if (!strings(options)) return;
   const allowed = new Set(options);

@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -37,6 +37,8 @@ from quorune.semantic_runtime.draw_library_07_runtime import (
     trigger_tale_of_katara_and_toph_on_tap,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_51.json"
@@ -48,35 +50,19 @@ def _make_state(
     turn_sequence: int = 1,
     seed: int = 231,
 ) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        p.stats = {}
-    state = GameState(
-        game_id="test-p2-sb-231",
-        config=GameConfig(seed=seed),
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        players=players,
-        turn_order=["p1", "p2"],
+    state = _make_basic_state(
+        "test-p2-sb-231",
         active_player=active_player,
+        seed=seed,
         turn_sequence=turn_sequence,
         phase="main1",
         step="main1",
-        current_turn=None,
-        last_normal_turn_player=None,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command"),
+        deck_names={"p1": "D1", "p2": "D2"},
+        commander_oracle_ids={"p1": (), "p2": ()},
     )
+    for p in state.players.values():
+        p.stats = {}
     return state
 
 
@@ -93,25 +79,20 @@ def _add_card(
     type_line: str = "",
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     if type_line:
         ann["type_line"] = type_line
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 def _make_sink(state: GameState) -> SimpleNamespace:

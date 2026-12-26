@@ -1,154 +1,40 @@
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { request } from "./api";
-import { readArtworkPreview, type ArtworkPixels, type ArtworkPreviewWidth } from "./artworkPreview";
-import type { ArtworkFace } from "./ArtworkCardFace";
-import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
+import { readArtworkPreview, type ArtworkPreviewWidth } from "./artworkPreview";
 import type { JsonValue } from "./generated/protocol";
+import { asJsonRecord as record } from "./jsonRecord.ts";
 import type { ProjectedView } from "./protocol";
 import { localCastOrigin, spellPrintDestination, tableauSpells } from "./tabletop/motion/cardTravel";
 import { planStackCues } from "./tabletop/motion/planStackMotion";
 import { queueArtwork } from "./cardArtworkPreload";
+import { ArtworkContext } from "./matchArtwork/context.ts";
+import { authorizedPrint, lobbyPrints, preparePrint, warmLobbyPrints } from "./matchArtwork/decode.ts";
+import {
+  type Asset,
+  type BoardPrint,
+  type CachedAsset,
+  type ImagePayload,
+  NO_ARTWORK,
+  NO_BOARD_ARTWORK,
+  type PackedArtwork,
+  type Preload,
+  type PrintRead,
+  type ReadScope,
+  type Status,
+  type VisibleFace,
+  artworkIdentity,
+  canHavePrint,
+  keyFor,
+  preloadKey,
+  previewAsset,
+  readyToRead,
+  sameArtworkStatus,
+} from "./matchArtwork/types.ts";
+import { computeVisibleFaces } from "./matchArtwork/visibleFaces.ts";
 
-type Status = {
-  active: boolean; epoch: number; owner_revision?: string; public_version?: string;
-  saved_version?: string; approved_seats?: string[];
-};
-type Choice = { deck: string; id: string; name: string };
-type OwnChoices = { choices: Choice[]; selected: string | null; default_revision?: string | null; original?: boolean };
-const SAVED_ARTWORK = "saved";
-type Asset = { width: ArtworkPreviewWidth; asset: string; src: string; card: ArtworkFace; frame?: ArtworkFrameSpec };
-// null permits the ordinary print. An expired reference or failed read
-// makes no such statement about the underlying card.
-type PrintRead = Asset | null | "unconfirmed";
-type CachedAsset = { image: Asset; readOrder: number; face: VisibleFace };
-type VisibleFace = { face: number; seat: string; oracle: string; token?: string; fromPack?: boolean; publicTop?: boolean; ownHand?: boolean; sourceRef?: string; printing?: string; exposure?: number };
-type PreloadFace = { seat: string; oracle: string; face: number; asset: string; path: string; token_key?: string; preview_width?: ArtworkPreviewWidth };
-type Preload = { version: string | null; faces: PreloadFace[]; originals: string[] };
-type PackedArtwork = {
-  faces: Map<string, PreloadFace>;
-  images: Map<string, Asset>;
-  byAsset: Map<string, Asset>;
-  pending: Map<string, Promise<void>>;
-  prioritize?: (key: string) => void;
-};
-type ImagePayload = ArtworkPixels & {
-  asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop; missing?: boolean;
-};
-type ReadScope = {
-  path: string;
-  active: boolean;
-  epoch: number;
-  revision: number;
-  viewer: string;
-  tabletop: boolean;
-  stream: number;
-  visibleFaces: ReadonlyMap<string, VisibleFace>;
-  previousPrint: (reference: string, width: ArtworkPreviewWidth) => Asset | null | undefined;
-  ownerRevision?: string;
-  publicVersion?: string;
-  savedVersion?: string;
-  approvedSeats: readonly string[];
-  checkingStatus: boolean;
-  manifestReady: boolean;
-  packed: (face: VisibleFace) => Asset | undefined;
-  loaded: (identity: string, cacheKey: string, width?: ArtworkPreviewWidth) => Asset | undefined;
-  load: (reference: string, face: VisibleFace, identity: string, cacheKey: string,
-    version: string, width?: ArtworkPreviewWidth) => Promise<PrintRead>;
-  update: (status: Status) => void;
-};
-
-const ArtworkContext = createContext<ReadScope | null>(null);
-const NO_ARTWORK: Status = { active: false, epoch: 0 };
-
-function sameArtworkStatus(current: Status, incoming: Status) {
-  const before = current.approved_seats ?? [];
-  const after = incoming.approved_seats ?? [];
-  return current.active === incoming.active && current.epoch === incoming.epoch
-    && current.owner_revision === incoming.owner_revision && current.public_version === incoming.public_version
-    && current.saved_version === incoming.saved_version
-    && before.length === after.length && before.every((seat, index) => seat === after[index]);
-}
-export type BoardPrint = Pick<Asset, "asset" | "src"> & { pending?: false }
-  | { pending: true; withheld?: true; asset?: never; src?: never };
-const NO_BOARD_ARTWORK = new Map<string, BoardPrint>();
-
-function record(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-
-function preloadKey(seat: string, oracle: string, face: number, token?: string) {
-  return JSON.stringify([seat, token ?? oracle.slice(0, 8), face]);
-}
-
-function previewAsset(image: ImagePayload, asset?: string, width: ArtworkPreviewWidth = 488): Asset | null {
-  const src = image.webp ? "data:image/webp;base64," + image.webp : undefined;
-  const identity = image.asset ?? asset;
-  return src && identity && image.card
-    ? { width, asset: identity, src, card: { ...image.card, crop: image.crop }, frame: image.frame } : null;
-}
-
-// Keep warmup compressed. Decode only a print in use, once even when the
-// board, the lifted card and the reader all acquire it in the same frame.
-// Release the transient Image after decoding. Never pin the entire pack's
-// uncompressed pixels to a match-long cache.
-const decoding = new WeakMap<Asset, Promise<void>>();
-const decoded = new WeakSet<Asset>();
-async function preparePrint(asset: Asset) {
-  let pending = decoding.get(asset);
-  if (!pending) {
-    const image = new Image();
-    image.src = asset.src;
-    pending = image.decode().then(() => { decoded.add(asset); }, error => {
-      decoding.delete(asset);
-      throw error;
-    });
-    decoding.set(asset, pending);
-  }
-  await pending;
-  return asset;
-}
-
-// A short-lived handoff from the lobby. Only reuse a face after the game
-// returns the same authorized immutable revision path, appearance and width.
-const lobbyPrints = new Map<string, Asset>();
-let expiry: number | undefined;
-const keyFor = (face: PreloadFace) => JSON.stringify([face.path, face.asset, face.preview_width ?? 488]);
-
-export function warmLobbyPrints(room: string) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  let cancel: (() => void) | undefined;
-  window.clearTimeout(expiry);
-  lobbyPrints.clear();
-  void request<Preload>("/api/v1/rooms/" + encodeURIComponent(room) + "/artwork/preload", { signal })
-    .then(async manifest => {
-      if (signal.aborted) return;
-      cancel = queueArtwork(manifest.originals);
-      let index = 0;
-      let bytes = 0;
-      async function worker() {
-        while (!signal.aborted && index < manifest.faces.length && bytes < 64 * 1024 * 1024) {
-          const face = manifest.faces[index++];
-          const width = face.preview_width ?? 488;
-          try {
-            const payload = await readArtworkPreview<ImagePayload>(face.path, signal, width);
-            const asset = previewAsset(payload, face.asset, width);
-            if (!signal.aborted && asset && asset.asset === face.asset) {
-              bytes += asset.src.length;
-              await preparePrint(asset);
-              if (!signal.aborted) lobbyPrints.set(keyFor(face), asset);
-            }
-          } catch { /* The match can retry individual faces. */ }
-        }
-      }
-      await Promise.all([worker(), worker()]);
-    }).catch(() => { /* Warmup must never prevent a match from starting. */ });
-  return () => {
-    controller.abort();
-    cancel?.();
-    expiry = window.setTimeout(() => lobbyPrints.clear(), 60_000);
-  };
-}
+export type { BoardPrint };
+export { warmLobbyPrints };
+export { MatchArtworkMenu } from "./matchArtwork/MatchArtworkMenu";
 
 export function MatchArtworkProvider({ gameId, view, children, tabletop = false }: {
   gameId: string; view: ProjectedView; children: ReactNode; tabletop?: boolean;
@@ -169,69 +55,13 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
   const [, updatePacked] = useState(0);
   const last = useRef<{ view: ProjectedView; stream: number; visible: ReadonlyMap<string, VisibleFace> }>(undefined);
   const before = last.current;
-  const reset = before && before.view !== view && (view.fullSnapshot || view.timeline !== before.view.timeline
-    || view.principal !== before.view.principal || view.viewRevision < before.view.viewRevision);
+  const reset = Boolean(before && before.view !== view && (view.fullSnapshot || view.timeline !== before.view.timeline
+    || view.principal !== before.view.principal || view.viewRevision < before.view.viewRevision));
   const stream = (before?.stream ?? 0) + (reset ? 1 : 0);
-  const visibleFaces = useMemo(() => {
-    const result = new Map<string, VisibleFace>();
-    const field = new Set<string>();
-    const ownSeat = view.principal.startsWith("pilot:") ? view.principal.slice("pilot:".length) : null;
-    function add(card: Record<string, JsonValue>, seat: string, options: Pick<VisibleFace, "fromPack" | "publicTop" | "ownHand"> = {}) {
-      if (typeof card.id !== "string" || typeof card.cid !== "string" || card.n === "?" || card.fd || card.phased_out) return;
-      const token = card.tok ? view.tokenArt?.[card.id] : undefined;
-      const prior = !reset ? before?.visible.get(card.id) : undefined;
-      const printing = card.printing ? JSON.stringify(card.printing) : undefined;
-      if (!card.tok || token) result.set(card.id, {
-        face: Number(card.face ?? 0), seat: typeof card.owner === "string" ? card.owner : seat,
-        oracle: card.cid, token, printing, ...options,
-        exposure: prior?.oracle === card.cid && prior.face === Number(card.face ?? 0) && prior.printing === printing
-          ? prior.exposure : view.packetNumber,
-      });
-    }
-    for (const [seat, player] of Object.entries(record(view.state.players))) {
-      const seats = record(player);
-      for (const zone of [seats.bf, seats.cmd, seats.gy, seats.ex, ...(seat === ownSeat ? [seats.hand] : [])]) {
-        if (!Array.isArray(zone)) continue;
-        for (const value of zone) {
-          const card = record(value);
-          add(card, seat, { ownHand: zone === seats.hand });
-          if (zone === seats.bf && typeof card.id === "string" && result.has(card.id)) field.add(card.id);
-        }
-      }
-      for (const zone of [seats.known_top, seats.known_hand]) {
-        if (!Array.isArray(zone)) continue;
-        for (const [index, value] of zone.entries()) {
-          const card = record(value);
-          if (typeof card.id === "string" && !result.has(card.id)) add(card, seat, {
-            fromPack: zone === seats.known_top,
-            publicTop: zone === seats.known_top && index === 0 && seats.public_top === true,
-          });
-        }
-      }
-    }
-    if (Array.isArray(view.state.stack)) for (const value of view.state.stack) {
-      const card = record(value);
-      if (typeof card.ctl === "string") add(card, card.ctl);
-      // A public ability's portrait is its still-visible source. Never look
-      // up a card by label or infer a private source from the deck manifest.
-      if (typeof card.id !== "string" || !result.has(card.id)
-          || (card.kind !== "triggered_ability" && card.kind !== "activated_ability")) continue;
-      const trace = record(card.trace);
-      const ref = record(trace.source).ref;
-      if (typeof ref !== "string" || !field.has(ref) || trace.copied) continue;
-      const source = result.get(ref);
-      if (source && source.oracle === card.cid && source.face === Number(card.face ?? 0)) {
-        result.set(card.id, { ...source, sourceRef: ref });
-      }
-    }
-    if (Array.isArray(view.decision?.ctx.preview_cards)) for (const value of view.decision.ctx.preview_cards) {
-      const card = record(value);
-      if (typeof card.artwork_seat === "string" && typeof card.id === "string" && !result.has(card.id)) {
-        add(card, card.artwork_seat, { fromPack: true });
-      }
-    }
-    return result;
-  }, [stream, view.principal, view.state.players, view.state.stack, view.tokenArt, view.decision?.ctx.preview_cards]);
+  const visibleFaces = useMemo(
+    () => computeVisibleFaces(view, reset, before?.visible),
+    [stream, view.principal, view.state.players, view.state.stack, view.tokenArt, view.decision?.ctx.preview_cards],
+  );
   useLayoutEffect(() => {
     last.current = { view, stream, visible: visibleFaces };
   }, [view, stream, visibleFaces]);
@@ -488,36 +318,6 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
   return <ArtworkContext.Provider value={scope}>{children}</ArtworkContext.Provider>;
 }
 
-function artworkIdentity(scope: ReadScope, reference: string, face: VisibleFace, width: ArtworkPreviewWidth = 488) {
-  const cacheKey = JSON.stringify([
-    scope.path, scope.viewer, face.seat, face.token ? [face.seat, face.token] : reference, face.face, face.oracle, face.printing, !!face.fromPack, !!face.publicTop, !!face.ownHand, width,
-  ]);
-  return { cacheKey, identity: scope.active
-    ? JSON.stringify([cacheKey, scope.stream, face.exposure, scope.epoch, scope.savedVersion, scope.publicVersion]) : "" };
-}
-
-function canHavePrint(scope: ReadScope, face: VisibleFace) {
-  return scope.checkingStatus || (scope.active && (scope.approvedSeats.includes(face.seat)
-    || (Boolean(scope.publicVersion) && !face.ownHand && (!face.fromPack || face.publicTop))));
-}
-
-function readyToRead(scope: ReadScope, face: VisibleFace) {
-  // Public reveals from a different seat cannot use the viewer's private
-  // pack. Start their authorized read even if that manifest is still in flight.
-  return scope.manifestReady || (scope.viewer !== "pilot:" + face.seat && (!face.fromPack || face.publicTop));
-}
-
-// The current player's own approved deck is known before play. Only reuse
-// its exact face once the object itself is visible. Other players' reveals
-// still require their own reference-specific response.
-function authorizedPrint(scope: ReadScope, face: VisibleFace, identity: string, key: string, width: ArtworkPreviewWidth) {
-  const owner = scope.tabletop && width === 976 && !scope.checkingStatus && !face.token && !face.ownHand
-    && scope.viewer === "pilot:" + face.seat
-    && scope.approvedSeats.includes(face.seat) && scope.manifestReady;
-  const pack = face.fromPack || owner || (face.token && width === 488) ? scope.packed(face) : undefined;
-  return pack && pack.width >= width && decoded.has(pack) ? pack : scope.loaded(identity, key, width);
-}
-
 export function useMatchArtwork(value: JsonValue | undefined, face: number, preloadSeat?: string, requestedWidth:ArtworkPreviewWidth=488): { artwork?: Asset; pending: boolean } {
   const scope = useContext(ArtworkContext);
   const card = record(value);
@@ -634,64 +434,4 @@ export function useOriginalArtworkWarmup() {
     const projected = typeof ref === "string" ? scope?.visibleFaces.get(ref) : undefined;
     return !scope || (!scope.checkingStatus && (!projected || !canHavePrint(scope, projected)));
   };
-}
-
-export function MatchArtworkMenu() {
-  const scope = useContext(ArtworkContext);
-  const [opened, setOpened] = useState(false);
-  const [own, setOwn] = useState<OwnChoices>();
-  const [selected, setSelected] = useState(SAVED_ARTWORK);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const path = scope?.path;
-  useEffect(() => {
-    if (!opened || !path) return;
-    let current = true;
-    void request<OwnChoices>(path + "/mine").then((value) => {
-      if (current) { setOwn(value); setSelected(value.selected ?? (value.original ? "" : SAVED_ARTWORK)); }
-    }).catch((caught) => {
-      if (current) setError(caught instanceof Error ? caught.message : "Couldn’t load match artwork.");
-    });
-    return () => { current = false; };
-  }, [opened, path]);
-
-  async function apply() {
-    if (!scope || !own) return;
-    setBusy(true);
-    setError("");
-    const choice = own.choices.find((row) => row.id === selected);
-    try {
-      const status = await request<Status>(scope.path + "/selection", {
-        method: "PUT", body: JSON.stringify({ deck: choice?.deck ?? null, revision: choice?.id ?? null,
-          use_default: selected === SAVED_ARTWORK }),
-      });
-      scope.update(status);
-      setOwn({ ...own, selected: choice?.id ?? null, original: selected === "" });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t select match artwork.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <details onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary>Match artwork</summary>
-    <p>Saved artwork appears on revealed cards. Your hand is visible only to you.</p>
-    {error && <p role="alert">{error}</p>}
-    {own && (
-      <div className="stack-form">
-        {own.choices.length === 0 && <p>No approved artwork matches your submitted deck.</p>}
-        <label>Artwork revision
-          <select aria-label="Match artwork revision" value={selected} disabled={busy}
-            onChange={(event) => setSelected(event.target.value)}>
-            <option value={SAVED_ARTWORK}>Latest approved deck artwork</option>
-            <option value="">Original artwork</option>
-            {own.choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
-          </select>
-        </label>
-        <button type="button" className="secondary-button" disabled={busy || selected === (own.selected ?? (own.original ? "" : SAVED_ARTWORK))}
-          onClick={() => void apply()}>Apply artwork to this match</button>
-      </div>
-    )}
-  </details>;
 }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """CR 118.3/601.2h/602.2b: remove three counters and sacrifice the same source."""
 
 from dataclasses import replace
@@ -14,23 +15,15 @@ from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Soul Stair Expedition', 'Khalni Heart Expedition', 'Quest for the Gravelord',
          'Sunspring Expedition', 'Ior Ruin Expedition')
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "private_replay")
 class QuestCounterSacrificeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='quest-costs.sqlite3',
@@ -46,9 +39,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
 
     def activate(self, session, source, targets=()):
         command = {'action_id': self.activation(session, source)['id'], 'targets': list(targets), 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertTrue(session.state.stack)

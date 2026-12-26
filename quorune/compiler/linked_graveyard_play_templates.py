@@ -5,6 +5,7 @@ from hashlib import sha256
 
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
+from .linked_exile_play_templates import _normalize
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from ..rules.linked_graveyard_play import (
@@ -19,10 +20,6 @@ _PERMISSION = re.compile(
     r"during your turn, you may play cards exiled with (?P<source>[^.]+)\. "
     r"if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\."
 )
-
-
-def _normalize(text):
-    return " ".join(text.casefold().replace("’", "'").split())
 
 
 def _replacement(node):
@@ -43,8 +40,7 @@ def _closed_node(node, gate, spec, *, replacement):
         node, lowerable=True, exact=True, residual_ids=(),
         event=REPLACEMENT_EVENT if replacement else PERMISSION_EVENT,
         template_id="linked-graveyard-exile-v1" if replacement else "linked-graveyard-exile-play-v1",
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-607-linked-abilities",), handlers=(spec.descriptor(replacement=replacement),),
     )

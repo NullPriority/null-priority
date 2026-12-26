@@ -14,6 +14,13 @@ from ..rules.spell_self_exile import (
 
 
 def collect_additional_zone_runtime_requirements(program, required, blockers):
+    from ..rules.creature_parity_exile import runtime_dependencies as parity_exile_dependencies
+
+    try:
+        required.update(parity_exile_dependencies(program))
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_creature_parity_exile:invalid:{exc}")
+
     from ..rules.casting.spell_context import cast_locked_program_dependencies
     from ..rules.snow_mana_search_life import runtime_dependencies as snow_search_life_dependencies
     from ..rules.one_revealed_card_placement import scry_revealed_land_or_draw_runtime_dependencies
@@ -237,6 +244,12 @@ def _linked_zone_move_requirements(program, required, blockers):
     from ..rules.linked_color_cast_exile import linked_color_cast_exile_dependencies
 
     _library_search_runtime_requirements(program, required, blockers)
+    from ..rules.linked_graveyard_combat import dependencies as station_graveyard_dependencies
+
+    try:
+        required.update(station_graveyard_dependencies(program))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_graveyard_station:invalid:{exc}")
     try:
         from ..rules.linked_hand_copy_cast import linked_hand_copy_requirements
         from ..rules.linked_hand_mana import linked_hand_mana_program_dependencies
@@ -281,6 +294,7 @@ def _linked_zone_move_requirements(program, required, blockers):
 
 
 def _source_bound_zone_move_resolvers():
+    from ..rules.sacrifice_battlefield_return import paid_sacrifice_return_program_dependencies
     from ..rules.private_opponent_library_cast_shapes import private_opponent_library_cast_program_dependencies
     from ..rules.source_bound_delayed_return import source_bound_return_runtime_dependencies
     from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
@@ -297,6 +311,7 @@ def _source_bound_zone_move_resolvers():
         (reveal_program_dependencies, "hand_or_library_top_creature_reveal"),
         (private_opponent_library_cast_program_dependencies, 'private_opponent_library_cast'),
         (source_bound_return_runtime_dependencies, 'source_bound_delayed_return'),
+        (paid_sacrifice_return_program_dependencies, 'paid_sacrifice_end_step_return'),
         (target_death_return_runtime_dependencies, 'target_death_return_to_hand'),
         (death_battlefield_return_runtime_dependencies, 'death_battlefield_return'),
         (returned_toughness_life_program_dependencies, 'returned_toughness_life'),
@@ -311,16 +326,90 @@ def _hand_inspection_resolvers():
     )
 
 
-def _zone_move_runtime_requirements(program, required, blockers):
-
-    _linked_zone_move_requirements(program, required, blockers)
-
+def _zone_move_counter_and_return_resolvers():
+    from ..rules.graveyard_return_subtype_draw import graveyard_return_subtype_draw_runtime_dependencies
     from ..stack_counter import (
         announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
         creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
         no_mana_spent_counter_runtime_dependencies, other_controller_ability_counter_runtime_dependencies,
         shared_creature_color_counter_runtime_dependencies,
     )
+    from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
+    from ..counter_placement_sets import (
+        source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
+    )
+    from ..rules.controlled_counter_monstrosity import controlled_counter_monstrosity_runtime_dependencies
+    from ..rules.suspect_shapes import harness_infinity_runtime_dependencies
+    from ..rules.event_counter_threshold import event_counter_threshold_program_dependencies
+    from ..rules.graveyard_card_targets import (
+        graveyard_copy_cast_runtime_dependencies,
+        opposing_graveyard_return_runtime_dependencies, public_graveyard_return_runtime_dependencies,
+        targeted_graveyard_cast_runtime_dependencies,
+    )
+    from ..rules.controlled_return import controlled_return_runtime_dependencies
+    from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
+    from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
+    from ..rules.commander_return_choice import commander_return_runtime_dependencies
+    from ..rules.void_counter_play import runtime_dependencies as void_play_dependencies
+    from ..rules.silver_exile_loyalty import silver_loyalty_runtime_dependencies
+    from ..rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
+    from ..rules.public_zone_move_capability_shapes import (
+        artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
+        chosen_type_tap_state_runtime_dependencies,
+        exiled_flashback_hand_runtime_dependencies,
+        selected_graveyards_draw_runtime_dependencies,
+        targeted_same_turn_graveyard_return_runtime_dependencies,
+        triggered_source_exile_runtime_dependencies,
+    )
+    from ..rules.reanimation_capability_shapes import source_power_reanimation_runtime_dependencies
+
+    return (
+        *_source_bound_zone_move_resolvers(),
+        (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
+        (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
+        (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
+        (harness_infinity_runtime_dependencies, "harness_infinity"),
+        (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
+        (matching_arrival_counter_program_dependencies, 'matching_arrival_counter'),
+        (other_controller_ability_counter_runtime_dependencies, 'other_controller_ability_counter'),
+        (no_mana_spent_counter_runtime_dependencies, 'no_mana_spent_counter'),
+        (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
+        (creature_count_counter_runtime_dependencies, 'creature_count_counter'),
+        (controller_poisoned_counter_runtime_dependencies, 'controller_poisoned_counter'),
+        (greatest_permanent_mv_counter_runtime_dependencies, 'greatest_permanent_mv_counter'),
+        (shared_creature_color_counter_runtime_dependencies, 'shared_creature_color_counter'),
+        (stack_spell_target_counter_runtime_dependencies, 'stack_spell_target_counter'),
+        (paradigm_runtime_dependencies, 'paradigm'),
+        (target_copy_recipient_runtime_dependencies, 'target_copy_recipient'),
+        (spell_self_exile_runtime_dependencies, 'spell_self_exile'),
+        (spell_self_shuffle_runtime_dependencies, 'spell_self_shuffle'),
+        (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
+        (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
+        *_hand_inspection_resolvers(),
+        (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
+        (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
+        (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
+        (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
+        (exiled_flashback_hand_runtime_dependencies, 'exiled_flashback_hand'),
+        (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
+        (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
+        (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
+        (graveyard_return_subtype_draw_runtime_dependencies, 'graveyard_return_subtype_draw'),
+        (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),
+        (targeted_graveyard_cast_runtime_dependencies, 'targeted_graveyard_cast'),
+        (graveyard_copy_cast_runtime_dependencies, 'graveyard_copy_cast'),
+        (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
+        (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
+        (controlled_return_runtime_dependencies, 'controlled_return'),
+        (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
+        (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
+        (commander_return_runtime_dependencies, 'commander_return'),
+        (void_play_dependencies, 'void_counter_play'),
+        (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
+    )
+
+
+def _zone_move_copy_and_control_resolvers():
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
     from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
@@ -349,83 +438,12 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.recipient_control_shapes import recipient_control_runtime_dependencies
     from ..rules.owner_departure_tokens import owner_departure_token_runtime_dependencies
     from ..rules.owner_control_shapes import owner_control_runtime_dependencies
-    from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
-    from ..counter_placement_sets import (
-        source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
-    )
-    from ..rules.controlled_counter_monstrosity import controlled_counter_monstrosity_runtime_dependencies
-    from ..rules.suspect_shapes import harness_infinity_runtime_dependencies
-    from ..rules.event_counter_threshold import event_counter_threshold_program_dependencies
-    from ..rules.graveyard_card_targets import (
-        graveyard_copy_cast_runtime_dependencies,
-        opposing_graveyard_return_runtime_dependencies, public_graveyard_return_runtime_dependencies,
-        targeted_graveyard_cast_runtime_dependencies,
-    )
-    from ..rules.controlled_return import controlled_return_runtime_dependencies
-    from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
-    from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
-    from ..rules.commander_return_choice import commander_return_runtime_dependencies
-    from ..rules.void_counter_play import runtime_dependencies as void_play_dependencies
-    from ..rules.silver_exile_loyalty import silver_loyalty_runtime_dependencies
-    from ..rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
-    from ..rules.public_zone_move_capability_shapes import (
-        artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
-        chosen_type_tap_state_runtime_dependencies,
-        selected_graveyards_draw_runtime_dependencies,
-        targeted_same_turn_graveyard_return_runtime_dependencies,
-        triggered_source_exile_runtime_dependencies,
-    )
-    from ..rules.reanimation_capability_shapes import (
-        event_battlefield_return_runtime_dependencies,
-        source_power_reanimation_runtime_dependencies,
-    )
-
+    from ..rules.reanimation_capability_shapes import event_battlefield_return_runtime_dependencies
     from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
     from ..rules.targeted_exile_token_results import non_salamander_exile_token_runtime_dependencies
     from ..rules.attached_death_reattachment import attached_death_runtime_dependencies
 
-
-    for resolver, label in (
-        *_source_bound_zone_move_resolvers(),
-        (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
-        (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
-        (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
-        (harness_infinity_runtime_dependencies, "harness_infinity"),
-        (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
-        (matching_arrival_counter_program_dependencies, 'matching_arrival_counter'),
-        (other_controller_ability_counter_runtime_dependencies, 'other_controller_ability_counter'),
-        (no_mana_spent_counter_runtime_dependencies, 'no_mana_spent_counter'),
-        (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
-        (creature_count_counter_runtime_dependencies, 'creature_count_counter'),
-        (controller_poisoned_counter_runtime_dependencies, 'controller_poisoned_counter'),
-        (greatest_permanent_mv_counter_runtime_dependencies, 'greatest_permanent_mv_counter'),
-        (shared_creature_color_counter_runtime_dependencies, 'shared_creature_color_counter'),
-        (stack_spell_target_counter_runtime_dependencies, 'stack_spell_target_counter'),
-        (paradigm_runtime_dependencies, 'paradigm'),
-        (target_copy_recipient_runtime_dependencies, 'target_copy_recipient'),
-        (spell_self_exile_runtime_dependencies, 'spell_self_exile'),
-        (spell_self_shuffle_runtime_dependencies, 'spell_self_shuffle'),
-        (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
-        (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
-        *_hand_inspection_resolvers(),
-        (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
-        (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
-        (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
-        (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
-        (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
-        (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
-        (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
-        (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),
-        (targeted_graveyard_cast_runtime_dependencies, 'targeted_graveyard_cast'),
-        (graveyard_copy_cast_runtime_dependencies, 'graveyard_copy_cast'),
-        (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
-        (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
-        (controlled_return_runtime_dependencies, 'controlled_return'),
-        (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
-        (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
-        (commander_return_runtime_dependencies, 'commander_return'),
-        (void_play_dependencies, 'void_counter_play'),
-        (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
+    return (
         (stack_spell_exile_runtime_dependencies, 'stack_spell_exile'),
         (opponent_spell_or_permanent_return_runtime_dependencies, 'opponent_spell_or_permanent_return'),
         (committed_mill_followup_program_dependencies, 'milled_creature_tokens'),
@@ -449,17 +467,27 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (controlled_artifact_copy_runtime_dependencies, 'controlled_artifact_copy'),
         (temporary_occurrence_copy_runtime_dependencies, 'temporary_occurrence_copy'),
         (graveyard_target_token_copy_runtime_dependencies, 'graveyard_target_token_copy'),
-        (recipient_control_runtime_dependencies,'recipient_control'),
+        (recipient_control_runtime_dependencies, 'recipient_control'),
         (owner_departure_token_runtime_dependencies, 'owner_departure_token'),
         (permanent_control_exchange_runtime_dependencies, 'permanent_control_exchange'),
         (two_controller_creature_transfer_runtime_dependencies, 'two_controller_creature_transfer'),
         (library_bottom_result_runtime_dependencies, 'library_bottom_creature_result'),
         (reveal_until_reflexive_runtime_dependencies, 'reveal_until_reflexive'),
-        (owner_control_runtime_dependencies,'owner_control'),
+        (owner_control_runtime_dependencies, 'owner_control'),
         (event_battlefield_return_runtime_dependencies, 'attached_event_battlefield_return'),
         (enchanted_departure_return_runtime_dependencies, 'enchanted_departure_return'),
         (non_salamander_exile_token_runtime_dependencies, 'non_salamander_exile_token'),
         (attached_death_runtime_dependencies, 'attached_death_reattachment'),
+    )
+
+
+def _zone_move_runtime_requirements(program, required, blockers):
+
+    _linked_zone_move_requirements(program, required, blockers)
+
+    for resolver, label in (
+        *_zone_move_counter_and_return_resolvers(),
+        *_zone_move_copy_and_control_resolvers(),
     ):
         try:
             required.update(resolver(program))

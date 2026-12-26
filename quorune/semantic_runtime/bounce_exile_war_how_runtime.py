@@ -29,16 +29,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
 from ..damage import DamageError, recipient_snapshot, resolve_damage_batch, source_snapshot
 from ..damage_death_exile_model import DamageDeathExileScope
 from ..damage_values import DamageProposal
 from ..replacement.immutable import FrozenMap
 from ..rules.damage_death_exile import commit_damage_death_exile
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
+from ..characteristic_evaluation import effective_type_line, type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -102,32 +102,25 @@ P2_B3_04_OPS: frozenset[str] = frozenset(
 def _card_by_ref(host: Any, ref: str) -> Any | None:
     if not ref:
         return None
-    for card in host.state.cards.values():
-        if card.ref == ref:
+    state = getattr(host, "state", host)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
             return card
-    return host.state.cards.get(ref)
+    if isinstance(cards, Mapping):
+        return cards.get(ref)
+    return None
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    if hasattr(host, "_effective_card_data"):
-        eff = host._effective_card_data(card)
-        tl = str(eff.get("type_line") or "")
-        if tl:
-            return tl
-    db = getattr(host, "card_db", None)
-    if db is not None:
-        rec = db.by_oracle_id(getattr(card, "oracle_id", ""))
-        if rec is not None:
-            return str(getattr(rec, "type_line", "") or "")
-    return ""
+    return effective_type_line(host, card)
 
 
 def _effective_types(host: Any, card: Any) -> set[str]:
     tl = _card_type_line(host, card)
-    if not tl:
-        return set()
-    types, _, _ = type_parts(tl)
-    return {str(t).casefold() for t in types}
+    return {str(x).casefold() for x in type_parts(tl)[0]} if tl else set()
 
 
 def _effective_keywords(host: Any, card: Any) -> set[str]:
@@ -142,15 +135,11 @@ def is_legal_creature_target(host: Any, card: Any | None, *, actor: str) -> bool
     """Return True if ``card`` is a legal creature target on the battlefield."""
     if card is None or card.zone != "battlefield" or getattr(card, "phased_out", False):
         return False
-    types = _effective_types(host, card)
-    if "creature" not in types:
+    if "creature" not in _effective_types(host, card):
         return False
-    kws = _effective_keywords(host, card)
-    if "shroud" in kws:
-        return False
-    if "hexproof" in kws and card.controller != actor:
-        return False
-    return True
+    kws = {str(k).strip().casefold() for k in (_effective_keywords(host, card) or ())}
+    controller = getattr(card, "controller", None)
+    return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
 
 
 def is_legal_any_target_permanent(host: Any, card: Any | None, *, actor: str) -> bool:
@@ -673,8 +662,7 @@ def bind_p2_b3_04_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_04_OPS:
         return None
-    if raw_effect.get("p2_b3_04_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_04_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_04_version", op, prefix="Invalid", repr_op=True)
 
     ctx = getattr(item, "context", None) or {}
     if op == THE_WAR_DOCTOR_TIME_COUNTER_OP:

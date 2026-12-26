@@ -33,7 +33,6 @@ from quorune.record import (
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    capability_dependencies_for_node,
     load_default_capability_registry,
 )
 from quorune.rules.node_capability_shapes import (
@@ -48,25 +47,17 @@ from quorune.semantic_choices.self_counter_keyword_actions import (
 )
 from quorune.semantic_runtime import BecomeMonstrousIntent, PlaceCountersIntent
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import prepare_session_main_priority
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "self-counter-keyword-actions.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "self-counter-keyword-actions.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "self-counter-keyword-actions.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'self-counter-keyword-actions.json'))
 
 
 def object_row(
@@ -441,18 +432,7 @@ class PermanentDesignationTests(unittest.TestCase):
 
     @staticmethod
     def prepare_priority(session, *, seat: str = "A") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_session_main_priority(session, seat)
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 32):

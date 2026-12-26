@@ -8,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_life_cost_model import (
     OPTIONAL_LIFE_COST_CAPABILITY as CAP,OPTIONAL_LIFE_COST_HANDLER as HANDLER,
     OPTIONAL_LIFE_COST_FIELD as FIELD,OptionalLifeColorReductionSpec,optional_life_cost_amount,
@@ -19,7 +16,6 @@ from quorune.rules.optional_life_cost_model import (
 from scripts.build_test_database import build_fixture_database
 import test_counted_permanent_costs as controls
 import test_global_alternative_costs as grant_controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Defiler of Dreams','Defiler of Faith','Defiler of Flesh','Defiler of Instinct','Defiler of Vigor')
@@ -270,14 +266,10 @@ class OptionalLifeCostTests(unittest.TestCase):
         self.private_replay(s,private)
 
     def test_verified_owner_withdrawal_and_fresh_compiler_and_offer_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn optional life owner'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(self.db.lookup('Defiler of Dreams'),capability_registry=registry,capability_profile='commander_review')
         blockers=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+CAP+':blocked' in b for b in blockers),blockers)

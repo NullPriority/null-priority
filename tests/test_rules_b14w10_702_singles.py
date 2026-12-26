@@ -1,4 +1,5 @@
 from __future__ import annotations
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 """B14-w10 audit & live verification tests for seven single-blocker CR 702 review files.
 
@@ -30,7 +31,7 @@ from quorune.commander_pairing import (
     partner_effect_matches,
 )
 from quorune.model import CardInstance
-from quorune.oracle_ir import compile_oracle_card, generated_programs, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.attachment_actions import fixed_equip_ability_spec
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
@@ -118,9 +119,7 @@ def _add_registered_card(db, registry, engine, *, seat: str, name: str, ref: str
 
 
 def _resolve_top(engine) -> None:
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.priority_player = None
+    clear_engine_priority(engine)
     engine._prepare_stack_resolution()
 
 
@@ -208,9 +207,7 @@ class RulesB14w10Equip7026aTests(unittest.TestCase):
         )[0]
         human = engine._resolve_object("A", human_ref)
         insect = engine._resolve_object("A", insect_ref)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["C"] = 3
 

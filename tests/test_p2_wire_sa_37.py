@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import (
+    registry_without_cap,
+    build_cap_entry,
+    build_registry_with_cap_entries,
+)
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 BEBOP_CAPABILITY = 'trigger.combat_damage.optional_draw_lose_life_per_counter'
 BEBOP_CAPS: tuple[str, ...] = (
@@ -56,7 +60,7 @@ ZIMONE_CAPS: tuple[str, ...] = (
     'trigger.placement.apnap',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_37 import (
     FAMILY_CARDS,
     PreparedState,
@@ -77,6 +81,7 @@ from quorune.rules.p2_sa_37 import (
 from p2_wire_compiler_assertions import assert_wire_card_complete
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -135,63 +140,28 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for _card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2b", "700.2"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_37",
-                    "quorune.rules.p2_sa_37",
-                ],
-                "applicability": {
-                    "summary": f"Stage A sa-37 capability {cap_id}.",
-                    "inputs": ["normalized oracle IR node"],
-                    "outputs": ["exact fail-closed runtime hook"],
-                    "exclusions": ["unverified or missing dependencies"],
-                },
-                "positive_tests": ["test_p2_wire_sa_37_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_37_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_37_rulings_witherbloom_and_prepare"],
-                "multiplayer_tests": ["test_p2_wire_sa_37_rulings_tomik_warsinger_zimone_bebop"],
-                "privacy_tests": ["test_p2_wire_sa_37_all_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_sa_37_all_cards_exact_with_caps"],
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_37.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        lambda _card_name, cap_id, deps: build_cap_entry(
+            cap_id=cap_id,
+            official_rules=['603.2', '608.2b', '700.2'],
+            dependencies=deps,
+            implementation_components=['quorune.compiler.p2_wire_sa_37', 'quorune.rules.p2_sa_37'],
+            summary=f'Stage A sa-37 capability {cap_id}.',
+            inputs=['normalized oracle IR node'],
+            outputs=['exact fail-closed runtime hook'],
+            exclusions=['unverified or missing dependencies'],
+            positive_tests=['test_p2_wire_sa_37_all_cards_exact_with_caps'],
+            negative_tests=['test_p2_wire_sa_37_fail_closed_without_caps_or_none'],
+            interaction_tests=['test_p2_wire_sa_37_rulings_witherbloom_and_prepare'],
+            multiplayer_tests=['test_p2_wire_sa_37_rulings_tomik_warsinger_zimone_bebop'],
+            privacy_tests=['test_p2_wire_sa_37_all_cards_exact_with_caps'],
+            replay_tests=['test_p2_wire_sa_37_all_cards_exact_with_caps'],
+            dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_37.',
+            implementation_mutation_rationale='Verified by fail-closed tests without capability.',
+        ),
+    )
 
 
 class P2WireSa37CompilerTests(unittest.TestCase):
@@ -261,35 +231,12 @@ class P2WireSa37CompilerTests(unittest.TestCase):
         self.assertEqual(bebop_nodes["front:n3"].template_id, "p2-sa-37-bebop-combat-draw-life-loss-v1")
 
     def test_p2_wire_sa_37_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    blocker
-                    for residual in ir_missing.material_residuals
-                    for blocker in residual.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    blocker
-                    for residual in ir_none.material_residuals
-                    for blocker in residual.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+        assert_p2_wire_fail_closed_without_caps(
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
 
 class P2WireSa37RulingsTests(unittest.TestCase):

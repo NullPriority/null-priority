@@ -6,8 +6,6 @@ real linked exile annotations, and real CR 701.59 collect evidence 9 payments.
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -18,7 +16,6 @@ from quorune.model import CardInstance, StackItem
 from quorune.rules.memory_vampire import (
     MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
     MEMORY_VAMPIRE_MARKER_FIELD,
-    MEMORY_VAMPIRE_OPERATION,
     MEMORY_VAMPIRE_OPTION_FIELD,
     MEMORY_VAMPIRE_ORACLE_ID,
     MemoryVampireTriggerBinding,
@@ -44,41 +41,9 @@ from quorune.rules.possibility_storm import (
     shares_possibility_storm_card_type,
 )
 from common import resolve_pinned_card_db
+from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _install_pinned_db_lookup(engine, db: CardDatabase) -> None:
-    orig_db = engine.card_db
-    orig_record = engine.card_record
-
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
-        try:
-            return orig_record(card)
-        except KeyError:
-            return db.by_oracle_id(card.oracle_id)
-
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
-    engine.card_record = _record
 
 
 def _add_from_pinned_db(engine, db: CardDatabase, name: str, *, zone: str = "battlefield", seat: str = "A") -> CardInstance:

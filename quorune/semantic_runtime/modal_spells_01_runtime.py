@@ -10,12 +10,14 @@ from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..util import normalize_card_name
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..entity_models import StackItem
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from .event_logging import emit_log_with_annotation
 
 
 # === p2_b2_11_runtime ===
@@ -668,109 +670,122 @@ def _all_player_ids(obj: Any) -> list[str]:
 
 
 def _card_by_ref(obj: Any, ref: str) -> Any | None:
-    st = _state(obj)
-    cards = getattr(st, "cards", None)
-    if not isinstance(cards, Mapping):
+    if not ref:
         return None
+    cards = getattr(_state(obj), "cards", None)
+    if not isinstance(cards, Mapping) or not cards:
+        return None
+    needle = str(ref)
     for card in cards.values():
-        if str(getattr(card, "ref", "")) == str(ref):
+        if str(getattr(card, "ref", None)) == needle:
             return card
-        if str(getattr(card, "object_id", "")) == str(ref):
+        if str(getattr(card, "object_id", None)) == needle:
             return card
     return None
 
 
 def _card_type_line(card: Any, db: Any | None = None) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
+    if card is None:
+        return ""
+    if tl := effective_type_line(None, card):
         return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        atl = ann.get("type_line")
-        if isinstance(atl, str) and atl:
-            return atl
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
+    if getattr(card, "face_down", False):
+        return ""
+    if tl := printed_type_line(db, card):
+        return tl
+    if db is not None and not getattr(card, "is_token", False) and not getattr(card, "printed_name", None):
+        name = getattr(card, "name", None)
+        lookup = getattr(db, "lookup", None)
+        if name and callable(lookup):
+            try:
+                rec = lookup(str(name))
+            except KeyError:
+                rec = None
+            if rec is not None and isinstance(getattr(rec, "type_line", None), str):
+                return rec.type_line.strip()
     return ""
 
 
 def _card_mana_value(card: Any, db: Any | None = None) -> float:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if val is not None:
-            try:
-                return float(val)
-            except (TypeError, ValueError):
-                pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            rec_name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            obj = db.lookup(rec_name) if db is not None and rec_name else None
+            if obj is None:
+                continue
+            is_map = False
         for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if val is not None:
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if val is None:
+                continue
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+            if isinstance(val, str):
                 try:
-                    return float(val)
-                except (TypeError, ValueError):
-                    pass
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "mana_value", None) is not None:
-                return float(rec.mana_value)
+                    return float(int(float(val.strip())))
+                except ValueError:
+                    return 0.0
+            return 0.0
     return 0.0
 
 
 def _card_colors(card: Any, db: Any | None = None) -> set[str]:
-    for attr in ("colors",):
-        raw = getattr(card, attr, None)
-        if raw is not None and len(raw) > 0:
-            return {str(c).upper() for c in raw if str(c).upper() in COLORS_FIVE}
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw = ann.get("colors")
-        if raw is not None:
-            return {str(c).upper() for c in raw if str(c).upper() in COLORS_FIVE}
-    if db is not None:
+    if card is None:
+        return set()
+    vals: Any = None
+    cc = getattr(card, "colors", None)
+    if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+        vals = cc
+    if vals is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            ac = ann.get("colors")
+            if isinstance(ac, (list, tuple, set, frozenset)):
+                vals = ac
+    if vals is None:
         name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "colors", None) is not None:
-                return {str(c).upper() for c in rec.colors if str(c).upper() in COLORS_FIVE}
-    return set()
+        if db is not None and name and hasattr(db, "lookup"):
+            try:
+                rec = db.lookup(str(name))
+                rc = getattr(rec, "colors", None) if rec is not None else None
+                if isinstance(rc, (list, tuple, set, frozenset)):
+                    vals = rc
+            except Exception:
+                pass
+    if vals is None:
+        return set()
+    return {n for item in vals if (n := str(item).strip().upper()) and n in COLORS_FIVE}
 
 
 def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:
-    kws = getattr(card, "keywords", None) or ()
-    if any(str(k).lower() == "indestructible" for k in kws):
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    if _seq(getattr(card, "keywords", None)):
         return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("indestructible"):
-            return True
-        akws = ann.get("keywords") or ()
-        if any(str(k).lower() == "indestructible" for k in akws):
-            return True
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None:
-                rkws = getattr(rec, "keywords", None) or ()
-                if any(str(k).lower() == "indestructible" for k in rkws):
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get("indestructible")) or _seq(anns.get("keywords"))):
+        return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
                     return True
+            except Exception:
+                pass
     return False
 
 
 def _is_permanent_card(card: Any, db: Any | None = None) -> bool:
-    tl = _card_type_line(card, db)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return bool({str(t).lower() for t in types} & PERMANENT_TYPES)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(card, db, PERMANENT_TYPES, type_line_fn=_card_type_line, lowercase_types=True)
 
 
 def _is_multicolored(card: Any, db: Any | None = None) -> bool:
@@ -865,21 +880,14 @@ def _emit_event(
     changed_players: list[str] | None = None,
     actor: str = "",
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    st = _state(sink)
-    annotations = getattr(st, "annotations", None)
-    if isinstance(annotations, list):
-        annotations.append(
-            {
-                "code": code,
-                "actor": actor,
-                "summary": summary,
-                "details": dict(details),
-            }
-        )
+    emit_log_with_annotation(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        include_summary=True,
+    )
 
 
 def _counter_stack_item(sink: Any, stack_item: Any) -> bool:
@@ -1234,17 +1242,10 @@ def bind_p2_b3_49_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_49_OPS:
         return None
-    if raw_effect.get("p2_b3_49_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_49_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_49_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     details = getattr(item, "event_details", None) or getattr(item, "details", None)
     if isinstance(details, Mapping):

@@ -23,6 +23,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.random_selection import publish_resolution_die_roll, roll_fixed_die
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 SOURCE = "Generic Storm Reckoner"
 PROFILE = "commander_review"
@@ -141,9 +142,7 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("choose_fixed_attacking_token_destinations", context["operation"])
         self.assertIn(seat, context["destinations"])
         command = {"action_id": "choose", "attacking": {"attacking:0": seat}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_delina_native_repeats_after_token_and_exiles_both_as_intrinsic_triggers(self):
@@ -522,9 +521,7 @@ class ThunderwaveTests(InheritedNativeFixture, unittest.TestCase):
         ))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_thunderwave_roll_ranges_and_untargeted_spare_replay(self):
         from quorune import fixed_damage_set

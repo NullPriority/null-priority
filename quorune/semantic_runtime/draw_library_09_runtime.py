@@ -4,21 +4,50 @@ Bundles: p2_b3_59_runtime, p2_b6_58_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_0c1c29a2 as _is_creature_card
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .context import SemanticNodeError, shared_require_version_flag
+from .card_type_queries import card_type_line_eff_ann_card_db as shared_card_type_line_80ceb73c
+from .event_logging import emit_log_or_emit_with_flat_annotation as _emit_log_or_emit_with_flat_annotation_helper
+
+def _is_creature_card(host: Any, card: Any) -> bool:
+    tl = shared_card_type_line_80ceb73c(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
+
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    _emit_log_or_emit_with_flat_annotation_helper(
+        sink,
+        code,
+        summary,
+        details,
+        changed_players=changed_players,
+        actor=actor,
+    )
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
 
 
 # === p2_b3_59_runtime ===
@@ -69,9 +98,7 @@ def _is_token_card(card: Any) -> bool:
     if getattr(card, "token_definition", None) is not None:
         return True
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("is_token", False)):
-        return True
-    return False
+    return isinstance(ann, Mapping) and bool(ann.get("is_token", False))
 
 
 def _engine_seed(sink: Any) -> Any:
@@ -333,25 +360,14 @@ def _execute_collision_of_realms(sink: Any, intent: CollisionOfRealmsIntent) -> 
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b3_59_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B3_59_OPS:
-        return None
-    if raw_effect.get("p2_b3_59_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_59_version for op {op!r}")
-
+def _bind_p2_b3_59_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b3_59_version", op, prefix="Invalid", op_label="op ", repr_op=True)
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
-
+    shared_bind_item_controller_first_actor_source(item, bound)
     return bound
+
+
+bind_p2_b3_59_effect = make_op_guarded_host_effect_binder(P2_B3_59_OPS, _bind_p2_b3_59_effect_impl)
 
 
 # === p2_b6_58_runtime ===
@@ -449,31 +465,14 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
         lookup = getattr(db, "by_oracle_id", None)
         rec = lookup(oracle_id) if callable(lookup) else None
         if rec is not None:
-            tl = getattr(rec, "type_line", "") or ""
-            from ..characteristic_evaluation import type_parts
-
-            types, _subtypes, _supertypes = type_parts(tl)
-            if "creature" in types:
-                return True
+            types, _subtypes, _supertypes = type_parts(getattr(rec, "type_line", "") or "")
             if types:
-                return False
-    tl_attr = getattr(card, "type_line", None)
-    if isinstance(tl_attr, str) and tl_attr:
-        from ..characteristic_evaluation import type_parts
-
-        types, _subtypes, _supertypes = type_parts(tl_attr)
-        return "creature" in types
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            from ..characteristic_evaluation import type_parts
-
-            types, _subtypes, _supertypes = type_parts(ann_tl)
-            return "creature" in types
-        if annotations.get("is_creature") is True:
-            return True
-    return False
+                return "creature" in types
+    tl = effective_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _move_card_via_owner_or_direct(
@@ -589,10 +588,10 @@ def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
     counters = getattr(card, "counters", None)
     if not isinstance(counters, dict):
         counters = {}
-        card.counters = counters
-    new_total = int(counters.get("+1/+1", 0)) + amount
-    counters["+1/+1"] = new_total
-    return new_total
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0)) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 def _transform_to_back_face(card: Any, back_face_name: str) -> bool:

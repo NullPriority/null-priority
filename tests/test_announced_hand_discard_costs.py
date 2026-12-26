@@ -10,11 +10,8 @@ import unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_protection_exceptions as controls
 import test_qualified_hexproof as target_controls
@@ -245,17 +242,15 @@ class AnnouncedHandDiscardCostTests(unittest.TestCase):
     def test_verified_declared_discard_and_result_owner_withdrawals_and_runtime_minimum(self):
         import json
         from dataclasses import replace
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.casting_additional_costs import ANNOUNCED_X_DISCARD_CAPABILITY as cap
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known);return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Aether Tide'),capability_registry=verified(raw),capability_profile='commander_review').status)
         for dependency in (cap,'casting.additional_cost.zone_change.fixed_discard','target.cardinality.mana_announced_x'):
             value=json.loads(json.dumps(raw));next(r for r in value['capabilities'] if r['id']==dependency).update(status='blocked',blockers=['withdrawn linked hand price owner'])

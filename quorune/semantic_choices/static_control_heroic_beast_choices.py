@@ -40,40 +40,21 @@ from ..semantic_runtime.static_control_13_runtime import (
     _current_turn_sequence,
     legal_creatures_on_battlefield,
 )
+from .handler_mixins import TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion
 
 
-def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-
-
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .response_ref_lists import shared_extract_refs_target_object_selected as _extract_refs
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +62,7 @@ from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a 
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class HeroicTeamworkKeywordChoiceHandler:
+class HeroicTeamworkKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = HEROIC_TEAMWORK_KEYWORD_OP
     handler_id: str = HEROIC_TEAMWORK_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -91,23 +72,10 @@ class HeroicTeamworkKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "heroic_teamwork_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True, slots=True)
-class BeastModeKeywordChoiceHandler:
+class BeastModeKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = BEAST_MODE_KEYWORD_OP
     handler_id: str = BEAST_MODE_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -117,19 +85,6 @@ class BeastModeKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "beast_mode_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -166,8 +121,7 @@ class HeroicTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {HEROIC_TEAMWORK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, HEROIC_TEAMWORK_THRESHOLD
@@ -239,8 +193,7 @@ class HeroicTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {HEROIC_TEAMWORK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, HEROIC_TEAMWORK_THRESHOLD
@@ -305,8 +258,7 @@ class BeastModeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {BEAST_MODE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, BEAST_MODE_THRESHOLD
@@ -376,8 +328,7 @@ class BeastModeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {BEAST_MODE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, BEAST_MODE_THRESHOLD

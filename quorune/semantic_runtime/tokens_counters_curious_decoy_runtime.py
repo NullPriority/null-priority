@@ -20,7 +20,9 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
+from ..rules.p2_host_helpers import active_seat
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -63,20 +65,14 @@ P2_B4_27_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
-    active = getattr(state, "active_player", None)
-    if isinstance(active, str) and active:
-        return active
-    turn_order = tuple(getattr(state, "turn_order", ()) or ())
-    if turn_order:
-        return str(turn_order[0])
-    return fallback
+    return active_seat(state, attrs=("active_player",), require_str=True, fallback=fallback)
 
 
 def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:
@@ -90,10 +86,26 @@ def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:
     return turn_order
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
@@ -104,22 +116,25 @@ def _is_artifact(host_or_query: Any, card: Any) -> bool:
     return "artifact" in types
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
 
 
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
+from .state_access import is_battlefield_permanent as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
+from .event_logging import log_event_main1_callable as _log_event
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
@@ -144,8 +159,7 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
         move_fn(card.object_id, "hand", controller=controller)
     else:
         library.pop(0)
-        hand = zones.setdefault("hand", [])
-        hand.append(card.object_id)
+        zones.setdefault("hand", []).append(card.object_id)
         card.zone = "hand"
         card.controller = controller
     return str(card.ref)
@@ -196,9 +210,7 @@ def _create_beast_tokens(
 ) -> tuple[str, ...]:
     if count <= 0:
         return ()
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player_state = players.get(controller)
+    state, player_state = shared_resolve_state_player(sink, controller, _resolve_state)
     if player_state is None:
         return ()
     bf = (getattr(player_state, "zones", None) or {}).setdefault("battlefield", [])
@@ -237,19 +249,16 @@ def _create_beast_tokens(
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return opponent seats still in the game, ordered by APNAP."""
     state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
     players = getattr(state, "players", None) or {}
-    seats = _ordered_seats(state, actor)
-    opponents: list[str] = []
-    for seat in seats:
-        if seat == actor:
+    out: list[str] = []
+    for seat in _ordered_seats(state, actor):
+        pstate = players.get(seat) if seat and seat != actor else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
             continue
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        if not bool(getattr(pstate, "in_game", True)):
-            continue
-        opponents.append(seat)
-    return tuple(opponents)
+        out.append(seat)
+    return tuple(out)
 
 
 def opponent_artifact_count(host_or_query: Any, opponent_seat: str) -> int:
@@ -325,23 +334,9 @@ def bind_p2_b4_27_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_27_OPS:
         return None
-    if raw_effect.get("p2_b4_27_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_27_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_27_version", op)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 
     ctx = getattr(item, "context", None) or {}
     if op == CURIOUS_HERD_OP:

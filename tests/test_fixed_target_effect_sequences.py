@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, ROOT, change_permanent_counter, make_rules_fixture_session
+from common import ROOT, change_permanent_counter, make_rules_fixture_session
 from common import add_fixture_permanent
 from common import load_fixture_decks
 from common import minimal_card_record
@@ -63,9 +63,14 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -73,20 +78,7 @@ SEQUENCE_CAPABILITY = "resolution.effect_sequence.fixed_target"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-target-sequences.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "qualified-target-characteristic-cards.json",
-            ROOT / "tests" / "fixtures" / "angelfire-ignition-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-target-sequences.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'qualified-target-characteristic-cards.json', 'angelfire-ignition-cards.json'))
 
 
 class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
@@ -1024,14 +1016,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             visibility=list(engine.seats),
         )
         engine.state.stack.append(item)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         return item
 
     def compiled_characteristic_program(
@@ -1209,16 +1194,11 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             engine, seat="B", name="Elves of Deep Shadow", ref="angelfire-opposing-target",
         )
         engine.state.players["A"].mana_pool.update({"C": 3, "R": 2, "W": 2})
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = 3
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         granted = {"vigilance", "trample", "lifelink", "indestructible", "haste"}
         for index, (option, destination, reserve) in enumerate((
@@ -1311,10 +1291,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             )
         )
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action_id = f"activate:{source.ref}:ab1"
@@ -1340,9 +1317,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref], "pay": "auto"},
@@ -1390,10 +1365,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             promote_exact_capability_declarations=True,
         )
         stale_engine.state.players["A"].mana_pool["C"] = 1
-        stale_engine.state.active_player = "A"
-        stale_engine.state.started = True
-        stale_engine.state.phase = "precombat_main"
-        stale_engine.state.step = "main"
+        start_precombat_main(stale_engine)
         stale_engine._grant_priority("A")
         stale_engine.pump()
         stale_action = f"activate:{stale_source.ref}:ab1"

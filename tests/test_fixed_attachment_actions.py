@@ -25,7 +25,6 @@ from quorune.abilities import ActivationLimit, parse_activated_abilities
 from quorune.attachments import AttachmentTransition, attach_objects
 from quorune.carddb import CardRecord
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, CombatState
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -39,7 +38,16 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.rules.attachment_action_capability_shapes import is_closed_fixed_source_equipment_activation_program
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from session_fixture_support import make_filler_deck, teardown_prepared_rules_cls
+from runtime_assertion_support import assert_pilot_action_result
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-attachment-actions-cards.json"
@@ -194,6 +202,223 @@ ENTRY_EQUIPMENT_ORIGINALS = (
 )
 
 
+class EquipmentSearchAttachmentTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = make_filler_deck("Search and attach Equipment", "Isamaru, Hound of Konda", "Plains", 30)
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _activate(self, game, giant):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{giant.ref}:")]
+        self.assertFalse(offer.get("target_schema"))
+        command = {"action_id": offer["id"], "pay": "auto"}
+        scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[giant.object_id].tapped)
+        self.assertFalse(game.state.stack[-1].targets)
+        return command
+
+    def _reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        scenario_fixture.rejected_action(self, game.act, "pilot:" + seat, command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _search(self, game, equipment):
+        decision = self.resolve(game)
+        self.assertEqual("semantic.choice", decision.kind)
+        self.assertEqual(["A"], decision.actors)
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual([equipment.ref], [row["id"] for row in ctx["search_cards"]])
+        self.assertTrue(ctx["legal_actions"][0]["choice_schema"]["rules_may_fail_to_find"])
+        for seat in "BCD":
+            packet = game.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(equipment.ref, json.dumps(packet))
+        return {"action_id": "choose", "card": equipment.ref}
+
+    def _restored_choice(self, game, field, control):
+        from quorune.choice_forms import delegated_choice_fields
+
+        def issued(session):
+            decision = session.packet("pilot:A", full=True)["decision"]
+            ctx = decision["ctx"]
+            self.assertEqual("search_equipment_and_attach", ctx["operation"])
+            choose, = [row for row in decision["legal_actions"] if row["id"] == "choose"]
+            self.assertEqual({field}, delegated_choice_fields(choose, decision_kind=decision["kind"], context=ctx))
+            shown, = choose["form"]["fields"]
+            self.assertEqual((field, control, field == "objects"), (shown["name"], shown["control"], shown["required"]))
+            self.assertEqual(choose["choice_schema"]["legal_refs"], [row["value"] for row in shown["options"]])
+            if field == "objects":
+                self.assertEqual((1, 1), (shown["minimum"], shown["maximum"]))
+                self.assertNotIn("search_cards", ctx)
+            for seat in "BCD":
+                self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
+            return choose["form"], choose["choice_schema"]
+
+        original = issued(game)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(original, issued(resumed))
+        return resumed
+
+    @staticmethod
+    def _shuffles(game):
+        return game.state.players["A"].stats.get("shuffle_count", 0)
+
+    def test_exact_activation_binding_and_vigilance(self):
+        from quorune.rules.equipment_search_attachment import is_closed_equipment_search_attachment_program
+
+        game = self.session(701_230_101)
+        giant = self.add(game.engine, "Stonehewer Giant")
+        self.assert_closed(game, giant)
+        exact = self.assert_shared_capability_required(giant.oracle_id, "attachment.action.fixed_source")
+        vigilance, activation = exact.faces[0].nodes
+        self.assertEqual(("combat.attack.vigilance",), vigilance.capability_dependencies)
+        original = self.db.lookup("Stonehewer Giant")
+        self.assertEqual(original.oracle_text.splitlines()[1], activation.text)
+        self.assertEqual((10, len(original.oracle_text)), (activation.span.start, activation.span.end))
+        self.assertEqual(("activate", "battlefield", None),
+                         (activation.event, activation.active_zone, activation.target_schema))
+        self.assertLessEqual({
+            "library.search.fixed_counted", "zone.change.destination_replacement",
+            "attachment.action.fixed_source", "library.shuffle.fixed_controller",
+        }, set(activation.capability_dependencies))
+        ability, = [p for p in game.engine.semantics.programs_for_oracle(giant.oracle_id)
+                    if p.event == "activate" and p.effects]
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(ability))
+        self.assertTrue(is_closed_equipment_search_attachment_program(ability))
+        for changed in ({"schema_version": True}, {"phase": "attach"}, {"optional": True}):
+            forged = replace(ability, effects=[{**ability.effects[0], **changed}])
+            self.assertFalse(is_closed_equipment_search_attachment_program(forged))
+        for old, new in (("a creature you control", "target creature you control"),
+                         ("Equipment", "artifact"), ("{1}{W}", "{W}"), ("then shuffle.", "then draw.")):
+            card = replace(original, oracle_text=original.oracle_text.replace(old, new))
+            result = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", result.status, new)
+
+    def test_vigilant_attack_then_pay_tap_hidden_search_and_shuffle_replay(self):
+        game = self.session(701_230_102)
+        giant = self.add(game.engine, "Stonehewer Giant")
+        equipment = self.add(game.engine, "Stormrider Rig", zone="library", ref="private-rig")
+        lands = [self.add(game.engine, "Plains", ref=f"plains-{i}") for i in range(2)]
+        scenario_fixture.prepare_checkpoint(self, game, giant, equipment)
+        self.attack(game, [(giant, "B")])
+        self.assertFalse(game.state.cards[giant.object_id].tapped)
+        command = self._activate(game, giant)
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+        shuffles = self._shuffles(game)
+        choose = self._search(game, equipment)
+        self._reject(game, "B", choose)
+        game = self._restored_choice(game, "card", "ref")
+        self._reject(game, "A", {"action_id": "choose", "objects": [equipment.ref]})
+        self._reject(game, "A", {"action_id": "choose", "card": [equipment.ref]})
+        scenario_fixture.accepted_action(self, game.act, "pilot:A", choose)
+        self.assertIsNone(self.resolve(game))
+        entered = game.state.cards[equipment.object_id]
+        self.assertEqual(("battlefield", giant.object_id), (entered.zone, entered.attached_to))
+        self.assertEqual(shuffles + 1, self._shuffles(game))
+        self.replay(game)
+        for index, tapped in enumerate((True, False)):
+            blocked = self.session(701_230_103 + index)
+            source = self.add(blocked.engine, "Stonehewer Giant")
+            source.tapped = tapped
+            scenario_fixture.prepare_checkpoint(self, blocked, source, mana={"W": 1, "C": int(tapped)})
+            self._reject(blocked, "A", command)
+
+    def test_choose_shrouded_creature_after_entry_and_exclude_protection(self):
+        game = self.session(701_230_105)
+        giant = self.add(game.engine, "Stonehewer Giant")
+        equipment = self.add(game.engine, "Stormrider Rig", zone="library", ref="private-equipment")
+        shrouded = self.add(game.engine, "Elvish Lookout")
+        protected = self.add(game.engine, "Tel-Jilad Chosen")
+        other = self.add(game.engine, "Grizzly Bears", seat="B")
+        scenario_fixture.prepare_checkpoint(self, game, giant, shrouded, protected, mana={"W": 1, "C": 1})
+        self._activate(game, giant)
+        shuffles = self._shuffles(game)
+        scenario_fixture.accepted_action(self, game.act, "pilot:A", self._search(game, equipment))
+        decision = self.resolve(game)
+        self.assertEqual("semantic.choice", decision.kind)
+        self.assertEqual("battlefield", game.state.cards[equipment.object_id].zone)
+        self.assertIsNone(game.state.cards[equipment.object_id].attached_to)
+        self.assertEqual(shuffles, self._shuffles(game))
+        schema = decision.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+        self.assertEqual({giant.ref, shrouded.ref}, set(schema["legal_refs"]))
+        for invalid in ([], [protected.ref], [other.ref], [giant.ref, shrouded.ref]):
+            self._reject(game, "A", {"action_id": "choose", "objects": invalid})
+        game = self._restored_choice(game, "objects", "refs")
+        self._reject(game, "A", {"action_id": "choose", "card": shrouded.ref})
+        choose = {"action_id": "choose", "objects": [shrouded.ref]}
+        self._reject(game, "A", {**choose, "cards": [giant.ref]})
+        self._reject(game, "A", {**choose, "targets": [giant.ref]})
+        self._reject(game, "A", {"action_id": "choose", "cards": [shrouded.ref]})
+        self.assertIsNone(game.state.cards[equipment.object_id].attached_to)
+        self.assertEqual(shuffles, self._shuffles(game))
+        scenario_fixture.accepted_action(self, game.act, "pilot:A", choose)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(shrouded.object_id, game.state.cards[equipment.object_id].attached_to)
+        self.assertEqual(shuffles + 1, self._shuffles(game))
+        self.replay(game)
+
+    def test_no_legal_recipient_keeps_equipment_and_fail_to_find_shuffles(self):
+        for index, mode in enumerate(("protected", "decline", "prohibited_entry")):
+            with self.subTest(mode=mode):
+                game = self.session(701_230_106 + index)
+                giant = self.add(game.engine, "Stonehewer Giant")
+                name = "Rabbit Battery" if mode == "prohibited_entry" else "Stormrider Rig"
+                equipment = self.add(game.engine, name, zone="library", ref="private-find")
+                if mode == "protected":
+                    self.add(game.engine, "Tel-Jilad Chosen")
+                    removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update({"B": 2, "C": 1})
+                elif mode == "prohibited_entry":
+                    self.add(game.engine, "Grafdigger's Cage", seat="B")
+                scenario_fixture.prepare_checkpoint(self, game, giant, mana={"C": 1, "W": 1})
+                self._activate(game, giant)
+                if mode == "protected":
+                    self.cast_for(game, "B", removal, [giant.ref])
+                shuffles = self._shuffles(game)
+                choose = self._search(game, equipment)
+                if mode == "decline":
+                    choose = {"action_id": "choose"}
+                scenario_fixture.accepted_action(self, game.act, "pilot:A", choose)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[equipment.object_id]
+                self.assertEqual("battlefield" if mode == "protected" else "library", current.zone)
+                self.assertIsNone(current.attached_to)
+                self.assertEqual(shuffles + 1, self._shuffles(game))
+                self.replay(game)
+
+    def test_stale_private_search_response_rolls_back_and_source_departure_resolves(self):
+        game = self.session(701_230_109)
+        giant = self.add(game.engine, "Stonehewer Giant")
+        body = self.add(game.engine, "Grizzly Bears")
+        equipment = self.add(game.engine, "Stormrider Rig", zone="library", ref="sealed-rig")
+        wrong = self.add(game.engine, "Elvish Lookout", zone="library", ref="sealed-wrong")
+        foreign = self.add(game.engine, "Stormrider Rig", seat="B", zone="library", ref="foreign-rig")
+        removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"B": 2, "C": 1})
+        scenario_fixture.prepare_checkpoint(self, game, giant, mana={"C": 1, "W": 1})
+        self._activate(game, giant)
+        self.cast_for(game, "B", removal, [giant.ref])
+        choose = self._search(game, equipment)
+        self.assertEqual("graveyard", game.state.cards[giant.object_id].zone)
+        for invalid in (foreign.ref, wrong.ref, "absent"):
+            self._reject(game, "A", {**choose, "card": invalid})
+        stale = self.replay(game, load=True)
+        stale.state.cards[equipment.object_id].zone_change_counter += 1
+        self._reject(stale, "A", choose)
+        scenario_fixture.accepted_action(self, game.act, "pilot:A", choose)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(body.object_id, game.state.cards[equipment.object_id].attached_to)
+        self.assertNotIn(wrong.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game)
+
+
 class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename="entry-equipment-attachment.sqlite3",
@@ -312,16 +537,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-attachment-actions.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "fixed-token-production-cards.json",
-            FIXTURE,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-attachment-actions.sqlite3", ('scryfall-exact-lists.json', 'fixed-token-production-cards.json', FIXTURE))
 
 
 EXPECTED_ATTACHMENT_BEHAVIOR = (
@@ -1193,11 +1409,7 @@ class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
         return chosen
 
     def submit(self, game, seat, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def announce(self, game, source, attachment, recipient):
         ability = self.ability(game, source)
@@ -1355,7 +1567,6 @@ class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
 class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "attached-token-choice.sqlite3"
@@ -1607,9 +1818,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1676,9 +1885,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     @staticmethod
@@ -2066,9 +2273,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         )[0]
         human = engine._resolve_object("A", human_ref)
         insect = engine._resolve_object("A", insect_ref)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["C"] = 3
 
@@ -2111,9 +2316,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         target = self._battlefield_creature(
             engine, "A", "Mishra, Eminent One"
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         ability = next(
             ability
@@ -2175,9 +2378,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 3
 
@@ -2248,9 +2449,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 4
 
@@ -2325,9 +2524,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 3
         engine._issue_priority("A")
@@ -2343,9 +2540,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         engine.change_control(aura.object_id, "B", reason="resolution witness")
         self.assertEqual("B", aura.controller)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.pass_until_empty(session)
 
         self.assertEqual(target.object_id, aura.attached_to)
@@ -2398,9 +2593,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 3
         engine._issue_priority("A")
@@ -2448,9 +2641,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 2
 
@@ -2710,9 +2901,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             source.object_id,
             json.dumps(projector._decision("pilot:C"), sort_keys=True),
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "targets": [target.ref]},
@@ -2743,15 +2932,11 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             },
         )[0]
         target = engine._resolve_object("C", target_ref)
-        engine.state.active_player = "C"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'C')
         engine.state.priority_player = "C"
         engine.state.players["C"].mana_pool["C"] = 2
         engine._issue_priority("C")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = scenario_fixture.accepted_action(self, session.act,
             "pilot:C",
@@ -2796,11 +2981,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
                 )
                 engine._stabilize()
                 self.assertTrue(engine.state.stack)
-                engine._grant_priority("C")
-                engine._issue_priority("C")
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                grant_priority_and_reset_checkpoint(session, 'C', checkpoint_fn=checkpoint_envelope)
 
                 self.pass_until_empty(session)
                 token = next(

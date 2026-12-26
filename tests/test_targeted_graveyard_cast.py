@@ -13,8 +13,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, finish_bound_native_database
 import test_bound_effect_programs as bound
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
 from quorune.oracle_ir import compile_oracle_card
@@ -26,6 +24,8 @@ from quorune.targeted_graveyard_cast_model import (
     surveil_graveyard_cast_effects, validate_graveyard_cast_effect,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class TargetedGraveyardCastCompilerTests(unittest.TestCase):
@@ -527,9 +527,7 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.stack[-1]
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def actions(self, game, actor="A"):
         self.priority(game, actor)
@@ -1010,8 +1008,6 @@ class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.Te
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
@@ -1036,12 +1032,7 @@ class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.Te
         fixture.write_text(json.dumps(data), encoding="utf-8")
         database = folder / "targeted-subtype-play.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original subtype play", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original subtype play')
 
     def _activate(self, *, kind, active="A"):
         from quorune.record import authoritative_state_hash

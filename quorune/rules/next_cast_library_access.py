@@ -8,10 +8,8 @@ from ..errors import GameRuleError
 from ..next_cast_library_model import (
     NEXT_CAST_LIBRARY_ACCESS,
     NEXT_CAST_LIBRARY_MANA_CAPABILITY,
-    NEXT_CAST_LIBRARY_MANA_RESULT_VERSION,
-    NEXT_CAST_LIBRARY_PROGRESS_VERSION,
+    NEXT_CAST_LIBRARY_MANA_RESULT_VERSION as NEXT_CAST_LIBRARY_MANA_RESULT_VERSION,
     NEXT_CAST_LIBRARY_SCAN_VERSION,
-    printed_next_cast_library_mana,
     valid_exclusive_mana_value,
     validate_next_cast_library_trigger,
 )

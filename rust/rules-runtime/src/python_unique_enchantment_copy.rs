@@ -6,7 +6,7 @@ use crate::python_scalar_bridge::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet};
+use pyo3::types::{PyBool, PySet};
 
 const FIELD: &str = "committed_aura_copy_untap_scry";
 const TARGET_FIELD: &str = "unique_controlled_rules_name";

@@ -23,9 +23,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     ObjectChoice,
@@ -45,7 +45,6 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     PARNESSE_ORACLE_ID,
     PARNESSE_TAX_OP,
     ObscuraCharmIntent,
-    ParnesseCopyIntent,
     ParnesseTaxIntent,
     bind_p2_b3_49_effect,
     collect_obscura_counter_targets,
@@ -53,6 +52,7 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     collect_obscura_return_targets,
     execute_p2_b3_49_intent,
 )
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 class _DummyContinuation:
@@ -61,14 +61,7 @@ class _DummyContinuation:
 
 
 def _make_deck(name: str, commander: str, filler: str = "Island") -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        commanders=(commander,),
-        entries=(
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(filler, 99, "mainboard"),
-        ),
-    )
+    return make_deck(name, commander, [(filler, 99)])
 
 
 def _create_engine(db: CardDatabase) -> CommanderEngine:
@@ -76,12 +69,7 @@ def _create_engine(db: CardDatabase) -> CommanderEngine:
         "p1": _make_deck("P1", PARNESSE_NAME, "Island"),
         "p2": _make_deck("P2", "Isamaru, Hound of Konda", "Plains"),
     }
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=109),
-    )
+    return create_seeded_engine(db, decks, seed=109, first_player="p1")
 
 
 def _add_card(
@@ -96,30 +84,21 @@ def _add_card(
     tapped: bool = False,
     extra_annotations: dict | None = None,
 ) -> CardInstance:
+    from tests.engine_card_fixture_support import attach_engine_record_card
+
     rec = db.lookup(card_name)
     assert rec is not None, f"Card not found in DB: {card_name}"
     oid = object_id or ref
-    ann: dict = {
+    inst = attach_engine_record_card(
+        engine, rec, owner, zone, object_id=oid, ref=ref, owner=owner, tapped=tapped
+    )
+    inst.annotations.update({
         "type_line": rec.type_line,
         "mana_value": rec.mana_value,
         "colors": list(rec.colors),
-    }
+    })
     if extra_annotations:
-        ann.update(extra_annotations)
-    inst = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        tapped=tapped,
-        marked_damage=0,
-        annotations=ann,
-    )
-    engine.state.cards[oid] = inst
-    engine.state.players[owner].zones.setdefault(zone, []).append(oid)
+        inst.annotations.update(extra_annotations)
     return inst
 
 

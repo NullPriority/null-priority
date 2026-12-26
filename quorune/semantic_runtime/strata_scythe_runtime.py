@@ -62,10 +62,7 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     if type(source_oid) is not str or not source_oid:
         source_ref = ctx.get("source")
         if isinstance(source_ref, str) and source_ref:
-            found = next(
-                (c for c in host.state.cards.values() if c.ref == source_ref),
-                None,
-            )
+            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
             if found is not None:
                 source_oid = found.object_id
     if type(source_oid) is not str or not source_oid:

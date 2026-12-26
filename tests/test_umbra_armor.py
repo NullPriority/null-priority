@@ -33,9 +33,9 @@ from quorune.replacement.ordering import ReplacementChoiceRequired
 from quorune.destruction import prepare_destructions, commit_destruction_plan, request_for_card, DestructionCause, DestructionError
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
-from quorune.replacement.replay import ReplacementContinuation
 from quorune.attachments import attach_objects
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class UmbraArmorRepresentationTests(unittest.TestCase):
@@ -221,6 +221,7 @@ class UmbraArmorRepresentationTests(unittest.TestCase):
         self.assertEqual(protections[0].aura_logical_object_id, aura.logical_object_id)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class UmbraArmorRepresentationReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -231,10 +232,6 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
     def ready(self, session, source, mana):
         program = compile_best_available_card_program(self.db, self.db.lookup(source.printed_name),
             semantic_registry=SemanticRegistry(), capability_registry=self.registry, capability_profile="commander_review")
@@ -243,7 +240,6 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         for ability in program.abilities:
             session.engine.semantics.put(ability)
         return witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, mana)
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
 
     def test_actual_hyena_cast_attaches_and_protects_without_manual_rule_grant(self):
         session = self.session(295008)

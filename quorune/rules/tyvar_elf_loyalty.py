@@ -1,6 +1,8 @@
 """One optional Elf target receives counter, untap and deathtouch in order."""
-from _quorune_rules_native import native_tyvar_elf_plus
+from ..native_rules import native
+native_tyvar_elf_plus = native.native_tyvar_elf_plus
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='activation.loyalty.optional_elf_counter_untap_deathtouch'
 MECHANIC='loyalty-optional-elf-counter-untap-deathtouch'
 TEMPLATE='loyalty-optional-elf-counter-untap-deathtouch-v1'
@@ -28,6 +30,4 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try: required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

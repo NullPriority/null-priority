@@ -16,7 +16,7 @@ from ..maximum_hand_size import (
 )
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,18 +36,15 @@ class NoMaximumHandSizeHandler:
             {"handler_id", "schema_version", "event", "spec"},
             field="no-maximum-hand-size handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError(
-                "No-maximum-hand-size handler ID mismatch"
-            )
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported no-maximum-hand-size handler version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "No-maximum-hand-size handler must evaluate characteristics"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="No-maximum-hand-size handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported no-maximum-hand-size handler version",
+            event=self.event,
+            event_msg="No-maximum-hand-size handler must evaluate characteristics",
+        )
         spec = descriptor["spec"]
         if not isinstance(spec, Mapping):
             raise SemanticNodeError(

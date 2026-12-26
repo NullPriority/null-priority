@@ -1,5 +1,6 @@
 """Resolve combat recipient library exile and graveyard counterattacks."""
-from _quorune_rules_native import native_closed_turn_result
+from ..native_rules import native
+native_closed_turn_result = native.native_closed_turn_result
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap

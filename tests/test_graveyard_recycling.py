@@ -194,15 +194,10 @@ class GraveyardRecyclingCompilerTests(unittest.TestCase):
                         self.assertTrue(b['strict_capability_ready'],b['blockers'])
 
     def test_withdrawn_shuffle_authority_does_not_inherit_the_old_single_card_move_owner(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Withheld complete shuffle owner'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(self.record('Shuffle your graveyard into your library.'),capability_registry=registry,capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status)
 

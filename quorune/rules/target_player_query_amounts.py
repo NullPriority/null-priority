@@ -1,5 +1,6 @@
 """Independent target/query/result ownership for a target-player public quantity."""
 from collections.abc import Mapping
+from ..native_rules import native
 from ..target_player_query_amount_model import (
     TargetPlayerQueryAmountSpec,TARGET_PLAYER_QUERY_AMOUNT_KIND as KIND,
     TARGET_PLAYER_QUERY_AMOUNT_CAPABILITY as CAP, SCOPED_TARGET_PLAYER_QUERY_VERSION, target_player_creature_count_amount,
@@ -7,6 +8,11 @@ from ..target_player_query_amount_model import (
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import (
+    controller_step_condition,
+    opponent_player_target_schema,
+)
+from .rdup_5_common import is_closed_typed_program
 
 
 TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY = "token.creation.target_player_creature_count"
@@ -20,14 +26,11 @@ _BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "fore
 
 
 def main_phase_opponent_mana_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "main"},
-    ]}
+    return controller_step_condition("main")
 
 
 def main_phase_opponent_mana_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def main_phase_opponent_mana_effect(subtype):
@@ -125,7 +128,7 @@ def _target_player_creature_token_capabilities(effect, schema):
 
 
 def creature_loss_wipe_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def creature_loss_wipe_effects():
@@ -193,11 +196,9 @@ def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(
         if spec.schema_version != 1:
             return ()
         if op == "lose_life":
-            from _quorune_rules_native import native_turn_result_fields
-
             kind, = spec.amount.quantity.query.types_all
             _, expected, schema, _ = tapped_permanent_loss(kind)
-            if not native_turn_result_fields(effects, target_schema, expected, schema):
+            if not native.native_turn_result_fields(effects, target_schema, expected, schema):
                 return ()
         projected={**effect,slot:2*spec.amount.coefficient}
         recipient=effect.get('player')
@@ -239,6 +240,4 @@ def target_player_query_program_dependencies(program):
 
 
 def is_closed_target_player_query_program(program):
-    try:required=target_player_query_program_dependencies(program)
-    except (ValueError,TypeError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_typed_program(target_player_query_program_dependencies, program)

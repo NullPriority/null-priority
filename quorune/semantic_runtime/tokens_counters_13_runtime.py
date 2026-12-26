@@ -9,19 +9,30 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 import random
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..copiable_program_source import COPIABLE_ORACLE_FIELD
 from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import freeze_value, thaw_value
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_actor_source, shared_resolve_state_player
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
+from .state_access import state_turn_sequence as _current_turn_sequence
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = dict(counters or {})
+        card.counters = counters
+    return counters
 
 
 # === p2_b2_30_runtime ===
@@ -84,20 +95,8 @@ P2_B2_30_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
+from .library_shuffle import shuffle_library_with_method
 
 
 def _effective_type_info(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -260,6 +259,101 @@ def _card_power_from_state(sink: Any, object_id: str) -> int:
     return 0
 
 
+def _execute_genesis_destroy_non_daleks(
+    sink: Any,
+    intent: GenesisCh4VillainousIntent,
+    destroy_permanent_refs: Any,
+) -> dict[str, Any]:
+    non_dalek_refs: list[str] = []
+    for seat in sink.seats:
+        for oid in list(sink.state.players[seat].zones["battlefield"]):
+            card = sink.state.cards.get(oid)
+            if card is None or card.zone != "battlefield" or card.phased_out:
+                continue
+            types, subtypes, _ = _effective_type_info(sink, card)
+            if "creature" in types and "dalek" not in subtypes:
+                non_dalek_refs.append(card.ref)
+    non_dalek_refs.sort()
+    if non_dalek_refs:
+        destroy_permanent_refs(
+            sink,
+            non_dalek_refs,
+            actor=intent.actor,
+            reason=intent.reason,
+        )
+    sink._log(
+        intent.chooser,
+        "genesis_of_the_daleks.villainous_choice",
+        f"{intent.chooser} chose to destroy all non-Dalek creatures.",
+        {
+            "chooser": intent.chooser,
+            "controller": intent.actor,
+            "choice": intent.choice,
+            "destroyed_refs": list(non_dalek_refs),
+            "dalek_power_died": 0,
+            "life_lost_each_opponent": 0,
+        },
+        importance=2,
+    )
+    return {
+        "choice": intent.choice,
+        "chooser": intent.chooser,
+        "destroyed_refs": tuple(non_dalek_refs),
+        "dalek_power_died": 0,
+        "life_lost_each_opponent": 0,
+    }
+
+
+def _count_genesis_dalek_power_died(
+    sink: Any,
+    history: Any,
+    prior_perm_died: list[Any],
+    prior_perm_incarnations: set[str],
+    after_perm_died: list[Any],
+    after_perm_incarnations: set[str],
+    after_creature_died: set[str],
+    pre_power_by_lid: dict[str, int],
+    pre_oid_by_lid: dict[str, str],
+) -> tuple[int, set[str]]:
+    perm_death_enabled = getattr(history, "permanent_death_history_version", None) == 1
+    total_signed_power = 0
+    counted_incarnations: set[str] = set()
+
+    for lid, power in pre_power_by_lid.items():
+        actually_died = False
+        if lid in after_perm_incarnations or lid in after_creature_died:
+            actually_died = True
+        elif not perm_death_enabled:
+            card = sink.state.cards.get(pre_oid_by_lid[lid])
+            if card is not None and card.zone == "graveyard" and card.logical_object_id != lid:
+                actually_died = True
+        if actually_died:
+            total_signed_power += power
+            counted_incarnations.add(lid)
+
+    for ev in prior_perm_died:
+        inc = ev.object_incarnation
+        if not inc or inc in counted_incarnations:
+            continue
+        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
+        if "dalek" not in subtypes_lower:
+            continue
+        total_signed_power += _card_power_from_state(sink, inc.split("@", 1)[0])
+        counted_incarnations.add(inc)
+
+    for ev in after_perm_died:
+        inc = ev.object_incarnation
+        if not inc or inc in counted_incarnations or inc in prior_perm_incarnations:
+            continue
+        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
+        if "dalek" not in subtypes_lower:
+            continue
+        total_signed_power += _card_power_from_state(sink, inc.split("@", 1)[0])
+        counted_incarnations.add(inc)
+
+    return total_signed_power, counted_incarnations
+
+
 def execute_genesis_ch4_villainous_intent(
     sink: Any,
     intent: GenesisCh4VillainousIntent,
@@ -272,47 +366,8 @@ def execute_genesis_ch4_villainous_intent(
     _require_resolving_item(sink, intent.stack_ref, intent.actor, GENESIS_NAME)
 
     if intent.choice == GENESIS_CHOICE_DESTROY_NON_DALEKS:
-        non_dalek_refs: list[str] = []
-        for seat in sink.seats:
-            for oid in list(sink.state.players[seat].zones["battlefield"]):
-                card = sink.state.cards.get(oid)
-                if card is None or card.zone != "battlefield" or card.phased_out:
-                    continue
-                types, subtypes, _ = _effective_type_info(sink, card)
-                if "creature" in types and "dalek" not in subtypes:
-                    non_dalek_refs.append(card.ref)
-        non_dalek_refs.sort()
-        if non_dalek_refs:
-            destroy_permanent_refs(
-                sink,
-                non_dalek_refs,
-                actor=intent.actor,
-                reason=intent.reason,
-            )
-        sink._log(
-            intent.chooser,
-            "genesis_of_the_daleks.villainous_choice",
-            f"{intent.chooser} chose to destroy all non-Dalek creatures.",
-            {
-                "chooser": intent.chooser,
-                "controller": intent.actor,
-                "choice": intent.choice,
-                "destroyed_refs": list(non_dalek_refs),
-                "dalek_power_died": 0,
-                "life_lost_each_opponent": 0,
-            },
-            importance=2,
-        )
-        return {
-            "choice": intent.choice,
-            "chooser": intent.chooser,
-            "destroyed_refs": tuple(non_dalek_refs),
-            "dalek_power_died": 0,
-            "life_lost_each_opponent": 0,
-        }
+        return _execute_genesis_destroy_non_daleks(sink, intent, destroy_permanent_refs)
 
-    # Option A: Destroy all Dalek creatures and each of controller's opponents
-    # loses life equal to the total power of Daleks that died this turn.
     history = getattr(sink.state, "turn_history", None)
     prior_perm_died = list(
         current_turn_history_events(
@@ -364,49 +419,18 @@ def execute_genesis_ch4_villainous_intent(
         )
         if ev.object_incarnation
     }
-    perm_death_enabled = getattr(history, "permanent_death_history_version", None) == 1
 
-    total_signed_power = 0
-    counted_incarnations: set[str] = set()
-
-    # 1. Daleks destroyed right now (exact pre-destruction battlefield LKI power).
-    for lid, power in pre_power_by_lid.items():
-        actually_died = False
-        if lid in after_perm_incarnations or lid in after_creature_died:
-            actually_died = True
-        elif not perm_death_enabled:
-            card = sink.state.cards.get(pre_oid_by_lid[lid])
-            if card is not None and card.zone == "graveyard" and card.logical_object_id != lid:
-                actually_died = True
-        if actually_died:
-            total_signed_power += power
-            counted_incarnations.add(lid)
-
-    # 2. Daleks that died earlier this turn (from turn_history permanent_died).
-    for ev in prior_perm_died:
-        inc = ev.object_incarnation
-        if not inc or inc in counted_incarnations:
-            continue
-        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
-        if "dalek" not in subtypes_lower:
-            continue
-        oid = inc.split("@", 1)[0]
-        total_signed_power += _card_power_from_state(sink, oid)
-        counted_incarnations.add(inc)
-
-    # Guard against accidental double counting if an incarnation appeared only in after_perm_died
-    # for a non-targeted Dalek (e.g. replacement/triggered simultaneous death).
-    for ev in after_perm_died:
-        inc = ev.object_incarnation
-        if not inc or inc in counted_incarnations or inc in prior_perm_incarnations:
-            continue
-        subtypes_lower = {str(s).casefold() for s in (getattr(ev, "creature_subtypes", ()) or ())}
-        if "dalek" not in subtypes_lower:
-            continue
-        oid = inc.split("@", 1)[0]
-        total_signed_power += _card_power_from_state(sink, oid)
-        counted_incarnations.add(inc)
-
+    total_signed_power, counted_incarnations = _count_genesis_dalek_power_died(
+        sink,
+        history,
+        prior_perm_died,
+        prior_perm_incarnations,
+        after_perm_died,
+        after_perm_incarnations,
+        after_creature_died,
+        pre_power_by_lid,
+        pre_oid_by_lid,
+    )
     life_loss = max(0, total_signed_power)
     if life_loss > 0:
         _apply_lose_life_each_opponent(
@@ -709,33 +733,7 @@ P2_B4_19_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -782,8 +780,7 @@ def roll_wild_endeavor_two_d4(
 
 def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    player = state.players.get(controller)
+    state, player = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if player is None:
         return ()
     lib_ids = set(player.zones.get("library", ()))
@@ -801,25 +798,14 @@ def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    shuffle = getattr(sink, "shuffle_library", None)
-    if callable(shuffle):
-        shuffle(player_id, reason=reason)
-        return True
-    state = _resolve_state(sink)
-    player = state.players.get(player_id)
-    if player is None:
-        return False
-    lib = list(player.zones.get("library", ()))
-    if len(lib) <= 1:
-        return True
-    rng = getattr(sink, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        seed = _turn_seed(state)
-        random.Random(f"{seed}:{player_id}:{reason}:{len(lib)}").shuffle(lib)
-    player.zones["library"] = lib
-    return True
+    return shuffle_library_with_method(
+        sink,
+        player_id,
+        reason,
+        rng_source="sink",
+        skip_if_len_le_one=True,
+        seed_fn=lambda _s, st, lib: f"{_turn_seed(st)}:{player_id}:{reason}:{len(lib)}",
+    )
 
 
 def _spell_mana_value(host_or_query: Any, spell_card: Any, raw_mv: Any = None) -> int:
@@ -1040,9 +1026,7 @@ def bind_p2_b4_19_effect(
             if src_card is not None:
                 source_ref = str(src_card.ref)
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
 
     if op == WILD_ENDEAVOR_OP:

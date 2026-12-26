@@ -604,10 +604,9 @@ class TargetLibraryWithdrawalTests(TargetLibraryNativeFixture,unittest.TestCase)
         from common import ROOT
         from quorune.carddb import CardDatabase
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from scripts.build_test_database import build_fixture_database
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
@@ -620,9 +619,7 @@ class TargetLibraryWithdrawalTests(TargetLibraryNativeFixture,unittest.TestCase)
                 'library.search.restriction.static','zone.change.destination_replacement','target.revalidate_resolution'):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==cap).update(
                 status='blocked',blockers=['Target-library fine or shared owner genuinely withdrawn'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=doc,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=doc, discovered_test_ids=known)
             self.assertTrue(registry.evidence_fingerprint)
             for name in ('Extract',"Jester's Cap",'Bitter Ordeal'):
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')

@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import json
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.nonartifact_destroy_mill_and_combat_bounce import (
@@ -38,6 +39,7 @@ from quorune.semantic_runtime.nonartifact_destroy_mill_and_combat_bounce import 
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+from stub_state_support import StubCard, StubExtendedState, StubFiveZonePlayer as _FakePlayer
 WIRE_SPEC_PATH = (
     REPO_ROOT
     / "quorune"
@@ -48,42 +50,13 @@ WIRE_SPEC_PATH = (
 
 
 @dataclass
-class _FakeCard:
-    ref: str
-    object_id: str
-    name: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
+class _FakeCard(StubCard):
     type_line: str = "Creature — Beast"
     power: int = 0
     toughness: int = 0
-    tapped: bool = False
-    marked_damage: int = 0
-    phased_out: bool = False
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
-    keywords: tuple[str, ...] = ()
 
 
-@dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-    eliminated: bool = False
-
-
-class _FakeState:
+class _FakeState(StubExtendedState):
     def __init__(
         self,
         players: dict[str, _FakePlayer],
@@ -91,11 +64,11 @@ class _FakeState:
         *,
         turn_order: tuple[str, ...] = ("p1", "p2"),
     ) -> None:
-        self.players = players
-        self.cards: dict[str, _FakeCard] = {c.object_id: c for c in cards}
-        self.turn_order = turn_order
-        self.graveyard: list[str] = []
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(
+            players=players,
+            cards={c.object_id: c for c in cards},
+            turn_order=turn_order,
+        )
         self.card_db = None
 
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
@@ -111,25 +84,13 @@ class _FakeState:
         return type_parts(type_line)
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.card_db = None
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.state.events.append((actor, code, summary, dict(details)))
-
-    def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
-        return self.state._effective_card_data(card)
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return self.state._type_parts(type_line)
+        super().__init__(
+            state,
+            log_to_state_events=True,
+            delegate_card_data_to_state=True,
+        )
 
     def _public_object_query_result(
         self,

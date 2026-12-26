@@ -80,6 +80,9 @@ from quorune.semantic_runtime.entry_choices import (
 from quorune.semantics import SemanticProgram
 from quorune.trigger_processing import enqueue_trigger_batch
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import reset_session_checkpoint_and_logs
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class SagaCounterProgressionTests(unittest.TestCase):
@@ -131,9 +134,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(
@@ -168,17 +169,8 @@ class SagaCounterProgressionTests(unittest.TestCase):
             capability_registry=self.capabilities,
             profile=engine.state.config.review_profile,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)
@@ -640,9 +632,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 engine._grant_priority("A")
                 engine.pump()
                 initial_life = engine.state.players["A"].life
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
                 def pass_round():
                     for seat in ("A", "B", "C", "D"):
@@ -868,9 +858,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 for seat in ("A", "B", "D")
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.choose_replacement(
             session,
             "C",
@@ -1167,9 +1155,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         with self.assertRaises(ReplacementEffectError):
             ReplacementContinuation.from_dict(malformed)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "saga-turn-replacement"
             session.save(record_dir)
@@ -1240,9 +1226,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual(1, first.counters["lore"])
         self.assertEqual(1, second.counters["lore"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         choices = 0
         while engine.state.pending_decision.kind == "replacement.order":
@@ -1962,9 +1946,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 self.assertEqual(lore == 3, saga_final_chapter_snapshot(engine, saga).requires_sacrifice)
                 engine.pump()
                 self.assertEqual("state.legend", engine.state.pending_decision.kind)
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 action = {"action_id": "choose", "card": (saga, other)[keep].ref}
                 before = authoritative_state_hash(session.state)
                 incarnation = saga.logical_object_id
@@ -2015,9 +1997,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         )
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         for seat in ("A", "B"):
             result = scenario.accepted_action(self, session.act,
@@ -2095,9 +2075,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertNotIn("replacement_batch", serialized)
         self.assertNotIn(saga.object_id, serialized)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selection = projected_a["ctx"]["options"][0]["id"]
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -2142,9 +2120,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
             note="Saga entry restart",
         )
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "saga-entry-restart"
@@ -2191,9 +2167,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         engine.state.pending_trigger_batches.clear()
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         for seat in ("A", "B"):
             result = scenario.accepted_action(self, session.act,

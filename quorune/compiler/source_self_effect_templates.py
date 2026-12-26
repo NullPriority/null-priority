@@ -100,7 +100,16 @@ def _entry_target_effect(body, *, card_name):
 
         return ("opponent-graveyard-targeted-entry-v1", (opponent_graveyard_return_effect(),),
                 opponent_graveyard_target_schema(), (MECHANIC, "cr-115-targets"), None)
-    if " ".join(body.split()).casefold() != "up to one target creature phases out.":
+    normalized = " ".join(body.split()).casefold()
+    if normalized == "it and up to one target creature you control phase out.":
+        from ..phasing_model import (
+            PHASE_OUT_MECHANIC, SOURCE_ENTRY_PHASE_OUT_TEMPLATE,
+            source_entry_phase_out_effect, source_entry_phase_out_schema,
+        )
+
+        return (SOURCE_ENTRY_PHASE_OUT_TEMPLATE, (source_entry_phase_out_effect(),),
+                source_entry_phase_out_schema(), (PHASE_OUT_MECHANIC, "cr-115-targets"), None)
+    if normalized != "up to one target creature phases out.":
         return None
     from ..phasing_model import PHASE_OUT_MECHANIC, optional_entry_phase_out_effect, optional_entry_phase_out_schema
 
@@ -208,7 +217,11 @@ def _source_death_result(body, *, card_name, effect_template):
 
 
 def _unconditional_entry_mill_or_discard(body):
+    from .occurrence_object_results import entry_destroy_mill_result
     from ..rules.scoped_committed_mill import scoped_committed_mill_entry_template
+
+    if grouped := entry_destroy_mill_result(body):
+        return (*grouped, None)
 
     if committed_play := scoped_committed_mill_entry_template(body):
         return committed_play
@@ -375,7 +388,8 @@ def _entry_condition_mechanics(mechanics, condition):
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
     if event_phrase == "enters":
-        from _quorune_rules_native import native_surveil_return_body
+        from ..native_rules import native
+        native_surveil_return_body = native.native_surveil_return_body
         from ..semantic_choices.energy_entry import PREFIX, TAILS, instruction
 
         # Material Oracle lines can already have lost parenthetical reminders.
@@ -390,6 +404,10 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
                     return ("fixed-payment-mandatory-prefix-v2", (*gain.effects, instruction(mode)), None,
                             ("fixed-effect-clause-sequence", *gain.mechanics, FIXED_EFFECT_PAYMENT_MECHANIC), None)
 
+        from .hand_entry_templates import fixed_draw_then_hand_entry_template
+
+        if entry := fixed_draw_then_hand_entry_template(body, entry_collection=True):
+            return (*entry, None)
         if native_surveil_return_body(" ".join(body.split())):
             from ..rules.surveil_reflexive import compiled
             return (*compiled(), None)

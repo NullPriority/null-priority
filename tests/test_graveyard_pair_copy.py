@@ -8,14 +8,15 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.entry_copy import GRAVEYARD_PAIR_COPY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -55,9 +56,7 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
     def _apply_pair(self,game,copy,power):
         command={"action_id":"choose","replacement":self._option(game),
                  "replacement_objects":[copy.ref,power.ref]}
-        before=authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D",command).ok)
-        self.assertEqual(before,authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:A",command)
         return self.resolve(game)
 

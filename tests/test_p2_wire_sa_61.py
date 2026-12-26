@@ -1,10 +1,13 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A sa-61."""
 
 from __future__ import annotations
+from capability_registry_support import (
+    registry_with_fragment_caps_from_path,
+    registry_with_promoted_fragment_without_cap,
+)
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -35,6 +38,7 @@ from quorune.rules.p2_sa_61 import (
     resolve_skyfisher_spider_dies_trigger,
 )
 from common import resolve_pinned_card_db
+from session_fixture_support import all_blockers as _all_blockers
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_61_capabilities.json")
@@ -70,38 +74,16 @@ def _promote_entry(template: dict, entry: dict) -> dict:
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(c for c in caps if c.get("status") == "trusted")
-    existing = {c["id"] for c in caps}
-    for cap in frag["capabilities"]:
-        promoted = _promote_entry(template, cap)
-        if promoted["id"] in existing:
-            caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-        else:
-            caps.append(promoted)
-            existing.add(promoted["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
 
 
 def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = [c for c in raw["capabilities"] if c["id"] != cap_id]
-    template = next(c for c in caps if c.get("status") == "trusted")
-    existing = {c["id"] for c in caps}
-    for cap in frag["capabilities"]:
-        if cap["id"] == cap_id or cap["id"] in existing:
-            continue
-        caps.append(_promote_entry(template, cap))
-        existing.add(cap["id"])
-    raw["capabilities"] = caps
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_with_promoted_fragment_without_cap(
+        base,
+        _load_raw_registry(),
+        FRAGMENT_PATH,
+        cap_id,
+    )
 
 
 def _compile(db: CardDatabase, name: str, registry: CapabilityRegistry | None):
@@ -110,13 +92,6 @@ def _compile(db: CardDatabase, name: str, registry: CapabilityRegistry | None):
         capability_registry=registry,
         capability_profile=PROFILE,
     )
-
-
-def _all_blockers(ir) -> set[str]:
-    out: set[str] = set()
-    for res in ir.material_residuals:
-        out.update(res.blockers)
-    return out
 
 
 class P2WireSa61Tests(unittest.TestCase):

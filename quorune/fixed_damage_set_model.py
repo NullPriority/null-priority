@@ -15,6 +15,11 @@ class FixedDamageSetError(ValueError):
     """A fixed simultaneous damage-set descriptor or snapshot is invalid."""
 
 
+def nonwhite_creature_query() -> ObjectQuerySpec:
+    """The untargeted battlefield set includes colorless creatures and excludes any white."""
+    return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), colors_none=("W",))
+
+
 class PlayerDamageRelation(str, Enum):
     ALL = "all"
     OPPONENTS = "opponents"
@@ -71,8 +76,12 @@ class PermanentDamageGroup:
             raise FixedDamageSetError(
                 "Permanent controller relation is unsupported"
             )
-        if self.query.colors_none:
-            raise FixedDamageSetError("Negative-color damage sets require their own reviewed consumer")
+        if self.query.colors_none and (
+            self.query != nonwhite_creature_query()
+            or self.controller_relation is not PermanentControllerRelation.ANY
+            or self.exclude_source
+        ):
+            raise FixedDamageSetError("Negative-color damage requires the complete nonwhite creature set")
         if self.query.zones != ("battlefield",):
             raise FixedDamageSetError(
                 "Fixed permanent damage queries are battlefield-only"
@@ -270,6 +279,10 @@ class FixedDamageSetSpec:
             for group in groups
         ):
             raise FixedDamageSetError("The actor-controlled creature group is a complete damage result")
+        if len(groups) != 1 and any(
+            isinstance(group, PermanentDamageGroup) and group.query.colors_none for group in groups
+        ):
+            raise FixedDamageSetError("The nonwhite creature set cannot be combined with other groups")
         serialized = [stable_json(group.to_dict()) for group in groups]
         if len(serialized) != len(set(serialized)):
             raise FixedDamageSetError(
@@ -316,5 +329,6 @@ __all__ = [
     "PlayerDamageRelation",
     "TARGET_PLAYER_DAMAGE_GROUP_KIND",
     "TargetPlayerDamageGroup",
+    "nonwhite_creature_query",
     "require_nonempty_string",
 ]

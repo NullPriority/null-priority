@@ -1,4 +1,4 @@
-"""Lower one direct graveyard target and its fixed token result."""
+"""Lower revalidated graveyard targets and their typed token result."""
 
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -28,6 +28,23 @@ class GraveyardExileTokenHandler:
             result = graveyard_exile_token_result(effect['result'])
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+        if isinstance(result, GraveyardExileCopyTokenSpec) and result.announced_set:
+            refs = effect.get("cards")
+            selections = effect.get("_replacement_selections", ())
+            if (set(effect) - {"op", "cards", "result", "reason", "_replacement_selections", "create_from_receipt"}
+                    or effect.get("op") != self.operation or context.source is None
+                    or not isinstance(refs, (tuple, list)) or not isinstance(selections, (tuple, list))
+                    or ("create_from_receipt" in effect and effect["create_from_receipt"] is not True)):
+                raise SemanticNodeError("Graveyard copy set needs its original targets and resolving stack source")
+            try:
+                intent = GraveyardExileTokenIntent(
+                    actor=context.actor, object_ref=context.source.stack_ref, reason=effect.get("reason", context.default_reason),
+                    replacement_selections=tuple(selections), result=result, stack_ref=context.source.stack_ref,
+                    announced_refs=tuple(refs), create_from_receipt=effect.get("create_from_receipt", False),
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
         if (isinstance(result, GraveyardExileCopyTokenSpec) and result.requires_committed_exile
                 and set(effect) <= {"op", "card", "result", "reason"} and effect["op"] == self.operation
                 and "card" in effect and effect["card"] is None):

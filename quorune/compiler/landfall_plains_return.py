@@ -1,6 +1,8 @@
 """Compile the exact Plains alternative for an own-graveyard Landfall return."""
 
-from _quorune_rules_native import native_land_entry_damage_mana_text, native_plains_return_text
+from ..native_rules import native
+native_land_entry_damage_mana_text = native.native_land_entry_damage_mana_text
+native_plains_return_text = native.native_plains_return_text
 from ..rules.landfall_plains_return import (
     LAND_CONDITION, LANDFALL_DAMAGE_MANA_MECHANIC, LANDFALL_DAMAGE_MANA_TEMPLATE,
     MECHANIC, TEMPLATE, landfall_return_effect, landfall_return_schema,

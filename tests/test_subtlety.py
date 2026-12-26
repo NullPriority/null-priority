@@ -1,11 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class SubtletyTests(InheritedNativeFixture, unittest.TestCase):
@@ -55,9 +54,7 @@ class SubtletyTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(["A"], decision.actors)
 
                 command = {"action_id": "choose", "choice": position}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 game = self.replay(game, load=True)
                 outcome = game.act("pilot:A", command)
                 self.assertTrue(outcome.ok, outcome.summary)

@@ -135,6 +135,29 @@ def combat_damage_library_node_capabilities(*, effects, target_schema, mechanic_
 
 
 def combat_damage_library_program_dependencies(program):
+    from ..semantic_runtime.mana_casting_02_runtime import RAMIREZ_CAPABILITY, RAMIREZ_EXILE_OP
+
+    if (RAMIREZ_CAPABILITY in program.capability_dependencies
+            or any(effect.get("op") == RAMIREZ_EXILE_OP for effect in program.effects)):
+        expected = {"all": [
+            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "source_zone", "op": "eq", "value": "battlefield"},
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "combat", "op": "truthy", "value": True},
+            {"field": "source_subtypes", "op": "contains_any", "value": ["pirate"]},
+        ]}
+        if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or "one_or_more_event_batch" not in program.coverage or program.trigger_limit is not None
+                or "current_ability_fragment_required" not in program.coverage
+                or thaw_value(program.event_condition) != expected
+                or tuple(program.effects) != ({"op": RAMIREZ_EXILE_OP, "p2_b2_34_version": 1},)
+                or type(program.effects[0]["p2_b2_34_version"]) is not int
+                or {COMBAT_DAMAGE_CAST_EXILE_CAPABILITY, COMBAT_DAMAGE_EXILE_CAPABILITY,
+                    COMBAT_DAMAGE_COLOR_CAST_EXILE_CAPABILITY}.intersection(program.capability_dependencies)):
+            raise ValueError("Pirate access requires the complete grouped, controlled combat hit to a player")
+        return (RAMIREZ_CAPABILITY, "trigger.event.normalized_damage", "trigger.placement.apnap",
+                "zone.change.destination_replacement")
     if uses_combat_damage_recipient_modes(program.target_schema):
         return _combat_damage_recipient_modal_dependencies(program)
     effects = tuple(program.effects)

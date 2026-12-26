@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { RoomRuleZero as Checklist } from "./api";
+import { errorMessage, type RoomRuleZero as Checklist } from "./api";
 import "./room-rule-zero.css";
 
 const emptyChecklist: Checklist = { bracket: null, proxy_policy: null, house_rules: "", expected_minutes: null };
@@ -32,7 +32,7 @@ export function RoomRules({ value, disabled, onSave }: {
       setDraft(null);
       setNotice(next.bracket !== null || next.house_rules ? "Room rules saved." : "Room rules cleared.");
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save room rules.");
+      setProblem(errorMessage(error, "Couldn’t save room rules."));
     }
   }
 

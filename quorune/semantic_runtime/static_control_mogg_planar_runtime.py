@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import SemanticNodeError, shared_require_version_flag
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -68,37 +69,18 @@ P2_B3_57_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host, card)
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in {t.lower() for t in types}
+    return is_battlefield_creature(
+        host, card, check_phased_out=True,
+        types_fn=lambda h, c: type_parts(_card_type_line(h, c)),
+    )
 
 
 def _is_indestructible(card: Any) -> bool:
@@ -181,10 +163,19 @@ def _deterministic_flip_coin(
 def legal_opponent_creature_refs(host: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield controlled by opponents of ``actor``."""
     refs: list[str] = []
+    seen: set[str] = set()
     for card in host.state.cards.values():
-        if _is_creature_on_battlefield(host, card) and card.controller != actor:
-            refs.append(card.ref)
-    return tuple(sorted(set(refs)))
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if not _is_creature_on_battlefield(host, card):
+            continue
+        if getattr(card, "controller", None) == actor:
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def legal_all_creature_refs(host: Any) -> tuple[str, ...]:
@@ -442,8 +433,7 @@ def bind_p2_b3_57_effect(
     raw_effect: Mapping[str, Any],
 ) -> dict[str, Any]:
     op = raw_effect.get("op")
-    if raw_effect.get("p2_b3_57_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_57_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_57_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     bound.setdefault("_actor", getattr(item, "controller", ""))

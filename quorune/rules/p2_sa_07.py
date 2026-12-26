@@ -45,13 +45,13 @@ FAMILY_ID = "sa-07"
 SCHEMA_VERSION = 1
 
 WIRED_FAMILY_CARDS = (
-    "Lieutenant Nyota Uhura",
     "Lt. Arex, Ever-Adapting",
     "Pavel Chekov, First Posting",
     "Planet Killer",
 )
 
 ALREADY_EXACT_CARDS = (
+    "Lieutenant Nyota Uhura",
     "Optimization Annex",
     "Own the Day",
 )

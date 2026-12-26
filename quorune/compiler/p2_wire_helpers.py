@@ -9,7 +9,7 @@ minimal, typed, strictly fail-closed API:
 - ``rewrite_residual_nodes(...)`` — rewrites matching residual nodes on a face
   under ``explicit_capabilities_gate`` while preserving already-``exact`` nodes
   (and unmatched sibling nodes/residuals) untouched.
-- ``build_face_handler(...)`` — constructs a ``P2FaceHandler`` whose handler-level
+- ``build_face_handler(...)`` — constructs a ``FaceHandler`` whose handler-level
   ``required_capabilities`` always cover the union of all node ``capability_deps``.
 """
 
@@ -22,7 +22,7 @@ from typing import Any
 
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, OracleResidual, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import FaceHandler
 
 MatcherFn = Callable[[OracleNode, Any], bool]
 
@@ -357,7 +357,6 @@ def _build_wired_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     span = SourceSpan(node.span.start, node.span.end, node.span.line)
     text = face.oracle_text[span.start : span.end]
     blocked = (
@@ -566,8 +565,8 @@ def build_face_handler(
     require_siblings_exact: bool = False,
     require_all_specs_matched: bool = True,
     required_capabilities: Iterable[str] | None = None,
-) -> P2FaceHandler:
-    """Build a fail-closed ``P2FaceHandler`` backed by ``rewrite_residual_nodes``."""
+) -> FaceHandler:
+    """Build a fail-closed ``FaceHandler`` backed by ``rewrite_residual_nodes``."""
     spec_tuple = tuple(specs)
     if not spec_tuple:
         raise ValueError("build_face_handler requires at least one NodeWireSpec")
@@ -609,7 +608,7 @@ def build_face_handler(
             )
         return current
 
-    return P2FaceHandler(
+    return FaceHandler(
         face_names=norm_faces,
         compile_fn=_compile,
         source=source,

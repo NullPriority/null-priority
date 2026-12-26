@@ -1362,6 +1362,15 @@
       "operations": [
         "optional_discard_hand_draw_equal"
       ]
+    },
+    {
+      "families": [
+        "F05"
+      ],
+      "evidence": "The resolving controller submits choice as the issued string odd or even. The server derives the affected creatures and commits their exile separately.",
+      "operations": [
+        "choose_creature_mana_parity_exile"
+      ]
     }
   ]
 }

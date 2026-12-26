@@ -1,25 +1,19 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { clickMove, projectedPacket, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
-import { completeCastGesture, openGameMenu, startRoomGame } from "./support/startup";
+import { clickMove, projectedPacket, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest.ts";
+import { completeCastGesture, openGameMenu, startRoomGame } from "./support/startup.ts";
 import {
   annotateJourneyMetrics,
   currentDecisionId,
   driveUntil,
   submitAuthorizedPass,
   viewRevision,
-} from "./support/progress";
+} from "./support/progress.ts";
+import { createRoomAndJoinSeatB, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 
 const COLD_DECK_VALIDATION_TIMEOUT_MS = 90_000;
 const COLD_FOUR_PLAYER_JOURNEY_TIMEOUT_MS = 180_000;
-
-async function enter(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-}
 
 async function submitNamedDeck(page: Page, name: string, commander: string, text: string) {
   await page.getByTestId("deck-paste-toggle").click();
@@ -95,26 +89,10 @@ async function startFourPlayerGame(browser: Browser): Promise<{ contexts: Browse
   return { contexts, pages, invite: invite! };
 }
 
-async function submitImmediateAction(page: Page, actionId: string) {
-  const revision = await viewRevision(page);
-  await page.getByTestId(`action-${actionId}`).click();
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
-}
-
 async function battlefieldPermanentCount(battlefield: Locator) {
   const count = await battlefield.getAttribute("data-permanent-count");
   expect(count).toMatch(/^\d+$/);
   return Number(count);
-}
-
-async function submitOpenChoice(page: Page, force = false) {
-  const revision = await viewRevision(page);
-  if (force) {
-    await page.getByTestId("submit-choice").click({ force: true });
-  } else {
-    await page.getByTestId("submit-choice").click();
-  }
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
 }
 
 async function submitMaybeFormAction(
@@ -978,13 +956,7 @@ test("@browser-rules @turn-draw an isolated-context duel presents exact turn sta
     });
     await enter(host, "Turn-state host");
     await enter(opponent, "Turn-state opponent");
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await opponent.getByTestId("invite-code").fill(invite!);
-    await opponent.getByTestId("seat-select").selectOption("B");
-    await opponent.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, opponent);
     await submitNamedDeck(host, "Spire Garden timing", "Jerrard of the Closed Fist", browserSpireGardenDeck);
     await submitNamedDeck(opponent, "Turn-state defender", "Yargle and Multani", browserNaturalWinnerDeck);
     await startRoomGame(host);
@@ -1143,13 +1115,7 @@ test("@browser-rules @mana-action a duel stabilizes land ETBs, permits a stack r
     });
     await enter(host, "Trigger host");
     await enter(opponent, "Response opponent");
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await opponent.getByTestId("invite-code").fill(invite!);
-    await opponent.getByTestId("seat-select").selectOption("B");
-    await opponent.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, opponent);
 
     await submitNamedDeck(host, "Trigger regression", "Mishra, Eminent One", browserTriggerDeck);
     await submitNamedDeck(opponent, "Response regression", "Zimone and Dina", browserResponseDeck);
@@ -1301,13 +1267,7 @@ test("@browser-rules @combat a duel declares an attacker in the browser and appl
     });
     await enter(host, "Combat host");
     await enter(opponent, "Combat defender");
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await opponent.getByTestId("invite-code").fill(invite!);
-    await opponent.getByTestId("seat-select").selectOption("B");
-    await opponent.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, opponent);
     await submitNamedDeck(host, "Combat attacker", "Zimone and Dina", browserCombatDeck);
     await submitNamedDeck(opponent, "Combat defender", "Mishra, Eminent One", browserCombatDefenderDeck);
     await startRoomGame(host);
@@ -1441,13 +1401,7 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
     });
     await enter(host, "Natural winner host");
     await enter(opponent, "Natural winner defender");
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await opponent.getByTestId("invite-code").fill(invite!);
-    await opponent.getByTestId("seat-select").selectOption("B");
-    await opponent.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, opponent);
     await submitNamedDeck(host, "Natural winner A", "Yargle and Multani", browserNaturalWinnerDeck);
     await submitNamedDeck(opponent, "Natural winner B", "Yargle and Multani", browserNaturalWinnerDeck);
     await startRoomGame(host);

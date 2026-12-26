@@ -9,24 +9,51 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
+
+def _card_printed_power(host_or_query: Any, card: Any) -> int:
+    raw = getattr(card, "power", None)
+    if raw is None:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            raw = annotations.get("power")
+    if raw is None:
+        rec = shared_lookup_card_record_f7917812(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    s = str(raw).strip()
+    if s.lstrip("-").isdigit():
+        return int(s)
+    return 0
+
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_raw_active as _log_event
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .effect_source_binding import shared_bind_actor_source_fields as shared_bind_actor_source_fields
+from ..target_predicates import controlled_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b5_06_runtime ===
@@ -232,26 +259,18 @@ def _sacrifice_permanent(sink: Any, card: Any) -> bool:
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return controlled_creature_refs_unsorted(
+        host_or_query,
+        controller,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by opponents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -269,18 +288,11 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_nontoken_artifacts_or_enchantments(
@@ -288,20 +300,13 @@ def legal_nontoken_artifacts_or_enchantments(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of nontoken artifacts or enchantments controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_nontoken_artifact_or_enchantment(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return controlled_creature_refs_unsorted(
+        host_or_query,
+        controller,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_nontoken_artifact_or_enchantment,
+    )
 
 
 def dathon_temba_pt_bonus(
@@ -402,11 +407,11 @@ def cleanup_dathon_temba_eot_effects(
         stats = getattr(pstate, "stats", None)
         if not isinstance(stats, dict):
             continue
-        riders = stats.get(DATHON_TEMBA_STATS_KEY)
-        if not isinstance(riders, list):
+        entries = stats.get(DATHON_TEMBA_STATS_KEY)
+        if not isinstance(entries, list):
             continue
         kept: list[dict[str, Any]] = []
-        for entry in riders:
+        for entry in entries:
             if not isinstance(entry, Mapping):
                 removed += 1
                 continue
@@ -471,41 +476,48 @@ P2_B5_06_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_06_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_06_OPS:
-        return None
-    if raw_effect.get("p2_b5_06_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_06_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_str_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op in (COMMON_GOAL_OP, COMMON_GOAL_TARGET_OP):
-            if "source_refs" not in bound and item_ctx.get("source_refs") is not None:
-                bound["source_refs"] = tuple(str(x) for x in item_ctx["source_refs"])
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == DATHON_OP:
-            if "mode" not in bound and item_ctx.get("mode"):
-                bound["mode"] = str(item_ctx["mode"])
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == DATHON_TEMBA_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == DATHON_SHAKA_OP:
-            if "_controller" not in bound and item_ctx.get("_controller"):
-                bound["_controller"] = str(item_ctx["_controller"])
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-
-    return bound
+bind_p2_b5_06_effect = make_declarative_op_effect_binder(
+    P2_B5_06_OPS,
+    from_versioned_actor_source("p2_b5_06_version", shared_bind_actor_source_fields),
+    rules={
+        COMMON_GOAL_OP: OpBindRule(
+            context_fields=(
+                ContextField("source_refs", when="not_none", coerce=lambda v: tuple(str(x) for x in v)),
+                ContextField("target_ref", when="truthy", coerce=str),
+            ),
+        ),
+        COMMON_GOAL_TARGET_OP: OpBindRule(
+            context_fields=(
+                ContextField("source_refs", when="not_none", coerce=lambda v: tuple(str(x) for x in v)),
+                ContextField("target_ref", when="truthy", coerce=str),
+            ),
+        ),
+        DATHON_OP: OpBindRule(
+            context_fields=(
+                ContextField("mode", when="truthy", coerce=str),
+                ContextField("target_ref", when="truthy", coerce=str),
+            ),
+        ),
+        DATHON_TEMBA_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+        ),
+        DATHON_SHAKA_OP: OpBindRule(
+            context_fields=(
+                ContextField("_controller", when="truthy", coerce=str),
+                ContextField("card_ref", when="truthy", coerce=str),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -807,43 +819,29 @@ P2_B5_53_OPS: frozenset[str] = frozenset(
 
 
 
-def _is_bison(host_or_query: Any, card: Any) -> bool:
+def _has_subtype_annotation_fallback(host_or_query: Any, card: Any, subtype: str) -> bool:
     tl = _card_type_line(host_or_query, card)
-    if tl and "bison" in type_parts(tl)[1]:
+    if tl and subtype in type_parts(tl)[1]:
         return True
     annotations = getattr(card, "annotations", None)
     if isinstance(annotations, Mapping):
         subtypes = annotations.get("subtypes")
         if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == "bison" for st in subtypes):
+            if any(str(st).lower() == subtype for st in subtypes):
                 return True
     return False
+
+
+def _is_bison(host_or_query: Any, card: Any) -> bool:
+    return _has_subtype_annotation_fallback(host_or_query, card, "bison")
 
 
 def _is_saga(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "saga" in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == "saga" for st in subtypes):
-                return True
-    return False
+    return _has_subtype_annotation_fallback(host_or_query, card, "saga")
 
 
 def _is_bard(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "bard" in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == "bard" for st in subtypes):
-                return True
-    return False
+    return _has_subtype_annotation_fallback(host_or_query, card, "bard")
 
 
 
@@ -855,49 +853,23 @@ def _move_card(
     *,
     controller: str,
 ) -> bool:
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id or not controller:
+    if not controller:
         return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, destination_zone, controller=controller)
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_pstate = players.get(controller)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.setdefault(destination_zone, [])
-            if isinstance(dst_list, list) and object_id not in dst_list:
-                dst_list.append(object_id)
-
-    card.zone = destination_zone
-    card.controller = controller
-    if destination_zone != "battlefield":
-        card.tapped = False
-    return True
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
+            controller=controller,
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------
@@ -906,9 +878,7 @@ def _move_card(
 
 def bison_whistle_top_card(host_or_query: Any, seat: str) -> Any | None:
     """Return the top card of ``seat``'s library (index ``-1``), or ``None``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None) or {}
@@ -948,25 +918,19 @@ def bison_whistle_legal_destinations(
 
 def legal_chong_and_lily_sagas(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of Sagas on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_saga(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_saga,
+        sort=True,
+    )
 
 
 def total_lore_counters_among_sagas(host_or_query: Any, seat: str) -> int:
     """Return the total number of lore counters on Sagas controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     total = 0
     for card in cards.values():
         if not _on_battlefield(card):
@@ -1031,30 +995,18 @@ P2_B5_53_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_53_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_53_OPS:
-        return None
-    if raw_effect.get("p2_b5_53_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_53_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == BISON_WHISTLE_OP:
-            if "destination" not in bound and "destination" in item_ctx:
-                bound["destination"] = str(item_ctx.get("destination") or "")
-        elif op in {CHONG_AND_LILY_OP, CHONG_AND_LILY_SAGA_TARGETS_OP}:
-            for key in ("mode", "saga_refs"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    return bound
+bind_p2_b5_53_effect = make_declarative_op_effect_binder(
+    P2_B5_53_OPS,
+    from_versioned_actor_source("p2_b5_53_version", shared_bind_actor_source_fields),
+    rules={
+        BISON_WHISTLE_OP: OpBindRule(
+            context_fields=(ContextField("destination", coerce=coerce_str_or_empty),),
+        ),
+        CHONG_AND_LILY_OP: OpBindRule(copy_context_keys=("mode", "saga_refs")),
+        CHONG_AND_LILY_SAGA_TARGETS_OP: OpBindRule(copy_context_keys=("mode", "saga_refs")),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

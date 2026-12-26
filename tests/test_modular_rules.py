@@ -4,13 +4,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_triggers
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance
 from quorune.modular import (
@@ -25,9 +23,7 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
-from quorune.replacement.immutable import FrozenMap
 from quorune.replacement_effects import ReplacementChoiceRequired
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -45,26 +41,19 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_choices.modular import ModularCounterTransferHandler
 from quorune.semantic_runtime.sunburst import SunburstValue
 from quorune.semantics import VALID_EFFECT_OPERATIONS
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import place_zone_card
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "modular.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "modular-cards.json",
-            ROOT / "tests" / "fixtures" / "modular-synthetic-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "modular.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'modular-cards.json', 'modular-synthetic-cards.json'))
 
 
 class ModularCompilerTests(unittest.TestCase):
@@ -376,16 +365,9 @@ class ModularRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_triggers",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(self, engine, *, seat, name, ref, zone="battlefield"):
         record = self.db.lookup(name)
@@ -402,9 +384,7 @@ class ModularRuntimeTests(unittest.TestCase):
             known_to=visible,
             revealed_to=visible if zone == "battlefield" else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register_modular(
         self,
@@ -755,9 +735,7 @@ class ModularRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         projected = StateProjector(self.db, engine.state)
         self.assertIsNotNone(projected._decision("pilot:A"))

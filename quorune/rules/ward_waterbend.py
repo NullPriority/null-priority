@@ -1,13 +1,15 @@
 """The original fixed Waterbend Ward cost behind its versioned Ward fragment."""
-from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_ward_waterbend_cost, native_ward_waterbend_can_tap
+from ..native_rules import native
+native_ward_waterbend_cost = native.native_ward_waterbend_cost
+native_ward_waterbend_can_tap = native.native_ward_waterbend_can_tap
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from ..waterbend import FixedWaterbendCost
 from ..semantic_runtime.ability_fragments import WardAbilityFragmentHandler,_fragment
 from ..semantic_runtime.context import SemanticNodeError
 from ..trigger_participation import WardSpec
+from .rdup_5_common import decode_closed_intent
 
 CAPABILITY='trigger.keyword.ward.fixed_waterbend'
 HANDLER='ability.trigger.ward.fixed-waterbend.v1'
@@ -69,9 +71,12 @@ class WardWaterbendPaymentIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value,Mapping) or set(value)!={'actor','ward_stack','target_stack','amount','objects'}:
-        raise ValueError('Waterbend Ward intent has a closed replacement identity')
-    return WardWaterbendPaymentIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({'actor','ward_stack','target_stack','amount','objects'}),
+        WardWaterbendPaymentIntent,
+        'Waterbend Ward intent has a closed replacement identity',
+    )
 
 
 def execute_payment(host,intent):

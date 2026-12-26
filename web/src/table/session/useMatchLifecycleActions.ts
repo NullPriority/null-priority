@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type GameLifecycle, type Room } from "../../api";
+import { api, errorMessage, type GameLifecycle, type Room } from "../../api";
 
 export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setNotice, onExit, onRoom }: {
   gameId: string;
@@ -22,7 +22,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
       setLifecycle(result.game);
       setNotice("Match stopped. The authoritative record is saved and resumable.");
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : String(caught));
+      setNotice(errorMessage(caught, String(caught)));
     } finally {
       setControlling(false);
     }
@@ -38,7 +38,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
         ? "Match resumed from the saved decision. Codex seats will use fresh chats."
         : "Match resumed from the preserved decision boundary.");
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : String(caught));
+      setNotice(errorMessage(caught, String(caught)));
     } finally {
       setControlling(false);
     }
@@ -53,7 +53,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
       onRoom(result.room, result.invite_code);
     } catch (caught) {
       roomTransition.current = false;
-      setNotice(caught instanceof Error ? caught.message : "Couldn't open the next table.");
+      setNotice(errorMessage(caught, "Couldn't open the next table."));
     } finally {
       setPreparingRematch(false);
     }
@@ -68,7 +68,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
       onExit();
     } catch (caught) {
       roomTransition.current = false;
-      setNotice(caught instanceof Error ? caught.message : "Couldn't leave the room.");
+      setNotice(errorMessage(caught, "Couldn't leave the room."));
     } finally {
       setLeavingRoom(false);
     }

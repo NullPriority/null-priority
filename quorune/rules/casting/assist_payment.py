@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Authenticated, staged Assist casting through the ordinary mana owner."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from ...artifact_hand_mana_model import ARTIFACT_HAND_MANA_REVEAL_FIELD, ARTIFACT_HAND_MANA_STEP, ArtifactHandManaStep

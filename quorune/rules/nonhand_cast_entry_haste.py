@@ -1,9 +1,9 @@
 """Grant haste to the original nontoken entry unless its controller cast it from hand."""
 
-from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousOperation, Layer
-from ..continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
+from ..continuous_effect_state import create_resolution_continuous_effect
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..event_counter_reference import EVENT_ENTRY_OBJECT, resolve_entry_event_counter_recipient
 from ..replacement.immutable import FrozenMap
@@ -75,8 +75,7 @@ def recheck_original_entry_haste(host, program, context):
 
 def apply_original_entry_haste(host, effect, *, actor, reason):
     try:
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         visible = {key: value for key, value in effect.items() if key not in {"reason", "_runtime_source"}}
         if (item is None or item.kind != "triggered_ability" or item.controller != actor or item.targets

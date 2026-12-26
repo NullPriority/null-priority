@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.general_effects_curator_deepfathom_runtime import (
@@ -39,55 +39,26 @@ from quorune.semantic_runtime.general_effects_curator_deepfathom_runtime import 
     bind_p2_b6_16_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 CURATOR_ORACLE_ID = "0e636c98-67c7-4f02-b909-5d43e276fa41"
 DEEPFATHOM_ORACLE_ID = "0c0d6c7e-a7cc-49e0-bf84-3fc33dd10b90"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_16.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=self._next_event_id,
-                revision=self._next_event_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="combat",
-                step="beginning_of_combat",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-        self._next_event_id += 1
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _active_player_mode = "actor"
+    _phase = "combat"
+    _step = "beginning_of_combat"
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for z in ("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"):
-            p.zones.setdefault(z, [])
-    state = GameState(
-        game_id="test_p2_sb_256",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test_p2_sb_256', active_player=None, turn_sequence=turn_sequence, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(
@@ -102,20 +73,17 @@ def _add_card(
     controller: str = "p1",
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(
@@ -126,7 +94,7 @@ def _make_stack_item(
     source_object_id: str = "obj_src",
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id="1",
         label=label,

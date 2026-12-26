@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..cast_lifecycles import FixedCastLifecycleKind, compile_fixed_cast_lifecycle
 from ..rules.overload_shapes import fixed_overload_program_is_closed
@@ -19,15 +19,11 @@ from .closed_effect_programs import ClosedEffectProgramTemplate, _top_level_posi
 from .damage_templates import fixed_damage_effect_template
 from .miracle_nodes import _FIXED_MIRACLE
 from .oracle_source_text import without_parenthetical_reminder
+from .qualified_zone_event_bindings import _regex_fullmatch
 from .whole_hand_discard_templates import whole_hand_discard_draw_sequence_template
 
 
-def _regex_fullmatch(pattern, text, flags):
-    return re.fullmatch(pattern, text, flags)
-
-
-def _regex_escape(text):
-    return re.escape(text)
+from .regex_working_set import escape as _regex_escape
 
 
 def _fixed_foretell_line(line):

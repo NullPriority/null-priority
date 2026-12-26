@@ -2,6 +2,10 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 """CR 115.3/608.2c: one target occurrence, reused reference, printed order.
 
@@ -31,7 +35,6 @@ from quorune.compiler.bound_effect_programs import (
 from quorune.compiler.closed_effect_programs import closed_effect_program_template
 from quorune.compiler.target_player_sequences import TARGET_PLAYER_SEQUENCE_CAPABILITY
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import _reviewed_atomic_effect_template, compile_oracle_card, register_generated_programs
 from quorune.util import stable_json
@@ -556,10 +559,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
             first_player="A", seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         if not getattr(self, "register_fixture_cards_on_add", False):
             records = tuple(self.db.iter_cards())
             register_generated_programs(self.db, engine.semantics, records, trust_level="provisional",
@@ -614,9 +614,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         return next(r for r in actions if r.get("card")==source.ref or r["id"].startswith("activate:"+source.ref+":"))
 
     def checkpoint(self, session):
-        session.initial_checkpoint=checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def resolve(self, session):
         for _ in range(48):
@@ -766,9 +764,6 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         self.assertFalse(target.tapped)
         self.assertEqual(2,engine._numeric_stat(target.object_id,"power"))
         self.replay(session)
-
-
-
 
 
 class BoundTargetControllerRuntimeTests(unittest.TestCase):

@@ -243,7 +243,9 @@ Archidekt, TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. Paste the deck page
 link, including the deck ID (`d`) for MTGTop8 events. MTGGoldfish imports
 use the Arena list for card counts and commander assignments. Printing
 details are added when the paper export has a unique matching row.
-If a provider blocks import, paste its text export.
+If a provider blocks import, paste its text export. When the list marks
+each commander, leave the separate commander field empty or enter either
+listed partner. Enter a commander name for a list without a marked leader.
 **Import and edit visually** opens the imported cards in the editor. Editing
 a saved or submitted deck opens the visual editor too. **Check and submit
 deck** stays above the room start controls while you work. The editor shows
@@ -302,6 +304,22 @@ the right. Select a saved list to open its revision in the same editor.
 On a narrow screen, use the workspace panel controls to switch between the
 three areas. Choose **Focus mode** to hide both rails while working. **Exit
 focus** restores their filters and selections.
+
+To import from ManaBox, choose **Deck text or JSON**. Paste the list or
+use **Open text or JSON file** to select a `.txt` or `.csv` file, then
+choose **Review import**.
+
+- For deck text, keep both partners together under `// COMMANDER`. A blank
+  line after that block starts the mainboard. Keep the companion under
+  `// COMPANION`. Sideboard, maybeboard and token sections stay separate.
+  Custom text can use bracketed sections such as `[COMMANDER]` and
+  `[CREATURES]`. The editor preserves distinct printings, starred collector
+  numbers, `*F*` foil finishes and `*E*` etched finishes when supplied.
+- A ManaBox collection CSV contains printing details but omits deck roles.
+  Export one list at a time. After importing, select each leader and change
+  **Board** to **Commander**. Check companions and other sections before saving.
+- For a shared ManaBox link, download the deck as text first. Review the
+  commander assignments and card counts before replacing a draft.
 
 Import a public deck from any of the supported sites above, or choose **Build from
 scratch** to start with an empty list. In the visual editor, **Card grid** shows
@@ -686,19 +704,19 @@ For a view beyond the card edge, open **Refine the overart blank** and use
 effects into the added area. The app places the lettering inside the print
 trim and keeps an expanded export alongside the trimmed card.
 
-On the blank, choose **Apply MTG lettering**. Quorune takes the mana, type,
-rules, and stats from the selected MTG face and puts those fields above the
-art, including the translucent underprint in the paper panel. The app
+On the blank, choose **Apply MTG lettering**. Null Priority takes the mana,
+type, rules, and stats from the selected MTG face and puts those fields above
+the art, including the translucent underprint in the paper panel. The app
 suggests lettering positions from the blank's title strip, light paper,
 and dark divider. Open **Fit lettering to the blank** to fine-tune them.
 The gold title is left-aligned and vertically centered in the emboss. A soft
 bevel shades the contours of the letters. The MTG subtitle shares its left
 inset and fits between the emboss and the inner art border. Mana anchors to
-the right of that row. Quorune samples the artwork around the entire mana
-group and applies one muted, contrasting outline to all pips. The type and rules share a
-single left inset and use compact leading. When the paper panel has a clear
-divider with excess room below it, the divider and stats move down together.
-The title, subtitle, mana, and rules margins can each be adjusted.
+the right of that row. The app samples the artwork around the entire mana
+group and applies one muted, contrasting outline to all pips. The type and
+rules share a single left inset and use compact leading. When the paper panel
+has a clear divider with excess room below it, the divider and stats move down
+together. The title, subtitle, mana, and rules margins can each be adjusted.
 Use **Preserve the original picture** when a generated pass drifts from the
 source. Align the original cropped illustration to the blank as a separate
 layer and blend its outer edges into the extension.
@@ -729,7 +747,7 @@ editor clips it to the rules interior and exports the subject and uniform
 
 When the alternate title matches an existing dark-outlined gold title, add
 the matching full-card source under **Original printing for the gold title**.
-Quorune lifts the printed letter shapes into the title PNG at their source
+The app lifts the printed letter shapes into the title PNG at their source
 position. Use **Adjust original title crop** to keep adjacent emblems out of
 the layer, and inspect the preview and the exported title PNG.
 

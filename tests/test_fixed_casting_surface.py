@@ -17,15 +17,11 @@ from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.cast_lifecycles import (
     FixedCastLifecycleKind,
-    FixedCastLifecycleSpec,
     FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
     FIXED_CAST_LIFECYCLE_HANDLER_ID,
     FIXED_CAST_LIFECYCLE_HANDLER_CAPABILITIES,
     FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
-)
-from quorune.compiler.cast_cost_modifier_templates import (
-    static_fixed_spell_cost_reduction_handler,
 )
 from quorune.continuous_effect_model import (
     ContinuousEffect,
@@ -59,6 +55,11 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+)
 
 
 FIXTURE_PATH = (
@@ -678,10 +679,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     @staticmethod
     def resolve_stack_with_passes(session) -> None:
@@ -706,9 +704,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         )
         if not triggers:
             raise AssertionError("Fixed cast-lifecycle delayed trigger is missing")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._start_trigger_batch(triggers, after="grant_priority")
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -807,9 +803,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
 
         self.prepare_main(session, "B")
         action = self.cast_action(engine, taxed)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", taxed.zone)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
@@ -985,9 +979,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         self.assertEqual(3, option["requirements"]["GENERIC"])
         self.assertEqual(1, option["requirements"]["U"])
         initial_hand = len(engine.state.players["B"].zones["hand"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": action["id"], "cost_option": "buyback", "pay": "auto",
         })
@@ -1264,9 +1256,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             {option["id"] for option in owner_cast["cost_options"]},
         )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
@@ -1317,9 +1307,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             self.assertIsNone(
                 StateProjector(self.db, loaded.state)._decision("pilot:A")
             )
-            loaded.initial_checkpoint = checkpoint_envelope(loaded.state)
-            loaded.commands.clear()
-            loaded.decisions.clear()
+            reset_session_checkpoint_and_logs(loaded, loaded.state, checkpoint_envelope)
             self.resolve_replacement_aware_stack(
                 loaded,
                 apply_replacements=True,
@@ -1502,9 +1490,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         )
         engine.state.players["B"].mana_pool.update({"C": 1, "U": 1})
         self.prepare_main(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         action = self.cast_action(engine, card)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

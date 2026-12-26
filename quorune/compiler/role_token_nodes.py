@@ -11,7 +11,6 @@ from ..carddb import CardRecord
 from ..enchant_spec import SimpleEnchantSpec
 from .direct_target import direct_permanent_target_spec
 from .generated_program_identity import generated_ability_id
-from .ir_model import OracleNode
 
 ROLE_TOKEN_CAPABILITY = 'token.creation.predefined_role'
 ROLE_TOKEN_MECHANIC = 'predefined-role-token'
@@ -141,7 +140,9 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     match = re.search(r'Create a (?:Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token attached to [^.]+\.', material_line, re.I)
     if match is None:
         return None
-    from _quorune_rules_native import native_shared_target_monster_role, native_shared_target_royal_role
+    from ..native_rules import native
+    native_shared_target_monster_role = native.native_shared_target_monster_role
+    native_shared_target_royal_role = native.native_shared_target_royal_role
     from ..rules.role_token_shapes import SHARED_MONSTER_TARGET_TEMPLATE, SHARED_ROYAL_TARGET_TEMPLATE
 
     shared_target = None

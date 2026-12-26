@@ -35,7 +35,8 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, PlayerState
+from quorune.model import CardInstance
+from tests.engine_card_fixture_support import build_card_instance, make_event_log_host, make_namespace_state
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -82,25 +83,11 @@ def _make_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    ann.setdefault("type_line", type_line)
-    ann.setdefault("power", power)
-    ann.setdefault("toughness", toughness)
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, tapped=tapped, counters=counters or None,
+        type_line=type_line, power=power, toughness=toughness, annotations=annotations, ann_mode="setdefault",
     )
-    card.tapped = tapped
-    if counters:
-        card.counters = dict(counters)
-    return card
 
 
 def _make_state(
@@ -109,39 +96,18 @@ def _make_state(
     seats: tuple[str, ...] = ("p1", "p2"),
     turn_sequence: int = 3,
 ) -> SimpleNamespace:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    return SimpleNamespace(
-        players=players,
-        turn_order=list(seats),
-        turn_sequence=turn_sequence,
-        cards=cards,
-        events=[],
-        annotations=[],
-    )
+    return make_namespace_state(seats=seats, cards=cards, turn_sequence=turn_sequence)
 
 
 def _make_sink(state: SimpleNamespace) -> SimpleNamespace:
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        event_id = len(state.events) + 1
-        state.events.append(
-            Event(
-                event_id=event_id,
-                revision=event_id,
-                turn_sequence=state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(state=state, card_db=None, _log=_log)
+    return make_event_log_host(
+        state,
+        revision_mode="event_id",
+        active_player_mode="actor",
+        phase="main1",
+        step="main",
+        include_card_db_none=True,
+    )
 
 
 class TestP2SB188(unittest.TestCase):

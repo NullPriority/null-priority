@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -53,9 +52,12 @@ from quorune.rules.p2_b41 import (
     reyhan_entry_counters,
     RoseRoomTurnState,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    build_wired_capability_registry,
+    registry_without_cap_transitive,
+)
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -101,62 +103,24 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def _strip_cap_and_dependents(caps: list[dict], cap_id: str) -> list[dict]:
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in caps:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    return [entry for entry in caps if entry["id"] not in removed]
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = _strip_cap_and_dependents(list(raw["capabilities"]), cap_id)
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [dict(entry) for entry in raw["capabilities"]]
-    by_id = {entry["id"]: entry for entry in caps}
-    existing_ids = set(by_id)
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            if status != "trusted":
-                by_id[cap_id]["status"] = status
-            continue
-        entry: dict[str, object] = wire_capability_entry(
-                                       cap_id=cap_id,
-                                       status=status,
-                                       official_rules=["603.2", "608.2", "613.1"],
-                                       dependencies=list(deps),
-                                       implementation_components=[
-                                           "quorune.compiler.p2_wire_b41",
-                                           "quorune.rules.p2_b41",
-                                       ],
-                                       summary=f"Dedicated p2-b41 lowering for {card_name}.",
-                                       inputs=["oracle text matching canonical p2-b41 clause"],
-                                       positive_tests=["test_p2_wire_b41_all_cards_exact_with_caps"],
-                                       negative_tests=["test_p2_wire_b41_fail_closed_without_caps_or_none"],
-                                       interaction_tests=[
-                                           "test_p2_wire_b41_preserves_reyhan_exact_nodes_and_marks_wired_non_lowerable"
-                                       ],
-                                       multiplayer_tests=["test_p2_wire_b41_ruling_scrap_mastery_sequential_and_replacement"],
-                                       privacy_tests=["test_p2_wire_b41_all_cards_exact_with_caps"],
-                                       replay_tests=["test_p2_wire_b41_all_cards_exact_with_caps"],
-                                       dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b41.",
-                                   )
-        caps.append(entry)
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, status: str='trusted') -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '613.1'],
+        implementation_components=['quorune.compiler.p2_wire_b41', 'quorune.rules.p2_b41'],
+        summary_template='Dedicated p2-b41 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b41 clause'],
+        positive_tests=['test_p2_wire_b41_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b41_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b41_preserves_reyhan_exact_nodes_and_marks_wired_non_lowerable'],
+        multiplayer_tests=['test_p2_wire_b41_ruling_scrap_mastery_sequential_and_replacement'],
+        privacy_tests=['test_p2_wire_b41_all_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_b41_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b41.',
+        status=status,
+        update_existing_status=True,
+    )
 
 
 class P2WireB41CompilerTests(unittest.TestCase):
@@ -226,7 +190,7 @@ class P2WireB41CompilerTests(unittest.TestCase):
     def test_p2_wire_b41_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
             ir_missing = compile_oracle_card(
                 rec,
                 capability_registry=reg_missing,

@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_player_only_attack_tax
+from ..native_rules import native
+native_player_only_attack_tax = native.native_player_only_attack_tax
 
 from ..continuous_effect_model import Layer
 from ..continuous_effect_state import commit_continuous_effect
@@ -15,6 +16,7 @@ from ..protected_attack_payment_model import (
     decode_protected_attack_payment,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import single_effect_node_capabilities
 
 
 def apply_protected_attack_payment(host, intent):
@@ -160,13 +162,13 @@ def pay_locked_declaration(host, plan: LockedDeclarationPayment, response):
 
 
 def protected_attack_payment_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        decode_protected_attack_payment(thaw_value(FrozenMap(effects[0])))
-    except (TypeError, ValueError, KeyError):
-        return ()
-    return (CAPABILITY, "trigger.placement.apnap")
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=MECHANIC,
+        payload_dependencies_fn=lambda effect: decode_protected_attack_payment(thaw_value(FrozenMap(effect))),
+        capabilities=(CAPABILITY, "trigger.placement.apnap"),
+        exceptions=(TypeError, ValueError, KeyError),
+    )
 
 
 def protected_attack_payment_runtime_dependencies(program):

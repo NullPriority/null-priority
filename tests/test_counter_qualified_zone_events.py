@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Independent CR122.2/603.6/603.10/700.4 named-counter occurrence contract.
 
@@ -38,6 +39,7 @@ import test_bound_effect_programs as bound_witnesses
 from test_qualified_zone_event_queries import query_record
 from test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 COUNTER_CAPABILITY = 'trigger.event.counter_qualified_zone_change'
@@ -174,6 +176,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
             semantic_event_condition_matches(host, condition, source=source, context={})
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class CounterQualifiedZoneActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -184,12 +187,6 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = bound_witnesses.BoundEffectProgramRuntimeTests.session
-    add = bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_village_pillagers_reads_counters_and_controller_prior_to_simultaneous_death(self):
         # CR 122.2, 603.6c, 603.10a, 700.4. Before departure, the opponent's
@@ -271,9 +268,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
                 if counter == "-1/-1":
                     self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
                     command = {"action_id": "choose", "targets": [target.ref]}
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act("pilot:B", command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
                     session = self.replay(session, load=True)
                     result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))

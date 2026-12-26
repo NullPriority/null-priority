@@ -16,7 +16,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -61,31 +65,28 @@ P2_B5_46_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
+from .card_type_queries import is_creature_card_or_flag as _is_creature
 
 
 def _has_creature_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:
@@ -110,8 +111,7 @@ def _has_creature_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:
 
 
 def legal_creature_targets(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _on_battlefield(card) and _is_creature(host_or_query, card):
@@ -131,33 +131,10 @@ def _extract_x_value(mapping: Mapping[str, Any]) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
 
 
-def _apply_temp_pt_mod(
-    card: Any,
-    power_delta: int,
-    toughness_delta: int,
-    source_tag: str,
-    turn_seq: int,
-) -> dict[str, Any]:
-    anns = _ensure_card_annotations_dict(card)
-    mods = anns.get("pt_modifiers")
-    if not isinstance(mods, list):
-        mods = list(mods) if isinstance(mods, (tuple, list)) else []
-    entry = {
-        "power_delta": int(power_delta),
-        "toughness_delta": int(toughness_delta),
-        "layer": "7c",
-        "duration": "until_end_of_turn",
-        "source_tag": source_tag,
-        "turn_sequence": turn_seq,
-    }
-    mods.append(entry)
-    anns["pt_modifiers"] = mods
-    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
-    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
-    return entry
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .card_value_helpers import apply_temp_pt_mod as _apply_temp_pt_mod
 
 
 def _apply_scry(
@@ -168,8 +145,7 @@ def _apply_scry(
     bottom_refs: Sequence[str] = (),
 ) -> tuple[list[str], list[str]]:
     """Apply scry ``amount`` for ``seat`` returning ``(top_refs, bottom_refs)``."""
-    state = _resolve_state(sink)
-    player = (getattr(state, "players", None) or {}).get(seat)
+    state, player = shared_resolve_state_player(sink, seat, _resolve_state)
     if player is None or amount <= 0:
         return [], []
     library = player.zones.setdefault("library", [])
@@ -207,8 +183,8 @@ def _apply_scry(
     return top_out, bottom_out
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_sink_event as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 # ---------------------------------------------------------------------------
@@ -260,10 +236,7 @@ def bind_p2_b5_46_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_46_OPS:
         return None
-    if raw_effect.get("p2_b5_46_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_46_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_46_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

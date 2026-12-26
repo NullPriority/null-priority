@@ -21,18 +21,17 @@ import json
 import pathlib
 import unittest
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
-    DRAGONS_FIRE_CAPABILITY,
     DRAGONS_FIRE_EVENT,
     DRAGONS_FIRE_NAME,
     DRAGONS_FIRE_OP,
     DRAGONS_FIRE_OPTION_NONE,
     DRAGONS_FIRE_ORACLE_ID,
     DRAGONS_FIRE_TARGET_OP,
-    PIGMENT_STORM_CAPABILITY,
     PIGMENT_STORM_EVENT,
     PIGMENT_STORM_NAME,
     PIGMENT_STORM_OP,
@@ -47,54 +46,23 @@ from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
     legal_pigment_storm_targets,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_04.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.card_db = None
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase or "main1",
-                step=self.state.step or "main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _active_player_mode = "state_or_actor"
+    _phase_fallback = "main1"
+    _step_fallback = "main"
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True, life=40)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True, life=40)
-    state = GameState(
-        game_id="test-p2-sb-244",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "deck1", "p2": "deck2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = 1
-    state.active_player = "p1"
-    state.phase = "main1"
-    state.step = "main"
-    return state
+    return make_basic_state('test-p2-sb-244', life=40, phase='main1', step='main', deck_names={'p1': 'deck1', 'p2': 'deck2'}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -121,25 +89,20 @@ def _add_card(
         ann["toughness"] = toughness
     if loyalty is not None:
         ann["loyalty"] = loyalty
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=ann,
+        marked_damage=marked_damage,
     )
     if counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    pstate = state.players[controller if zone == "battlefield" else owner]
-    zone_list = pstate.zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), dedup=True)
 
 
 def _make_stack_item(
@@ -149,14 +112,13 @@ def _make_stack_item(
     op: str,
     source_object_id: str = "src-1",
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack-{ref}",
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op}]},
+        op=op,
     )
 
 

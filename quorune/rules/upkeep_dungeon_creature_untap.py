@@ -5,6 +5,7 @@ from ..dungeon_progress import DUNGEON_VENTURE_CAPABILITY
 from ..initiative_model import DUNGEON_COMPLETED_FACT, dungeon_status_value
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import opponent_step_condition
 from .effect_shape_walkers import nested_effects
 
 
@@ -20,10 +21,7 @@ _CONTROLLED_CREATURES = AffectedPermanentSetSpec(
 
 
 def upkeep_dungeon_untap_condition():
-    return {"all": [
-        {"field": "step", "op": "eq", "value": "upkeep"},
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-    ]}
+    return opponent_step_condition("upkeep")
 
 
 def upkeep_dungeon_untap_effect():

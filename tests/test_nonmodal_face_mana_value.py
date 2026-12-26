@@ -13,15 +13,14 @@ from unittest import mock
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.carddb_characteristics import base_card_characteristics
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 FIXTURE = ROOT / 'tests/fixtures/nonmodal-face-mana-value-cards.json'
@@ -127,7 +126,6 @@ class NonmodalFaceManaValueTests(unittest.TestCase):
                     validate_state_versions({"format": {**current["format"], field: invalid}}, state)
 
 
-
 class SharedTypeDoorStateTests(unittest.TestCase):
     def test_designations_keep_printed_order_and_validate_closed_state(self):
         from quorune.shared_type_doors import SharedTypeDoors
@@ -150,7 +148,6 @@ class SharedTypeDoorStateTests(unittest.TestCase):
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 SharedTypeDoors.from_dict(invalid)
-
 
 
     def test_room_form_and_unlock_mutations_fail_their_contracts(self):
@@ -198,6 +195,7 @@ class SharedTypeDoorStateTests(unittest.TestCase):
                 event_contract()
 
 
+@bind_witness_methods(InheritedNativeFixture, "attack", "target", "until", "resolve_top")
 class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = actions.SpreeModeCostRuntimeTests.session
@@ -208,10 +206,6 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
     assert_closed = actions.SpreeModeCostRuntimeTests.assert_closed
     reject = actions.SpreeModeCostRuntimeTests.reject
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
-    attack = InheritedNativeFixture.attack
-    target = InheritedNativeFixture.target
-    until = InheritedNativeFixture.until
-    resolve_top = InheritedNativeFixture.resolve_top
 
     def add(self, engine, name, **kwargs):
         card = actions.SpreeModeCostRuntimeTests.add(self, engine, name, **kwargs)

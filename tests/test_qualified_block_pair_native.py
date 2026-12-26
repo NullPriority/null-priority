@@ -6,10 +6,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -31,7 +31,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.prepare(s);self.checkpoint(s);self.attack(s,[(source,'B')])
         self.until(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind=='combat.blockers')
         command={'action_id':'block','blocks':{first.ref:source.ref,returned.ref:source.ref}}
-        before=authoritative_state_hash(s.state);self.assertFalse(s.act('pilot:C',command).ok);self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:C', command)
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:len(game.state.stack)==2 and not game.state.pending_trigger_batches)
         self.assertEqual('battlefield',s.state.cards[first.object_id].zone)
@@ -58,9 +58,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.attack(session, [(first, 'B'), (second, 'B')])
         self.until(session, lambda game: game.state.pending_decision.kind == 'combat.blockers')
         command = {'action_id': 'block', 'blocks': {blocker.ref: first.ref for blocker in spawn}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.until(session, lambda game: len(game.state.stack) == 2 and not game.state.pending_trigger_batches)
         self.assertFalse(session.state.cards[first.object_id].tapped)
@@ -97,7 +95,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.attack(s,[(first,'B'),(returned,'B'),(black,'B')])
         self.until(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind=='combat.blockers')
         command={'action_id':'block','blocks':{g.ref:body.ref for g,body in zip(gazers,(first,returned,black))}}
-        before=authoritative_state_hash(s.state);self.assertFalse(s.act('pilot:C',command).ok);self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:C', command)
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:len(game.state.delayed_triggers)==2 and not game.state.stack and game.state.pending_decision.kind=='priority')
         for body in (first,returned,black):self.assertEqual('battlefield',s.state.cards[body.object_id].zone)
@@ -114,3 +112,182 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual('graveyard',s.state.cards[black.object_id].zone)
         for seat in 'ABC':self.assertNotIn('qualified-block-private-hand',json.dumps(s.packet('pilot:'+seat,full=True)))
         self.replay(s,load=True)
+
+    def _integrant_game(self, seed):
+        from common import resolve_pinned_card_db
+
+        if self.db is type(self).db:
+            self.db = CardDatabase(resolve_pinned_card_db())
+            self.addCleanup(self.db.close)
+            leader = "Isamaru, Hound of Konda"
+            self.deck = DeckDefinition("Blocking pairs", [DeckEntry(leader, 1, "commander"),
+                                                           DeckEntry("Plains", 30)], [leader])
+        return self.session(seed)
+
+    def _grant_count(self, game, body):
+        from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs_for_event
+
+        live = game.state.cards[body.object_id]
+        effective = game.engine._effective_card_data(live)
+        fragments = canonical_ability_fragments(effective.get("ability_fragments", ()))
+        grants = tuple(granted_triggered_specs_for_event(fragments, "creature.becomes_blocked_by"))
+        self.assertEqual(bool(grants), "menace" in game.engine._combat_keywords(live))
+        return len(grants)
+
+    def _integrant_attack(self, game, attacker):
+        attacker.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+
+    def _declare_pair(self, game, attacker, blockers):
+        command = {"action_id": "block", "blocks": {card.ref: attacker.ref for card in blockers}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+
+    def test_integrant_live_scope_and_menace(self):
+        game = self._integrant_game(50930601)
+        source = self.add(game.engine, "Extraction Integrant", zone="hand", ref="grant-source")
+        exhibition = self.add(game.engine, "Servo Exhibition", zone="hand", ref="late-artifacts")
+        attacker = self.add(game.engine, "Phyrexian Walker", ref="earlier-artifact")
+        attacker.acquired_control_turn_count = -1
+        body = self.add(game.engine, "Grizzly Bears", ref="nonartifact")
+        ring = self.add(game.engine, "Sol Ring", ref="noncreature")
+        opposing = self.add(game.engine, "Memnite", seat="B", ref="foreign-artifact")
+        self.add(game.engine, "Grizzly Bears", seat="B", ref="other-blocker")
+        self.assert_closed(game, source)
+        scenario.prepare_checkpoint(self, game, source, exhibition, mana={"C": 2, "B": 1, "W": 1})
+        self.assertEqual(0, self._grant_count(game, attacker))
+        self.cast_for(game, "A", source, reserve={"C": 1, "W": 1})
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, self._grant_count(game, attacker))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual([1, 1, 0, 0, 0], [self._grant_count(game, c)
+                                          for c in (source, attacker, body, ring, opposing)])
+        self.cast(game, "A", exhibition)
+        self.resolve_top(game)
+        servos = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual([1, 1], [self._grant_count(game, c) for c in servos])
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "block", "blocks": {opposing.ref: attacker.ref}})
+        self._declare_pair(game, attacker, ())
+        self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.replay(game, load=True)
+
+    def test_integrant_pairs_and_departure_replay(self):
+        from unittest.mock import patch
+        from quorune import block_transition_engine_adapter as transitions
+
+        game = self._integrant_game(50930602)
+        provider = self.add(game.engine, "Extraction Integrant", ref="pair-provider")
+        attacker = self.add(game.engine, "Phyrexian Walker", ref="pair-recipient")
+        first, other = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"bear-{i}") for i in range(2)]
+        shift = self.add(game.engine, "Cloudshift", seat="B", zone="hand", ref="save-bear")
+        self.add(game.engine, "Plains", seat="B", ref="shift-land")
+        bounce = self.add(game.engine, "Unsummon", zone="hand", ref="bounce-walker")
+        self.add(game.engine, "Island", ref="bounce-land")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="C", zone="hand", ref="remove-provider")
+        self.add(game.engine, "Mountain", seat="C", ref="bolt-land")
+        secret = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="hidden-counter")
+        self._integrant_attack(game, attacker)
+        pending = self.replay(game, load=True)
+        with patch.object(transitions, "_new_blocker_context", return_value={}) as omitted:
+            self._declare_pair(game, attacker, (first, other))
+            self.assertTrue(omitted.called)
+            self.assertEqual(1, self._grant_count(game, attacker))
+            self.assertFalse(game.state.stack)
+            self.assertFalse(game.state.pending_trigger_batches)
+        game = pending
+        self._declare_pair(game, attacker, (first, other))
+        self.until(game, lambda g: len(g.state.stack) == 2 and not g.state.pending_trigger_batches)
+        self.assertCountEqual(
+            [{"reference": b.ref, "logical_object_id": b.logical_object_id} for b in (first, other)],
+            [item.context["block_counterpart_recipient"] for item in game.state.stack])
+        for item in game.state.stack:
+            self.assertEqual(("A", attacker.object_id), (item.controller, item.source_object_id))
+            self.assertFalse(item.targets)
+        for seat in "ABC":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(secret.ref, packet)
+            self.assertNotIn(secret.printed_name, packet)
+        game = self.replay(game, load=True)
+        old_id = game.state.cards[other.object_id].logical_object_id
+        for seat, spell, target in (("B", shift, other), ("C", bolt, provider), ("A", bounce, attacker)):
+            self.cast(game, seat, spell, [target.ref])
+            self.resolve_top(game)
+            self.assertEqual(2, len(game.state.stack))
+        self.assertNotEqual(old_id, game.state.cards[other.object_id].logical_object_id)
+        self.assertEqual("graveyard", game.state.cards[provider.object_id].zone)
+        self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        for body, value in ((first, 1), (other, 2)):
+            self.assertEqual([value, value], [game.engine._numeric_stat(body.object_id, stat)
+                                              for stat in ("power", "toughness")])
+        self.replay(game, load=True)
+
+    def test_integrant_overlapping_grants_and_order(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game = self._integrant_game(50930603)
+        for i in range(2):
+            self.add(game.engine, "Extraction Integrant", ref=f"provider-{i}")
+        attacker = self.add(game.engine, "Phyrexian Walker", ref="double-grant")
+        small = self.add(game.engine, "Memnite", seat="B", ref="dies")
+        large = self.add(game.engine, "Phyrexian Walker", seat="B", ref="survives")
+        self._integrant_attack(game, attacker)
+        self.assertEqual(2, self._grant_count(game, attacker))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "block", "blocks": {large.ref: attacker.ref}})
+        self._declare_pair(game, attacker, (small, large))
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        game = self.replay(game, load=True)
+        group, = game.state.pending_trigger_batches[0].groups
+        self.assertEqual("A", group.controller)
+        ordered = sorted(group.items, key=lambda i: i.event_facts["block_counterpart_recipient"]["reference"] == small.ref)
+        self.assertEqual(4, len({item.ref for item in ordered}))
+        self.assertEqual([large.ref] * 2 + [small.ref] * 2,
+                         [item.event_facts["block_counterpart_recipient"]["reference"] for item in ordered])
+        order = {"action_id": "order", "triggers": [item.ref for item in ordered]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", order)
+        scenario.accepted_action(self, game.act, "pilot:A", order)
+        self.assertEqual(4, len(game.state.stack))
+        seen_small = seen_large = 0
+        while game.state.stack:
+            ref = game.state.stack[-1].context["block_counterpart_recipient"]["reference"]
+            self.resolve_top(game)
+            seen_small += int(ref == small.ref)
+            seen_large += int(ref == large.ref)
+            self.assertEqual("graveyard" if seen_small else "battlefield", game.state.cards[small.object_id].zone)
+            self.assertEqual(3 - seen_large, game.engine._numeric_stat(large.object_id, "toughness"))
+        self.assertEqual((2, 2), (seen_small, seen_large))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual(3, game.engine._numeric_stat(large.object_id, "toughness"))
+        self.replay(game, load=True)
+
+    def test_integrant_put_blocking_is_not_a_block(self):
+        game = self._integrant_game(50930604)
+        self.add(game.engine, "Extraction Integrant", ref="token-provider")
+        attacker = self.add(game.engine, "Phyrexian Walker", ref="token-attacker")
+        king = self.add(game.engine, "Brimaz, King of Oreskos", seat="B", ref="token-producer")
+        other = self.add(game.engine, "Grizzly Bears", seat="B", ref="declared-blocker")
+        self._integrant_attack(game, attacker)
+        self._declare_pair(game, attacker, (king, other))
+        self.until(game, lambda g: len(g.state.stack) == 3 and not g.state.pending_trigger_batches)
+        self.assertEqual(["A", "A", "B"], [item.controller for item in game.state.stack])
+        self.assertEqual(king.object_id, game.state.stack[-1].source_object_id)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        token, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+        self.assertIn(token.object_id, game.state.combat.blockers[attacker.object_id])
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertCountEqual([king.ref, other.ref],
+                              [item.context["block_counterpart_recipient"]["reference"] for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([3, 1, 1], [game.engine._numeric_stat(c.object_id, "toughness")
+                                     for c in (king, other, token)])
+        self.replay(game, load=True)

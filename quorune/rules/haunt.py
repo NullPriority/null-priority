@@ -1,4 +1,4 @@
-"""Isolated Haunt keyword owner (CR 702.55a, 702.55b, 702.55c).
+"""Haunt keyword, linked departures and modal results (CR 702.55a–c).
 
 CR 702.55a: Haunt is a triggered ability. "Haunt" on a permanent means "When
 this permanent is put into a graveyard from the battlefield, exile it haunting
@@ -30,6 +30,18 @@ HAUNT_MECHANIC = "haunt"
 HAUNT_HANDLER_ID = "trigger.keyword.haunt.v1"
 HAUNT_CAPABILITY = "trigger.keyword.haunt"
 HAUNT_LINK_FIELD = "haunt_link"
+HAUNT_EVENT = "permanent.graveyard.self"
+HAUNT_TEMPLATE = "permanent-haunt-linked-creature-v1"
+HAUNT_MOVE = "permanent_haunt_version"
+HAUNT_MODES_TEMPLATE = "haunt-entry-or-linked-death-modes-v1"
+HAUNT_MODES_CAPABILITY = "trigger.haunt.entry_or_linked_death_modes"
+HAUNT_DEPARTURE = "haunted_permanent_departure"
+EXILE_LINK_COVERAGE = "identity_pinned_exiled_haunt_link"
+HAUNT_DEPENDENCIES = (
+    HAUNT_CAPABILITY, "card.exile.public_graveyard", "target.revalidate_resolution",
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+    "zone.change.destination_replacement", "zone.composition.destination_result",
+)
 
 _HAUNT_LINE = re.compile(r"Haunt\.?", re.IGNORECASE)
 _PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
@@ -76,6 +88,90 @@ class HauntLink:
 def parse_haunt_line(material_line: str) -> bool:
     """Return ``True`` iff ``material_line`` is the standalone ``Haunt`` keyword."""
     return _HAUNT_LINE.fullmatch(" ".join(material_line.strip().split())) is not None
+
+
+def haunt_target_schema():
+    from ..compiler.direct_target import permanent_target_schema
+
+    return permanent_target_schema(types_any=("creature",))
+
+
+def haunt_effect():
+    return {"op": "move_if_in_zone", HAUNT_MOVE: 1, "card": "$target.0"}
+
+
+def haunted_departure_condition():
+    return {"field": HAUNT_DEPARTURE, "op": "eq", "value": True}
+
+
+def haunt_modes():
+    from ..object_predicate import ObjectQuerySpec
+
+    def branch(delta, **scope):
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), **scope)
+        return {
+            "groups": [], "mechanics": ["cr-611-continuous-effects"],
+            "effects": [{"op": "modify_all_matching_permanents_until_end_of_turn",
+                         "predicate": query.to_dict(), "power": delta, "toughness": delta}],
+        }
+
+    return {"mode_count": 1, "min_modes": 1, "max_modes": 1, "modes": {
+        "mode_1": branch(1, controller="$controller"),
+        "mode_2": branch(-1, excluded_controllers=("$controller",)),
+    }}
+
+
+def haunt_mode_dependencies():
+    from .modal_node_capabilities import modal_schema_runtime_dependencies
+
+    return tuple(sorted({
+        HAUNT_MODES_CAPABILITY, "trigger.effect.fixed_event", "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap", *modal_schema_runtime_dependencies(haunt_modes()),
+    }))
+
+
+def haunt_node_capabilities(effects, target_schema):
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (len(effects) == 1 and type(effects[0].get(HAUNT_MOVE)) is int
+            and effects[0] == haunt_effect()
+            and immutable_fingerprint(target_schema) == immutable_fingerprint(haunt_target_schema())):
+        return HAUNT_DEPENDENCIES
+    return ()
+
+
+def haunt_program_dependencies(program):
+    """Recover authority from each executable descriptor even if declarations are stripped."""
+    template = program.provenance.get("template_id")
+    condition = program.event_condition
+    keyword = (HAUNT_CAPABILITY in program.capability_dependencies or template == HAUNT_TEMPLATE
+               or any(HAUNT_MOVE in effect for effect in program.effects))
+    modal = (HAUNT_MODES_CAPABILITY in program.capability_dependencies or template == HAUNT_MODES_TEMPLATE
+             or EXILE_LINK_COVERAGE in program.coverage
+             or isinstance(condition, Mapping) and condition.get("field") == HAUNT_DEPARTURE)
+    if not keyword and not modal:
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+
+    current = CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
+    if (keyword and modal or not program.ability_id.startswith("trigger:") or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None):
+        raise ValueError("Haunt requires a single triggered ability with its original occurrence")
+    if keyword:
+        required = haunt_node_capabilities(program.effects, program.target_schema)
+        if (not required or not current or condition is not None or template != HAUNT_TEMPLATE
+                or (program.event, program.active_zone) != (HAUNT_EVENT, "battlefield")):
+            raise ValueError("Haunt requires the departing permanent and one creature target")
+        return required
+    entry = program.active_zone == "battlefield"
+    if (program.effects or template != HAUNT_MODES_TEMPLATE or program.active_zone not in {"battlefield", "exile"}
+            or program.event != ("permanent.enter.self" if entry else "permanent.graveyard")
+            or current != entry or (EXILE_LINK_COVERAGE in program.coverage) == entry
+            or immutable_fingerprint(condition) != immutable_fingerprint(None if entry else haunted_departure_condition())
+            or immutable_fingerprint(program.target_schema) != immutable_fingerprint(haunt_modes())):
+        raise ValueError("Haunt modes require self entry or the exact linked departure and both printed branches")
+    return haunt_mode_dependencies()
 
 
 def haunt_trigger_kind(type_line: str) -> str | None:
@@ -163,6 +259,10 @@ def haunt_legal_target_ids(host) -> tuple[str, ...]:
 
 def current_haunt_link(state, haunting_card) -> HauntLink | None:
     """Return the persisted CR 702.55b ``HauntLink`` for an exiled card, if still valid."""
+    return _link_on_exiled_card(haunting_card)
+
+
+def _link_on_exiled_card(haunting_card):
     if haunting_card is None or haunting_card.zone != "exile":
         return None
     raw = haunting_card.annotations.get(HAUNT_LINK_FIELD)
@@ -172,9 +272,98 @@ def current_haunt_link(state, haunting_card) -> HauntLink | None:
         link = HauntLink.from_dict(raw)
     except (KeyError, TypeError, ValueError):
         return None
-    if not link.matches_haunting_card(haunting_card):
+    if raw != link.to_dict() or not link.matches_haunting_card(haunting_card):
         return None
     return link
+
+
+def haunted_departure_holds(source, context) -> bool:
+    """Use both pre-event incarnations. The target has already left the battlefield."""
+    link = _link_on_exiled_card(source)
+    if link is None or source.face_down:
+        return False
+    return (
+        (context.get("from"), context.get("to")) == ("battlefield", "graveyard")
+        and context.get("card_object_identity") == link.haunted_target.logical_object_id
+    )
+
+
+def _persist_link(state, exiled, target):
+    link = create_haunt_link(state, exiled.object_id, target.object_id)
+    if link is not None:
+        exiled.annotations[HAUNT_LINK_FIELD] = link.to_dict()
+    return link
+
+
+def _resolving_haunt(host, effect, actor):
+    from ..selection.target_query import target_identity_matches_snapshot
+    from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_battlefield_arrivals
+    from .scope_store_common import resolving_stack_item
+
+    if (set(effect) - {"op", HAUNT_MOVE, "card", "_runtime_source", "_replacement_selections"}
+            or effect.get("op") != "move_if_in_zone" or type(effect.get(HAUNT_MOVE)) is not int
+            or effect[HAUNT_MOVE] != 1 or not isinstance(effect.get("_replacement_selections", ()), (tuple, list))):
+        raise ValueError("Invalid Haunt exile instruction")
+    _, item = resolving_stack_item(host, effect)
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or item.context.get("currently_resolving") is not True
+            or item.context.get("event") != "permanent.graveyard"
+            or (item.context.get("from"), item.context.get("to")) != ("battlefield", "graveyard")
+            or item.context.get("targets_revalidated") is not True or len(item.targets) != 1
+            or item.targets[0] != effect.get("card")):
+        raise ValueError("Haunt requires its resolving death trigger and original target")
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or haunt_program_dependencies(program) != HAUNT_DEPENDENCIES):
+        raise ValueError("Haunt requires the registered permanent death ability")
+    target_ref, = item.targets
+    snapshot = item.context.get("target_snapshots", {}).get(target_ref)
+    if not isinstance(snapshot, Mapping) or "zone_change_counter" not in snapshot:
+        raise ValueError("Haunt lost the announced creature incarnation")
+    arrivals = decode_death_battlefield_arrivals(item.context[DEATH_BATTLEFIELD_ARRIVALS])
+    if item.context.get("composition") is None and any(
+        row.object_id != item.source_object_id or row.reference != item.context.get("card")
+        or row.zone_change_counter != item.context.get("card_zone_change_counter")
+        for row in arrivals
+    ):
+        raise ValueError("Haunt arrivals do not match the original permanent")
+    if not target_identity_matches_snapshot(host, target_ref, snapshot):
+        return None, ()
+    target = host.state.cards.get(snapshot["object_id"])
+    if not _is_creature_permanent(host, target):
+        return None, ()
+    return target, tuple(row for row in arrivals if row.matches(host.state.cards.get(row.object_id)))
+
+
+def apply_haunt_move(host, effect, *, actor, reason):
+    """Move the original physical arrivals and link only cards that reached exile."""
+    from ..errors import GameRuleError
+    from ..zone_transitions import ZoneTransitionOwner
+
+    try:
+        target, arrivals = _resolving_haunt(host, effect, actor)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if not arrivals:
+        return ()
+    target_identity = target.logical_object_id
+    expected = {row.object_id: row.zone_change_counter + 1 for row in arrivals}
+    with host.transaction():
+        moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+            tuple((oid, "exile") for oid in expected), reason=reason,
+            replacement_selections=tuple(effect.get("_replacement_selections", ())),
+            exiling_controllers={oid: actor for oid in expected},
+        )
+        target = host.state.cards.get(target.object_id)
+        if target is None or target.logical_object_id != target_identity:
+            return ()
+        links = []
+        for card in moved:
+            if card.zone != "exile" or card.zone_change_counter != expected.get(card.object_id):
+                continue
+            if link := _persist_link(host.state, card, target):
+                links.append(link)
+        return tuple(links)
 
 
 def resolve_haunt_trigger(
@@ -201,11 +390,7 @@ def resolve_haunt_trigger(
     with host.transaction():
         host.move_card(haunting.object_id, "exile", reason=reason, semantic_events=True)
         exiled = state.cards.get(haunting_object_id)
-        link = create_haunt_link(state, haunting_object_id, target_object_id)
-        if exiled is None or link is None:
-            return None
-        exiled.annotations[HAUNT_LINK_FIELD] = link.to_dict()
-        return link
+        return _persist_link(state, exiled, target) if exiled is not None else None
 
 
 def dispatch_haunt_event(

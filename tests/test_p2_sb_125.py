@@ -18,9 +18,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -52,7 +54,12 @@ class _HistoryEvent:
         self.object_incarnation = object_incarnation
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "zero"
+    _turn_seq_mode = "state_getattr_1"
+    _active_player_mode = "actor"
+    _getattr_phase_step = True
+
     def __init__(
         self,
         *,
@@ -67,7 +74,7 @@ class _FakeSink:
         self.type_lines = dict(type_lines)
         self.moves: list[dict[str, object]] = []
         self.draws: list[tuple[str, int, str]] = []
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             cards=cards,
             players={name: SimpleNamespace(lost=False, eliminated=False) for name in players},
             annotations=[],
@@ -81,6 +88,7 @@ class _FakeSink:
                 events=history_events,
             ),
         )
+        super().__init__(state)
 
     def _effective_card_data(self, card: CardInstance) -> dict[str, str]:
         return {"type_line": self.type_lines.get(card.ref, "")}
@@ -118,11 +126,6 @@ class _FakeSink:
         self.draws.append((seat, count, reason))
         return [f"drawn:{seat}:{i}" for i in range(count)]
 
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, object]) -> None:
-        self.state.events.append(
-            SimpleNamespace(actor=actor, code=code, summary=summary, details=dict(details))
-        )
-
 
 def _make_card(
     object_id: str,
@@ -134,16 +137,9 @@ def _make_card(
     oracle_id: str = "00000000-0000-0000-0000-000000000000",
     printed_name: str = "Test Card",
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner, controller=controller, zone=zone,
     )
-    return card
 
 
 class TestP2Sb125(unittest.TestCase):

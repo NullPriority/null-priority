@@ -30,11 +30,12 @@ from quorune.flashback import (
 )
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.flashback import default_fixed_mana_flashback_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -44,15 +45,7 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "flashback-cards.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "flashback.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "flashback.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class FixedManaFlashbackModelTests(unittest.TestCase):
@@ -827,17 +820,18 @@ class GrantedFlashbackCompilerTests(unittest.TestCase):
 class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "granted.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/scryfall-exact-lists.json", FIXTURE_PATH,
                                 ROOT / "tests/fixtures/announced-mana-value-target-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Mishra, Eminent One"
-        cls.deck = DeckDefinition("Granted Flashback", [DeckEntry(commander, 1, "commander"), DeckEntry("Island", 30)],
-                                  [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Granted Flashback',
+            commander='Mishra, Eminent One',
+            land='Island',
+        )
 
     def _grant(self, game, source, card, invalid=()):
         self.assert_closed(game, source)

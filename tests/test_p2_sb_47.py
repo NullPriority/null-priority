@@ -43,44 +43,35 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.tokens_counters_02_runtime import (
-    CONCOCT_CAPABILITY,
     CONCOCT_FACE_NAME,
     CONCOCT_REANIMATE_HANDLER_ID,
     CONCOCT_REANIMATE_OP,
-    CONCOCT_RUNTIME_DEPS,
     CONCOCT_TEMPLATE_ID,
     CONNIVE_CONCOCT_NAME,
     CONNIVE_CONCOCT_ORACLE_ID,
     CONNIVE_FACE_NAME,
     P2_B2_32_CAPABILITIES,
     P2_B2_32_OPS,
-    VAULT_87_CH2_CAPABILITY,
     VAULT_87_CH2_HANDLER_ID,
     VAULT_87_CH2_OP,
-    VAULT_87_CH2_RUNTIME_DEPS,
     VAULT_87_CH2_TEMPLATE_ID,
     VAULT_87_NAME,
     VAULT_87_ORACLE_ID,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from engine_advance_support import keep_all_mulligans_loop, pass_until_seat_main_loop
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_47.json"
 _TARGET_ORACLE_IDS = (VAULT_87_ORACLE_ID, CONNIVE_CONCOCT_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_session_p2_sb_47(
@@ -138,31 +129,8 @@ def _build_session_p2_sb_47(
 
     engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
+    pass_until_seat_main_loop(session)
     return session, trusted_reg
 
 

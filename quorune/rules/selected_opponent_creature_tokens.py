@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality
 from .committed_quantity_followups import fixed_followup_capabilities
 from .effect_shape_walkers import contains_aftermath_kind
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "token.creation.selected_opponent_creature_count"
@@ -64,9 +65,7 @@ def opponent_creature_token_program_dependencies(program):
             and not contains_aftermath_kind(program.effects, AMOUNT_KIND)):
         return ()
     required = opponent_creature_token_dependencies(program.effects, program.target_schema)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.event_condition is not None or program.cost_schema is not None):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("Counted creature tokens require the resolving spell and its original opponent target set")
     return required
 

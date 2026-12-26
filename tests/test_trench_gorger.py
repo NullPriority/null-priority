@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -26,6 +26,11 @@ from quorune.semantic_runtime.trench_gorger import (
     legal_library_land_refs,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from stub_state_support import StateEventHost
 
 TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 
@@ -38,50 +43,14 @@ FRAGMENT_PATH = (
 )
 
 
-class _FakeHost:
+class _FakeHost(StateEventHost):
     def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
+        super().__init__(state, card_db)
         self.resolve_exile_destination = None
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase=str(getattr(self.state, "phase", "main1") or "main1"),
-                step=str(getattr(self.state, "step", "main1") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _make_state(seed: int = 42) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in ("p1", "p2")
-    }
-    state = GameState(
-        game_id="test-trench-gorger",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "deck-p1", "p2": "deck-p2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = "p1"
-    state.turn_sequence = 1
-    state.phase = "main1"
-    state.step = "main1"
-    return state
+    return make_basic_state('test-trench-gorger', seed=seed, phase='main1', step='main1')
 
 
 def _add_card(
@@ -96,23 +65,21 @@ def _add_card(
     type_line: str,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
+        zone=zone,
         owner=owner,
         controller=controller or owner,
-        zone=zone,
     )
-    card.annotations = {"type_line": type_line}
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    card.annotations = {'type_line': type_line}
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(source_ref: str, controller: str) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id="stack-1",
         ref=source_ref,
         kind="triggered_ability",
@@ -124,34 +91,10 @@ def _make_stack_item(source_ref: str, controller: str) -> StackItem:
 
 
 def _cloned_registry(include_fragment: bool) -> CapabilityRegistry:
-    rules_dir = Path(__file__).resolve().parents[1] / "quorune" / "rules"
-    manifest = json.loads((rules_dir / "capability-registry.json").read_text(encoding="utf-8"))
-    all_caps: list[dict] = []
-    existing_ids: set[str] = set()
-    for shard in manifest["shards"]:
-        sdata = json.loads((rules_dir / shard["path"]).read_text(encoding="utf-8"))
-        for entry in sdata["capabilities"]:
-            cid = entry["id"]
-            if cid not in existing_ids:
-                existing_ids.add(cid)
-                all_caps.append(entry)
-    if include_fragment:
-        frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-        for entry in frag["capabilities"]:
-            cid = entry["id"]
-            if cid not in existing_ids:
-                existing_ids.add(cid)
-                all_caps.append(entry)
-    doc = {
-        "schema_version": manifest["schema_version"],
-        "registry_version": manifest["registry_version"],
-        "effective_date": manifest["effective_date"],
-        "source_sha256": manifest["source_sha256"],
-        "profiles": manifest["profiles"],
-        "aggregates": manifest.get("aggregates", []),
-        "capabilities": all_caps,
-    }
-    return CapabilityRegistry(doc)
+    if not include_fragment:
+        from quorune.rules.capabilities import read_capability_registry_document
+        return CapabilityRegistry(read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"))
+    return registry_appending_fragment(FRAGMENT_PATH, verify_evidence=False)
 
 
 def _populate_library(state: GameState) -> dict[str, CardInstance]:

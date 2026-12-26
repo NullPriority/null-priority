@@ -1,5 +1,5 @@
 """Payload-owned original upkeep/source and beneficial-cost requirements."""
-from ..cumulative_effect_cost_upkeep import UpkeepEffectCostSpec
+from ..cumulative_upkeep_specs import UpkeepEffectCostSpec
 from .cumulative_object_upkeep import CONTROLLER_UPKEEP
 
 

@@ -9,21 +9,30 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
+from .card_value_helpers import is_active_player_in_game as _shared_is_active_player_in_game
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+def _ensure_card_annotations(card: Any) -> dict[str, Any]:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        return ann
+    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
+    card.annotations = new_ann
+    return new_ann
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -135,10 +144,10 @@ MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -160,9 +169,7 @@ def is_noncreature_nonland_card(host_or_query: Any, card: Any) -> bool:
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    return is_creature_card(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def is_targetable_permanent(
@@ -206,10 +213,11 @@ def legal_target_creature_refs(
     return tuple(refs)
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_game
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    return _shared_is_active_player_in_game(host_or_query, seat)
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:
@@ -229,30 +237,16 @@ def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> 
     return True
 
 
+from ..target_predicates import legal_opponent_seats as _shared_legal_opponent_seats
+
+
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return in-game, targetable opponent seats in turn order."""
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or ()) if str(s))
-    if not raw_order:
-        players = getattr(state, "players", None) or {}
-        raw_order = tuple(str(s) for s in players.keys() if str(s))
-    if controller and controller in raw_order:
-        idx = raw_order.index(controller)
-        ordered = raw_order[idx:] + raw_order[:idx]
-    else:
-        ordered = raw_order
-    out: list[str] = []
-    for seat in ordered:
-        if seat == controller:
-            continue
-        if not _player_in_game(host_or_query, seat):
-            continue
-        if not _player_is_targetable_by(host_or_query, controller, seat):
-            continue
-        out.append(seat)
-    return tuple(out)
+    return _shared_legal_opponent_seats(
+        host_or_query, controller,
+        player_in_game_fn=_player_in_game,
+        player_is_targetable_by_fn=_player_is_targetable_by,
+    )
 
 
 def is_legal_target_opponent(
@@ -269,17 +263,12 @@ def is_legal_target_opponent(
 
 def all_hand_refs_for(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all cards currently in ``seat``'s hand."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == seat:
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        seat,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda _host, card, target_seat: str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == target_seat,
+    )
 
 
 def noncreature_nonland_hand_refs_for(
@@ -287,47 +276,45 @@ def noncreature_nonland_hand_refs_for(
     seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of noncreature, nonland cards in ``seat``'s hand."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") != "hand":
-            continue
-        if _card_owner(card) != seat:
-            continue
-        if not is_noncreature_nonland_card(host_or_query, card):
-            continue
-        seen.add(ref)
-        refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        seat,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda host, card, target_seat: (
+            str(getattr(card, "zone", "") or "") == "hand"
+            and _card_owner(card) == target_seat
+            and is_noncreature_nonland_card(host, card)
+        ),
+    )
+
+
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "graveyard"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    gy_list = getattr(pstate, "graveyard", None) if pstate is not None else None
-    if isinstance(gy_list, list) and oid and oid not in gy_list:
-        gy_list.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
+    _shared_move_card_to_graveyard(
+        state, card, remove_from_all_zones_fn=_remove_from_all_zones, card_owner_fn=_card_owner,
+    )
 
 
-def _move_card_to_exile(state: Any, card: Any) -> None:
+def _move_card_to_exile(sink: Any, card: Any) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "exile"
-    exile_list = getattr(state, "exile", None)
-    if isinstance(exile_list, list) and oid and oid not in exile_list:
-        exile_list.append(oid)
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", "") or "")
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "exile", controller=owner_seat or None),
+    )
+    if outcome.backend == "minimal_state":
+        state = _resolve_state(sink)
+        s_exile = getattr(state, "exile", None)
+        if isinstance(s_exile, list) and oid not in s_exile:
+            s_exile.append(oid)
 
 
 def _next_token_ref(state: Any, controller: str, source_ref: str) -> str:
@@ -364,30 +351,19 @@ def has_mardu_charm_first_strike(
     return False
 
 
-def _ensure_card_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        return ann
-    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
-    card.annotations = new_ann
-    return new_ann
-
-
 def _add_plus_one_counters(card: Any, amount: int) -> int:
-    if card is None or amount <= 0:
+    if amount <= 0 or card is None:
         return 0
     counters = getattr(card, "counters", None)
     if isinstance(counters, dict):
-        counters[RAKSHASA_VIZIER_COUNTER_NAME] = (
-            int(counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
-        )
-        return counters[RAKSHASA_VIZIER_COUNTER_NAME]
+        new_total = int(counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
+        counters[RAKSHASA_VIZIER_COUNTER_NAME] = new_total
+        return new_total
     new_counters = dict(counters) if isinstance(counters, Mapping) else {}
-    new_counters[RAKSHASA_VIZIER_COUNTER_NAME] = (
-        int(new_counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
-    )
+    new_total = int(new_counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
+    new_counters[RAKSHASA_VIZIER_COUNTER_NAME] = new_total
     card.counters = new_counters
-    return new_counters[RAKSHASA_VIZIER_COUNTER_NAME]
+    return new_total
 
 
 def plus_one_counter_count(card: Any) -> int:
@@ -525,7 +501,7 @@ def exile_cards_from_graveyard_batch(
         if _card_owner(card) != graveyard_owner:
             continue
         if state is not None:
-            _move_card_to_exile(state, card)
+            _move_card_to_exile(sink, card)
         moved_refs.append(ref)
 
     if not moved_refs:

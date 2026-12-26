@@ -3,6 +3,7 @@ import { consecutiveMotion, type BoardMotion } from "./planCues";
 import { planStackCues, type StackCue } from "./planStackMotion";
 import { zoneShowsTransferCard } from "./planOutcomeMotion";
 import styles from "./stackMotion.module.css";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 type Box = { x: number; y: number; width: number; height: number };
 type StackSlot = { box: Box; artwork?: Box };
@@ -157,7 +158,7 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     const root = layer?.parentElement;
     const owner = layer?.ownerDocument.defaultView;
     if (!root || !owner) return;
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     function clear() {
       presented.current = undefined;
       for (const item of active.current.values()) remove(owner!, item);
@@ -234,7 +235,7 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     }
     if (!advance || (motion.view.receivedAt !== undefined && owner.performance.now() - motion.view.receivedAt > 400)) return;
 
-    const reduced = !motionEnabled || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !motionEnabled || prefersReducedMotion(owner);
     const announced: string[] = [];
     for (const cue of planStackCues(previous.motion, motion)) {
       const slot = (cue.kind === "enter" ? slots : previous.slots).get(cue.ref);

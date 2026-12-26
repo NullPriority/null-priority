@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 import unittest
 
@@ -22,13 +21,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -55,17 +49,15 @@ from quorune.semantic_runtime.combat_triggers_vulpine_expand_runtime import (
     execute_p2_b3_24_intent,
     phyrexian_attackers_total_power,
 )
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card, seat_for_zone
+from tests.fake_query_host_support import filter_query_rows
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_24.json"
 _TARGET_ORACLE_IDS = (VULPINE_HARVESTER_ORACLE_ID, EXPAND_THE_SPHERE_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -74,21 +66,12 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 8401,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB84 Test",
-        [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Forest", 20),
-            DeckEntry("Plains", 20),
-        ],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB84 Test",
+        fillers=[("Forest", 20), ("Plains", 20)],
+        seats=seats,
+        seed=seed,
     )
 
 
@@ -106,24 +89,19 @@ def _place_card(
     state = engine.state
     oid = f"obj_{len(state.cards) + 1}"
     ref = f"c{len(state.cards) + 1}"
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        counters=counters,
     )
-    if counters:
-        card.counters.update(counters)
-    state.cards[oid] = card
-    if zone in {"library", "graveyard", "hand", "exile"}:
-        state.players[owner].zones[zone].append(oid)
-    elif zone == "battlefield":
-        state.players[ctrl].zones["battlefield"].append(oid)
-    return card
+    if zone in {"library", "graveyard", "hand", "exile", "battlefield"}:
+        return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
+    return place_card_only(state, card)
 
 
 class _FakeQueryRow:
@@ -146,20 +124,17 @@ class _FakeQuery:
         self.active_seats = tuple(engine.state.players.keys())
 
     def objects(self, *, zones=(), owner=None):
-        rows = []
         state = self._engine.state
         if owner is not None and zones == ("library",):
-            for oid in state.players[owner].zones["library"]:
-                card = state.cards[oid]
-                rows.append(_FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id)))
-            return rows
-        for card in state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            rows.append(_FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id)))
-        return rows
+            return [
+                _FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id))
+                for oid in state.players[owner].zones["library"]
+                for card in (state.cards[oid],)
+            ]
+        return [
+            _FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id))
+            for card in filter_query_rows(state.cards.values(), zones=tuple(zones), owner=owner)
+        ]
 
     def player_counters(self, seat: str) -> dict[str, int]:
         player = self._engine.state.players[seat]

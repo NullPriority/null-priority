@@ -3,7 +3,9 @@ from __future__ import annotations
 """Concrete authority for a battlefield Aura's own return instruction."""
 
 from ..attachment_source_return_model import (
-    AttachmentSourceReturnSpec, OPERATION, validate_attachment_source_return, is_attachment_source_return,
+    AttachmentSourceReturnSpec,
+    validate_attachment_source_return,
+    is_attachment_source_return,
 )
 from ..event_card_return import EVENT_BATTLEFIELD_RETURN_MECHANIC, event_battlefield_return_effect
 from ..replacement.immutable import thaw_value

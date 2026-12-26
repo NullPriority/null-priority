@@ -13,6 +13,15 @@ import sys
 from typing import Mapping, Sequence
 
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -24,6 +33,7 @@ from quorune.python_runtime import (
 )
 from scripts.install_dev_hooks import (
     HookInstallationError,
+    _git,
     check as check_hooks,
     install as install_hooks,
 )
@@ -56,20 +66,6 @@ class DatabaseInspection:
     snapshot_authority: str = PINNED_CORPUS_REPORT.as_posix()
     mismatches: tuple[str, ...] = ()
     error: str | None = None
-
-
-def _git(
-    root: Path,
-    *arguments: str,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *arguments],
-        cwd=root,
-        text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
 
 
 def _worktree_top_level(root: Path) -> Path:
@@ -196,7 +192,7 @@ def _resolve_database(
 def _pinned_snapshot(root: Path) -> dict[str, str]:
     path = root / PINNED_CORPUS_REPORT
     try:
-        report = json.loads(path.read_text(encoding="utf-8"))
+        report = read_json(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise WorktreeBootstrapError(
             f"unable to load pinned rules manifest: {path}"
@@ -398,7 +394,7 @@ def inspect_worktree(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Verify a Quorune worktree's Python, hook, pinned database, "
+            "Verify a Null Priority worktree's Python, hook, pinned database, "
             "test shards, and generated-finalization readiness"
         )
     )

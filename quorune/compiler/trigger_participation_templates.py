@@ -14,6 +14,7 @@ from ..trigger_participation_query_model import (
 from ..rules.source_references import SourceReferenceSpec
 from ..creature_subtypes import canonical_creature_subtype
 from .oracle_source_text import without_ability_word_label
+from .descriptor_template_common import descriptor_envelope
 
 
 _PANHARMONICON_PATTERN = re.compile(
@@ -68,12 +69,11 @@ def static_trigger_multiplier_handler(
         }.get(spec.capability_id, "ability.static.trigger-participation.v2")
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(spec),
-        },
+        descriptor_envelope(
+            handler_id,
+            "continuous",
+            fragment=ability_fragment_to_dict(spec),
+        ),
         spec.capability_id,
     )
 

@@ -7,6 +7,7 @@ from ..ability_fragments import SpellCastKeywordTriggerKind, SpellCastKeywordTri
 from ..commander_cast_count_model import COMMANDER_CAST_COUNT_CAPABILITY
 from ..semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_CAPABILITY, COMMANDER_CAST_COPY_HANDLER
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def commander_cast_copy_node(*, node_id, line, material_line, span,
@@ -18,8 +19,7 @@ def commander_cast_copy_node(*, node_id, line, material_line, span,
         return None
     kind = (SpellCastKeywordTriggerKind.COMMANDER_CAST_COPY_NEW_TARGETS if match['retarget']
         else SpellCastKeywordTriggerKind.COMMANDER_CAST_COPY)
-    descriptor = {'handler_id': COMMANDER_CAST_COPY_HANDLER, 'schema_version': 1, 'event': 'spell.cast',
-        'fragment': ability_fragment_to_dict(SpellCastKeywordTriggerSpec(kind))}
+    descriptor = descriptor_envelope(COMMANDER_CAST_COPY_HANDLER, 'spell.cast', fragment=ability_fragment_to_dict(SpellCastKeywordTriggerSpec(kind)))
     return runtime_handler_node(node_id=node_id, line=line, span=span,
         compiled=('commander-cast-scaled-spell-copy-v1', descriptor,
             (COMMANDER_CAST_COPY_CAPABILITY, COMMANDER_CAST_COUNT_CAPABILITY)),
@@ -224,23 +224,17 @@ def _cast_copy_trigger_node(*, node_id, line, span, condition, effect, active_zo
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..fixed_token_production import FIXED_TOKEN_PRODUCTION_MECHANIC_ID
     from ..semantics import SemanticProgram
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     program = SemanticProgram(
         key=node_id, label=line, effects=[effect], active_zone=active_zone,
         event="spell.cast", event_condition=condition, coverage=coverage,
     )
-    gate = explicit_capabilities_gate(dependencies(program),
-        capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals,text=line,span=span,
-        reason=dependency_reason,)
-    closure = gate.closure
-    return OracleNode(node_id=node_id,kind="triggered_ability",text=line,span=span,active_zone=active_zone,
-        event="spell.cast",event_condition=condition,target_schema=None,effects=(effect,),
-        lowerable=True,exact=not blocked,template_id=template_id,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *coverage),residual_ids=blocked,
-        mechanics=mechanics if mechanics is not None else (
-            FIXED_TOKEN_PRODUCTION_MECHANIC_ID,"fixed-token-copy","cr-707-copying-objects",
-            "cr-111-tokens","trigger-event-normalized-spell-cast","cr-603-handling-triggered-abilities"),
-        **gate.node_capabilities(),)
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies(program),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast', reason=dependency_reason, template_id=template_id, effects=(effect,),
+        active_zone=active_zone, event_condition=condition,
+        mechanics=mechanics if mechanics is not None else (FIXED_TOKEN_PRODUCTION_MECHANIC_ID, 'fixed-token-copy', 'cr-707-copying-objects', 'cr-111-tokens', 'trigger-event-normalized-spell-cast', 'cr-603-handling-triggered-abilities'),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *coverage),
+    )

@@ -19,14 +19,15 @@ Cards covered (3):
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
+from collections import UserDict
 from dataclasses import replace
 import json
 from pathlib import Path
 import re
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from tests.common import resolve_pinned_card_db
 
@@ -34,11 +35,10 @@ import _quorune_rules_native
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.explore_action_model import CREATURE_EXPLORE_EVENT
 from quorune.impulse_access import expire_temporary_play_permissions
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.opponent_library_exile import opponent_library_exile_spend_context
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
@@ -46,48 +46,46 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import dispatch_saga_chapters, dispatch_saga_entry_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_runtime import default_semantic_handler_registry
+from quorune.semantic_runtime import (
+    bounce_exile_04_runtime,
+    default_semantic_handler_registry,
+    stack_effect_binding,
+)
 from quorune.semantic_runtime.bounce_exile_04_runtime import (
-    HAKBAL_ATTACK_CAPABILITY,
-    HAKBAL_ATTACK_DEPS,
     HAKBAL_ATTACK_OP,
     HAKBAL_ATTACK_TEMPLATE_ID,
-    HAKBAL_COMBAT_EXPLORE_CAPABILITY,
-    HAKBAL_COMBAT_EXPLORE_DEPS,
     HAKBAL_COMBAT_EXPLORE_OP,
     HAKBAL_COMBAT_EXPLORE_TEMPLATE_ID,
     HAKBAL_ORACLE_ID,
-    NARFI_CH1_CAPABILITY,
-    NARFI_CH1_DEPS,
     NARFI_CH1_EXILE_OP,
     NARFI_CH1_MILL_OP,
     NARFI_CH1_TEMPLATE_ID,
-    NARFI_CH23_CAPABILITY,
-    NARFI_CH23_DEPS,
     NARFI_CH23_OP,
     NARFI_CH23_TEMPLATE_ID,
     NARFI_EXILE_SOURCE_KEY,
     NARFI_ORACLE_ID,
-    NICANZIL_LAND_CAPABILITY,
-    NICANZIL_LAND_DEPS,
     NICANZIL_LAND_OP,
     NICANZIL_LAND_TEMPLATE_ID,
-    NICANZIL_NONLAND_CAPABILITY,
-    NICANZIL_NONLAND_DEPS,
     NICANZIL_NONLAND_OP,
     NICANZIL_NONLAND_TEMPLATE_ID,
     NICANZIL_ORACLE_ID,
     is_card_exiled_by_narfi,
 )
+from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from session_fixture_support import (
+    resolve_until_choice_or_clear as _resolve_all_stack,
+    build_predicate_promoted_session,
+)
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -107,52 +105,22 @@ _TARGET_OPS = frozenset(
 )
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb24_program(prog) -> bool:
     return any(hasattr(e, "get") and e.get("op") in _TARGET_OPS for e in (prog.effects or ()))
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB24 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB24 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb24_program,
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb24_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -165,30 +133,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb24_seq"):
-        engine._p2_sb24_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb24_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb24obj{engine._p2_sb24_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb24_seq",
+        id_format="sb24obj{seq:08d}",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -212,7 +168,7 @@ def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:
 
 
 def _push_to_library_top(engine: CommanderEngine, seat: str, card: CardInstance) -> None:
-    """Place ``card`` on top of ``seat``'s library (index -1 = top in Quorune)."""
+    """Place ``card`` on top of ``seat``'s library (index -1 = top in Null Priority)."""
     lib = engine.state.players[seat].zones["library"]
     if card.object_id in lib:
         lib.remove(card.object_id)
@@ -226,34 +182,6 @@ def _choose_schema(dec, seat: str) -> dict:
         if action.get("id") == "choose" or action.get("action") == "choose":
             return action["choice_schema"]
     return payload["legal_actions"][0]["choice_schema"]
-
-
-def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _dispatch_beginning_combat(engine: CommanderEngine, active_player: str) -> None:
@@ -681,6 +609,141 @@ class P2Sb24HakbalNicanzilInteractionTests(unittest.TestCase):
         self.assertTrue(forest.tapped)
         # Nicanzil got +1/+1 from exploring Bolt AND +1/+1 from its own triggered ability.
         self.assertEqual(nicanzil.counters.get("+1/+1", 0), 2)
+
+
+class NarfiOccurrenceDispatchContractTests(unittest.TestCase):
+    @staticmethod
+    def _trigger(event: str, **context) -> SimpleNamespace:
+        return SimpleNamespace(
+            kind="triggered_ability",
+            controller="A",
+            source_object_id="departed-saga",
+            context={"currently_resolving": True, "event": event, **context},
+        )
+
+    def test_mill_binds_original_trigger_and_exact_count(self) -> None:
+        item = self._trigger("saga.chapter.1")
+        for count_fields, expected_count in (({}, 4), ({"count": 2}, 2)):
+            with self.subTest(count_fields=count_fields):
+                bound_item, effect = stack_effect_binding._bind_original_occurrence_result(
+                    object(), item, {"op": "p2_b2_09_narfi_chapter_1_mill", **count_fields}
+                )
+                self.assertIs(bound_item, item)
+                self.assertEqual(effect, {
+                    "op": "p2_b2_09_narfi_chapter_1_mill",
+                    "p2_b2_09_version": 1,
+                    "player": "A",
+                    "count": expected_count,
+                })
+
+    def test_mill_rejects_malformed_counts_and_checks_event_first(self) -> None:
+        count_error = "King Narfi chapter I mill count must be a positive integer"
+        event_error = "King Narfi chapter I mill requires a saga.chapter.1 occurrence"
+        for event, count, message in (
+            ("saga.chapter.1", True, count_error),
+            ("saga.chapter.1", 0, count_error),
+            ("saga.chapter.1", 4.0, count_error),
+            ("saga.chapter.2", True, event_error),
+        ):
+            with self.subTest(event=event, count=count):
+                with self.assertRaises(SemanticNodeError) as raised:
+                    stack_effect_binding._bind_original_occurrence_result(
+                        object(), self._trigger(event), {"op": "p2_b2_09_narfi_chapter_1_mill", "count": count}
+                    )
+                self.assertEqual(str(raised.exception), message)
+                self.assertIs(type(raised.exception.__cause__), ValueError)
+                self.assertEqual(str(raised.exception.__cause__), message)
+
+    def test_exile_resume_copies_empty_continuation_without_state_lookup(self) -> None:
+        item = self._trigger("saga.chapter.1")
+        raw_effect = {
+            "op": "p2_b2_09_narfi_chapter_1_exile",
+            "_remaining_owners": [],
+            "_source_logical_object_id": "retained-saga-incarnation",
+        }
+        bound_item, effect = stack_effect_binding._bind_original_occurrence_result(object(), item, raw_effect)
+        self.assertIs(bound_item, item)
+        self.assertIsNot(effect, raw_effect)
+        self.assertEqual(effect, raw_effect)
+        self.assertIs(effect["_remaining_owners"], raw_effect["_remaining_owners"])
+
+    def test_exile_resume_checks_event_before_copying(self) -> None:
+        item = self._trigger("saga.chapter.2")
+        raw_effect = UserDict({"op": "p2_b2_09_narfi_chapter_1_exile", "_remaining_owners": []})
+        with patch.object(raw_effect, "keys", side_effect=AssertionError("invalid continuation was copied")):
+            with self.assertRaises(SemanticNodeError) as raised:
+                stack_effect_binding._bind_original_occurrence_result(object(), item, raw_effect)
+        self.assertEqual(str(raised.exception), "King Narfi chapter I exile requires a saga.chapter.1 occurrence")
+        self.assertIs(type(raised.exception.__cause__), ValueError)
+
+    def test_permission_uses_retained_logical_identity_after_departure(self) -> None:
+        for event in ("saga.chapter.2", "saga.chapter.3"):
+            with self.subTest(event=event):
+                item = self._trigger(event, source_logical_object_id="retained-saga-incarnation")
+                bound_item, effect = stack_effect_binding._bind_original_occurrence_result(
+                    object(), item, {"op": "p2_b2_09_narfi_chapter_23_grant_cast"}
+                )
+                self.assertIs(bound_item, item)
+                self.assertEqual(effect, {
+                    "op": "p2_b2_09_narfi_chapter_23_grant_cast",
+                    "p2_b2_09_version": 1,
+                    "player": "A",
+                    "_source_object_id": "departed-saga",
+                    "_source_logical_object_id": "retained-saga-incarnation",
+                })
+
+    def test_miss_reads_and_compares_each_operation_in_order(self) -> None:
+        trace = []
+
+        class UnmatchedOperation:
+            def __eq__(self, other):
+                trace.append(("compare", other))
+                return False
+
+        class TracedEffect(dict):
+            def get(self, key, default=None):
+                trace.append(("get", key))
+                return UnmatchedOperation()
+
+        result = bounce_exile_04_runtime._bind_narfi_occurrence(object(), object(), TracedEffect())
+        self.assertIsNone(result)
+        self.assertEqual(trace, [
+            ("get", "op"), ("compare", "p2_b2_09_narfi_chapter_1_mill"),
+            ("get", "op"), ("compare", "p2_b2_09_narfi_chapter_1_exile"),
+            ("get", "op"), ("compare", "p2_b2_09_narfi_chapter_23_grant_cast"),
+        ])
+
+    def test_narfi_miss_falls_through_to_nicanzil(self) -> None:
+        item = self._trigger("creature.explores")
+        raw_effect = {"op": "p2_b2_09_nicanzil_explore_land_put_tapped"}
+        bound_item, effect = stack_effect_binding._bind_original_occurrence_result(object(), item, raw_effect)
+        self.assertIs(bound_item, item)
+        self.assertEqual(effect, {**raw_effect, "p2_b2_09_version": 1, "player": "A"})
+
+    def test_claimed_none_is_returned_with_the_original_trigger(self) -> None:
+        host = object()
+        item = self._trigger("saga.chapter.1")
+        raw_effect = {"op": "p2_b2_09_narfi_chapter_1_mill"}
+        with patch.object(bounce_exile_04_runtime, "bind_narfi_chapter_1_mill", return_value=None) as bind_mill:
+            bound_item, effect = stack_effect_binding._bind_original_occurrence_result(host, item, raw_effect)
+        bind_mill.assert_called_once_with(host, item, raw_effect)
+        self.assertIs(bind_mill.call_args.args[2], raw_effect)
+        self.assertIs(bound_item, item)
+        self.assertIsNone(effect)
+
+    def test_ordinary_combat_claim_precedes_narfi_dispatch(self) -> None:
+        host = object()
+        item = self._trigger("saga.chapter.1")
+        raw_effect = {"op": "p2_b2_09_narfi_chapter_1_mill"}
+        combat_result = (item, object())
+        with (
+            patch.object(stack_effect_binding, "_bind_combat_occurrence", return_value=combat_result) as combat,
+            patch.object(bounce_exile_04_runtime, "_bind_narfi_occurrence") as narfi,
+        ):
+            result = stack_effect_binding._bind_original_occurrence_result(host, item, raw_effect)
+        combat.assert_called_once_with(host, item, raw_effect)
+        narfi.assert_not_called()
+        self.assertIs(result, combat_result)
 
 
 class P2Sb24KingNarfiEngineTests(unittest.TestCase):

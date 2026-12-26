@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.power_toughness_lifegain_and_monocolor_block_lock import (
@@ -37,38 +37,18 @@ from quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock 
     is_monocolor_block_lock_active,
     is_monocolored_creature,
 )
+from stub_state_support import StubCard, StubPlayer
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    object_id: str
-    name: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
+class _StubCard(StubCard):
     type_line: str = "Creature — Beast"
-    power: int | str | None = 2
-    toughness: int | str | None = 2
-    colors: tuple[str, ...] | list[str] = ()
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
-    phased_out: bool = False
+    power: int = 2
+    toughness: int = 2
+    colors: tuple[str, ...] = ()
 
 
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
+_StubPlayer = StubPlayer
 
 
 @dataclass
@@ -91,9 +71,9 @@ class _StubState:
         self.events.append((actor, code, summary, details))
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState) -> None:
-        self.state = state
+        super().__init__(state)
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
@@ -103,9 +83,6 @@ class _StubHost:
             "toughness": card.toughness,
             "colors": list(card.colors),
         }
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return type_parts(type_line)
 
     def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
         self.state._log(actor, code, summary, details)

@@ -17,10 +17,18 @@ from ..semantic_runtime.combat_triggers_wayta_sergeant_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_05_runtime import (
     KATE_STEWART_ATTACK_HANDLER_ID,
@@ -33,9 +41,6 @@ from ..semantic_runtime.combat_triggers_05_runtime import (
     THRILL_KILL_NAME,
     THRILL_KILL_RUNTIME_DEPS,
     ThrillKillPaySquadCostIntent,
-)
-from .model import (
-    ScalarChoice,
 )
 from ..semantic_runtime.combat_triggers_10_runtime import (
     DONAL_CAPABILITY,
@@ -52,13 +57,6 @@ from ..semantic_runtime.combat_triggers_10_runtime import (
     DonalHeraldOfWingsCopyIntent,
     SmokeBlessingDeathIntent,
     SmokeSpiritsAidIntent,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_16_runtime import (
     MAEVE_CAPABILITY,
@@ -101,23 +99,15 @@ from ..semantic_runtime.combat_triggers_19_runtime import (
 from ..semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     AGRUS_KOS_CAPABILITY,
     AGRUS_KOS_HANDLER_ID,
-    AGRUS_KOS_NAME,
     AGRUS_KOS_OP,
     VIGOR_MORTIS_CAPABILITY,
     VIGOR_MORTIS_HANDLER_ID,
-    VIGOR_MORTIS_NAME,
     VIGOR_MORTIS_OP,
     AgrusKosAttackPumpIntent,
     VigorMortisIntent,
     _resolve_target_ref,
     _was_green_spent,
 )
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoicePreparation,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
 
 
 # === p2_b2_25_choices ===
@@ -148,14 +138,9 @@ def _build_intent(effect: Mapping[str, Any], selected: list[tuple[str, str, str]
     )
 
 
-def _parse_selected(raw: Any) -> list[tuple[str, str, str]]:
-    result: list[tuple[str, str, str]] = []
-    if not raw:
-        return result
-    for entry in raw:
-        if isinstance(entry, (list, tuple)) and len(entry) == 3:
-            result.append((str(entry[0]), str(entry[1]), str(entry[2])))
-    return result
+from .response_extraction import shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_parse_selected_triples as _parse_selected
+from .model import build_auto_prepare_with_source
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,11 +507,7 @@ class SmokeSpiritsAidChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Smoke Spirits' Aid effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Smoke Spirits' Aid requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Smoke Spirits' Aid effect version is invalid", "Smoke Spirits' Aid requires a valid actor")
         source_ref = str(effect.get("_source_ref") or "")
         x_value = max(0, int(effect.get("_x_value", effect.get("x_value", 0)) or 0))
         target_refs = tuple(str(r) for r in (effect.get("_target_refs") or ()))
@@ -572,11 +553,7 @@ class SmokeBlessingDeathChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Smoke Blessing death trigger version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Smoke Blessing death trigger requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Smoke Blessing death trigger version is invalid", "Smoke Blessing death trigger requires a valid actor")
         enchanted_controller = str(effect.get("_enchanted_controller") or "")
         intent = SmokeBlessingDeathIntent(
             actor=actor,
@@ -618,11 +595,7 @@ class DonalHeraldOfWingsChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Donal, Herald of Wings effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Donal, Herald of Wings requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Donal, Herald of Wings effect version is invalid", "Donal, Herald of Wings requires a valid actor")
         source_oid = str(effect.get("_source_object_id") or "")
         source_stack_ref = str(effect.get("_source_stack_ref") or "")
         snap = dict(effect.get("_spell_snapshot") or {})
@@ -693,29 +666,13 @@ P2_B4_01_CHOICE_HANDLERS = (
 
 # === p2_b6_56_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "vote", "outcome"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "vote", "outcome"))
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('target_ref', 'selected_ref', 'ref', 'value', 'choice'),
+        error_template="Expected single ref response for '{field}', got {type}",
     )
 
 
@@ -1081,14 +1038,12 @@ P2_B6_56_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_24_choices ===
 def _extract_destination(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("destination", "value", "choice"):
-            if key in response:
-                return _extract_destination(response[key])
-    raise SemanticChoiceError(
-        f"Expected destination string for '{SWEEP_AWAY_NAME}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        "destination",
+        ("value", "choice"),
+        recursive=True,
+        error_template=f"Expected destination string for '{SWEEP_AWAY_NAME}', got {{response!r}}",
     )
 
 
@@ -1150,9 +1105,7 @@ class SweepAwayChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_ref"] = target_ref
         continuation["was_attacking"] = True
 
@@ -1297,11 +1250,9 @@ class VigorMortisChoiceHandler:
         target_ref = _resolve_target_ref(effect, item)
         green_spent = _was_green_spent(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["green_spent"] = green_spent
 
@@ -1317,11 +1268,7 @@ class VigorMortisChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         green_spent = _was_green_spent(effect, item)
         intent = VigorMortisIntent(
             controller=controller,
@@ -1347,26 +1294,8 @@ class AgrusKosAttackPumpChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (AGRUS_KOS_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-
-        return automatic_preparation(
-            reason="resolve_agrus_kos_attack_pump",
-            continuation_effect=FrozenMap(cont),
-        )
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(effect, item, reason="resolve_agrus_kos_attack_pump")
 
     def complete(
         self,

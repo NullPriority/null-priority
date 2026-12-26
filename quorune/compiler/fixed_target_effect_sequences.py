@@ -698,7 +698,8 @@ def fixed_target_zone_object_keyword_sequence_template(
 
 
 def _counter_then_keyword_clause(clause, *, effects, schema):
-    from _quorune_rules_native import fixed_counter_keyword_sequence_width
+    from ..native_rules import native
+    fixed_counter_keyword_sequence_width = native.fixed_counter_keyword_sequence_width
 
     if len(effects) != 1:
         return None

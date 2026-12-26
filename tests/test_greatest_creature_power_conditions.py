@@ -28,6 +28,8 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -44,8 +46,8 @@ ORIGINALS = {"High Score": ("step.begin", ANY, False),
              "Might Makes Right": ("step.begin", ALL, True)}
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):
@@ -171,9 +173,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
             self.assertNotIn(private, json.dumps(game.packet("pilot:" + seat, full=True)))
 
     def _reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def test_actual_high_score_checks_power_at_resolution_and_keeps_the_counter_replacement(self):
         game = self.session(77133001)
@@ -317,10 +317,9 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_greatest_power_and_untargeted_counter_withdrawals_keep_independent_originals(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declared = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -330,9 +329,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
                 document = deepcopy(raw)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Greatest creature power or chosen counter owner withdrawn"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declared, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declared, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

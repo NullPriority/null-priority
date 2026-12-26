@@ -8,20 +8,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .card_value_helpers import is_active_player_in_game as _player_in_game
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
+from .state_mutators import (
+    ensure_card_annotations_dict as _ensure_card_annotations,
+    ensure_stats_list as _ensure_stats_list,
 )
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,10 +104,10 @@ TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_INTENT_TYPES: tuple[type[Any], ..
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def _is_phased_out(card: Any) -> bool:
@@ -122,15 +123,7 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
-
-
-def _ensure_card_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        card.annotations = ann
-    return ann
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
 def _ensure_player_stats(pstate: Any) -> dict[str, Any]:
@@ -142,21 +135,12 @@ def _ensure_player_stats(pstate: Any) -> dict[str, Any]:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    kw = keyword.casefold()
-    for attr in ("keywords", "granted_keywords"):
-        vals = getattr(card, attr, None)
-        if isinstance(vals, (list, tuple, set, frozenset)):
-            if any(str(v).casefold() == kw for v in vals):
-                return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get(kw)):
-            return True
-        vals = ann.get("keywords")
-        if isinstance(vals, (list, tuple, set, frozenset)):
-            if any(str(v).casefold() == kw for v in vals):
-                return True
-    return False
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if _seq(getattr(card, "keywords", None)) or _seq(getattr(card, "granted_keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    return isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords")))
 
 
 def _creature_is_targetable_by(card: Any, controller: str) -> bool:
@@ -167,46 +151,48 @@ def _creature_is_targetable_by(card: Any, controller: str) -> bool:
     return True
 
 
-from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_game
-
-
 def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
     if state is None:
         return ()
     players = getattr(state, "players", None) or {}
-    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or ()) if str(s))
-    if not raw_order:
-        raw_order = tuple(str(s) for s in players.keys() if str(s))
-    if controller and controller in raw_order:
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    if controller in raw_order:
         idx = raw_order.index(controller)
-        ordered = raw_order[idx:] + raw_order[:idx]
+        candidates = list(raw_order[idx:] + raw_order[:idx])
     else:
-        ordered = raw_order
-    return tuple(
-        seat for seat in ordered if seat != controller and _player_in_game(host_or_query, seat)
-    )
+        candidates = list(raw_order)
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != controller else None
+        if pstate is None or not _player_in_game(host_or_query, seat):
+            continue
+        out.append(seat)
+    return tuple(out)
 
 
-def _move_card_to_graveyard(state: Any, card: Any) -> None:
+def _move_card_to_graveyard(sink: Any, card: Any) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "graveyard"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, Mapping):
-            gy_zone = zones.get("graveyard")
-            if isinstance(gy_zone, list) and oid and oid not in gy_zone:
-                gy_zone.append(oid)
-        gy_attr = getattr(pstate, "graveyard", None)
-        if isinstance(gy_attr, list) and oid and oid not in gy_attr:
-            gy_attr.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
+    if not oid:
+        return
+    owner_seat = _card_owner(card)
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
+    )
+    if outcome.backend == "minimal_state":
+        state = _resolve_state(sink)
+        pstate = (getattr(state, "players", None) or {}).get(owner_seat) if owner_seat else None
+        if pstate is not None:
+            p_gy = getattr(pstate, "graveyard", None)
+            if isinstance(p_gy, list) and oid not in p_gy:
+                p_gy.append(oid)
+        s_gy = getattr(state, "graveyard", None)
+        if isinstance(s_gy, list) and oid not in s_gy:
+            s_gy.append(oid)
 
 
 def controlled_creature_refs_for(
@@ -593,7 +579,7 @@ def _execute_public_execution(
                     target_card.marked_damage = 0
                 regenerated = True
             else:
-                _move_card_to_graveyard(state, target_card)
+                _move_card_to_graveyard(sink, target_card)
                 destroyed = True
 
         # Apply -2/-0 until end of turn to each other locked-in creature.

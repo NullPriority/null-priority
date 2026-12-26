@@ -4,15 +4,14 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.apnap_object_payment import OTHER_PLAYER_SACRIFICE_CAPABILITY, OTHER_PLAYER_SACRIFICE_SCOPE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.affected_player_sacrifice_templates import fixed_affected_player_sacrifice_effect_template
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -32,9 +31,7 @@ class FixedOtherPlayerSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choice(self, game, seat):
         decision = self.resolve(game)

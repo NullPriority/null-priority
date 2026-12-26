@@ -20,7 +20,6 @@ Covers 3 ``format.commander`` (``Doctor's companion``) cards from WHO:
 
 from __future__ import annotations
 
-import copy
 from dataclasses import replace
 import importlib
 import json
@@ -48,29 +47,19 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.casting.costs import _compiled_payment_mechanics
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.draw_library_03_runtime import (
     HISTORIC_CAST_COUNT_FIELD,
     HISTORIC_CAST_TURN_FIELD,
-    LEELA_CAPABILITY,
     LEELA_NAME,
-    LEELA_OP,
     LEELA_ORACLE_ID,
-    LEELA_RUNTIME_DEPS,
-    LEELA_TEMPLATE_ID,
-    NYSSA_CAPABILITY,
     NYSSA_CHOOSE_TARGETS_HANDLER_ID,
     NYSSA_CHOOSE_TARGETS_OP,
     NYSSA_NAME,
     NYSSA_ORACLE_ID,
     NYSSA_REFLEXIVE_HANDLER_ID,
-    NYSSA_REFLEXIVE_OP,
-    NYSSA_RUNTIME_DEPS,
-    NYSSA_SACRIFICED_COUNT_CONTEXT,
     NYSSA_SACRIFICE_HANDLER_ID,
     NYSSA_SACRIFICE_OP,
-    NYSSA_TEMPLATE_ID,
     P2_B2_21_CAPABILITIES,
     P2_B2_21_OPS,
     PERI_BROWN_CAPABILITY,
@@ -78,7 +67,6 @@ from quorune.semantic_runtime.draw_library_03_runtime import (
     PERI_BROWN_OP,
     PERI_BROWN_ORACLE_ID,
     PERI_BROWN_RUNTIME_DEPS,
-    PERI_BROWN_TEMPLATE_ID,
     historic_spells_cast_this_turn,
     is_historic_type_line,
     peri_brown_grants_convoke,
@@ -88,6 +76,8 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from quorune.turn_priority_model import PriorityWindowHolds
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from engine_advance_support import keep_all_mulligans_loop
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,12 +93,6 @@ _WHITE_CREATURE_NAME = "Savannah Lions"
 _SAGA_NAME = "The Birth of Meletis"
 _LEGENDARY_CREATURE_NAME = "Isamaru, Hound of Konda"
 _NONHISTORIC_SPELL_NAME = "Grizzly Bears"
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb37_program_p2_sb_37(prog) -> bool:
@@ -207,19 +191,7 @@ def _build_session_p2_sb_37(
 
     engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
     return session, trusted_reg
 
 

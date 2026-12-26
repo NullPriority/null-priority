@@ -1,10 +1,13 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Public target occurrences sealed by authoritative stack target commits."""
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from _quorune_rules_native import native_protected_target_condition, native_protected_target_occurrence
+from ..native_rules import native
+native_protected_target_condition = native.native_protected_target_condition
+native_protected_target_occurrence = native.native_protected_target_occurrence
 from ..selection.target_query import target_identity_matches_snapshot
 
 
@@ -75,11 +78,7 @@ def target_announcing_player_damage_dependencies(program):
 
 
 def is_closed_target_announcing_player_damage(program):
-    try:
-        required = target_announcing_player_damage_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(target_announcing_player_damage_dependencies, program)
 
 
 def source_attack_or_spell_target_condition():

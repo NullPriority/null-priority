@@ -1,8 +1,8 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -16,6 +16,8 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def turn_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -154,6 +156,8 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
         self.assertTrue(mutant.material_residuals)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class FixedExtraTurnRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -165,18 +169,11 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-extra-turn-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Extra turns", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Extra turns', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def ready(self, session, source, mana):
         from quorune.turn_step_owner import TURN_STEPS
@@ -184,12 +181,11 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         return self._witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, mana)
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name),
-            semantic_registry=session.engine.semantics, capability_registry=self.registry, capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def advance_to_scheduled_turn(self, session, turn_id):
         for _ in range(64):
@@ -384,6 +380,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
@@ -408,11 +405,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "scheduled-turn-skip-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Scheduled skips", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"],
-        )
+        attach_fixture_db_deck(cls, path, 'Scheduled skips', land_count=32, db=cls.db)
 
     def start_yosei(self, seed, *, response=None):
         game = self.session(seed)
@@ -672,9 +665,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
                 game.engine.move_card(oid, "library", log=False, semantic_events=False)
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose_opponent(self, game, seat, opponent):
         decision = game.state.pending_decision

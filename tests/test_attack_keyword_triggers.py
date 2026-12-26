@@ -4,21 +4,20 @@ import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-from common import keep_all, load_assets, make_session, pass_current
+from common import load_assets, pass_current
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     CombatKeywordTriggerSpec,
     ability_fragment_to_dict,
 )
 from quorune.errors import StateInvariantError
-from quorune.model import CombatState
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
@@ -40,27 +39,11 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
+            combat_step="declare_attackers", combat_phase_index=5, include_combat_state=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def fragment(kind: CombatKeywordTriggerKind) -> dict:

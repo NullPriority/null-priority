@@ -841,18 +841,24 @@ def _commit_library_choice_event(host, prepared, resolution):
     effect_id = resolution.library_choice_effect_id
     producers = tuple(effect for effect in prepared.effects if effect.effect_id == effect_id)
     if (
-        len(producers) != 1 or producers[0].operations != (ReplaceDrawWithLibraryChoice(),)
+        len(producers) != 1 or len(producers[0].operations) != 1
+        or type(producers[0].operations[0]) is not ReplaceDrawWithLibraryChoice
         or effect_id not in prepared.event.applied_effects
     ):
         raise DrawError("The library choice lost its selected draw replacement")
+    # The applied producer owns the policy. The player chooses only the category.
+    order = producers[0].operations[0].remainder_order
+    details = {"draw_event_id": request.event_id, "effect_id": effect_id, "library_size": request.library_size}
+    if order == "random":
+        details["remainder_order"] = order
     host._log(
         resolution.player, DRAW_LIBRARY_CHOICE_EVENT,
         "A library category choice replaced this draw.",
-        {"draw_event_id": request.event_id, "effect_id": effect_id, "library_size": request.library_size},
+        details,
         importance=1, changed_players=[resolution.player],
     )
     occurrence = DrawLibraryChoiceOccurrence(
-        resolution.player, request.event_id, effect_id, request.library_size, host.state.event_sequence,
+        resolution.player, request.event_id, effect_id, request.library_size, host.state.event_sequence, order,
     )
     return DrawCommitResult(kind="library_choice", player=resolution.player, library_choice=occurrence)
 

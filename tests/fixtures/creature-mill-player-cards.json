@@ -3,6 +3,14 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned Scryfall Oracle and rulings test subset",
   "cards": [
+    {"fixture_card": "Cloudshift"},
+    {"fixture_card": "Counterspell"},
+    {"fixture_card": "Darksteel Myr"},
+    {"fixture_card": "Dress Down"},
+    {"fixture_card": "Ivory Mask"},
+    {"fixture_card": "Leyline of Sanctity"},
+    {"fixture_card": "Rest in Peace"},
+    {"fixture_card": "Slippery Bogle"},
     {
       "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
       "name": "Zellix, Sanity Flayer",
@@ -47,6 +55,57 @@
         "standardbrawl": "not_legal",
         "timeless": "not_legal",
         "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "45866598-4ee4-46b6-ade2-ffcdbe98e58f",
+      "name": "Necron Deathmark",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Artifact Creature — Necron",
+      "oracle_text": "Flash\nSynaptic Disintegrator — When this creature enters, destroy up to one target creature and target player mills three cards.",
+      "layout": "normal",
+      "cmc": 5.0,
+      "power": "5",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Synaptic Disintegrator",
+        "Flash",
+        "Mill"
+      ],
+      "produced_mana": [],
+      "released_at": "2022-10-07",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
         "vintage": "legal"
       }
     }

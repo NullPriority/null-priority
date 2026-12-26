@@ -10,6 +10,7 @@ from ..scalar_effect_amount_model import (
     ScalarAmountOrigin, ScalarEffectAmountSpec, scalar_amount_specs, direct_player_amount_target_is_closed,
     TARGET_HAND_COUNT_CAPABILITY,TARGET_HAND_COUNT_MECHANIC,SCALAR_AMOUNT_MECHANIC,SCALAR_AMOUNT_CAPABILITY,
 )
+from .rdup_5_common import controller_upkeep_condition
 
 
 UPKEEP_TARGET_HAND_LIFE_VARIANT = "upkeep_target_opposing_hand_life"
@@ -17,10 +18,7 @@ UPKEEP_TARGET_HAND_LIFE_TEMPLATE = "fixed-counter-upkeep-target-hand-life-v1"
 
 
 def upkeep_target_hand_life_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    return controller_upkeep_condition()
 
 
 def upkeep_target_hand_life_schema():

@@ -1,7 +1,10 @@
 """One target player and a bounded set of cards from that player's graveyard."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_bind_selected_graveyard_shuffle, native_player_graveyard_shuffle_text
+from ..native_rules import native
+native_bind_selected_graveyard_shuffle = native.native_bind_selected_graveyard_shuffle
+native_player_graveyard_shuffle_text = native.native_player_graveyard_shuffle_text
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='library.shuffle.target_player_selected_graveyard_cards'
 MECHANIC='target-player-graveyard-selected-shuffle'
@@ -84,11 +87,7 @@ def runtime_dependencies(program):
 def is_closed_selected_shuffle_program(program):
     if len(program.effects) not in (1, 2) or program.effects[0].get('op') != OPERATION:
         return False
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def bind(host, item, raw):

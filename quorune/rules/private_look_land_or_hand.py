@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 from .library_selection import LibrarySelectionObjectIdentity
+from .rdup_5_common import is_closed_typed_program
 
 
 PRIVATE_LOOK_LAND_OR_HAND_VERSION = 34
@@ -69,11 +70,7 @@ def private_land_hand_program_dependencies(program):
 
 
 def is_closed_private_land_hand_program(program):
-    try:
-        required = private_land_hand_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(private_land_hand_program_dependencies, program)
 
 
 def bind_private_land_hand(host, item, effect):

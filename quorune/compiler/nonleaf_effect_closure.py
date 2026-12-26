@@ -44,9 +44,11 @@ def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.opponent_block_control import runtime_dependencies as block_dependencies
     from ..rules.opponent_defensive_removal import runtime_dependencies as defensive_dependencies
     from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
+    from ..rules.floating_shield import runtime_dependencies as sacrificed_color_dependencies
 
     for resolver in (tribal_dependencies, combat_override_dependencies, block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
-                     defensive_dependencies, inheritance_dependencies, nonland_discard_dependencies):
+                     defensive_dependencies, inheritance_dependencies, sacrificed_color_dependencies,
+                     nonland_discard_dependencies):
         try:
             required = resolver(program)
         except (TypeError, ValueError, KeyError):
@@ -58,6 +60,14 @@ def _is_closed_typed_combat_or_loyalty_result(program):
 
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
+    from ..activation_x import announced_artifact_tap_dependencies
+
+    try:
+        selected_tap = announced_artifact_tap_dependencies(program)
+    except (ValueError, TypeError, KeyError):
+        return False
+    if selected_tap:
+        return set(selected_tap) <= set(program.capability_dependencies)
     from ..rules.same_turn_life_gain_loss import is_closed as is_closed_life_gain_loss
 
     from ..rules.source_time_reward import program_dependencies as time_reward_dependencies
@@ -198,6 +208,9 @@ def _direct_action_program_is_closed(program):
         return True
     from ..rules.gift_counter_spells import is_closed_gift_counter_spell
     from ..rules.gift_graveyard_spells import is_closed as is_closed_gift_graveyard_spell
+    from ..rules.creature_parity_exile import closed as closed_parity_exile
+    if closed_parity_exile(program):
+        return True
     from ..rules.exile_count_reveal import closed as closed_exile_reveal
     if closed_exile_reveal(program):
         return True
@@ -342,7 +355,24 @@ def _closed_terminal_price(program, *, recognizers):
 
 def _standalone_effect_closure(program) -> bool | None:
     """Return a decision for a recognized effect, leaving unrelated families to their owners."""
+    from ..rules.closed_effect_program_shapes import (
+        direct_resolution_spell_dependencies, validate_direct_resolution_handler,
+    )
     from ..rules.command_the_dreadhorde import mass_return_dependencies
+
+    try:
+        if direct_resolution_spell_dependencies(program):
+            from ..semantic_choices.defaults import default_semantic_choice_registry
+            from ..semantic_runtime import default_semantic_handler_registry
+
+            operation = program.effects[0]["op"]
+            validate_direct_resolution_handler(
+                operation, default_semantic_handler_registry().describe(operation),
+                choice_registry=default_semantic_choice_registry,
+            )
+            return True
+    except (KeyError, TypeError, ValueError):
+        return False
 
     try:
         if mass_return := mass_return_dependencies(program):
@@ -375,6 +405,13 @@ def _standalone_effect_closure(program) -> bool | None:
     from ..rules.time_travel import is_closed_time_travel_program
     if is_closed_time_travel_program(program):
         return True
+    from ..rules.linked_graveyard_combat import dependencies as station_graveyard_dependencies
+
+    try:
+        if required := station_graveyard_dependencies(program):
+            return set(required) <= set(program.capability_dependencies)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
     from ..rules.cast_spell_suspend import is_closed_cast_spell_suspend_program
     if is_closed_cast_spell_suspend_program(program):
         return True
@@ -387,6 +424,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if decision is not None:
         return decision
     from ..card_programs.runtime_requirements import is_closed_target_death_return_program
+    from ..rules.sacrifice_battlefield_return import is_closed_paid_sacrifice_return
     from ..rules.fixed_counter_movement import is_closed_fixed_counter_movement_program
     from ..rules.departure_counter_transfer import is_closed_departure_counter_transfer_program
     from ..rules.counter_recipient_control import is_closed_counter_recipient_control_program
@@ -402,6 +440,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.source_blocked_combat import is_closed_source_blocked_combat_program
 
     if (is_closed_fixed_counter_movement_program(program) or is_closed_target_death_return_program(program)
+            or is_closed_paid_sacrifice_return(program)
             or is_closed_departure_counter_transfer_program(program)
             or is_closed_counter_placement_blocking_program(program)
             or is_closed_counter_recipient_control_program(program)
@@ -447,12 +486,14 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
 
     from ..rules.graveyard_exile_branches import is_closed_graveyard_exile_branch_spell
     from ..rules.graveyard_exile_tokens import (
-        is_closed_committed_combat_copy, is_closed_graveyard_exile_token_activation,
+        is_closed_announced_graveyard_copy_spell, is_closed_committed_combat_copy,
+        is_closed_graveyard_exile_token_activation,
     )
     from ..rules.graveyard_aura_entry import is_closed_graveyard_aura_entry_program
 
     if (is_closed_graveyard_aura_entry_program(program) or is_closed_graveyard_exile_branch_spell(program)
-            or is_closed_graveyard_exile_token_activation(program) or is_closed_committed_combat_copy(program)):
+            or is_closed_graveyard_exile_token_activation(program) or is_closed_committed_combat_copy(program)
+            or is_closed_announced_graveyard_copy_spell(program)):
         return True
     from ..rules.optional_sacrifice_stats import is_closed_optional_sacrifice_stat_program
     from ..rules.shared_return_shapes import closed_shared_return
@@ -513,7 +554,8 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     return any(recognizer(program) for recognizer in recognizers)
 
 
-def nonleaf_effect_program_is_closed(program,*,recognizers=()):
+def _nonleaf_capability_guarded_closure(program) -> bool | None:
+    """Evaluate early capability-guarded and permanent-resolution nonleaf shapes."""
     from ..rules.snow_mana_search_life import is_closed as is_closed_snow_mana_search_life
 
     if is_closed_snow_mana_search_life(program):
@@ -564,15 +606,76 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
 
     if is_closed_private_opponent_top_two_play(program):
         return True
+    return None
+
+
+def _nonleaf_stack_and_late_shapes_are_closed(program) -> bool:
+    """Evaluate trailing controlled-damage, stack/copy, and late nonleaf result shapes."""
+    from ..rules import controlled_creature_damage
+
+    if any(controlled_creature_damage.FIELD in effect for effect in program.effects):
+        from ..card_programs.admission import program_has_declared_complete_source_admission
+
+        try:
+            required = controlled_creature_damage.program_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies) and program_has_declared_complete_source_admission(program)
+    from ..rules.announced_three_target_damage import is_closed_announced_target_damage_program
+    from ..rules.multikicker_target_shapes import is_closed_program as is_closed_multikicker_target_program
+    if is_closed_announced_target_damage_program(program) or is_closed_multikicker_target_program(program):
+        return True
+    from ..rules.stack_spell_copy_shapes import fixed_stack_spell_copy_program_is_closed
+    if fixed_stack_spell_copy_program_is_closed(program):return True
+    from ..rules.linked_exile_activations import is_closed_linked_exile_activation_program
+
+    if is_closed_linked_exile_activation_program(program):
+        return True
+    from ..rules.linked_clue_copy import is_closed_linked_clue_copy_program
+    if is_closed_linked_clue_copy_program(program):
+        return True
+    from ..rules.stack_target_change_shapes import single_stack_target_change_program_is_closed
+    if single_stack_target_change_program_is_closed(program):return True
+    from ..face_up_effect_model import face_up_node_capabilities
+    from ..card_programs.admission import program_has_declared_complete_source_admission
+    face_up=face_up_node_capabilities(effects=program.effects,target_schema=program.target_schema,
+        mechanics=set(program.coverage)-{'generated_oracle_ir','spell_resolution','activated_ability'})
+    if face_up and program_has_declared_complete_source_admission(program) and set(face_up).issubset(program.capability_dependencies):return True
+    from ..rules.paid_entry_copy_shapes import is_closed_paid_entry_copy_program
+    if is_closed_paid_entry_copy_program(program):return True
+    from ..rules.city_blessing_shapes import ascend_program_is_closed
+    if ascend_program_is_closed(program):return True
+    from ..random_discard import random_discard_node_capabilities
+    if 'fixed-random-discard' in program.coverage:
+        from ..rules.fixed_effect_clause_shapes import fixed_optional_effect_node_capabilities
+        required = fixed_optional_effect_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
+        if required and set(required).issubset(program.capability_dependencies):
+            return True
+    from ..rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
+    from ..rules.resolution_condition_shapes import resolution_condition_node_capabilities
+    from ..rules.affected_player_sacrifice_capability_shapes import fixed_affected_player_sacrifice_node_capabilities
+    from ..rules.fractional_player_result_shapes import half_life_node_capabilities, half_choice_node_capabilities
+    from ..rules.third_life_shapes import third_life_node_capabilities
+    from ..rules.prepared_creature_power_damage_shapes import prepared_creature_power_damage_capabilities
+    return _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrifice_node_capabilities, half_choice_node_capabilities, half_life_node_capabilities, linked_exile_return_node_capabilities, prepared_creature_power_damage_capabilities, random_discard_node_capabilities, resolution_condition_node_capabilities, third_life_node_capabilities)
+
+
+def nonleaf_effect_program_is_closed(program,*,recognizers=()):
+    decision = _nonleaf_capability_guarded_closure(program)
+    if decision is not None:
+        return decision
     from ..rules.temporary_keyword_removal import is_closed_chosen_keyword_removal_program
     from ..rules.targeted_graveyard_exile import is_closed_targeted_graveyard_exile_program
     from ..rules.paid_vehicle_equipment_search import is_closed_paid_equipment_search_program
+    from ..rules.equipment_search_attachment import is_closed_equipment_search_attachment_program
     from ..rules.replacing_linked_exile import is_closed_replacing_exile_program
     from ..rules.linked_power_toughness_exile import is_closed_program as is_closed_linked_characteristic_exile
     from ..rules.relative_exile_protection import is_closed_relative_exile_protection_program
     from ..rules.linked_entry_vehicle_copy import is_closed_program as is_closed_linked_vehicle_copy
     if (is_closed_chosen_keyword_removal_program(program) or is_closed_targeted_graveyard_exile_program(program)
             or is_closed_paid_equipment_search_program(program) or is_closed_replacing_exile_program(program)
+            or is_closed_equipment_search_attachment_program(program)
             or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)
             or is_closed_relative_exile_protection_program(program)):
         return True
@@ -623,56 +726,13 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     from ..rules.spell_text_variant_shapes import fixed_variant_program_is_closed
     from ..spell_text_variants import SpellTextVariantKind
     if any(fixed_variant_program_is_closed(program,kind) for kind in SpellTextVariantKind):return True
+    from ..rules.owned_commander_occurrences import is_closed_commander_counter_land_program
+
+    if is_closed_commander_counter_land_program(program):
+        return True
     from ..rules.event_outcome_shapes import event_outcome_program_is_closed
     if event_outcome_program_is_closed(program): return True
-    from ..rules import controlled_creature_damage
-
-    if any(controlled_creature_damage.FIELD in effect for effect in program.effects):
-        from ..card_programs.admission import program_has_declared_complete_source_admission
-
-        try:
-            required = controlled_creature_damage.program_dependencies(program)
-        except (TypeError, ValueError, KeyError):
-            return False
-        return bool(required) and set(required) <= set(program.capability_dependencies) and program_has_declared_complete_source_admission(program)
-    from ..rules.announced_three_target_damage import is_closed_announced_target_damage_program
-    from ..rules.multikicker_target_shapes import is_closed_program as is_closed_multikicker_target_program
-    if is_closed_announced_target_damage_program(program) or is_closed_multikicker_target_program(program):
-        return True
-    from ..rules.stack_spell_copy_shapes import fixed_stack_spell_copy_program_is_closed
-    if fixed_stack_spell_copy_program_is_closed(program):return True
-    from ..rules.linked_exile_activations import is_closed_linked_exile_activation_program
-
-    if is_closed_linked_exile_activation_program(program):
-        return True
-    from ..rules.linked_clue_copy import is_closed_linked_clue_copy_program
-    if is_closed_linked_clue_copy_program(program):
-        return True
-    from ..rules.stack_target_change_shapes import single_stack_target_change_program_is_closed
-    if single_stack_target_change_program_is_closed(program):return True
-    from ..face_up_effect_model import face_up_node_capabilities
-    from ..card_programs.admission import program_has_declared_complete_source_admission
-    face_up=face_up_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-        mechanics=set(program.coverage)-{'generated_oracle_ir','spell_resolution','activated_ability'})
-    if face_up and program_has_declared_complete_source_admission(program) and set(face_up).issubset(program.capability_dependencies):return True
-    from ..rules.paid_entry_copy_shapes import is_closed_paid_entry_copy_program
-    if is_closed_paid_entry_copy_program(program):return True
-    from ..rules.city_blessing_shapes import ascend_program_is_closed
-    if ascend_program_is_closed(program):return True
-    from ..random_discard import random_discard_node_capabilities
-    if 'fixed-random-discard' in program.coverage:
-        from ..rules.fixed_effect_clause_shapes import fixed_optional_effect_node_capabilities
-        required = fixed_optional_effect_node_capabilities(
-            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
-        if required and set(required).issubset(program.capability_dependencies):
-            return True
-    from ..rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
-    from ..rules.resolution_condition_shapes import resolution_condition_node_capabilities
-    from ..rules.affected_player_sacrifice_capability_shapes import fixed_affected_player_sacrifice_node_capabilities
-    from ..rules.fractional_player_result_shapes import half_life_node_capabilities, half_choice_node_capabilities
-    from ..rules.third_life_shapes import third_life_node_capabilities
-    from ..rules.prepared_creature_power_damage_shapes import prepared_creature_power_damage_capabilities
-    return _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrifice_node_capabilities, half_choice_node_capabilities, half_life_node_capabilities, linked_exile_return_node_capabilities, prepared_creature_power_damage_capabilities, random_discard_node_capabilities, resolution_condition_node_capabilities, third_life_node_capabilities)
+    return _nonleaf_stack_and_late_shapes_are_closed(program)
 
 
 def _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrifice_node_capabilities, half_choice_node_capabilities, half_life_node_capabilities, linked_exile_return_node_capabilities, prepared_creature_power_damage_capabilities, random_discard_node_capabilities, resolution_condition_node_capabilities, third_life_node_capabilities):

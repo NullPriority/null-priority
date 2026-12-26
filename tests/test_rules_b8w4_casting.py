@@ -13,13 +13,11 @@ from quorune.continuous_effect_state import (
     ResolutionContinuousComponent,
     ResolutionEffectSource,
     active_resolution_effects,
-    attach_pending_next_spell_effects,
     create_resolution_continuous_effect,
     expire_end_of_turn_continuous_effects,
     expire_next_turn_continuous_effects,
     pending_next_spell_effects,
     register_pending_next_spell_effect,
-    reserve_pending_next_spell_effects,
     stack_resolution_effects,
 )
 from quorune.continuous_effects import (
@@ -39,6 +37,8 @@ from quorune.rules.casting.proposal import (
     offer_choice_dependency_feasible,
     solve_cast_choice_dependencies,
 )
+from engine_advance_support import resolve_top_stack_item
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 def _pay_mana_cost(engine, seat: str, mana_cost: str) -> None:
@@ -77,8 +77,7 @@ class RulesB8W4CastingTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int) -> CommanderSession:
         decks = {"A": self.zimone, "B": self.mishra}
@@ -135,10 +134,7 @@ class RulesB8W4CastingTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     def _make_pending_effect(
         self,

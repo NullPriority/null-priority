@@ -22,8 +22,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .permanent_goad_control import _apply_permanent_goad
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"
 LIFE_OF_THE_PARTY_OP = "life_of_the_party_etb_goad_copies"
@@ -58,10 +60,7 @@ LIFE_OF_THE_PARTY_INTENT_TYPES = (LifeOfThePartyEtbIntent,)
 
 
 def _find_card_by_ref(sink: Any, ref: str) -> CardInstance | None:
-    for card in sink.state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, guard_empty_ref=False)
 
 
 def _active_opponents_apnap(sink: Any, actor: str) -> tuple[str, ...]:
@@ -108,17 +107,11 @@ def bind_life_of_the_party_effect(
     op = raw_effect.get("op")
     if op not in LIFE_OF_THE_PARTY_OPS:
         return None
-    if raw_effect.get("version") != 1:
-        raise SemanticNodeError(f"Invalid version for op {op!r}")
+    shared_require_version_flag(raw_effect, "version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
     source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound, source_ref)
 
     stack_ref = getattr(item, "ref", None) or getattr(item, "stack_ref", None)
     if isinstance(stack_ref, str) and stack_ref and not bound.get("_stack_ref"):

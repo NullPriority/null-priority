@@ -170,19 +170,12 @@ class ActivationPaidLegendaryAmassTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual(1, len(self.armies(game)))
 
     def test_verified_legendary_owner_withdrawal_preserves_subtype_activation(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid legendary Amass authority withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in (NAME, "Falkenrath Aristocrat", "Falkenrath Torturer"):
             result, _ = register_card(self.db, registry, name)
             self.assertEqual(name != NAME, result["strict_capability_ready"], result["blockers"])

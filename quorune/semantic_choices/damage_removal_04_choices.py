@@ -32,11 +32,19 @@ from ..semantic_runtime.damage_removal_02_runtime import (
 )
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    require_choice_version,
+    shared_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
 )
 from ..semantic_runtime.damage_removal_06_runtime import (
     CHAIN_LIGHTNING_CAPABILITY,
@@ -64,12 +72,7 @@ from ..semantic_runtime.damage_removal_06_runtime import (
     legal_basic_lands_in_library,
     legal_lands_controlled_by,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import legal_refs_choice_context
-from .model import require_choice_version
+from .response_extraction import shared_extract_optional_ref_for_keys
 
 
 # === p2_b3_55_choices ===
@@ -162,9 +165,7 @@ class ImpulsiveManeuversAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         attacker_ref = effect.get("_attacking_creature_ref")
         if (
@@ -274,9 +275,7 @@ class KarplusanMinotaurUpkeepChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         if (
             effect.get("p2_b3_55_version") != 1
@@ -410,9 +409,7 @@ class KarplusanMinotaurWinDamageChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         legal = tuple(effect.get("_legal_targets") or ())
         if (
@@ -546,9 +543,7 @@ class KarplusanMinotaurLoseDamageChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         opponent = effect.get("_opponent_chooser")
         source_ref = effect.get("_source_ref")
         legal = tuple(effect.get("_legal_targets") or ())
@@ -593,33 +588,11 @@ P2_B3_55_CHOICE_HANDLERS = (
 
 # === p2_b5_03_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "sacrifice_land_ref",
-            "new_target_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "card_ref", "sacrifice_land_ref", "new_target_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _chain_lightning_copy_followup(
@@ -687,9 +660,7 @@ class ChainLightningChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {CHAIN_LIGHTNING_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_any_targets_for_chain_lightning(context)
 
         if "target_ref" in effect:
@@ -1034,9 +1005,7 @@ class EdgeOfAutumnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {EDGE_OF_AUTUMN_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         land_count = controlled_land_count(context, actor)
 
         if land_count > EDGE_OF_AUTUMN_MAX_LANDS:
@@ -1157,9 +1126,7 @@ class EdgeOfAutumnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {EDGE_OF_AUTUMN_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         land_count = controlled_land_count(context, actor)
         if land_count > EDGE_OF_AUTUMN_MAX_LANDS:
             return intent_completion(
@@ -1237,9 +1204,7 @@ class EdgeOfAutumnCyclingChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {EDGE_OF_AUTUMN_NAME} (cycling)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_lands_controlled_by(context, actor)
 
         if "sacrifice_land_ref" in effect:

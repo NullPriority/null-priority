@@ -1,7 +1,9 @@
 """Controller's live Protection from each opponent via the typed Protection owner."""
 from dataclasses import dataclass
 from typing import Mapping
-from _quorune_rules_native import native_opponent_player_protection_body, native_opponent_protection_seats
+from ..native_rules import native
+native_opponent_player_protection_body = native.native_opponent_player_protection_body
+native_opponent_protection_seats = native.native_opponent_protection_seats
 from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, StaticComponentSpec, ability_fragment_to_dict
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.context import SemanticNodeError

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from _quorune_rules_native import AnnouncedManaValueTargets
+from ..native_rules import native
+AnnouncedManaValueTargets = native.AnnouncedManaValueTargets
 
 from collections.abc import Mapping
 from copy import deepcopy

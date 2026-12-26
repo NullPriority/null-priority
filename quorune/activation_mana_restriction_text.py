@@ -69,7 +69,8 @@ def _mana_spend_restriction(effect_text: str) -> str | None:
         )
     ):
         return None
-    from _quorune_rules_native import native_instant_sorcery_subtype_spend_terms
+    from .native_rules import native
+    native_instant_sorcery_subtype_spend_terms = native.native_instant_sorcery_subtype_spend_terms
 
     mixed = native_instant_sorcery_subtype_spend_terms(body)
     if mixed is not None:

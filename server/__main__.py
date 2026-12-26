@@ -16,8 +16,6 @@ import uvicorn
 
 from quorune.python_runtime import require_supported_python
 
-from .discord_auth import CALLBACK_PATH
-
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES = 64 * 1024
@@ -36,7 +34,7 @@ class _CredentialAccessFilter(logging.Filter):
             path = "/shared-deck/[redacted]"
         elif path.rstrip("/") == "/api/v1/system/restart":
             path = "/api/v1/system/restart"
-        elif path.rstrip("/") != CALLBACK_PATH:
+        elif not path.startswith("/api/v1/auth/"):
             return True
         record.args = (*args[:2], path, *args[3:])
         return True

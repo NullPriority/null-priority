@@ -46,9 +46,7 @@ from quorune.semantic_runtime.tokens_counters_netherborn_selective_runtime impor
     NETHERBORN_ALTAR_ACTIVATE_EVENT,
     NETHERBORN_ALTAR_AUDIT_STATS_KEY,
     NETHERBORN_ALTAR_CAPABILITY,
-    NETHERBORN_ALTAR_COUNTER,
     NETHERBORN_ALTAR_EVENT,
-    NETHERBORN_ALTAR_HANDLER_ID,
     NETHERBORN_ALTAR_LKI_STATS_KEY,
     NETHERBORN_ALTAR_NAME,
     NETHERBORN_ALTAR_OP,
@@ -58,15 +56,12 @@ from quorune.semantic_runtime.tokens_counters_netherborn_selective_runtime impor
     P2_B4_29_OPS,
     SELECTIVE_ADAPTATION_CAPABILITY,
     SELECTIVE_ADAPTATION_EVENT,
-    SELECTIVE_ADAPTATION_HANDLER_ID,
     SELECTIVE_ADAPTATION_KEYWORDS,
     SELECTIVE_ADAPTATION_NAME,
     SELECTIVE_ADAPTATION_OP,
     SELECTIVE_ADAPTATION_ORACLE_ID,
     SELECTIVE_ADAPTATION_STATS_KEY,
     SELECTIVE_ADAPTATION_TEMPLATE_ID,
-    NetherbornAltarIntent,
-    SelectiveAdaptationIntent,
     activate_netherborn_altar,
     add_soul_counter,
     bind_p2_b4_29_effect,
@@ -80,6 +75,7 @@ from quorune.semantic_runtime.tokens_counters_netherborn_selective_runtime impor
     top_library_cards,
     validate_selective_adaptation_assignments,
 )
+from tests.engine_card_fixture_support import place_zone_card
 
 
 def _make_deck(name: str, commanders: str | tuple[str, ...], fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -154,11 +150,7 @@ class TestP2Sb149(unittest.TestCase):
         )
         if is_commander:
             setattr(card, "is_commander", True)
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def test_wire_spec_registry_and_compile_p2_sb_149(self) -> None:
         spec_path = (

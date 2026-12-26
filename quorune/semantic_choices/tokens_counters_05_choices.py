@@ -30,9 +30,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .context import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .response_extraction import shared_extract_optional_ref_for_keys
 from ..semantic_runtime.tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH1_HANDLER_ID,
     CURSE_OF_FENRIC_CH1_OP,
@@ -43,7 +50,6 @@ from ..semantic_runtime.tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH3_HANDLER_ID,
     CURSE_OF_FENRIC_CH3_OP,
     CURSE_OF_FENRIC_CH3_RUNTIME_DEPS,
-    CURSE_OF_FENRIC_NAME,
     CurseOfFenricCh1Intent,
     CurseOfFenricCh2Intent,
     CurseOfFenricCh3Intent,
@@ -70,8 +76,6 @@ from ..semantic_runtime.tokens_counters_10_runtime import (
     join_forces_turn_order,
     legal_targets_for_death_mutation,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
-from .model import legal_refs_choice_context
 
 
 # === p2_b2_10_choices ===
@@ -90,10 +94,7 @@ def _eligible_battlefield_targets(query: Any, actor: str, card_type: str) -> Fro
     return FrozenMap(rows)
 
 
-def _reason(continuation: Any, default: str) -> str:
-    frame = getattr(continuation, "semantic_frame", None)
-    label = getattr(frame, "label", None)
-    return str(label) if isinstance(label, str) and label else default
+from .model import shared_continuation_reason as _reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,22 +200,14 @@ class BlinkShuffleInvestigateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Blink chapter I/III continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one target creature")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal target creature")
-        expected_logical = candidates[ref]
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Blink chapter I/III continuation is invalid",
+        )
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one target creature",
+            illegal_message_fmt="Card {ref!r} is not a legal target creature",
+        )
         row = query.object(ref, zones=("battlefield",))
         if (
             row is None
@@ -511,67 +504,25 @@ class DayOfTheDoctorCh4ChoiceHandler:
 
 
 # === p2_b4_57_choices ===
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
+from .response_extraction import shared_extract_int_answer
 
 
 
 
 def _extract_nonneg_int(response: Any, field_name: str = "amount") -> int:
-    if response is None:
-        return 0
-    if isinstance(response, bool):
-        raise SemanticChoiceError(f"Boolean is not a valid {field_name}")
-    if isinstance(response, int):
-        if response < 0:
-            raise SemanticChoiceError(f"{field_name} must be non-negative")
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "mana", "paid"):
-            if key in response:
-                return _extract_nonneg_int(response[key], field_name)
-        return 0
-    raise SemanticChoiceError(
-        f"Unsupported {field_name} response: {type(response).__name__}"
+    return shared_extract_int_answer(
+        response, field_name, ("value", "mana", "paid"), default_on_none=0, min_value=0, recursive=True,
+        bool_error="Boolean is not a valid {field}",
+        type_error="Unsupported {field} response: {type}",
     )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "chosen_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("chosen_ref", "selected_refs", "target_refs", "refs", "target_ref", "object_ref", "selected_ref"),
     )
 
 

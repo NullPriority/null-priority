@@ -275,8 +275,12 @@ def execute_mana_choice_capable_priority_action(
     from .rules.casting.assist_frame import ASSIST_INTERNAL_FIELDS
     from .rules.casting.assist_payment import AssistCastStart, issue_assist_choice
     from .rules.splice import SPLICE_INTERNAL_SELECTION, SPLICE_SELECTION
+    from .rules.sacrifice_battlefield_return import (
+        PAID_ORDER_FIELD, PaidSacrificeOrderRequired, issue_paid_order, resume_ordered_activation,
+    )
 
     internal_fields = {
+        PAID_ORDER_FIELD,
         *ASSIST_INTERNAL_FIELDS,
         _CAST_ARM,
         "_mana_payment_id",
@@ -296,6 +300,8 @@ def execute_mana_choice_capable_priority_action(
         raise GameRuleError(
             "Internal payment-continuation fields cannot be submitted"
         )
+    if PAID_ORDER_FIELD in response and action != "activate":
+        raise GameRuleError("Physical sacrifice orders require an activation")
     payload = copy.deepcopy(dict(response))
     if splice_sources:
         if action != "cast":
@@ -329,7 +335,10 @@ def execute_mana_choice_capable_priority_action(
                 finally:
                     _cast_payment.reset(token)
             elif action == "activate":
-                host._activate(seat, payload)
+                if PAID_ORDER_FIELD in payload:
+                    resume_ordered_activation(host, seat, payload)
+                else:
+                    host._activate(seat, payload)
             elif action == "turn_face_up":
                 commit_turn_face_up(
                     host,
@@ -360,6 +369,11 @@ def execute_mana_choice_capable_priority_action(
                 )
             if repeat_owns_rollback:
                 host._assert_invariants()
+    except PaidSacrificeOrderRequired as required:
+        if action != "activate" or repeat_owns_rollback:
+            raise GameRuleError("The original activation must authorize its physical order") from required
+        issue_paid_order(host, seat, payload, required)
+        return False
     except AssistCastStart as required:
         if repeat_owns_rollback:
             raise GameRuleError("The observed action requires a new assist choice") from required

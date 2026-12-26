@@ -213,7 +213,7 @@ def _mill_followup(effect, count, context):
         uses_town_land_mill,
     )
     from ..rules.mill_paid_hand_return import MillPaidHandReturn, uses_mill_paid_hand_return
-    from ..rules.milled_creature_tokens import MilledCreatureTokens
+    from ..rules.milled_creature_tokens import MilledCreatureTokens, MilledPublicCreatureTokens
     from ..rules.milled_permanent_battlefield import MillOnePermanentToBattlefield, uses_milled_permanent_battlefield
     from ..rules.milled_permanent_recovery import (
         MilledPermanentRecovery, uses_milled_permanent_recovery, validate_recovery_mill,
@@ -221,6 +221,11 @@ def _mill_followup(effect, count, context):
 
     try:
         result = effect["followup"]
+        if isinstance(result, Mapping) and result.get("kind") == MilledPublicCreatureTokens.kind:
+            # The trigger survives the source leaving the battlefield (CR 113.7a).
+            if context.source is None or not context.source.stack_ref:
+                raise ValueError("Source attack Mill requires its resolving stack item")
+            return MilledPublicCreatureTokens.from_effect(effect, actor=context.actor)
         from ..rules.scoped_committed_mill import lower_scoped_committed_mill, uses_scoped_committed_mill
 
         from ..rules.sphinx_attack_mill_cast import FIELD as SPHINX_MILL_FIELD, SphinxMillFollowup

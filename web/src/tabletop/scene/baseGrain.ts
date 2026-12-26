@@ -1,5 +1,6 @@
 import type {World} from "./worlds";
 import {beds} from "./atlas/substrate.ts";
+import { createSeededRng } from "../../seededRng.ts";
 
 // Generate material only. There is no perspective, light, scenic artwork,
 // shadow or object silhouette in this texture. Its first row is the near
@@ -8,8 +9,8 @@ const rgb=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
 export function pigment(world:World,width:number){
   const height=Math.round(width/1.6), config=beds[world];
   const {grain}=config, low=rgb(config.low), high=rgb(config.high);
-  let seed=[...world].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),97);
-  const next=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)-.5;
+  const random=createSeededRng([...world].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),97));
+  const next=()=>random()-.5;
   const data=new Uint8ClampedArray(width*height*4);
   // This also runs synchronously for the first, low-resolution frame.
   // Fill in place to avoid Array.from's per-entry callback overhead.

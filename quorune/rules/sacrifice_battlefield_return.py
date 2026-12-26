@@ -1,10 +1,19 @@
-"""Return the committed public destination cards of an exact opponent sacrifice."""
-from ..value_codec import record_to_dict as _value_record_to_dict
+"""Public arrivals of committed sacrifices for triggered and paid returns."""
 
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 
-from ..continuous_effect_state import ResolutionEffectSource
+from ..composition_batch_order_model import CompositionDepartureBatchRequest, CompositionDepartureSubject
+from ..composition_order_model import CompositionOrderChoiceRequired, CompositionOrderRequest
+from .dependency_validators import has_plain_battlefield_event
+from .scope_store_common import resolving_stack_item
+from .rdup_5_common import is_closed_native_program
+from ..delayed_object_model import (
+    PAID_RETURN_CAPABILITY, PAID_RETURN_CONTEXT, PAID_RETURN_PRICE, PAID_RETURN_TEMPLATE,
+    PUBLIC_SACRIFICE_DESTINATIONS as PUBLIC_DESTINATIONS, PaidSacrificeReceipt, SacrificedCardArrival,
+    decode_sacrifice_arrivals, delayed_object_node_capabilities, is_paid_sacrifice_return,
+)
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 
@@ -20,39 +29,11 @@ GRAVEYARD_VARIANT = "opponent_sacrifice_or_permanent_discard"
 GRAVEYARD_MECHANIC = "optional-opponent-committed-graveyard-return"
 DISCARD_PERMANENT = "known_discarded_permanent"
 VERSION = "sacrifice_return_version"
-PUBLIC_DESTINATIONS = frozenset({"graveyard", "exile", "command"})
 DEPENDENCIES = (
     CAPABILITY, "trigger.event.normalized_zone_change", "trigger.placement.apnap",
     "zone.composition.destination_result", "zone.change.destination_replacement",
     "attachment.aura.simple_object", "attachment.aura.typed_restriction",
 )
-
-
-@dataclass(frozen=True, slots=True)
-class SacrificedCardArrival:
-    object_id: str
-    reference: str
-    logical_object_id: str
-    zone: str
-
-    def __post_init__(self):
-        if (any(type(value) is not str or not value for value in
-                (self.object_id, self.reference, self.logical_object_id, self.zone))
-                or self.zone not in PUBLIC_DESTINATIONS):
-            raise ValueError("Sacrifice return requires an exact public card incarnation")
-
-    def to_dict(self):
-        return _value_record_to_dict(self, __class__)
-
-    @classmethod
-    def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {"object_id", "reference", "logical_object_id", "zone"}:
-            raise ValueError("Sacrifice return has a malformed physical arrival")
-        return cls(**value)
-
-    def matches(self, card):
-        return (card is not None and card.ref == self.reference and card.zone == self.zone
-                and card.logical_object_id == self.logical_object_id and card.is_card_object and not card.is_token)
 
 
 def condition():
@@ -94,21 +75,296 @@ def uses_sacrifice_return(effect):
     return isinstance(effect, Mapping) and (VERSION in effect or ARRIVALS in effect)
 
 
-def capture_sacrifice_arrivals(host, context, occurrence, parts):
+def _public_sacrifice_parts(occurrence, parts):
     from ..event_card_return import committed_departure_arrivals
+
+    return tuple((SacrificedCardArrival(
+        part.object_id, part.card_ref, part.current_logical_object_id, part.destination,
+    ), part.owner) for part in committed_departure_arrivals(occurrence, parts, label="Sacrifice return")
+        if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS)
+
+
+def paid_return_price_is_closed(cost):
+    from ..object_predicate import ObjectQuerySpec
+    from .activation.paid_characteristic_price import activation_creature_sacrifice_choice
+
+    if not isinstance(cost, Mapping) or cost.get("text") != PAID_RETURN_PRICE:
+        return False
+    choice = activation_creature_sacrifice_choice(cost)
+    expected = ObjectQuerySpec(zones=("battlefield",), controller="$actor", types_all=("creature",),
+                               token=False, known_to_actor=True)
+    return (choice is not None and choice.another and cost["tap_source"] is False
+            and {k: v for k, v in cost["mana"].items() if v} == {"GENERIC": 4}
+            and choice.fixed_zone_change_cost().predicate == expected)
+
+
+def paid_sacrifice_return_program_dependencies(program):
+    if (PAID_RETURN_CAPABILITY not in program.capability_dependencies
+            and (getattr(program, "provenance", None) or {}).get("template_id") != PAID_RETURN_TEMPLATE
+            and not any(is_paid_sacrifice_return(effect) for effect in program.effects)):
+        return ()
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..compiler.delayed_object_templates import paid_sacrifice_return_template
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    required = delayed_object_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (PAID_RETURN_CAPABILITY not in required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.provenance.get("template_id") != PAID_RETURN_TEMPLATE
+            or program.event_condition is not None or program.trigger_limit is not None
+            or len(program.handlers) != 1 or not paid_return_price_is_closed(program.cost_schema)):
+        raise ValueError("A paid return requires a nontargeted battlefield activation with its original price")
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if (not ability.compiled_cost or ability.builtin_semantic_key != program.key or ability.target_schema is not None
+            or paid_sacrifice_return_template(ability, ability.effect_text, public_timing=None) is None
+            or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema)):
+        raise ValueError("The activation and paid return disagree")
+    return required
+
+
+def is_closed_paid_sacrifice_return(program):
+    from .rdup_4_common import is_closed_redirection_program
+
+    return is_closed_redirection_program(program, paid_sacrifice_return_program_dependencies)
+
+
+@dataclass(slots=True)
+class _PaidDeparture:
+    state: object
+    subject: str
+    incarnation: str
+    actor: str
+    parts: tuple[tuple[SacrificedCardArrival, str], ...] | None = None
+
+
+# A transaction may be retried for a replacement decision. Never persist a speculative selection.
+_PAYMENT: ContextVar[_PaidDeparture | None] = ContextVar("paid_sacrifice_departure", default=None)
+
+
+PAID_ORDER_FIELD = "_paid_sacrifice_order"
+
+
+class PaidSacrificeOrderRequired(Exception):
+    """Interrupt only this activation price, before it has a resolving stack frame."""
+
+    def __init__(self, request, proposal, source):
+        super().__init__("The physical owner must order a sacrificed composition")
+        self.request = request
+        self.proposal = proposal.fingerprint
+        self.source = source.logical_object_id
+
+
+@dataclass(frozen=True, slots=True)
+class _OrderView:
+    request: CompositionDepartureBatchRequest
+    orders: tuple[tuple[str, ...], ...]
+
+    @property
+    def current_choice(self):
+        return self.request.decisions[len(self.orders)]
+
+
+def _payment_order_view(host, request):
+    if (request.schema_version not in (1, 2, 3, 4) or request.transition_kind != "sacrifice"
+            or request.destination != "graveyard" or request.reason != "activated ability cost"
+            or request.actor != request.root.controller or request.actor != host.state.priority_player
+            or request.chooser not in host.active_seats):
+        raise GameRuleError("Invalid payment departure or priority actor")
+    request.validate_current(host.state)
+    apnap = tuple(host.apnap_order())
+    batch = request.batch_request
+    if batch is None:
+        subject = CompositionDepartureSubject(
+            request.root_state, request.destination, request.current_destination, request.chooser,
+            request.position, request.transition_kind, request.component_destinations,
+        )
+        batch = CompositionDepartureBatchRequest((subject,), apnap)
+    if (batch.apnap_order != apnap or len(request.orders) >= len(batch.decisions)
+            or batch.decisions[len(request.orders)][0][0] != request.chooser):
+        raise GameRuleError("Physical payment order changed")
+    return _OrderView(batch, request.orders)
+
+
+def _payment_binding(host, seat, saved, response):
+    from ..mana_payment_continuations import priority_payment_frame
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (not isinstance(response, Mapping) or PAID_ORDER_FIELD in response
+            or type(seat) is not str or seat != host.state.priority_player or seat not in host.active_seats
+            or any(type(value) is not str or not value or value != value.strip()
+                   for value in (saved["proposal"], saved["source"], response.get("_mana_payment_id")))):
+        raise GameRuleError("Invalid ordered activation identity")
+    # Only the server can advance the replacement journal. The ordinary
+    # resume adapter drops the expired offer fields before rebuilding.
+    current = priority_payment_frame(host)
+    if "cards" in saved:
+        response = {k: v for k, v in response.items()
+                    if k not in {"proposal_fingerprint", "expiry_revision", "_mana_replacement_selections"}}
+    elif immutable_fingerprint(saved["priority"]) != immutable_fingerprint(current):
+        raise GameRuleError("Priority changed during physical payment ordering")
+    return immutable_fingerprint({
+        "seat": seat, "priority": current, "proposal": saved["proposal"], "source": saved["source"],
+        "request": saved["request"], "cards": saved.get("cards"), "payment": response,
+    })
+
+
+def issue_paid_order(host, seat, payload, required):
+    from ..mana_payment_continuations import priority_payment_frame
+    from ..semantic_choices.physical_ordering import physical_order_payload
+
+    request = required.request
+    if request.actor != seat:
+        raise GameRuleError("The ordering request belongs to another payer")
+    view = _payment_order_view(host, request)
+    saved = {
+        "request": request.to_dict(), "proposal": required.proposal, "source": required.source,
+        "priority": priority_payment_frame(host),
+        "response": {key: value for key, value in payload.items() if key != PAID_ORDER_FIELD},
+    }
+    saved["binding"] = _payment_binding(host, seat, saved, saved["response"])
+    host.permissions.issue(
+        kind="permanent.composition_order", role="pilot", actors=[request.chooser], allowed_actions=["order"],
+        payload_by_actor={request.chooser: physical_order_payload(view)},
+        continuation={PAID_ORDER_FIELD: saved},
+    )
+
+
+def complete_paid_order(host, decision):
+    from ..mana_payment_continuations import resume_mana_choice_capable_priority_action
+    from ..semantic_choices.physical_ordering import physical_order_response
+
+    try:
+        saved = decision.continuation[PAID_ORDER_FIELD]
+        if (set(decision.continuation) != {PAID_ORDER_FIELD}
+                or not isinstance(saved, Mapping)
+                or set(saved) != {"request", "proposal", "source", "priority", "response", "binding"}):
+            raise ValueError("Activation payment frame changed")
+        request = CompositionOrderRequest.from_dict(saved["request"])
+        if saved["binding"] != _payment_binding(host, request.actor, saved, saved["response"]):
+            raise GameRuleError("The original activation payment changed")
+        refs = physical_order_response(host, decision, _payment_order_view(host, request))
+        request.validate_order(refs)
+        answer = {"request": request.to_dict(), "cards": list(refs),
+                  "proposal": saved["proposal"], "source": saved["source"]}
+        answer["binding"] = _payment_binding(host, request.actor, answer, saved["response"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError("Invalid activation payment order") from exc
+    resume_mana_choice_capable_priority_action(
+        host, seat=request.actor, action="activate", response={**saved["response"], PAID_ORDER_FIELD: answer},
+    )
+
+
+@dataclass(slots=True)
+class _SelectedPaymentOrder:
+    request: CompositionOrderRequest
+    refs: tuple[str, ...]
+    proposal: str
+    source: str
+    used: bool = False
+
+
+_ORDER: ContextVar[_SelectedPaymentOrder | None] = ContextVar("selected_payment_order", default=None)
+
+
+def resume_ordered_activation(host, seat, payload):
+    # Retain the order in the trusted response journal for any later mana replacement.
+    from ..replacement.ordering import ReplacementChoiceRequired
+
+    response = dict(payload)
+    saved = response.pop(PAID_ORDER_FIELD)
+    try:
+        if not isinstance(saved, Mapping) or set(saved) != {"request", "cards", "proposal", "source", "binding"}:
+            raise ValueError("Unexpected payment order fields")
+        request = CompositionOrderRequest.from_dict(saved["request"])
+        if request.actor != seat or saved["binding"] != _payment_binding(host, seat, saved, response):
+            raise GameRuleError("The selected activation or payment changed")
+        _payment_order_view(host, request)
+        request.validate_order(saved["cards"])
+        selection = _SelectedPaymentOrder(request, tuple(saved["cards"]), saved["proposal"], saved["source"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError("Invalid selected payment order") from exc
+    token = _ORDER.set(selection)
+    try:
+        try:
+            host._activate(seat, response)
+        except ReplacementChoiceRequired as exc:
+            if not selection.used:
+                raise GameRuleError("Replacement did not follow the ordered sacrifice") from exc
+            raise
+        if not selection.used:
+            raise GameRuleError("The activation did not use its original sacrifice")
+    finally:
+        _ORDER.reset(token)
+
+
+def pay_delayed_sacrifice(host, proposal, source, ability, response):
+    program = host.semantics.get(proposal.semantic_key)
+    fields = [key for key in ("cost_cards", "cost_objects") if key in response]
+    refs = response.get(fields[0]) if len(fields) == 1 else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_paid_sacrifice_return(program)
+            or not isinstance(refs, (list, tuple)) or len(refs) != 1 or type(refs[0]) is not str):
+        raise GameRuleError("The delayed return requires its original activation and one selected sacrifice")
+    card = host._resolve_object(proposal.seat, refs[0], zones={"battlefield"}, controlled_only=True)
+    if card.object_id == source.object_id or card.is_token:
+        raise GameRuleError("Sacrifice another nontoken creature")
+    capture = _PaidDeparture(host.state, card.object_id, card.logical_object_id, proposal.seat)
+    source_identity = source.logical_object_id
+    from contextlib import nullcontext
+    from ..composition_ordering import composition_resolution_actor, selected_composition_order
+
+    selection = _ORDER.get()
+    order = nullcontext()
+    if selection is not None:
+        request = selection.request
+        if (selection.used or selection.proposal != proposal.fingerprint or selection.source != source_identity
+                or request.actor != capture.actor or request.root.object_id != capture.subject
+                or request.root.logical_object_id != capture.incarnation):
+            raise GameRuleError("The ordered payment no longer matches the activation")
+        order = selected_composition_order(request, selection.refs)
+    token = _PAYMENT.set(capture)
+    try:
+        with composition_resolution_actor(capture.actor), order:
+            paid = host._pay_ability_choice_costs(capture.actor, source, ability, response)
+    except CompositionOrderChoiceRequired as exc:
+        if (exc.request.actor != capture.actor or exc.request.root.object_id != capture.subject
+                or exc.request.root.logical_object_id != capture.incarnation):
+            raise GameRuleError("The physical order belongs to a different sacrifice") from exc
+        raise PaidSacrificeOrderRequired(exc.request, proposal, source) from exc
+    finally:
+        _PAYMENT.reset(token)
+    if list(paid) != [capture.subject] or capture.parts is None:
+        raise GameRuleError("No matching committed sacrifice for this payment")
+    if selection is not None:
+        selection.used = True
+    receipt = PaidSacrificeReceipt(
+        source.object_id, source_identity, proposal.seat, program.key,
+        capture.subject, capture.incarnation, refs[0], tuple(row for row, _ in capture.parts),
+        tuple(owner for _, owner in capture.parts),
+    )
+    return paid, (PAID_RETURN_CONTEXT, receipt.to_dict())
+
+
+def capture_sacrifice_arrivals(host, context, occurrence, parts):
     from .event_subscriptions import event_has_capability_subscriber
 
     unrestricted = event_has_capability_subscriber(host, EVENT, CAPABILITY)
     graveyard_only = event_has_capability_subscriber(host, EVENT, GRAVEYARD_CAPABILITY)
-    if occurrence.token or not (unrestricted or graveyard_only):
+    capture = _PAYMENT.get()
+    paying = (capture is not None and capture.state is host.state and capture.subject == occurrence.object_id
+              and capture.incarnation == occurrence.previous_logical_object_id
+              and capture.actor == occurrence.previous_controller)
+    if occurrence.token or not (unrestricted or graveyard_only or paying):
         return context
-    arrivals = [
-        SacrificedCardArrival(
-            part.object_id, part.card_ref, part.current_logical_object_id, part.destination,
-        ).to_dict()
-        for part in committed_departure_arrivals(occurrence, parts, label="Sacrifice return")
-        if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS
-    ]
+    public = _public_sacrifice_parts(occurrence, parts)
+    if paying:
+        if capture.parts is not None:
+            raise GameRuleError("A selected sacrifice cannot depart twice")
+        capture.parts = public
+    if not (unrestricted or graveyard_only):
+        return context
+    arrivals = [row.to_dict() for row, _ in public]
     return {**context, **({ARRIVALS: arrivals} if unrestricted else {}),
             **({GRAVEYARD_ARRIVALS: [row for row in arrivals if row["zone"] == "graveyard"]}
                if graveyard_only else {})}
@@ -144,15 +400,6 @@ def graveyard_effect_available(effect, query):
                 and current.owner in query.active_seats and bool(set(current.types) & PERMANENT_CARD_TYPES)):
             return True
     return False
-
-
-def decode_sacrifice_arrivals(value):
-    if not isinstance(value, (list, tuple)):
-        raise ValueError("Sacrifice return requires committed arrivals from its exact occurrence")
-    arrivals = tuple(SacrificedCardArrival.from_dict(row) for row in value)
-    if len({row.object_id for row in arrivals}) != len(arrivals):
-        raise ValueError("Sacrifice return cannot repeat a physical card")
-    return arrivals
 
 
 def validate_resolved(effect):
@@ -214,20 +461,14 @@ def program_dependencies(program):
             and not any(uses_sacrifice_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
         return ()
     required = node_capabilities(program.effects, program.target_schema)
-    if (not required or (program.event, program.active_zone) != (EVENT, "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(condition())
-            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+    if (not required or not has_plain_battlefield_event(program, EVENT, condition())
             or "one_or_more_event_batch" in program.coverage):
         raise ValueError("Sacrifice return requires its exact opponent nontoken occurrence")
     return required
 
 
 def is_closed_sacrifice_return_program(program):
-    try:
-        required = program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(program_dependencies, program)
 
 
 def apply_sacrifice_return(host, effect, *, actor, reason):
@@ -237,8 +478,7 @@ def apply_sacrifice_return(host, effect, *, actor, reason):
 
     try:
         arrivals = validate_resolved(effect)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         graveyard = effect[VERSION] == GRAVEYARD_VERSION
         field = GRAVEYARD_ARRIVALS if graveyard else ARRIVALS
         event = item.context.get("event") if item is not None else None

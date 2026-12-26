@@ -54,8 +54,7 @@ def paired_spell_face(*, kind, face_id, face_name, oracle_text, material_rows, v
             template_id=template, effects=effects, target_schema=targets,
             cost={kind.value: spec.to_dict()}, mechanics=tuple(dict.fromkeys((*mechanics, kind.value))),
             runtime_coverage=(kind.boundary, kind.normal_role if index == 0 else kind.paid_role),
-            capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-            capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint))
+            **gate.node_capabilities(closure_is_not_none=True)))
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text,
         nodes=tuple(nodes), residuals=tuple(residuals))
 
@@ -90,7 +89,6 @@ def compile_fight_excess_red_face(*, record, face_id, face_name, oracle_text, ma
         active_zone="stack", event="resolve", lowerable=True, exact=True, template_id="fight-excess-red-retained-pool-v1",
         effects=({**effects[0], FIGHT_EXCESS_RED_FIELD: 1}, turn_pool_red_instruction()),
         target_schema=targets, mechanics=mechanics, runtime_coverage=(),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=())

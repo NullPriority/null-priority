@@ -4,12 +4,11 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Nature's Will"
@@ -69,9 +68,7 @@ class CombatRecipientLandTapUntapTests(InheritedNativeFixture, unittest.TestCase
         action, = [row for row in actions if row["id"].startswith(f"activate:{land.ref}:")]
         command = {"action_id": action["id"], "mana_output": output}
         if reject_wrong_actor:
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:D", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def test_actual_same_recipient_group_taps_only_their_lands_then_untaps_ours(self):

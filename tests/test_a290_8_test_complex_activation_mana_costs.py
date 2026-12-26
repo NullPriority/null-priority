@@ -1,17 +1,15 @@
 from __future__ import annotations
 import unittest
-import common
 import test_complex_activation_mana_costs as fixtures
 import json
-from pathlib import Path
-import tempfile
 from unittest import mock
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.activation.commit import commit_activation
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import build_activation_proposal
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class ComplexActivationManaRuntimeTests(unittest.TestCase):
@@ -86,9 +84,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         ability = engine._activated_abilities(source)[0]
         option = next(p for p in ability.mana_cost_options if p.requirements["U"])
         action = self.offer(session, source, ability)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = {s: len(engine.state.players[s].zones["hand"]) for s in engine.seats}
         accepted = session.act("pilot:A", {
             "action_id": action["id"], "cost_option": option.option_id,

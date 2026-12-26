@@ -1,10 +1,13 @@
 """First-spell top reveal and exact linked free-cast permission."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_revealed_card_is_less
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..native_rules import native
+native_revealed_card_is_less = native.native_revealed_card_is_less
+from ..errors import GameRuleError
+from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .rdup_4_common import execute_free_cast,free_cast_pairs
+from .rdup_5_common import decode_closed_intent
 from .spell_cast_events import SpellCastEvent
 
 CAPABILITY='library.reveal.first_spell_less_mana_free_cast_or_hand'
@@ -24,12 +27,10 @@ def effect():return {'op':OPERATION,'player':'$controller','schema_version':1}
 
 def runtime_dependencies(program):
     if CAPABILITY not in getattr(program,'capability_dependencies',()) and not any(e.get('op')==OPERATION for e in program.effects):return ()
-    if ((program.event,program.active_zone)!=('spell.cast','battlefield') or not program.ability_id.startswith('trigger:')
-            or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-            or tuple(FrozenMap(e) for e in program.effects)!=(FrozenMap(effect()),)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('First-cast reveal requires its original first spell and complete linked result')
+    require_exact_trigger_effects(
+        program, 'spell.cast', condition(), (effect(),),
+        'First-cast reveal requires its original first spell and complete linked result',
+    )
     return DEPENDENCIES
 
 
@@ -111,9 +112,12 @@ class FirstRevealCastIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value,Mapping) or set(value)!={'actor','stack_ref','effect','options_fingerprint','response'}:
-        raise ValueError('First-cast replacement identity has closed fields')
-    return FirstRevealCastIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({'actor','stack_ref','effect','options_fingerprint','response'}),
+        FirstRevealCastIntent,
+        'First-cast replacement identity has closed fields',
+    )
 
 
 def execute_cast(host,intent):

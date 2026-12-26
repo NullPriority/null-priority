@@ -20,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_public_history_queries as history_controls
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class RecordedHistoryConditionCompilerTests(unittest.TestCase):
@@ -199,9 +200,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                     offer, = (row for row in offers if row["id"] == "cast:" + rites.ref)
                     command = {"action_id": offer["id"], "sacrifice_cards": [food.ref], "pay": "auto"}
                 original = food.logical_object_id
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:D", command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:D", command)
                 accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 facts = session.state.turn_history.events
                 qualified, = (event for event in facts if event.kind == "artifact_subtype_sacrificed")
@@ -222,9 +221,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 self.assertEqual(expected, sources)
                 optional = self.resolve(session)
                 self.assertIsNotNone(optional)
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:D", {"action_id": "choose", "choice": "decline"}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:D", {"action_id": "choose", "choice": "decline"})
                 result = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
                 self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(session))
@@ -533,9 +530,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
         offer = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"].startswith(f"activate:{pinger.ref}:"))
         command = {"action_id": offer["id"], "targets": ["A"], "pay": "auto"}
-        unchanged = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(unchanged, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(life, session.state.players["A"].life)

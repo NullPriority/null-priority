@@ -61,7 +61,8 @@ def public_creature_power_threshold(text: str):
 def public_characteristic_aggregate(value:str):
     normalized = " ".join(value.strip().rstrip(".").split())
     if normalized.casefold().endswith("among other creatures you control"):
-        from _quorune_rules_native import ScalarAmountRuntime
+        from ..native_rules import native
+        ScalarAmountRuntime = native.ScalarAmountRuntime
 
         if ScalarAmountRuntime.other_creature_toughness_maximum_text(normalized):
             aggregate = PublicCharacteristicAggregateSpec(

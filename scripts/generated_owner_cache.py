@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -9,7 +10,10 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
-from typing import Any, Callable, Mapping, Sequence
+from tempfile import TemporaryDirectory
+import time
+from typing import Any, Callable, Iterator, Mapping, Sequence
+import uuid
 
 from scripts.generated_artifacts import (
     GeneratedArtifactInputGroups,
@@ -30,6 +34,12 @@ from scripts.generated_cache_identity import (
     path_entries as _path_entries,
     pinned_database_identity,
 )
+from scripts.tooling_io import (
+    read_json as _tooling_read_json,
+    run_git as _tooling_run_git,
+    sha256_file as _tooling_sha256_file,
+    write_json as _tooling_write_json,
+)
 
 
 OWNER_INPUT_ALGORITHM = "generated-owner-input-closure-sha256-v1"
@@ -48,6 +58,10 @@ _EXCLUDED_OPERATIONAL_PREFIXES = ("local/", "_cloud/")
 _EXCLUDED_BUILD_SUFFIXES = (".pyd", ".so", ".dylib")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _GIT_OID = re.compile(r"[0-9a-f]{40,64}")
+
+
+class OwnerCacheBusy(GeneratedOwnerCacheError):
+    """Another producer owns this cache key; its lease is never stolen by age."""
 
 
 @dataclass(frozen=True)
@@ -213,20 +227,14 @@ def _run_git(
     *args: str,
     input_bytes: bytes | None = None,
 ) -> bytes:
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=root,
-            check=True,
-            input=input_bytes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise GeneratedOwnerCacheError(
+    return _tooling_run_git(
+        root,
+        *args,
+        input_bytes=input_bytes,
+        error_factory=lambda _detail: GeneratedOwnerCacheError(
             "unable to inspect the repository for generated owner identity"
-        ) from exc
-    return completed.stdout
+        ),
+    )
 
 
 def _glob_regex(pattern: str) -> re.Pattern[str]:
@@ -523,14 +531,10 @@ def resolved_worktree_inputs(
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
     try:
-        with path.open("rb") as handle:
-            while chunk := handle.read(1024 * 1024):
-                digest.update(chunk)
+        return _tooling_sha256_file(path)
     except OSError as exc:
         raise GeneratedOwnerCacheError(f"unable to hash artifact: {path}") from exc
-    return digest.hexdigest()
 
 
 def _output_rows(
@@ -578,6 +582,20 @@ def owner_input_identity(
                 f"generated owner {spec.id} does not declare a database input"
             )
         database_fingerprint = None
+    return _owner_identity_with_database(
+        spec, specs=specs, input_groups=input_groups, root=root,
+        database_fingerprint=database_fingerprint,
+    )
+
+
+def _owner_identity_with_database(
+    spec: GeneratorSpec,
+    *,
+    specs: Sequence[GeneratorSpec],
+    input_groups: GeneratedArtifactInputGroups,
+    root: Path,
+    database_fingerprint: str | None,
+) -> OwnerInputIdentity:
     dependency_by_id = {candidate.id: candidate for candidate in specs}
     dependency_fingerprints = tuple(
         (
@@ -629,29 +647,23 @@ def build_owner_receipt(
     )
 
 
-def _write_json(path: Path, value: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        temporary.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
 
 def write_owner_receipt(
     destination: Path,
     receipt: OwnerArtifactReceipt,
 ) -> None:
-    _write_json(destination, receipt.to_dict())
+    _tooling_write_json(
+        destination,
+        receipt.to_dict(),
+        indent=2,
+        sort_keys=True,
+        atomic=True,
+    )
 
 
 def read_owner_receipt(path: Path) -> OwnerArtifactReceipt:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = _tooling_read_json(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise GeneratedOwnerCacheError(
             "generated owner receipt is missing or malformed"
@@ -682,24 +694,116 @@ def _validate_receipt(
         )
 
 
+def revalidate_owner_receipt(
+    spec: GeneratorSpec,
+    receipt: OwnerArtifactReceipt,
+    *,
+    specs: Sequence[GeneratorSpec],
+    input_groups: GeneratedArtifactInputGroups,
+    root: Path,
+    database: Path | None = None,
+    attested_database_builder_fingerprint: str | None = None,
+) -> OwnerInputIdentity:
+    """Rebind a trusted producer receipt to current source and upstream bytes.
+
+    Assembly without a database retains the producer's database validation only
+    when its envelope attests the exact current builder and pinned manifest.
+    This does not independently inspect an unavailable database.
+    """
+
+    if spec.database_identity == "pinned-card-database" and database is None:
+        if (
+            receipt.database_fingerprint is None
+            or attested_database_builder_fingerprint is None
+            or attested_database_builder_fingerprint != database_builder_input_fingerprint(root=root)
+        ):
+            raise GeneratedOwnerCacheError(f"Generated owner database attestation is missing or stale: {spec.id}")
+        identity = _owner_identity_with_database(
+            spec, specs=specs, input_groups=input_groups, root=root,
+            database_fingerprint=receipt.database_fingerprint,
+        )
+    else:
+        identity = owner_input_identity(
+            spec, specs=specs, input_groups=input_groups, root=root, database=database,
+        )
+    _validate_receipt(spec, identity, receipt)
+    return identity
+
+
 def store_owner_artifact(
     spec: GeneratorSpec,
     identity: OwnerInputIdentity,
     *,
     artifact_dir: Path,
     root: Path,
+    before_publish: Callable[[], None] | None = None,
 ) -> OwnerArtifactReceipt:
-    if artifact_dir.exists() and any(artifact_dir.iterdir()):
-        raise GeneratedOwnerCacheError(
-            f"generated owner cache key already contains data: {spec.id}"
-        )
-    artifact_dir.mkdir(parents=True, exist_ok=True)
+    """Publish a complete immutable key; interrupted copies stay unaddressable."""
+
     receipt = build_owner_receipt(spec, identity, root=root)
-    for relative, _raw, _blob in receipt.outputs:
-        destination = artifact_dir / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / relative, destination)
-    write_owner_receipt(artifact_dir / "_owner_receipt.json", receipt)
+    if artifact_dir.exists() or artifact_dir.is_symlink():
+        cached = verify_owner_artifact(spec, identity, artifact_dir=artifact_dir, root=root)
+        if cached != receipt:
+            raise GeneratedOwnerCacheError(f"Generated output contradicts immutable cache: {spec.id}")
+        if before_publish is not None:
+            before_publish()
+        return cached
+    artifact_dir.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=f".{artifact_dir.name}.publish-", dir=artifact_dir.parent) as raw:
+        staged = Path(raw) / "artifact"
+        staged.mkdir()
+        for relative, _raw, _blob in receipt.outputs:
+            destination = staged / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / relative, destination)
+        write_owner_receipt(staged / "_owner_receipt.json", receipt)
+        verify_owner_artifact(spec, identity, artifact_dir=staged, root=root)
+        if before_publish is not None:
+            before_publish()
+        try:
+            staged.rename(artifact_dir)
+        except OSError:
+            # A concurrent publisher may have won. It must have published the
+            # identical, complete artifact; a partial/corrupt key is an error.
+            if not artifact_dir.exists() and not artifact_dir.is_symlink():
+                raise
+            cached = verify_owner_artifact(spec, identity, artifact_dir=artifact_dir, root=root)
+            if cached != receipt:
+                raise GeneratedOwnerCacheError(f"Generated output contradicts immutable cache: {spec.id}")
+    return receipt
+
+
+def verify_owner_artifact(
+    spec: GeneratorSpec,
+    identity: OwnerInputIdentity,
+    *,
+    artifact_dir: Path,
+    root: Path,
+) -> OwnerArtifactReceipt:
+    """Validate every payload, including Git normalization, before installation."""
+
+    if artifact_dir.is_symlink() or not artifact_dir.is_dir():
+        raise GeneratedOwnerCacheError("Generated owner cache directory is missing or redirected")
+    receipt_path = artifact_dir / "_owner_receipt.json"
+    if receipt_path.is_symlink():
+        raise GeneratedOwnerCacheError("Generated owner cache receipt is redirected")
+    receipt = read_owner_receipt(receipt_path)
+    _validate_receipt(spec, identity, receipt)
+    for relative, raw_hash, blob_oid in receipt.outputs:
+        source = artifact_dir / relative
+        if (
+            source.resolve() != artifact_dir.resolve() / relative
+            or not source.is_file()
+            or _sha256_file(source) != raw_hash
+        ):
+            raise GeneratedOwnerCacheError(
+                f"generated owner cache output is missing or corrupt: {relative}"
+            )
+        observed = _run_git(
+            root, "hash-object", "--filters", f"--path={relative}", str(source.resolve()),
+        ).decode("ascii").strip()
+        if observed != blob_oid:
+            raise GeneratedOwnerCacheError(f"generated owner cache output normalization changed: {relative}")
     return receipt
 
 
@@ -710,14 +814,10 @@ def restore_owner_artifact(
     artifact_dir: Path,
     root: Path,
 ) -> OwnerArtifactReceipt:
-    receipt = read_owner_receipt(artifact_dir / "_owner_receipt.json")
-    _validate_receipt(spec, identity, receipt)
-    for relative, raw_hash, _blob_oid in receipt.outputs:
-        source = artifact_dir / relative
-        if not source.is_file() or _sha256_file(source) != raw_hash:
-            raise GeneratedOwnerCacheError(
-                f"generated owner cache output is missing or corrupt: {relative}"
-            )
+    receipt = verify_owner_artifact(spec, identity, artifact_dir=artifact_dir, root=root)
+    for relative, _raw_hash, _blob_oid in receipt.outputs:
+        if (root / relative).resolve() != root.resolve() / relative:
+            raise GeneratedOwnerCacheError(f"generated owner output destination is redirected: {relative}")
     for relative, _raw_hash, _blob_oid in receipt.outputs:
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -735,6 +835,54 @@ def owner_cache_directory(
     identity: OwnerInputIdentity,
 ) -> Path:
     return cache_root / identity.owner / identity.fingerprint
+
+
+def repository_owner_cache_root(*, root: Path) -> Path:
+    """Share immutable content keys across worktrees of this Git repository."""
+
+    common = Path(_run_git(root, "rev-parse", "--git-common-dir").decode().strip())
+    if not common.is_absolute():
+        common = root / common
+    return common.resolve(strict=True) / "generated-owner-cache"
+
+
+def legacy_owner_cache_root(*, root: Path) -> Path:
+    return root.resolve() / "local" / "generated-owner-cache"
+
+
+@contextmanager
+def owner_cache_lease(
+    artifact_dir: Path, *, timeout_seconds: float = 0.0,
+) -> Iterator[None]:
+    """Serialize producers for one key, with an explicit bounded wait."""
+
+    if not 0 <= timeout_seconds <= 30:
+        raise ValueError("Owner-cache lease wait must be between 0 and 30 seconds")
+    artifact_dir.parent.mkdir(parents=True, exist_ok=True)
+    lease = artifact_dir.with_name(f".{artifact_dir.name}.lease")
+    token = uuid.uuid4().hex
+    payload = json.dumps({"pid": os.getpid(), "token": token}) + "\n"
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        try:
+            handle = os.open(lease, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError as exc:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise OwnerCacheBusy(f"Generated owner cache producer lease is held: {lease}") from exc
+            time.sleep(min(0.1, remaining))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+        yield
+    finally:
+        # Never remove a lease replaced by another actor or recover one by age.
+        try:
+            if not lease.is_symlink() and lease.read_text(encoding="utf-8") == payload:
+                lease.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _manifest_at_ref(
@@ -794,16 +942,14 @@ def _resolved_ref_inputs(
     )
 
 
-def affected_owner_plan(
+def _directly_affected_owners(
+    specs: Sequence[GeneratorSpec],
+    groups: GeneratedArtifactInputGroups,
+    cacheable: Sequence[GeneratorSpec],
     *,
     base_ref: str,
     root: Path,
-) -> dict[str, object]:
-    specs = load_manifest(root / MANIFEST_GIT_PATH)
-    groups = load_input_groups(root / MANIFEST_GIT_PATH)
-    ordered = topological_order(specs)
-    cacheable = [spec for spec in ordered if spec.reuse_policy == "safe"]
-    reason = "declared-input-change"
+) -> tuple[set[str], dict[str, str], str]:
     try:
         base_specs, base_groups = _manifest_at_ref(root, base_ref)
         base_by_id = {spec.id: spec for spec in base_specs}
@@ -908,8 +1054,26 @@ def affected_owner_plan(
             if current_fingerprint != base_fingerprint:
                 directly_affected.add(spec.id)
     except (GeneratedOwnerCacheError, ValueError):
-        directly_affected = {spec.id for spec in cacheable}
-        reason = "base-manifest-has-no-input-closure"
+        return (
+            {spec.id for spec in cacheable},
+            {},
+            "base-manifest-has-no-input-closure",
+        )
+    return directly_affected, base_entries, "declared-input-change"
+
+
+def affected_owner_plan(
+    *,
+    base_ref: str,
+    root: Path,
+) -> dict[str, object]:
+    specs = load_manifest(root / MANIFEST_GIT_PATH)
+    groups = load_input_groups(root / MANIFEST_GIT_PATH)
+    ordered = topological_order(specs)
+    cacheable = [spec for spec in ordered if spec.reuse_policy == "safe"]
+    directly_affected, base_entries, reason = _directly_affected_owners(
+        specs, groups, cacheable, base_ref=base_ref, root=root
+    )
     affected = set(directly_affected)
     output_paths = tuple(
         sorted({output for spec in cacheable for output in spec.outputs})
@@ -1123,18 +1287,24 @@ __all__ = [
     "OWNER_OUTPUT_ALGORITHM",
     "OWNER_RECEIPT_SCHEMA_VERSION",
     "OwnerArtifactReceipt",
+    "OwnerCacheBusy",
     "OwnerInputIdentity",
     "affected_owner_plan",
     "build_owner_receipt",
     "compiler_identity_status",
     "database_builder_input_fingerprint",
     "owner_cache_directory",
+    "owner_cache_lease",
     "owner_input_identity",
     "owner_output_fingerprint",
     "pinned_database_identity",
+    "legacy_owner_cache_root",
     "read_owner_receipt",
+    "revalidate_owner_receipt",
     "resolved_worktree_inputs",
+    "repository_owner_cache_root",
     "restore_owner_artifact",
     "store_owner_artifact",
+    "verify_owner_artifact",
     "write_owner_receipt",
 ]

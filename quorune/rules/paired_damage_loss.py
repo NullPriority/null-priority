@@ -1,8 +1,9 @@
 """Lock the other designated player at the moment damage is dealt."""
-from _quorune_rules_native import native_closed_turn_result
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 
 TEMPLATE = "linked-pair-damage-life-loss-v1"
 FIELD = "dealt_to_entry_pair"
@@ -24,18 +25,16 @@ def runtime_dependencies(program):
     if program.provenance.get("template_id") != TEMPLATE and not any(
             e.get("op") == OPERATION for e in program.effects):
         return ()
-    if not native_closed_turn_result(program, ("trigger:", "damage.dealt", "battlefield"),
-            (effects(), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None):
-        raise ValueError("Paired loss requires its exact original player damage occurrence")
+    require_native_closed_turn_result(
+        program, ("trigger:", "damage.dealt", "battlefield"),
+        (effects(), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None,
+        "Paired loss requires its exact original player damage occurrence",
+    )
     return DEPENDENCIES
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def other_player(host, source, context):

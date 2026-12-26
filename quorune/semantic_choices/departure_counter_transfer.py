@@ -8,7 +8,7 @@ from ..rules.departure_counter_transfer import (
     departure_counter_effect, departure_counter_snapshot, departure_counter_kinds,
 )
 from ..semantic_runtime.intents import CounterPlacementAmount, PlaceCounterBatchIntent
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

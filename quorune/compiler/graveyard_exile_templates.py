@@ -8,7 +8,8 @@ from ..graveyard_exile_model import GraveyardExileSpec,GraveyardExileScope,GRAVE
 def graveyard_exile_template(text):
     normalized = " ".join(text.strip().replace("’", "'").split())
     material = normalized.casefold()
-    from _quorune_rules_native import native_graveyard_exile_scope
+    from ..native_rules import native
+    native_graveyard_exile_scope = native.native_graveyard_exile_scope
     beginning, divider, _tail = material.partition(" when you do, ")
     kind = native_graveyard_exile_scope(beginning)
     if kind is None:

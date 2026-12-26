@@ -8,21 +8,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -113,13 +112,13 @@ ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_INTENT_TYPES: tuple[type[Any], ...]
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def _has_goblin_subtype(
@@ -362,7 +361,9 @@ def _top_library_card(host_or_query: Any, owner: str) -> Any | None:
     state = _resolve_state(host_or_query)
     if state is None or not owner:
         return None
-    pstate = (getattr(state, "players", None) or {}).get(owner)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(owner) if isinstance(players, Mapping) else None
     if pstate is not None:
         lib = getattr(pstate, "library", None)
         if isinstance(lib, (list, tuple)) and lib:
@@ -370,10 +371,9 @@ def _top_library_card(host_or_query: Any, owner: str) -> Any | None:
             if isinstance(top, str):
                 return _card_by_ref(host_or_query, top)
             return top
-    # Fallback: find card instances in zone == "library" owned by owner.
     lib_cards = [
         c
-        for c in _iter_state_cards(host_or_query)
+        for c in cards.values()
         if str(getattr(c, "zone", "") or "") == "library"
         and _card_owner(c) == owner
     ]
@@ -640,14 +640,12 @@ def _execute_skirk_drill_sergeant(
 # ---------------------------------------------------------------------------
 
 
-def bind_entwine_land_animation_and_goblin_death_flip_effect(
+def _bind_entwine_land_animation_and_goblin_death_flip_effect_impl(
     host_or_query: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if op == RUDE_AWAKENING_OP:
@@ -661,6 +659,12 @@ def bind_entwine_land_animation_and_goblin_death_flip_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_entwine_land_animation_and_goblin_death_flip_effect = make_op_guarded_host_effect_binder(
+    ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS,
+    _bind_entwine_land_animation_and_goblin_death_flip_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

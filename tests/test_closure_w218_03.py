@@ -3,7 +3,7 @@
 from random import Random
 import unittest
 
-from common import ROOT, load_assets
+from common import load_assets
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.engine import GameRuleError, TURN_STEPS
@@ -12,6 +12,7 @@ from quorune.record import authoritative_state_hash
 import test_main_phase_rules as main
 import test_slicer_native as slicer
 import test_turn_structure_rules as turns
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class BoundaryTests(unittest.TestCase):
@@ -162,9 +163,7 @@ class CombinedRollTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
                 command = {"action_id": "choose", "choice": f"{shift.ref}:die:1:{delta:+d}"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 self.assertFalse(any(e.code == "die.roll" for e in game.state.events))
                 game = self.replay(game, load=True)
                 self.assertTrue(game.act("pilot:A", command).ok)

@@ -31,6 +31,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.turn_history import reset_turn_history
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -253,9 +254,7 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + principal, {"action_id": "choose", **fields})
 
     def reject(self, game, principal, **fields):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + principal, {"action_id": "choose", **fields})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + principal, {"action_id": "choose", **fields})
 
     def settlement(self, game, *, actor="A", principal="A"):
         pending = game.state.pending_decision
@@ -434,20 +433,12 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
                 GameState.from_dict(invalid)
 
     def test_withdrawn_settlement_authority_is_a_compiler_residual(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         record, = (row for row in raw["capabilities"] if row["id"] == DRAW_STEP_SETTLEMENT_CAPABILITY)
         record.update(status="blocked", blockers=["withdraw the draw-step settlement authority"])
-        registry = CapabilityRegistry(raw)
-        evidence = build_index(
-            registry_value=raw, declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         compiled = compile_oracle_card(self.record, capability_registry=registry, capability_profile=PROFILE)
         self.assertNotEqual("exact", compiled.status)
         self.assertTrue(any(DRAW_STEP_SETTLEMENT_CAPABILITY in blocker for residual in compiled.material_residuals

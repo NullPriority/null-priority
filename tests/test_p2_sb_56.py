@@ -22,10 +22,10 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
+from stack_item_support import push_engine_spell
+
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -34,11 +34,9 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.kicker import KICKER_ANNOTATION
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -46,21 +44,16 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.mana_casting_04_runtime import (
     P2_B2_45_OPS,
-    PRISONERS_DILEMMA_CAPABILITY,
-    PRISONERS_DILEMMA_DEPS,
     PRISONERS_DILEMMA_HANDLER_ID,
     PRISONERS_DILEMMA_NAME,
     PRISONERS_DILEMMA_OP,
     PRISONERS_DILEMMA_ORACLE_ID,
     PRISONERS_DILEMMA_REVEAL_EVENT,
     PRISONERS_DILEMMA_TEMPLATE_ID,
-    THE_FIVE_DOCTORS_CAPABILITY,
-    THE_FIVE_DOCTORS_DEPS,
     THE_FIVE_DOCTORS_HANDLER_ID,
     THE_FIVE_DOCTORS_NAME,
     THE_FIVE_DOCTORS_OP,
@@ -69,8 +62,11 @@ from quorune.semantic_runtime.mana_casting_04_runtime import (
     THE_FIVE_DOCTORS_TEMPLATE_ID,
     is_doctor_card_row,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import find_program_key as _shared_find_program_key
+from tests.engine_card_fixture_support import attach_engine_record_card
+from tests.session_fixture_support import build_predicate_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -82,12 +78,6 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb56_program(prog) -> bool:
     return any(
         hasattr(e, "get") and e.get("op") in P2_B2_45_OPS for e in (prog.effects or ())
@@ -95,60 +85,18 @@ def _is_sb56_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 5601) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB56 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB56 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb56_program,
+        opening_mode="first_action",
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb56_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        principal = principals[0]
-        seat = principal.split(":", 1)[1] if ":" in principal else principal
-        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
-        if not actions:
-            break
-        session.act(principal, {"action_id": actions[0]["action_id"]})
     return session, trusted_reg
 
 
@@ -162,34 +110,19 @@ def _attach_card(
     position: str = "top",
     controller: str | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb56_seq"):
-        engine._p2_sb56_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb56_seq += 1  # type: ignore[attr-defined]
-    seq = engine._p2_sb56_seq  # type: ignore[attr-defined]
-    object_id = f"sb56obj{seq:08d}"
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    known_to = list(engine.seats) if is_public else [seat]
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
+    return attach_engine_record_card(
+        engine,
+        record,
+        controller or seat,
+        zone,
+        seq_attr="_p2_sb56_seq",
+        id_format="sb56obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
         owner=seat,
-        controller=controller or seat,
-        zone=zone,
-        zone_timestamp=engine._next_zone_timestamp(),
-        known_to=known_to,
-        revealed_to=list(known_to) if is_public else [],
+        ref=ref,
+        library_to_top=True,
+        zone_seat_is_controller_on_bf=True,
     )
-    engine.state.cards[card.object_id] = card
-    if zone == "library" and position == "top":
-        engine.state.players[seat].zones[zone].append(card.object_id)
-    elif zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(card.object_id)
-    return card
 
 
 _REAL_DOCTOR_ORACLE_IDS: tuple[str, ...] = (
@@ -201,10 +134,10 @@ _REAL_DECOY_ORACLE_ID = "9e4fa592-71f8-4c71-8c91-78e6326cd736"  # Doctor Doom (n
 
 
 def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
-    for prog in engine.semantics.programs_for_oracle(oracle_id):
-        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
-            return prog.key
-    raise AssertionError(f"No compiled semantic program for {oracle_id} with op={op}")
+    return _shared_find_program_key(
+        engine, oracle_id, op,
+        error_template="No compiled semantic program for {oracle_id} with op={op}",
+    )
 
 
 def _push_spell(
@@ -215,22 +148,16 @@ def _push_spell(
     label: str,
     context: dict | None = None,
 ) -> StackItem:
-    stack_ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", stack_ref),
-        ref=stack_ref,
-        kind="spell",
+    return push_engine_spell(
+        engine,
         controller=card.owner,
         label=label,
-        source_object_id=card.object_id,
         card_object_id=card.object_id,
+        source_object_id=card.object_id,
         semantic_key=semantic_key,
-        visibility=list(engine.seats),
-        context=dict(context or {}),
+        context=context,
+        close_decision=True,
     )
-    engine.permissions.close_decision()
-    engine.state.stack.append(item)
-    return item
 
 
 def _drive_prisoners_dilemma(

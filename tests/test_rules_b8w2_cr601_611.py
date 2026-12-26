@@ -30,17 +30,18 @@ from quorune.phasing import (
     plan_untap_phasing,
     return_held_phasing_after_departures,
 )
-from quorune.phasing_model import PhasingRecord
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import _bind_activation_role
 from quorune.rules.activation.query import bind_donor_activation_catalog
 from quorune.rules.casting.commit import _StackPayment
-from quorune.rules.casting.model import CastProposalError, CastProposalRequest
+from quorune.rules.casting.model import CastProposalError
 from quorune.rules.casting.proposal import (
     AnnouncementRole,
     _combined_cast_timing_permissions,
     _paid_timing_sources,
 )
+from engine_advance_support import keep_all_and_clear_pending, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class RulesB8W2Tests(unittest.TestCase):
@@ -51,8 +52,7 @@ class RulesB8W2Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_engine(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -63,13 +63,8 @@ class RulesB8W2Tests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []

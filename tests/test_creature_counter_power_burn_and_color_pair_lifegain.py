@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
+
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.creature_counter_power_burn_and_color_pair_lifegain import (
     CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_CHOICE_HANDLERS,
@@ -39,6 +40,7 @@ from quorune.semantic_runtime.creature_counter_power_burn_and_color_pair_lifegai
     normalize_chosen_color_pair,
     resolve_creature_spell_power,
 )
+from stub_state_support import StubPlayer, StubStackItem, StubTurnState
 
 
 @dataclass
@@ -68,64 +70,26 @@ class _FakeCardInstance:
 
 
 @dataclass
-class _FakeStackItem:
-    stack_id: str
-    ref: str
-    kind: str = "spell"
+class _FakeStackItem(StubStackItem):
     controller: str = ""
     label: str = ""
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+
+
+_FakePlayerState = StubPlayer
 
 
 @dataclass
-class _FakePlayerState:
-    seat: str
-    life: int = 20
-    in_game: bool = True
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
+class _FakeGameState(StubTurnState):
+    cards: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass
-class _FakeGameState:
-    players: dict[str, _FakePlayerState]
-    cards: dict[str, _FakeCardInstance] = field(default_factory=dict)
-    stack: list[_FakeStackItem] = field(default_factory=list)
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(
         self,
         state: _FakeGameState,
         records: dict[str, _FakeCardRecord] | None = None,
     ) -> None:
-        self.state = state
-        self._records = records or {}
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-
-    def _effective_card_data(self, card: _FakeCardInstance) -> _FakeCardRecord | None:
-        return self._records.get(card.printed_name)
-
-    def _type_parts(
-        self, type_line: str
-    ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        return type_parts(type_line)
+        super().__init__(state, records=records or {})
 
     def card_record_for(self, card: _FakeCardInstance) -> _FakeCardRecord | None:
         return self._records.get(card.printed_name)

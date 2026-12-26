@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 
-import common
 import test_archmage_of_echoes as echoes
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.cast_timing import (

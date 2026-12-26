@@ -13,9 +13,8 @@ from types import SimpleNamespace
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -30,6 +29,8 @@ from quorune.semantic_runtime.tokens_counters_07_runtime import (
     P2_B4_52_OPS,
     bind_p2_b4_52_effect,
 )
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_52.json"
@@ -43,31 +44,15 @@ PLAINS_ORACLE_ID = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
 
 def _make_engine() -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=(
-            DeckEntry(name=MARATH_NAME, quantity=1, board="commander"),
-            DeckEntry(name="Forest", quantity=33, board="mainboard"),
-            DeckEntry(name="Mountain", quantity=33, board="mainboard"),
-            DeckEntry(name="Plains", quantity=33, board="mainboard"),
-        ),
-        commanders=(MARATH_NAME,),
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=(
-            DeckEntry(name=MAYAEL_NAME, quantity=1, board="commander"),
-            DeckEntry(name="Forest", quantity=33, board="mainboard"),
-            DeckEntry(name="Mountain", quantity=33, board="mainboard"),
-            DeckEntry(name="Plains", quantity=33, board="mainboard"),
-        ),
-        commanders=(MAYAEL_NAME,),
-    )
-    return CommanderEngine.create(
+    fillers = (("Forest", 33), ("Mountain", 33), ("Plains", 33))
+    return create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "DeckA", MARATH_NAME, fillers),
+            ("p2", "DeckB", MAYAEL_NAME, fillers),
+        ],
+        seed=172,
         first_player="p1",
-        config=GameConfig(seed=172),
     )
 
 
@@ -83,22 +68,17 @@ def _add_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=controller or owner,
+        annotations=dict(annotations or {}),
     )
-    engine.state.cards[object_id] = card
-    zlist = engine.state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zlist:
-        zlist.append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, dedup=True)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

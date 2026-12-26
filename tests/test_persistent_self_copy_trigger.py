@@ -3,14 +3,14 @@ from unittest.mock import patch
 import json
 import unittest
 
-from common import ROOT, advance_fixture_turn
+from common import advance_fixture_turn
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
 from quorune.replacement.face_status_copy import upkeep_refacing_condition
 from quorune.rules import persistent_self_copy_trigger as rules
-from quorune.effect_runtime import persistent_self_copy_trigger as runtime
+from quorune.effect_runtime import persistent_copy_handlers as runtime
 
 
 class PersistentSelfCopyTriggerTests(InheritedNativeFixture, unittest.TestCase):

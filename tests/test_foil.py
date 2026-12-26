@@ -16,7 +16,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
 from quorune.replacement.replay import ReplacementContinuation
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.casting.whole_zone_cost_frame import (
     WHOLE_ZONE_COST_FRAME_FIELD, WholeZoneCostFrame, WholeZonePaymentGroup,
 )
@@ -24,6 +24,7 @@ from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.island_pair_discard_cost import ISLAND_PAIR_DISCARD_CAPABILITY, island_pair_discard_cost
 from quorune.semantics import SemanticRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FoilTests(InheritedNativeFixture, unittest.TestCase):
@@ -49,9 +50,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
                     if action["id"] == f"cast:{foil.ref}")
 
     def _reject(self, session, seat, response):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, "pilot:" + seat, response)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:" + seat, response)
 
     def _pending_command(self, session, seat):
         context = session.packet("pilot:" + seat, full=True)["decision"]["ctx"]

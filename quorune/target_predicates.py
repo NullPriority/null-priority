@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Closed target-predicate evaluation outside the engine facade."""
 
-from typing import Any, Mapping, Protocol, Set
+from typing import Any, Callable, Mapping, Protocol, Set
 
 from .damage_recipient_types import damageable_types
 from .abilities import ActivatedAbility
@@ -260,11 +260,9 @@ def _island_qualified_target_matches(host, predicate, row, types, controller):
 
 
 def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, colors):
-    from _quorune_rules_native import native_mixed_stack_counter_matches
-
     from .stack_spell_copy_model import COPYABLE_STACK_ITEM_PREDICATE
 
-    return native_mixed_stack_counter_matches(
+    return native.native_mixed_stack_counter_matches(
         predicate, row, types, supertypes, colors, StackItem, COPYABLE_STACK_ITEM_PREDICATE,
     )
 
@@ -531,9 +529,237 @@ def _matches_attachment_target_predicate(host, card, group, predicate, row, sour
     raise TargetPredicateError(f"Unsupported target predicate {predicate!r}")
 
 
+def _resolve_state(host_or_query: Any) -> Any:
+    return getattr(host_or_query, "state", host_or_query)
+
+
+def battlefield_creature_refs_from_zone(
+    host_or_query: Any,
+    *,
+    is_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of creatures across all players' battlefield zones."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for player in getattr(state, "players", {}).values():
+        for oid in player.zones.get("battlefield", ()):
+            card = cards.get(oid)
+            if card is not None and is_creature_fn(host_or_query, card):
+                refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
+
+
+def battlefield_creature_refs_from_cards(
+    host_or_query: Any,
+    *,
+    is_bf_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of creatures across state.cards.values()."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and is_bf_creature_fn(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
+
+
+def controlled_creature_refs_unsorted(
+    host_or_query: Any,
+    controller: str,
+    *,
+    on_battlefield_fn: Callable[[Any], bool],
+    controller_fn: Callable[[Any], str],
+    is_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return battlefield creature refs controlled by ``controller`` in card-map order."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if not on_battlefield_fn(card):
+            continue
+        if controller_fn(card) != controller:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        if is_creature_fn(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
+
+
+def legal_battlefield_creature_refs_unsorted(
+    host_or_query: Any,
+    *,
+    on_battlefield_fn: Callable[[Any], bool],
+    is_creature_fn: Callable[[Any, Any], bool],
+    exclude_ref: str = "",
+) -> tuple[str, ...]:
+    """Return refs of all creatures on the battlefield, optionally excluding ``exclude_ref``."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if not on_battlefield_fn(card):
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref == exclude_ref:
+            continue
+        if is_creature_fn(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
+
+
+def legal_own_creature_refs(
+    host_or_query: Any,
+    controller: str,
+    *,
+    is_legal_bf_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of battlefield creatures controlled by ``controller``."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "controller", None) == controller
+        and getattr(card, "ref", None)
+        and is_legal_bf_creature_fn(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
+
+
+def legal_controlled_battlefield_creatures(
+    host_or_query: Any,
+    controller: str,
+    *,
+    is_bf_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of battlefield creatures controlled by ``controller``."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None)
+        and is_bf_creature_fn(host_or_query, card)
+        and str(getattr(card, "controller", "") or "") == controller
+    ]
+    return tuple(sorted(set(refs)))
+
+
+def legal_battlefield_creature_refs(
+    host_or_query: Any,
+    *,
+    iter_state_cards_fn: Callable[[Any], Any],
+    is_creature_on_bf_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of creatures on the battlefield."""
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in iter_state_cards_fn(host_or_query):
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if is_creature_on_bf_fn(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    refs.sort()
+    return tuple(refs)
+
+
+def legal_opponent_seats(
+    host_or_query: Any,
+    controller: str,
+    *,
+    player_in_game_fn: Callable[[Any, str], bool],
+    player_is_targetable_by_fn: Callable[[Any, str, str], bool],
+) -> tuple[str, ...]:
+    """Return in-game, targetable opponent seats in turn order."""
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or ()) if str(s))
+    if not raw_order:
+        players = getattr(state, "players", None) or {}
+        raw_order = tuple(str(s) for s in players.keys() if str(s))
+    if controller and controller in raw_order:
+        idx = raw_order.index(controller)
+        ordered = raw_order[idx:] + raw_order[:idx]
+    else:
+        ordered = raw_order
+    out: list[str] = []
+    for seat in ordered:
+        if seat == controller:
+            continue
+        if not player_in_game_fn(host_or_query, seat):
+            continue
+        if not player_is_targetable_by_fn(host_or_query, controller, seat):
+            continue
+        out.append(seat)
+    return tuple(out)
+
+
+def legal_opponent_creatures(
+    host_or_query: Any,
+    controller: str,
+    *,
+    is_legal_bf_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of legal battlefield creatures not controlled by ``controller``."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "controller", None) != controller
+        and getattr(card, "ref", None)
+        and is_legal_bf_creature_fn(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
+
+
+def legal_graveyard_creatures_for_owner(
+    host_or_query: Any,
+    owner_seat: str,
+    *,
+    in_graveyard_fn: Callable[[Any], bool],
+    card_owner_fn: Callable[[Any], str],
+    is_creature_card_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return refs of all creature cards in ``owner_seat``'s graveyard."""
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if not in_graveyard_fn(card):
+            continue
+        if card_owner_fn(card) != owner_seat:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        if is_creature_card_fn(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
+
+
 __all__ = [
     "TargetPredicateError",
     "TargetPredicateHost",
+    "battlefield_creature_refs_from_cards",
+    "battlefield_creature_refs_from_zone",
+    "controlled_creature_refs_unsorted",
+    "legal_battlefield_creature_refs",
+    "legal_battlefield_creature_refs_unsorted",
+    "legal_controlled_battlefield_creatures",
+    "legal_graveyard_creatures_for_owner",
+    "legal_opponent_creatures",
+    "legal_opponent_seats",
+    "legal_own_creature_refs",
     "spell_target_subject_matches",
     "target_predicate_matches",
 ]

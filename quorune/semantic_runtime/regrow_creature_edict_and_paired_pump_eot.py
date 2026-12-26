@@ -10,18 +10,23 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
+from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,51 +115,37 @@ REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_INTENT_TYPES: tuple[type[Any], ...] = 
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        tl = str(getattr(card, "type_line", "") or "")
-    types, _, _ = type_parts(str(tl or ""))
-    return "creature" in types
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, require_card=True, check_card_tl_fallback=True)
 
 
 def _is_phased_out(card: Any) -> bool:
     return bool(getattr(card, "phased_out", False))
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    from ..effect_runtime.state_and_permissions import (
+        current_turn_sequence as _shared_current_turn_sequence,
+    )
+    from .state_access import resolve_state as _resolve_state
+
+    return _shared_current_turn_sequence(
+        host_or_query,
+        fallback,
+        resolve_state_fn=_resolve_state,
+        attrs=("turn_sequence",),
+        default=None,
+    )
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .state_access import player_state as _player_state
 
 
 def _active_seats(host_or_query: Any) -> tuple[str, ...]:
-    seats = getattr(host_or_query, "active_seats", None)
-    if seats:
-        return tuple(str(s) for s in seats if str(s))
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys() if str(s))
-    return ()
+    return filtered_active_seats(host_or_query, resolve_state_fn=_resolve_state, direct_if_not_none=False, skip_empty=True)
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
@@ -162,7 +153,7 @@ def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
         return None
     zones = getattr(pstate, "zones", None)
     if isinstance(zones, Mapping) and zone_name in zones:
-        z = zones[zone_name]
+        z = zones.get(zone_name)
         if isinstance(z, list):
             return z
     return None

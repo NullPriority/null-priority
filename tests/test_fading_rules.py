@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -29,9 +27,10 @@ from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.record import authoritative_state_hash
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CAP = "counter.lifecycle.fading"
@@ -126,6 +125,7 @@ class FadingCompilerTests(unittest.TestCase):
             self.assertIn("runtime_effect:invalid_fading_action", binding["blockers"])
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "resolve", "checkpoint", "replay")
 class FadingRuntimeTests(unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='fading.sqlite3',
@@ -135,11 +135,6 @@ class FadingRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     def ready(self, session, source, mana):
         # Exercise the full trusted CardProgram path; the compatibility helper
@@ -156,10 +151,7 @@ class FadingRuntimeTests(unittest.TestCase):
 
     def upkeep(self, session, seat="A"):
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
         engine.state.active_player = seat
         engine.state.phase_index = TURN_STEPS.index(("beginning", "upkeep"))

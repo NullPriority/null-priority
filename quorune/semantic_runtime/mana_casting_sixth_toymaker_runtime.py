@@ -29,6 +29,7 @@ from typing import Any
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -89,31 +90,17 @@ P2_B3_02_ORACLE_IDS: dict[str, str] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _current_resolving_item(sink: Any, stack_ref: str, actor: str, allowed_kinds: frozenset[str]) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if (
-                item.controller != actor
-                or item.kind not in allowed_kinds
-                or item.context.get("currently_resolving") is not True
-            ):
-                raise SemanticNodeError("Stack item is not currently resolving for this actor")
-            return item
-    raise SemanticNodeError(f"Resolving stack item not found: {stack_ref}")
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    source_oid = str(item.source_object_id or "")
-    source_logical = str(item.context.get("source_logical_object_id") or "")
-    source_ref = str(item.context.get("source_ref") or "")
-    if source_oid:
-        card = host.state.cards.get(source_oid)
-        if card is not None:
-            if not source_logical:
-                source_logical = str(card.logical_object_id or "")
-            if not source_ref:
-                source_ref = str(card.ref or "")
-    return source_oid, source_logical, source_ref
+    from ..stack_resolution import shared_resolve_item_source_identity
+    return shared_resolve_item_source_identity(
+        host,
+        item,
+        scan_by_ref=False,
+        context_ref_key="source_ref",
+        require_label=None,
+    )
 
 
 def _living_opponents(host: Any, controller: str) -> tuple[str, ...]:

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "resolution.effect_program.controller_owner_draw_land"
@@ -76,11 +77,7 @@ def ordered_source_owner_hand_entry_dependencies(program):
 
 
 def is_closed_ordered_source_owner_hand_entry(program):
-    try:
-        required = ordered_source_owner_hand_entry_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(ordered_source_owner_hand_entry_dependencies, program)
 
 
 def capture_source_owner_draw_land(program, source):

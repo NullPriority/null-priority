@@ -9,8 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
+from common import ROOT, load_fixture_decks, add_fixture_permanent
 from quorune.affected_permanents import (
     AffectedPermanentSetSpec,
     PermanentControllerRelation,
@@ -55,8 +54,16 @@ from quorune.semantic_runtime.counter_placement_handlers import (
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import make_object_query_row
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -79,15 +86,7 @@ def _projected_string_values(value: object) -> set[str]:
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-placement-sets.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-placement-sets.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json'))
 
 
 class _SnapshotQuery:
@@ -119,14 +118,10 @@ def _row(
     counters: dict[str, int] | None = None,
     entered_this_turn: bool = False,
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
-        printed_name=ref,
+    return make_object_query_row(
+        ref,
         owner=controller,
         controller=controller,
-        zone="battlefield",
         types=types,
         subtypes=subtypes,
         token=token,
@@ -550,16 +545,9 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -915,9 +903,7 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
                 context={"trigger_target_selection_pending": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self.assertTrue(engine._begin_pending_trigger_target_selection())
         projector = StateProjector(self.db, engine.state)
         decision = projector._decision("pilot:A")
@@ -932,9 +918,7 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
         }
         projected_values = _projected_string_values(decision)
         self.assertTrue(hidden_refs.isdisjoint(projected_values))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": "choose", "targets": ["B"]}
@@ -1041,14 +1025,7 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
                             visibility=list(engine.seats),
                         )
                     )
-                    engine.state.active_player = "A"
-                    engine.state.phase = "precombat_main"
-                    engine.state.step = "main"
-                    engine._grant_priority("A")
-                    engine._issue_priority("A")
-                    session.initial_checkpoint = checkpoint_envelope(engine.state)
-                    session.commands.clear()
-                    session.decisions.clear()
+                    enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
                     for seat in engine.seats:
                         res = session.act(f"pilot:{seat}", {"action_id": "pass"})
                         self.assertTrue(res.ok, res.summary)

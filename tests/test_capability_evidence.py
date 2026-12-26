@@ -300,7 +300,6 @@ class CapabilityEvidenceTests(unittest.TestCase):
         ):
             validate_capability_evidence_index(changed, registry=registry)
 
-import os
 import tempfile
 from quorune.rules import evidence, evidence_storage
 

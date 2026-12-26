@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase,CardRecord
+from quorune.carddb import CardRecord
 from quorune.record import authoritative_state_hash
 from quorune.model import CombatState
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry

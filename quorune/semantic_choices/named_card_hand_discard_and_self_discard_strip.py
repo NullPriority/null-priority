@@ -40,31 +40,22 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    shared_continuation_phase_controller_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-    shared_extract_str_01e289f5 as _extract_str,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref, shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 def _extract_ref_tuple(payload: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = payload.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        val = raw.strip()
-        return (val,) if val else ()
-    if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-        out: list[str] = []
-        for entry in raw:
-            s = str(entry).strip() if entry is not None else ""
-            if s:
-                out.append(s)
-        return tuple(out)
-    raise SemanticChoiceError(
-        f"Expected list or tuple of refs for {field_name!r}, got {type(raw).__name__}"
+    return shared_extract_validated_ref_list(
+        payload,
+        field_name,
+        seq_mode="sequence_strip",
+        strip=True,
+        bad_payload_error="Expected list or tuple of refs for {field!r}, got {type}",
     )
 
 
@@ -102,50 +93,8 @@ class CabalTherapyChoiceHandler:
 
         # Step 1: choose target player (may be any player, including yourself).
         if not target_player:
-            players = legal_player_seats(host_or_query)
-            if not players:
-                return automatic_preparation(
-                    reason="cabal_therapy_no_legal_player",
-                    intent=CabalTherapyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player="",
-                        chosen_card_name="",
-                        had_target=False,
-                        target_illegal=True,
-                        cast_with_flashback=cast_with_flashback,
-                    ),
-                )
-            continuation: dict[str, Any] = {
-                "op": CABAL_THERAPY_OP,
-                "phase": "choose_player",
-                "controller": controller,
-                "source_ref": source_ref,
-                "legal_players": players,
-                "cast_with_flashback": cast_with_flashback,
-            }
-            if "legal_card_names" in effect:
-                continuation["legal_card_names"] = tuple(effect["legal_card_names"])
-            request = SemanticChoiceRequest(
-                prompt=(
-                    f"{CABAL_THERAPY_NAME}: Choose target player to reveal their "
-                    "hand."
-                ),
-                choice=ScalarChoice(
-                    field_name="target_player",
-                    legal_values=players,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "controller": controller,
-                        "phase": "choose_player",
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
+            return self._prepare_choose_player(
+                host_or_query, effect, controller, source_ref, cast_with_flashback
             )
 
         # Target already bound: verify legality as Cabal Therapy resolves (CR 608.2b).
@@ -234,6 +183,60 @@ class CabalTherapyChoiceHandler:
             continuation_effect=FrozenMap(continuation),
         )
 
+    def _prepare_choose_player(
+        self,
+        host_or_query: Any,
+        effect: Mapping[str, Any],
+        controller: str,
+        source_ref: str,
+        cast_with_flashback: bool,
+    ) -> SemanticChoicePreparation:
+        players = legal_player_seats(host_or_query)
+        if not players:
+            return automatic_preparation(
+                reason="cabal_therapy_no_legal_player",
+                intent=CabalTherapyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player="",
+                    chosen_card_name="",
+                    had_target=False,
+                    target_illegal=True,
+                    cast_with_flashback=cast_with_flashback,
+                ),
+            )
+        continuation: dict[str, Any] = {
+            "op": CABAL_THERAPY_OP,
+            "phase": "choose_player",
+            "controller": controller,
+            "source_ref": source_ref,
+            "legal_players": players,
+            "cast_with_flashback": cast_with_flashback,
+        }
+        if "legal_card_names" in effect:
+            continuation["legal_card_names"] = tuple(effect["legal_card_names"])
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{CABAL_THERAPY_NAME}: Choose target player to reveal their "
+                "hand."
+            ),
+            choice=ScalarChoice(
+                field_name="target_player",
+                legal_values=players,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "phase": "choose_player",
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
     def complete(
         self,
         host_or_query: Any,
@@ -241,9 +244,7 @@ class CabalTherapyChoiceHandler:
         continuation_effect: Mapping[str, Any],
         payload: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
         cast_with_flashback = bool(
             continuation_effect.get("cast_with_flashback", False)
         )
@@ -445,45 +446,7 @@ class LastRitesChoiceHandler:
 
         # Step 1: choose target player (any player, including yourself).
         if not target_player:
-            players = legal_player_seats(host_or_query)
-            if not players:
-                return automatic_preparation(
-                    reason="last_rites_no_legal_player",
-                    intent=LastRitesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player="",
-                        self_discard_refs=(),
-                        target_discard_refs=(),
-                        had_target=False,
-                        target_illegal=True,
-                    ),
-                )
-            continuation = {
-                "op": LAST_RITES_OP,
-                "phase": "choose_player",
-                "controller": controller,
-                "source_ref": source_ref,
-                "legal_players": players,
-            }
-            request = SemanticChoiceRequest(
-                prompt=f"{LAST_RITES_NAME}: Choose target player to reveal their hand.",
-                choice=ScalarChoice(
-                    field_name="target_player",
-                    legal_values=players,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "controller": controller,
-                        "phase": "choose_player",
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
-            )
+            return self._prepare_choose_player(host_or_query, controller, source_ref)
 
         # Target bound: verify legality as Last Rites resolves (CR 608.2b).
         if target_illegal or not is_legal_target_player(host_or_query, target_player):
@@ -507,39 +470,8 @@ class LastRitesChoiceHandler:
             if not controller_hand:
                 self_discard_refs: tuple[str, ...] = ()
             else:
-                continuation = {
-                    "op": LAST_RITES_OP,
-                    "phase": "choose_self_discard",
-                    "controller": controller,
-                    "source_ref": source_ref,
-                    "target_player": target_player,
-                    "had_target": had_target,
-                    "legal_self_discard_refs": controller_hand,
-                }
-                request = SemanticChoiceRequest(
-                    prompt=(
-                        f"{LAST_RITES_NAME}: Discard any number of cards from "
-                        "your hand."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="self_discard_refs",
-                        legal_refs=controller_hand,
-                        zones=("hand",),
-                        minimum=0,
-                        maximum=len(controller_hand),
-                        visibility="actor_private",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "controller": controller,
-                            "target_player": target_player,
-                            "phase": "choose_self_discard",
-                        }
-                    ),
-                )
-                return SemanticChoicePreparation(
-                    request=request,
-                    continuation_effect=FrozenMap(continuation),
+                return self._prepare_self_discard(
+                    controller, source_ref, target_player, had_target, controller_hand
                 )
         else:
             raw_self = effect.get("self_discard_refs") or ()
@@ -556,6 +488,109 @@ class LastRitesChoiceHandler:
                         f"{controller!r}'s hand"
                     )
 
+        return self._prepare_target_discard(
+            host_or_query, effect, controller, source_ref, target_player, had_target, self_discard_refs
+        )
+
+    def _prepare_choose_player(
+        self,
+        host_or_query: Any,
+        controller: str,
+        source_ref: str,
+    ) -> SemanticChoicePreparation:
+        players = legal_player_seats(host_or_query)
+        if not players:
+            return automatic_preparation(
+                reason="last_rites_no_legal_player",
+                intent=LastRitesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player="",
+                    self_discard_refs=(),
+                    target_discard_refs=(),
+                    had_target=False,
+                    target_illegal=True,
+                ),
+            )
+        continuation = {
+            "op": LAST_RITES_OP,
+            "phase": "choose_player",
+            "controller": controller,
+            "source_ref": source_ref,
+            "legal_players": players,
+        }
+        request = SemanticChoiceRequest(
+            prompt=f"{LAST_RITES_NAME}: Choose target player to reveal their hand.",
+            choice=ScalarChoice(
+                field_name="target_player",
+                legal_values=players,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "phase": "choose_player",
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_self_discard(
+        self,
+        controller: str,
+        source_ref: str,
+        target_player: str,
+        had_target: bool,
+        controller_hand: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
+        continuation = {
+            "op": LAST_RITES_OP,
+            "phase": "choose_self_discard",
+            "controller": controller,
+            "source_ref": source_ref,
+            "target_player": target_player,
+            "had_target": had_target,
+            "legal_self_discard_refs": controller_hand,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{LAST_RITES_NAME}: Discard any number of cards from "
+                "your hand."
+            ),
+            choice=ObjectChoice(
+                field_name="self_discard_refs",
+                legal_refs=controller_hand,
+                zones=("hand",),
+                minimum=0,
+                maximum=len(controller_hand),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "target_player": target_player,
+                    "phase": "choose_self_discard",
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_target_discard(
+        self,
+        host_or_query: Any,
+        effect: Mapping[str, Any],
+        controller: str,
+        source_ref: str,
+        target_player: str,
+        had_target: bool,
+        self_discard_refs: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
         # Step 3: reveal target player's hand (excluding controller's own
         # already-discarded cards when target_player == controller).
         exclude_self = self_discard_refs if target_player == controller else ()
@@ -664,9 +699,7 @@ class LastRitesChoiceHandler:
         continuation_effect: Mapping[str, Any],
         payload: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
 
         if phase == "choose_player":
             legal_players = tuple(continuation_effect.get("legal_players") or ())

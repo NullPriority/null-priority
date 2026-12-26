@@ -18,6 +18,7 @@ from quorune.replacement import (
     ReplacementEffect,
 )
 from native_database_fixture import native_database_teardown
+from session_fixture_support import make_kept_session_engine
 
 
 class DrawTransactionCommitTests(unittest.TestCase):
@@ -28,16 +29,7 @@ class DrawTransactionCommitTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     @staticmethod
     def request(engine, seat: str, suffix: str) -> DrawEventRequest:

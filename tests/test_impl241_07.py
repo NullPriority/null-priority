@@ -27,6 +27,7 @@ from quorune.semantic_runtime.cycling_abilities import (
     ordinary_cycling_specs_from_descriptors,
 )
 from scripts.build_test_database import build_fixture_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class CyclingIdentityTests(unittest.TestCase):
@@ -58,13 +59,9 @@ class CyclingIdentityTests(unittest.TestCase):
         self.assertEqual((), ordinary_cycling_specs_from_descriptors(descriptors))
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class CyclingPaymentTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
     prepare = public.SelfPublicZoneRuntimeTests.prepare
 
     @classmethod

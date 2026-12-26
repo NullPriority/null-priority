@@ -15,7 +15,6 @@ from quorune.kicked_target_replacement_model import (KICKED_TARGET_REPLACEMENT_C
 from quorune.compiler.kicked_target_replacements import kicked_target_replacement_template
 from scripts.build_test_database import build_fixture_database
 import test_kicked_target_groups as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Tear Asunder',"Bloodchief's Thirst",'Blood Beckoning')
@@ -151,7 +150,7 @@ class KickedTargetReplacementTests(unittest.TestCase):
     def test_current_reviewed_kicker_view_requires_exact_source_price_and_both_target_effect_branches(self):
         from quorune.oracle_ir import generated_programs
         from quorune.semantics import SemanticRegistry
-        from quorune.card_programs.kicker_view_equivalence import shadowed_reviewed_kicker_target_keys
+        from quorune.card_programs.reviewed_view_equivalence import shadowed_reviewed_kicker_target_keys
         record=self.db.lookup('Tear Asunder');generated=tuple(generated_programs(self.db,record,trust_level='trusted',capability_registry=self.registry,capability_profile='commander_review'))
         old=next(p for p in SemanticRegistry().programs_for_oracle(record.oracle_id) if p.ability_id=='spell:front')
         self.assertEqual({old.key},shadowed_reviewed_kicker_target_keys(record,generated,(old,)))
@@ -256,12 +255,9 @@ class KickedTargetReplacementTests(unittest.TestCase):
             self.assertIsNone(kicked_target_replacement_template(change, compile_component=compile_component))
 
     def test_verified_withdrawal_and_fresh_source_or_forced_unpaid_schema_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn replaced targets'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(self.db.lookup('Tear Asunder'),capability_registry=registry,capability_profile='commander_review');blocks=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+CAP+':blocked' in b for b in blocks),blocks);self.assertFalse(any('evidence_index:unverified' in b for b in blocks))
         method='test_three_originals_have_complete_normal_registration_and_independent_both_branch_minima'
@@ -272,7 +268,7 @@ class KickedTargetReplacementTests(unittest.TestCase):
         with patch('quorune.kicked_target_replacement_model.bound_kicked_replacement_schema',side_effect=lambda value,kicked:original(value,False)):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
         method='test_three_originals_have_complete_normal_registration_and_independent_both_branch_minima'
-        with patch('quorune.card_programs.kicker_view_equivalence.shadowed_reviewed_kicker_target_keys',return_value=set()):
+        with patch('quorune.card_programs.reviewed_view_equivalence.shadowed_reviewed_kicker_target_keys',return_value=set()):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
 class KickedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):

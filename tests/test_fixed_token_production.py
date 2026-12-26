@@ -44,7 +44,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -55,7 +54,10 @@ from quorune.rules.token_creation_capability_shapes import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
-from native_database_fixture import native_database_teardown
+from fixture_db_support import build_fixture_card_database
+from native_database_fixture import finish_native_database, native_database_teardown
+from inherited_composition_fixture import InheritedNativeFixture
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-token-production-cards.json"
@@ -63,15 +65,7 @@ REGISTRY = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "fixed-token-production.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE,
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "fixed-token-production.sqlite3", ('scryfall-exact-lists.json', FIXTURE))
 
 
 def compiler_record(
@@ -95,7 +89,7 @@ def compiler_record(
     )
 
 
-class FixedTokenProductionTests(unittest.TestCase):
+class FixedTokenProductionTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
@@ -115,12 +109,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         session.commands.clear()
@@ -189,10 +178,7 @@ class FixedTokenProductionTests(unittest.TestCase):
     @staticmethod
     def prepare_priority(session: CommanderSession, seat: str = "A") -> None:
         engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, seat)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine._grant_priority(seat)
@@ -230,6 +216,308 @@ class FixedTokenProductionTests(unittest.TestCase):
             capability_registry=self.capabilities,
             capability_profile="commander_review",
         )
+
+    def _cluster_game(self, seed, *, seat="A", zone="battlefield"):
+        from common import resolve_pinned_card_db
+
+        # Use the selected production catalog, not the older synthetic token deck.
+        if "db" not in vars(self):
+            finish_native_database(self, resolve_pinned_card_db(), deck_name="Death quantity")
+            self.addCleanup(self.db.close)
+        game = InheritedNativeFixture.session(self, seed)
+        source = self.add(game.engine, "Tribble Cluster", seat=seat, zone=zone)
+        self.assertEqual("1c1caf0f-9ee8-4eaa-b8e7-309ba9be9282", source.oracle_id)
+        self.assert_closed(game, source)
+        return game, source
+
+    @staticmethod
+    def _tribbles(game):
+        return [c for c in game.state.cards.values()
+                if c.zone == "battlefield" and c.is_token and c.printed_name == "Tribble Token"]
+
+    def _begin_combat(self, game):
+        self.until(game, lambda s: (s.state.phase, s.state.step) == ("combat", "beginning_combat")
+                   and s.state.pending_decision.kind == "priority")
+
+    def test_source_death_token_quantity_is_closed_and_requires_authority(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules import source_death_token_quantity as death
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        game, source = self._cluster_game(905100)
+        record = self.db.by_oracle_id(source.oracle_id)
+        self.assertEqual(("{2}{W}", "Creature — Tribble", "1", "1"),
+                         (record.mana_cost, record.type_line, record.power, record.toughness))
+        self.assertTrue(any("last existed on the battlefield" in r.comment for r in self.db.rulings(record)))
+        ir = self.compile(record)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        combat, dies = ir.faces[0].nodes
+        self.assertEqual(("fixed-counter-step-trigger-v1", death.TEMPLATE),
+                         (combat.template_id, dies.template_id))
+        self.assertTrue(combat.lowerable and dies.lowerable)
+        self.assertEqual(record.oracle_text.splitlines()[1], dies.text)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertCountEqual(["step.begin", "creature.dies.self"], [p.event for p in programs])
+        program, = (p for p in programs if p.event == "creature.dies.self")
+        effect, = program.effects
+        self.assertEqual("power", effect["quantity"]["characteristic"])
+        self.assertIsNone(program.target_schema)
+        self.assertEqual(set(death.DEPENDENCIES), set(death.runtime_dependencies(program)))
+        with mock.patch("quorune.compiler.fixed_token_production_templates.dying_power_token_template",
+                        return_value=None) as omitted:
+            missing = self.compile(record)
+        self.assertTrue(omitted.called)
+        self.assertNotEqual("exact", missing.status)
+        self.assertEqual(combat.template_id, missing.faces[0].nodes[0].template_id)
+        self.assertTrue(missing.faces[0].nodes[0].exact)
+
+        profile = "commander_review"
+        evidence = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        for cap in death.DEPENDENCIES:
+            with self.subTest(withdrawn=cap):
+                keep = [c for c in program.capability_dependencies if c != cap]
+                detached = replace(program, capability_dependencies=keep,
+                                   capability_closure=self.registry.closure(keep, profile=profile).to_dict())
+                failed = bind_semantic_program_runtime(detached, capability_registry=self.registry, profile=profile)
+                self.assertFalse(failed["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + cap, failed["blockers"])
+                raw = deepcopy(self.registry_value)
+                row = next(r for r in raw["capabilities"] if r["id"] == cap)
+                row.update(status="blocked", blockers=["Source power token test"])
+                registry = build_verified_capability_registry(
+                    raw, declaration_source=evidence, discovered_test_ids=known)
+                denied = compile_oracle_card(record, capability_registry=registry, capability_profile=profile)
+                self.assertNotEqual("exact", denied.status)
+                self.assertIn(f"status:{cap}:blocked", registry.closure(death.DEPENDENCIES, profile=profile).blockers)
+        for change in (
+            {"event": "permanent.leave.self"}, {"active_zone": "graveyard"},
+            {"target_schema": {"count": 1}}, {"effects": [{**effect, "controller": "$opponent"}]},
+            {"effects": [{**effect, "quantity": 1}]}, {"effects": [{**effect, death.FIELD: True}]},
+            {"effects": [{**effect, "characteristics": {**effect["characteristics"], "ability_fragments": []}}]},
+        ):
+            with self.subTest(change=change):
+                denied = bind_semantic_program_runtime(replace(program, **change),
+                                                       capability_registry=self.registry, profile=profile)
+                self.assertFalse(denied["strict"])
+        for old, new in (("can't block", "can't attack"), ("this creature's power", "its toughness"),
+                         ("create X", "target player creates X"), ("power.", "power. Then invent a rule.")):
+            text = record.oracle_text.replace(old, new)
+            changed = self.compile(compiler_record("Death Boundary", text, 905101, type_line="Creature — Rat"))
+            self.assertNotEqual("exact", changed.status, text)
+        ordinary = self.compile(compiler_record(
+            "Restriction Token", "Create a 1/1 black Rat creature token with \"This token can't block.\"", 905102,
+        ))
+        self.assertEqual("exact", ordinary.status)
+
+    def test_combat_counter_uses_current_controller_and_original_source(self):
+        game, source = self._cluster_game(905110, zone="hand")
+        scales = self.add(game.engine, "Hardened Scales")
+        extra = self.add(game.engine, "Relentless Assault", zone="hand")
+        foreign = self.add(game.engine, "Tribble Cluster", seat="B", ref="foreign-cluster")
+        self.add(game.engine, "Grizzly Bears").acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, scales, extra, mana={"W": 1, "R": 2, "C": 4})
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", extra)
+        self.assertIsNone(self.resolve(game))
+        for expected in (2, 4):
+            self._begin_combat(game)
+            self.assertEqual(1, self.trigger_count(game, source))
+            self.assertEqual(0, self.trigger_count(game, foreign))
+            self.assertFalse(game.state.stack[-1].targets)
+            self.resolve_top(game)
+            self.assertEqual(expected, game.state.cards[source.object_id].counters["+1/+1"])
+            self.attack(game, [])
+        self.replay(game)
+
+        for spell, destination in (("Cloudshift", "battlefield"), ("Unsummon", "hand")):
+            with self.subTest(response=spell):
+                game, source = self._cluster_game(905111, seat="B")
+                game.engine.change_control(source.object_id, "A", reason="Combat controller")
+                answer = self.add(game.engine, spell, zone="hand")
+                self.add(game.engine, "Plains" if spell == "Cloudshift" else "Island")
+                scenario.prepare_checkpoint(self, game, answer)
+                self._begin_combat(game)
+                pending, = game.state.stack
+                self.assertEqual(("A", source.object_id), (pending.controller, pending.source_object_id))
+                old = source.logical_object_id
+                self.cast(game, "A", answer, [source.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                moved = game.state.cards[source.object_id]
+                self.assertNotEqual(old, moved.logical_object_id)
+                self.assertEqual(destination, moved.zone)
+                self.assertFalse(moved.counters)
+                self.replay(game)
+
+    def test_death_token_trigger_keeps_last_controller_and_actual_death(self):
+        game, first = self._cluster_game(905120)
+        other = self.add(game.engine, "Tribble Cluster", seat="B", ref="other-cluster")
+        game.engine.change_control(first.object_id, "C", reason="Control before simultaneous deaths")
+        wrath = self.add(game.engine, "Wrath of God", zone="hand")
+        stop = self.add(game.engine, "Stifle", zone="hand", seat="D")
+        game.state.players["D"].mana_pool["U"] = 1
+        scenario.prepare_checkpoint(self, game, wrath, stop, mana={"C": 2, "W": 2})
+        self.cast(game, "A", wrath)
+        self.resolve_top(game)
+        self.assertIn(first.object_id, game.state.players["A"].zones["graveyard"])
+        self.assertIn(other.object_id, game.state.players["B"].zones["graveyard"])
+        self.assertEqual([("B", other.object_id), ("C", first.object_id)],
+                         [(a.controller, a.source_object_id) for a in game.state.stack])
+        self.cast(game, "D", stop, [game.state.stack[0].ref])
+        self.resolve_top(game)
+        self.assertFalse(self._tribbles(game))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        token, = self._tribbles(game)
+        self.assertEqual(("C", "C"), (token.owner, token.controller))
+        self.replay(game)
+
+        for name, mana, destination in (
+            ("Unsummon", {"U": 1}, "hand"),
+            ("Swords to Plowshares", {"W": 1}, "exile"),
+            ("Murder", {"C": 1, "B": 2}, "exile"),
+        ):
+            with self.subTest(move=name):
+                game, source = self._cluster_game(905121)
+                if name == "Murder":
+                    self.add(game.engine, "Rest in Peace")
+                move = self.add(game.engine, name, zone="hand")
+                scenario.prepare_checkpoint(self, game, move, mana=mana)
+                self.cast(game, "A", move, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual(destination, game.state.cards[source.object_id].zone)
+                self.assertFalse(game.state.stack)
+                self.assertFalse(self._tribbles(game))
+                self.replay(game)
+
+    def test_dying_source_power_fixes_one_token_batch_and_replays(self):
+        from test_fixed_copy_type_exceptions import FixedCopyTypeExceptionRuntimeTests
+
+        # A counter and a temporary pump both count. Cremate removes the
+        # graveyard object while its mandatory trigger is still on the stack.
+        game, source = self._cluster_game(905130)
+        pump = self.add(game.engine, "Giant Growth", zone="hand")
+        remove = self.add(game.engine, "Murder", seat="B", zone="hand")
+        exile = self.add(game.engine, "Cremate", seat="C", zone="hand")
+        for seat, lands in (("A", ("Forest",)), ("B", ("Swamp", "Swamp", "Island")), ("C", ("Swamp",))):
+            for i, land in enumerate(lands):
+                self.add(game.engine, land, seat=seat, ref=f"land-{seat}-{i}")
+        scenario.prepare_checkpoint(self, game, pump, remove, exile)
+        self._begin_combat(game)
+        self.resolve_top(game)
+        self.cast(game, "A", pump, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(5, game.engine._numeric_stat(source.object_id, "power"))
+        self.cast(game, "B", remove, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast(game, "C", exile, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertFalse(self._tribbles(game))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(5, len(self._tribbles(game)))
+        batch, = (event for event in game.state.events if event.code == "token.create")
+        self.assertEqual(5, batch.details["base_quantity"])
+        self.replay(game)
+
+        for growth in (0, 1):
+            with self.subTest(last_power=growth - 1):
+                game, source = self._cluster_game(905131 + growth)
+                shrink = self.add(game.engine, "Disfigure", zone="hand")
+                self.add(game.engine, "Swamp")
+                scenario.prepare_checkpoint(self, game, shrink)
+                if growth:
+                    self._begin_combat(game)
+                    self.resolve_top(game)
+                    self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
+                self.cast(game, "A", shrink, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.resolve_top(game)
+                self.assertFalse(self._tribbles(game))
+                self.assertFalse(any(e.code == "token.create" for e in game.state.events))
+                self.replay(game)
+
+        game, source = self._cluster_game(905133)
+        clone = self.add(game.engine, "Clone", zone="hand")
+        removal = self.add(game.engine, "Murder", zone="hand")
+        scenario.prepare_checkpoint(self, game, clone, removal, mana={"U": 1, "C": 4, "B": 2})
+        self.cast(game, "A", clone)
+        game = FixedCopyTypeExceptionRuntimeTests.choose_copy(self, game, source)
+        self.cast(game, "A", removal, [game.state.cards[clone.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, clone))
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual(1, len(self._tribbles(game)))
+        self.replay(game)
+
+    def test_fixed_tribble_tokens_cannot_block_and_keep_copiable_traits(self):
+        from test_fixed_copy_type_exceptions import FixedCopyTypeExceptionRuntimeTests
+        from runtime_assertion_support import advance_journey_until, assert_rejected_action_preserves_state_hash
+
+        game, source = self._cluster_game(905140)
+        removal = self.add(game.engine, "Murder", zone="hand")
+        doubler = self.add(game.engine, "Anointed Procession")
+        warden = self.add(game.engine, "Soul Warden", seat="D")
+        clone = self.add(game.engine, "Clone", zone="hand")
+        attacker = self.add(game.engine, "Grizzly Bears", seat="B", ref="attacker")
+        attacker.acquired_control_turn_count = -1
+        guard = self.add(game.engine, "Grizzly Bears", ref="ordinary-blocker")
+        private = self.add(game.engine, "Island", seat="C", zone="hand", ref="unseen-land")
+        scenario.prepare_checkpoint(self, game, removal, doubler, warden, clone, mana={"B": 2, "U": 1, "C": 4})
+        self.cast(game, "A", removal, [source.ref])
+        self.resolve_top(game)
+        self.resolve_top(game)
+        tokens = self._tribbles(game)
+        self.assertEqual(2, len(tokens))
+        batch, = (e for e in game.state.events if e.code == "token.create")
+        self.assertEqual(1, batch.details["base_quantity"])
+        for token in tokens:
+            self.assertEqual(("A", "A"), (token.owner, token.controller))
+            data = game.engine._effective_card_data(token)
+            self.assertEqual(["W"], data["colors"])
+            self.assertEqual(({"creature"}, {"tribble"}), tuple(map(set, type_parts(data["type_line"])[:2])))
+            self.assertEqual([1, 1], [game.engine._numeric_stat(token.object_id, f) for f in ("power", "toughness")])
+        self.until(game, lambda s: not s.state.stack and s.state.pending_decision.kind == "priority")
+        self.assertEqual(42, game.state.players["D"].life)
+        self.cast(game, "A", clone)
+        game = FixedCopyTypeExceptionRuntimeTests.choose_copy(self, game, tokens[0])
+        self.assertEqual("Tribble Token", game.engine.display_name(clone.object_id))
+        self.assertEqual(43, game.state.players["D"].life)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+
+        def reach(seat, kind):
+            advance_journey_until(
+                self, game, lambda s: s.state.active_player == seat and s.state.pending_decision.kind == kind,
+                max_steps=256,
+            )
+
+        reach("B", "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": {attacker.ref: "A"}})
+        reach("B", "combat.blockers")
+        for candidate in (*tokens, clone):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                "action_id": "block", "blocks": {candidate.ref: attacker.ref},
+            })
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "block", "blocks": {guard.ref: attacker.ref},
+        })
+        reach("A", "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "attack", "attackers": {tokens[0].ref: "B"},
+        })
+        self.assertIn(tokens[0].object_id, game.state.combat.attackers)
+        self.replay(game)
 
     def test_compiler_lowers_investigate_afterlife_and_extended_token_definitions(self):
         fixtures = (
@@ -972,10 +1260,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             owner="A",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )
@@ -1053,10 +1338,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             owner="A",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )
@@ -1152,10 +1434,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             owner="A",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )
@@ -1236,7 +1515,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 from common import assert_saved_fixture_replay
 
 

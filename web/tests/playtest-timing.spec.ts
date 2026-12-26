@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
-import { viewRevision } from "./support/progress";
+import { startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest.ts";
+import { viewRevision } from "./support/progress.ts";
 
 type Marks = {
   gestureAt: number;

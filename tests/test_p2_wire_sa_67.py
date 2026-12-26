@@ -1,10 +1,13 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A ``sa-67``."""
 
 from __future__ import annotations
+from capability_registry_support import (
+    promote_new_fragment_capabilities,
+    registry_without_cap_transitive,
+)
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -72,63 +75,15 @@ PRESERVED_EXACT = {
 }
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted"
-    )
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        if entry["id"] in existing_ids:
-            continue
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            caps.append(promoted)
-        else:
-            caps[entry["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return promote_new_fragment_capabilities(base, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
 
 def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_without_cap_transitive(
+        Path("quorune/rules/capability-registry.json"),
+        cap_id,
+    )
 
 
 class P2WireSA67Tests(unittest.TestCase):
@@ -150,7 +105,16 @@ class P2WireSA67Tests(unittest.TestCase):
             self.assertTrue(all(n.exact for n in face.nodes), f"{card_name} had non-exact node")
             for idx, cap_id in expected_nodes:
                 node = face.nodes[idx]
-                self.assertFalse(node.lowerable)
+                if cap_id == CAP_SALVATION_UNEARTH:
+                    from quorune.unearth import ENERGY_UNEARTH_TEMPLATE, ENERGY_UNEARTH_HANDLER_ID
+
+                    self.assertTrue(node.lowerable)
+                    self.assertEqual(ENERGY_UNEARTH_TEMPLATE, node.template_id)
+                    self.assertEqual(ENERGY_UNEARTH_HANDLER_ID, node.handlers[0]["handler_id"])
+                    self.assertEqual(8, node.cost["energy_payment"])
+                    self.assertEqual([{"op": "unearth", "action": "return"}], list(node.effects))
+                else:
+                    self.assertFalse(node.lowerable)
                 self.assertIn(cap_id, node.capability_dependencies)
             for idx, template_id in PRESERVED_EXACT.get(card_name, {}).items():
                 self.assertEqual(face.nodes[idx].template_id, template_id)

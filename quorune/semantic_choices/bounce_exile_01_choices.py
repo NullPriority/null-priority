@@ -25,8 +25,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_extract_single_candidate_card_ref,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     CRUEL_ALLIANCE_CAPABILITY,
     CRUEL_ALLIANCE_HANDLER_ID,
@@ -64,6 +68,8 @@ from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     legal_teamwork_creatures,
     resolve_teamwork_payment,
 )
+from .response_extraction import shared_extract_optional_ref_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 
 
 # === p2_b2_14_choices ===
@@ -189,13 +195,11 @@ class MemoryWormDiscardChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Memory Worm continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one card from your hand to discard")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal discard choice")
-        expected_logical = candidates[ref]
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one card from your hand to discard",
+            illegal_message_fmt="Card {ref!r} is not a legal discard choice",
+        )
         source_oid = effect.get("_source_object_id")
         source_logical = effect.get("_source_logical_object_id")
         reason = str(
@@ -341,47 +345,18 @@ P2_B2_14_CHOICE_HANDLERS = (
 
 # === p2_b5_15_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "creature_ref",
-            "chosen_ref",
-            "card_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "creature_ref", "chosen_ref", "card_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in (field_name, "tap_refs", "selected_refs", "refs"):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported ref list response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('tap_refs', 'selected_refs', 'refs'),
+        error_template='Unsupported ref list response: {type}',
+    )
 
 
 def _doomfall_followup(
@@ -471,9 +446,7 @@ class CruelAllianceTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_15_version for {CRUEL_ALLIANCE_NAME} (additional cost)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_teamwork_creatures(context, actor, source_ref=source_ref)
 
         if "declared" in effect:
@@ -580,9 +553,7 @@ class CruelAllianceTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_15_version for {CRUEL_ALLIANCE_NAME} (additional cost)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if isinstance(response, Mapping) and "declared" in response:
             declared = bool(response.get("declared"))
@@ -653,9 +624,7 @@ class CruelAllianceChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_15_version for {CRUEL_ALLIANCE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         upgraded = bool(effect.get("teamwork_used", False)) or _stack_item_teamwork_used(
             context, source_ref
         )
@@ -818,9 +787,7 @@ class DoomfallChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_15_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_15_version for {DOOMFALL_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         opponents = legal_doomfall_opponents(context, actor)
 
         if "mode" in effect:
@@ -907,9 +874,7 @@ class DoomfallChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_15_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_15_version for {DOOMFALL_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         opponents = legal_doomfall_opponents(context, actor)
 
         if isinstance(response, str):

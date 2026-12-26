@@ -10,14 +10,21 @@ import hashlib
 from typing import Any
 from collections.abc import Mapping, Sequence
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
-from ..characteristic_evaluation import type_parts
+from .stack_item_queries import stack_source_ids as _stack_source_ids
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    if not isinstance(ref, str) or not ref:
+        return None
+    return next(
+        (card for card in host.state.cards.values() if card.ref == ref),
+        None,
+    )
+from .event_logging import emit_log_event
+from ..characteristic_evaluation import effective_type_line, type_parts
 
 
 # === p2_b3_11_runtime ===
@@ -82,15 +89,16 @@ P2_B3_11_ORACLE_IDS: dict[str, str] = {
 
 
 def _current_resolving_item(sink: Any, stack_ref: str, actor: str) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("p2-b3-11 requires its current resolving stack trigger")
-    return item
+    from ..stack_resolution import shared_find_resolving_item
+
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message="p2-b3-11 requires its current resolving stack trigger",
+        top_only=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -557,73 +565,39 @@ _PERMANENT_TYPES: frozenset[str] = frozenset(
 
 
 def _card_type_line(card: Any, host: Any | None = None) -> str:
-    if host is not None:
-        chars = getattr(host, "characteristics_of", None)
-        if callable(chars):
-            try:
-                view = chars(card)
-                tl = getattr(view, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    db = getattr(host, "db", None) if host is not None else None
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and isinstance(oracle_id, str) and oracle_id:
-        getter = getattr(db, "get", None)
-        if callable(getter):
-            try:
-                rec = getter(oracle_id)
-                if rec is not None:
-                    rec_tl = getattr(rec, "type_line", None)
-                    if isinstance(rec_tl, str) and rec_tl.strip():
-                        return rec_tl
-            except Exception:
-                pass
-    return ""
+    if card is None:
+        return ""
+    chars_of = getattr(host, "characteristics_of", None)
+    if callable(chars_of):
+        view = chars_of(card)
+        tl = getattr(view, "type_line", None)
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    return effective_type_line(host, card)
 
 
 def _card_type_parts(card: Any, host: Any | None = None) -> tuple[frozenset[str], frozenset[str]]:
     tl = _card_type_line(card, host)
     if not tl:
         return frozenset(), frozenset()
-    parsed = type_parts(tl)
-    if isinstance(parsed, tuple) and len(parsed) == 2:
-        card_types, subtypes = parsed
-        return (
-            frozenset(str(t).casefold() for t in card_types),
-            frozenset(str(s).casefold() for s in subtypes),
-        )
-    if isinstance(parsed, tuple) and len(parsed) >= 3:
-        # quorune.characteristic_evaluation.type_parts -> (types, subtypes, supertypes)
-        card_types, subtypes = parsed[0], parsed[1]
-        return (
-            frozenset(str(t).casefold() for t in card_types),
-            frozenset(str(s).casefold() for s in subtypes),
-        )
-    return frozenset(), frozenset()
+    types, subtypes, _supertypes = type_parts(tl)
+    return (
+        frozenset(str(x).casefold() for x in types),
+        frozenset(str(x).casefold() for x in subtypes),
+    )
 
 
 def _card_name(card: Any, host: Any | None = None) -> str:
-    name = getattr(card, "printed_name", None)
-    if isinstance(name, str) and name.strip():
-        return name
-    name = getattr(card, "name", None)
-    if isinstance(name, str) and name.strip():
-        return name
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_name = ann.get("name")
-        if isinstance(ann_name, str) and ann_name.strip():
-            return ann_name
+    if card is not None:
+        for attr in ("printed_name", "name"):
+            val = getattr(card, attr, None)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            val = anns.get("name")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
     return str(getattr(card, "ref", "Token"))
 
 
@@ -639,29 +613,27 @@ def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:
 
 
 def _is_indestructible(card: Any, host: Any | None = None) -> bool:
-    if host is not None:
-        chars = getattr(host, "characteristics_of", None)
-        if callable(chars):
-            try:
-                view = chars(card)
-                kws = getattr(view, "keywords", ()) or ()
-                if any(str(kw).casefold() == "indestructible" for kw in kws):
-                    return True
-            except Exception:
-                pass
+    if card is None:
+        return False
+    target = "indestructible"
+    if host is not None and callable(fn := getattr(host, "characteristics_of", None)):
+        try:
+            if any(str(k).strip().casefold() == target for k in (getattr(fn(card), "keywords", ()) or ())):
+                return True
+        except Exception:
+            pass
     for attr in ("keywords", "temporary_keywords"):
-        kws = getattr(card, attr, None) or ()
-        if any(str(kw).casefold() == "indestructible" for kw in kws):
+        raw = getattr(card, attr, None)
+        if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in raw):
             return True
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        if ann.get("indestructible"):
+        if bool(ann.get(target)):
             return True
         for key in ("keywords", "granted_keywords", "temporary_keywords"):
             vals = ann.get(key)
-            if isinstance(vals, (list, tuple, set, frozenset)):
-                if any(str(v).casefold() == "indestructible" for v in vals):
-                    return True
+            if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in vals):
+                return True
     return False
 
 
@@ -701,16 +673,15 @@ def _emit_event(
     changed_players: Sequence[str] = (),
     actor: str | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            changed_players=list(changed_players),
-            importance=2,
-        )
+    emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_players=changed_players,
+        importance=2,
+    )
 
 
 def _next_stack_id(state: Any) -> str:
@@ -1131,8 +1102,7 @@ def bind_p2_b4_38_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_38_OPS:
         return None
-    if raw_effect.get("p2_b4_38_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_38_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_38_version", op, repr_op=True)
 
     bound = dict(raw_effect)
     actor = bound.get("_actor") or bound.get("player")

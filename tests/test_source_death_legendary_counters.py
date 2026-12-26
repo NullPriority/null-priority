@@ -141,22 +141,13 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
                 death_counter_shuffle_dependencies(changed)
 
     def test_standalone_authority_withdrawal_preserves_the_separate_printed_shuffle(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DEATH_COUNTER_PLACEMENT_CAPABILITY).update(
             status="blocked", blockers=["Standalone death counter placement withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         source = self.db.lookup("Star Pupil", fuzzy=False)
         refused = compile_oracle_card(source, capability_registry=registry, capability_profile="commander_review")
         material, = refused.material_residuals

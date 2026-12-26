@@ -6,18 +6,18 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.bounded_hand_cast_model import BoundedHandCastSpec, bounded_hand_cast_payload_dependencies
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.card_programs.stack_counter_overlay import shadowed_reviewed_stack_mana_keys
+from quorune.card_programs.reviewed_overlay_rules import shadowed_reviewed_stack_mana_keys
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.stack_counter_followup import STACK_MANA_VALUE_FOLLOWUP_VERSION
 from quorune.semantics import SemanticRegistry
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -527,9 +527,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         }}
         forged = {"action_id": "choose", "choice": "cast", "cast": {"card": above_limit.ref}}
         for pilot, command in (("C", choice), ("A", forged)):
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:" + pilot, command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:" + pilot, command)
 
         game = self.replay(game, load=True)
         selected = scenario.accepted_action(self, game.act, "pilot:A", choice)
@@ -558,11 +556,9 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
         option, = (item for item in options if item["card"] == child.ref)
         cast = {"card": child.ref, "cost_option": option["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
             "action_id": "choose", "choice": "cast", "cast": {**cast, "x": 1},
-        }).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        })
         selected = game.act("pilot:A", {"action_id": "choose", "choice": "cast", "cast": {**cast, "x": 0}})
         self.assertTrue(selected.ok, selected.summary)
         self.assertEqual((child.object_id, 0), (game.state.stack[-1].card_object_id, game.state.stack[-1].x_value))
@@ -611,10 +607,8 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         audience = json.dumps(game.packet("pilot:D", full=True))
         for hidden in (creature, artifact, other):
             self.assertNotIn(json.dumps(hidden.ref), audience)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choice": "cast",
-                                            "cast": {"card": other.ref}}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "choice": "cast",
+                                            "cast": {"card": other.ref}})
 
         option, = (item for item in options if item["card"] == creature.ref)
         game = self.replay(game, load=True)
@@ -677,9 +671,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
                 prior = tuple(game.state.players["B"].zones["library"])
                 command = {"action_id": "choose", "position": position}
                 for actor, invalid in (("B", command), ("A", {**command, "position": "graveyard"})):
-                    before = authoritative_state_hash(game.state)
-                    self.assertFalse(game.act("pilot:" + actor, invalid).ok)
-                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, invalid)
                 game = self.replay(game, load=True)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 library = tuple(game.state.players["B"].zones["library"])
@@ -776,9 +768,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         refs = {item["context"]["dynamic_effects"][0]["op"]: item.ref for item in group.items}
         self.assertEqual({"draw", "offer_draw"}, set(refs))
         order = {"action_id": "order", "order": [refs["draw"], refs["offer_draw"]]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", order).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", order)
         ordered = scenario.accepted_action(self, game.act, "pilot:A", order)
         self.assertEqual(refs["offer_draw"], game.state.stack[-1].ref)
 
@@ -816,9 +806,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
         self.assertEqual([0, 1, 2], ctx["legal_actions"][0]["choice_schema"]["legal_values"])
         command = {"action_id": "choose", "count": 2}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         game = self.replay(game, load=True)
         chosen = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
@@ -850,9 +838,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
         ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
         self.assertEqual([0, 1], ctx["legal_actions"][0]["choice_schema"]["legal_values"])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "count": 2}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": "choose", "count": 2})
         declined = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "count": 0})
         self.assertIsNone(self.resolve(game))
         self.assertEqual((before_draws[0] + 1, before_draws[1]),

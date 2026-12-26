@@ -24,10 +24,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -111,137 +111,26 @@ def _emit_event(
     changed_objects: list[str] | tuple[str, ...] = (),
     changed_players: list[str] | tuple[str, ...] = (),
 ) -> Event:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            return log_fn(
-                actor,
-                code,
-                summary,
-                dict(details),
-                importance=2,
-                changed_objects=list(changed_objects),
-                changed_players=list(changed_players),
-            )
-        except TypeError:
-            pass
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    event = Event(
-        event_id=state.event_sequence,
-        revision=int(getattr(state, "revision", 0)),
-        turn_sequence=int(getattr(state, "turn_sequence", 0)),
-        active_player=getattr(state, "active_player", None),
-        phase=str(getattr(state, "phase", "")),
-        step=str(getattr(state, "step", "")),
-        actor=actor,
-        code=code,
-        summary=summary,
-        details=dict(details),
+    return build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
         visibility="public",
         importance=2,
-        changed_objects=list(changed_objects),
-        changed_players=list(changed_players),
+        try_sink_log_first=True,
+        update_yield_epochs=True,
     )
-    state.events.append(event)
-    updater = getattr(sink, "_update_yield_change_epochs", None)
-    if callable(updater):
-        updater(event)
-    return event
-
-
-def _card_db(host: Any) -> Any:
-    return getattr(host, "card_db", None) or getattr(host, "db", None)
 
 
 def _card_type_line(host: Any, card: CardInstance | None) -> str:
-    if card is None:
-        return ""
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = _card_db(host)
-    if db is not None:
-        oid = getattr(card, "oracle_id", None)
-        if oid:
-            try:
-                rec = db.by_oracle_id(oid)
-                if rec is not None and getattr(rec, "type_line", None):
-                    return str(rec.type_line)
-            except Exception:
-                pass
-        name = getattr(card, "printed_name", None)
-        if name:
-            try:
-                rec = db.lookup(name)
-                if rec is not None and getattr(rec, "type_line", None):
-                    return str(rec.type_line)
-            except Exception:
-                pass
-    return ""
+    return effective_type_line(host, card)
 
 
-def _is_creature_card(host: Any, card: CardInstance | None) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
-
-
-def _is_zombie_card(host: Any, card: CardInstance | None) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, subtypes, _ = type_parts(tl)
-    return "zombie" in subtypes and ("creature" in types or "kindred" in types)
-
-
-from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
-
-
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
-
-
-def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
-    player = state.players.get(ctrl) if ctrl else None
-    if player is None:
-        return False
-    return card.object_id in player.zones.get("battlefield", ())
-
-
-def _player_seats(host: Any, actor: str) -> tuple[str, ...]:
-    state = host.state
-    seats = tuple(getattr(state, "turn_order", None) or state.players.keys())
-    active = getattr(state, "active_player", None)
-    if active not in seats:
-        active = actor if actor in seats else seats[0]
-    return apnap_order(seats, active)
-
-
-def _card_power(host: Any, card: CardInstance) -> int:
+def _card_power(host_or_query: Any, card: Any) -> int:
     ann = getattr(card, "annotations", None)
     temp_bonus = 0
     if isinstance(ann, Mapping):
@@ -249,7 +138,7 @@ def _card_power(host: Any, card: CardInstance) -> int:
             temp_bonus = int(ann.get("temp_power_bonus", 0))
         except (TypeError, ValueError):
             temp_bonus = 0
-    query_fn = getattr(host, "_public_object_query_result", None)
+    query_fn = getattr(host_or_query, "_public_object_query_result", None)
     if callable(query_fn):
         try:
             row = query_fn(card, _maximum_layer=None)
@@ -274,6 +163,55 @@ def _card_power(host: Any, card: CardInstance) -> int:
         except (TypeError, ValueError):
             pass
     return temp_bonus
+
+
+def _is_creature_card(host: Any, card: CardInstance | None) -> bool:
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
+
+
+def _is_zombie_card(host: Any, card: CardInstance | None) -> bool:
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, subtypes, _ = type_parts(tl)
+    return "zombie" in subtypes and ("creature" in types or "kindred" in types)
+
+
+def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
+    if not object_id:
+        return None
+    return state.cards.get(object_id)
+
+
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
+from .event_logging import build_and_append_event
+
+
+def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
+    if card is None or bool(getattr(card, "phased_out", False)) or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
+
+
+def _player_seats(host: Any, actor: str) -> tuple[str, ...]:
+    state = host.state
+    seats = tuple(getattr(state, "turn_order", None) or state.players.keys())
+    active = getattr(state, "active_player", None)
+    if active not in seats:
+        active = actor if actor in seats else seats[0]
+    return apnap_order(seats, active)
 
 
 def _card_toughness(host: Any, card: CardInstance) -> int:
@@ -940,8 +878,7 @@ def bind_p2_b4_10_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_10_OPS:
         return None
-    if raw_effect.get("p2_b4_10_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_10_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_10_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     actor = getattr(item, "controller", None) or bound.get("controller") or bound.get("_actor")

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import ROOT, load_fixture_decks, prepare_fixture_main_phase
 from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
@@ -19,7 +19,6 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -43,8 +42,12 @@ from quorune.semantic_runtime.self_zone_move import (
     SelfZoneMoveEffectHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -55,12 +58,7 @@ INTERACTION_FIXTURE_PATH = (
 
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
-    registry = CapabilityRegistry(
-        value
-        or read_capability_registry_document(REGISTRY_PATH)
-    )
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(value, registry_path=REGISTRY_PATH)
 
 
 def fixture_card(
@@ -83,16 +81,7 @@ def fixture_card(
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "self-zone-move.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-            INTERACTION_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "self-zone-move.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH, INTERACTION_FIXTURE_PATH))
 
 
 class SelfZoneMoveModelTests(unittest.TestCase):
@@ -352,22 +341,10 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_card(
         self,
@@ -731,28 +708,21 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
         )
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class RestrictedSelfReturnRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
 
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'restricted-return.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/restricted-self-return-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Restricted return',[DeckEntry('Generic Bound Commander',1,'commander'),
-                               DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Restricted return', land_count=12, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
 
     def test_original_restricted_returns_offer_only_typed_timing_and_replay(self):
         from quorune.card_programs import bind_card_program_runtime

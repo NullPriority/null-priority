@@ -4,8 +4,11 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.name_stickers import CAPABILITY, NameSticker, NameStickerPlacementIntent, OPERATION
 from ..semantic_runtime.intents import AddManaIntent
-from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
-                    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 _INITIAL = {"op", "schema_version", "player"}

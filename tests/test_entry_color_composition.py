@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 614/616: finite entry choices compose with unconditional tapped entry."""
 
@@ -119,13 +120,9 @@ class EntryColorCompositionCompilerTests(unittest.TestCase):
         self.assertIsNone(replacement_choice(zone_change_snapshot_event(replace(snapshot, subjects=(departed,)), departed), effects))
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class EntryColorCompositionRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = actions.BoundEffectProgramRuntimeTests.session
-    add = actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = actions.BoundEffectProgramRuntimeTests.resolve
-    replay = actions.BoundEffectProgramRuntimeTests.replay
     prepare = zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed
@@ -138,6 +135,8 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'entry-color-composition.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/chosen-color-mana-cards.json',
+            ROOT / 'tests/fixtures/activation-paid-result-slot-cards.json',
+            ROOT / 'tests/fixtures/additional-token-definition-cards.json',
             ROOT / 'tests/fixtures/entry-color-composition-cards.json'], path)
         finish_bound_native_database(cls, path, deck_name='Entry color witness')
 
@@ -249,3 +248,172 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual(41, session.state.players['A'].life)
         self.replay(session, load=True)
+
+    def _choose_tapped_color(self, game, source, color, *, tap_first):
+        self.play(game, source)
+        self.assertFalse(game.state.stack)
+        options = {row["id"] for row in self.options(game)}
+        tap, = [key for key in options if key.startswith("replacement.zone.entry-state.v1:")]
+        self.assertEqual(set("WUBRG"), {key.rsplit(":", 1)[1] for key in options - {tap}})
+        choice, = [key for key in options if key.endswith(":" + color)]
+        self.reject(game, "choose", "B", choices={"replacement": choice})
+        for suffix in ("C", "WU"):
+            self.reject(game, "choose", choices={"replacement": choice[:-1] + suffix})
+        self.reject(game, "activate:" + source.ref + ":ab2", mana_output={color: 1})
+        if tap_first:
+            self.choose(game, tap)
+            self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.finish_color(game, color)
+        if game.state.pending_decision.kind == "replacement.order":
+            self.choose(game, next(row["id"] for row in self.options(game)
+                                   if row["id"].startswith("replacement.zone.entry-state.v1:")))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", True, color), (current.zone, current.tapped, current.annotations["chosen_color"]))
+        self.assertFalse(game.state.stack)
+        self.assertEqual(0, game.state.players["A"].land_plays_remaining)
+        self.reject(game, "choose", choices={"replacement": choice})
+        for viewer in ("pilot:B", "spectator"):
+            event, = [row for row in game.projector._events(viewer, 0) if row["c"] == "color.chosen"
+                      and current.ref in row["s"] and f"chose {color} " in row["s"]]
+            self.assertTrue(event["pub"])
+        return game
+
+    def test_tapped_color_entry_retains_each_live_choice_and_source_bound_mana(self):
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
+        until = QualifiedPublicHistoryNativeTests.until
+        originals = {
+            "Big Apple, 3 a.m.": "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+            "Mirage Mesa": "e103f422-85c0-43f8-8a2f-8b7863e503fa",
+        }
+        exercised = set()
+        for name, oid in originals.items():
+            for index, color in enumerate("WUBRG"):
+                with self.subTest(oracle_id=oid, color=color):
+                    game = self.session(415030 + index)
+                    source = self.add(game.engine, name, zone="hand", ref="color-land")
+                    private = self.add(game.engine, "Generic Bound Body", zone="hand", ref="other-hand-card")
+                    untap = self.add(game.engine, "Generic Chosen Mana Untap", zone="hand")
+                    bounce = self.add(game.engine, "Boomerang", zone="hand", seat="B")
+                    self.assertEqual(oid, source.oracle_id)
+                    self.prepare(game)
+                    self.assert_closed(game, source)
+                    game.state.players["B"].mana_pool.update(U=2)
+                    self.checkpoint(game)
+                    self.reject(game, "play-land:" + source.ref, "B")
+                    game = self._choose_tapped_color(game, source, color, tap_first=bool(index % 2))
+                    land = game.state.cards[source.object_id]
+                    types, subtypes, supertypes = game.engine._effective_type_parts(land)
+                    self.assertEqual({"land"}, set(types))
+                    self.assertNotIn("basic", supertypes)
+                    if name == "Mirage Mesa":
+                        self.assertEqual({"desert"}, set(subtypes))
+                        self.assertCountEqual(["ability:ab2", "static:front:n1"], [
+                            p.ability_id for p in game.engine.semantics.programs_for_oracle(oid)
+                        ])
+                    self.assertIsNone(self.action(game, land, "ab2", required=False))
+                    self.reject(game, "activate:" + land.ref + ":ab2", mana_output={color: 1})
+                    if name == "Big Apple, 3 a.m.":
+                        self.reject(game, "activate:" + land.ref + ":ab3", pay="auto")
+                    if index == 1:
+                        until(self, game, lambda s: s.state.active_player == "B")
+                        until(self, game, lambda s: s.state.active_player == "A" and s.state.phase == "precombat_main")
+                    else:
+                        self.cast(game, "A", untap, [land.ref])
+                        self.resolve(game)
+                    land = game.state.cards[source.object_id]
+                    action = self.action(game, land, "ab2")
+                    offers = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                    self.assertEqual(["ab2"], [row["ability"] for row in offers
+                        if row.get("source") == land.ref and row.get("mana_ability")])
+                    self.reject(game, action["id"], "B", mana_output={color: 1})
+                    self.reject(game, action["id"], mana_output={"W" if color != "W" else "U": 1})
+                    self.reject(game, action["id"], mana_output={color: 2})
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "mana_output": {color: 1}})
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                    self.assertEqual({color: 1}, {key: n for key, n in game.state.players["A"].mana_pool.items() if n})
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("A", game.state.priority_player)
+                    self.reject(game, action["id"], mana_output={color: 1})
+                    for viewer in ("pilot:B", "spectator"):
+                        self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
+                    self.replay(game, load=True)
+                    if index == 0:
+                        original = game.state.cards[source.object_id].logical_object_id
+                        self.cast(game, "B", bounce, [land.ref])
+                        self.resolve(game)
+                        returned = game.state.cards[source.object_id]
+                        self.assertEqual("hand", returned.zone)
+                        self.assertNotIn("chosen_color", returned.annotations)
+                        self.reject(game, "play-land:" + returned.ref)
+                        until(self, game, lambda s: s.state.active_player == "B")
+                        until(self, game, lambda s: s.state.active_player == "A" and s.state.phase == "precombat_main")
+                        game = self._choose_tapped_color(game, returned, "U", tap_first=True)
+                        self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                        self.replay(game, load=True)
+                    exercised.add((oid, color))
+        self.assertEqual({(oid, color) for oid in originals.values() for color in "WUBRG"}, exercised)
+
+    def test_chosen_color_land_rat_activation_counts_only_current_opponents(self):
+        from common import make_rules_fixture_session
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
+        oracle_id = "dd01ef1f-f6be-498f-82e0-dc04833e685f"
+        cases = {"duel": 1, "pod": 3, "depart": 2, "source": 3, "counter": 0, "double": 6, "short": 0}
+        exercised = set()
+        for index, (case, count) in enumerate(cases.items()):
+            with self.subTest(oracle_id=oracle_id, case=case):
+                players = 2 if case == "duel" else 4
+                game = make_rules_fixture_session(self.db, self.deck, self.deck, seed=415050 + index, players=players)
+                land = self.add(game.engine, "Big Apple, 3 a.m.", ref="rat-source")
+                self.assertEqual(oracle_id, land.oracle_id)
+                land.annotations["chosen_color"] = "G"
+                private = self.add(game.engine, "Generic Bound Body", zone="hand", seat="B", ref="private-response")
+                if case == "double":
+                    self.add(game.engine, "Parallel Lives")
+                if case in ("source", "counter"):
+                    reply = self.add(game.engine, "Stifle" if case == "counter" else "Boomerang", zone="hand", seat="B")
+                    game.state.players["B"].mana_pool.update(U=2)
+                scenario.prepare_checkpoint(self, game, land, mana={"C": 4 if case == "short" else 5})
+                action = "activate:" + land.ref + ":ab3"
+                self.reject(game, action, "B", pay="auto")
+                self.reject(game, action, pay="manual", payment={"C": 4})
+                if case == "short":
+                    self.reject(game, action, pay="auto")
+                    self.assertFalse(game.state.cards[land.object_id].tapped)
+                    self.assertEqual(4, game.state.players["A"].mana_pool["C"])
+                else:
+                    self.assertEqual(action, self.action(game, land, "ab3")["id"])
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
+                    self.assertTrue(game.state.cards[land.object_id].tapped)
+                    self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                    ability, = game.state.stack
+                    self.assertEqual(land.object_id, ability.source_object_id)
+                    self.assertFalse(ability.targets)
+                    self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.reject(game, "activate:" + land.ref + ":ab2", mana_output={"G": 1})
+                    game = self.replay(game, load=True)
+                    if case == "depart":
+                        QualifiedPublicHistoryNativeTests.until(self, game, lambda s: s.state.priority_player == "D")
+                        scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "concede", "choices": {"confirm_concede": True}})
+                        self.assertFalse(game.state.players["D"].in_game)
+                    if case in ("source", "counter"):
+                        self.cast(game, "B", reply, [ability.ref if case == "counter" else land.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand" if case == "source" else "battlefield", game.state.cards[land.object_id].zone)
+                self.assertFalse(game.state.stack)
+                tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                self.assertEqual(count, len(tokens))
+                for card in tokens:
+                    self.assertEqual(("A", "A"), (card.owner, card.controller))
+                    types, subtypes, _ = game.engine._effective_type_parts(card)
+                    self.assertIn("creature", types)
+                    self.assertEqual({"rat"}, set(subtypes))
+                    self.assertEqual({"B"}, set(game.engine._effective_card_data(card)["colors"]))
+                    self.assertEqual([1, 1], [game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness")])
+                self.assertNotIn(private.ref, json.dumps(game.packet("spectator", full=True)))
+                self.replay(game, load=True)
+                exercised.add((land.oracle_id, case))
+        self.assertEqual({(oracle_id, case) for case in cases}, exercised)

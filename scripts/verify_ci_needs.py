@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Iterable
+from typing import Iterable, Mapping
 
 
 KNOWN_DEPENDENCIES = frozenset(
@@ -78,6 +78,61 @@ def failed_dependencies(
             if not isinstance(details, dict) or details.get("result") != "success"
         )
     )
+
+
+def validate_dependency_results(
+    needs: Mapping,
+    expected: Iterable[str],
+    *,
+    error_type: type[Exception] = ValueError,
+    graph_error: str,
+    failed_prefix: str,
+    include_graph_diff: bool = False,
+) -> None:
+    expected_set = frozenset(expected)
+    observed = set(needs)
+    if observed != expected_set:
+        if include_graph_diff:
+            message = f"{graph_error}: " + json.dumps(
+                {
+                    "missing": sorted(expected_set - observed),
+                    "unknown": sorted(observed - expected_set),
+                },
+                sort_keys=True,
+            )
+        else:
+            message = graph_error
+        raise error_type(message)
+    failed = sorted(
+        name
+        for name in expected_set
+        if not isinstance(needs.get(name), Mapping)
+        or needs[name].get("result") != "success"
+    )
+    if failed:
+        raise error_type(f"{failed_prefix}: {failed}")
+
+
+def validate_expected_dependency_results(
+    needs: Mapping,
+    expected: Mapping[str, str],
+    *,
+    error_type: type[Exception] = ValueError,
+) -> None:
+    failures = {}
+    for name, result in expected.items():
+        details = needs.get(name)
+        actual = details.get("result") if isinstance(details, Mapping) else None
+        if actual != result:
+            failures[name] = {"expected": result, "actual": actual}
+    unexpected = sorted(set(needs) - set(expected))
+    if failures or unexpected:
+        raise error_type(
+            json.dumps(
+                {"dependency_failures": failures, "unexpected": unexpected},
+                sort_keys=True,
+            )
+        )
 
 
 def _run_attempt() -> RunAttempt | None:

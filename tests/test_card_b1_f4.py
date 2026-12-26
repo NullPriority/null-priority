@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import os
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -16,7 +15,7 @@ from quorune.rules.crew_capability_shapes import (
     self_vehicle_animation_effect,
     self_vehicle_animation_node_capabilities,
 )
-from common import resolve_pinned_card_db
+from common import packet_without_decision_capability, resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -578,8 +577,7 @@ class Batch1F4Tests(unittest.TestCase):
         from quorune.attack_reselection import ReselectAttackIntent
         from quorune.rules import attack_reselection_batch as batch
         from quorune.semantic_choices import attack_reselection_batch as choice_mod
-        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError
-        from quorune.replacement.immutable import FrozenMap
+        from quorune.semantic_choices.model import SemanticChoiceError
 
         record = self.db.lookup("Windshaper Planetar")
         ir = compile_oracle_card(record, capability_registry=self.registry)
@@ -896,7 +894,7 @@ class CombatDamageDestroyTokenTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual([2, 1], [game.engine._numeric_stat(token.object_id, stat)
                                           for stat in ("power", "toughness")])
                 for principal in ("pilot:A", "spectator"):
-                    packet = json.dumps(game.packet(principal, full=True))
+                    packet = json.dumps(packet_without_decision_capability(game.packet(principal, full=True)))
                     for oid in game.state.players["B"].zones["hand"]:
                         self.assertNotIn(game.state.cards[oid].ref, packet)
                 QualifiedPublicHistoryNativeTests.until(

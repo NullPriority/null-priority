@@ -14,13 +14,10 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.loyalty_zombie_graveyard import (
     GrantTurnSubtypeGraveyardCastChoiceHandler,
-    LOYALTY_SUBTYPE_GRAVEYARD_CHOICE_HANDLERS,
     LoyaltySubtypeShrinkChoiceHandler,
     MillConditionalSubtypeDrainChoiceHandler,
 )
@@ -33,7 +30,6 @@ from quorune.semantic_runtime.loyalty_zombie_graveyard import (
     MILL_ZOMBIE_DRAIN_CAPABILITY,
     MILL_ZOMBIE_DRAIN_EVENT,
     MILL_ZOMBIE_DRAIN_OP,
-    MILL_ZOMBIE_DRAIN_STATS_KEY,
     MillConditionalSubtypeDrainIntent,
     TURN_SUBTYPE_GY_CAST_CAPABILITY,
     TURN_SUBTYPE_GY_CAST_OP,
@@ -44,6 +40,12 @@ from quorune.semantic_runtime.loyalty_zombie_graveyard import (
     pay_loyalty_cost,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
+from capability_registry_support import (
+    registry_excluding_caps,
+    promote_fragment_entries_trusted_registry,
+)
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 LILIANA_NAME = "Liliana, Untouched by Death"
 LILIANA_ORACLE_ID = "4f66489c-5a19-40ad-9126-461fa8231f1b"
@@ -83,65 +85,22 @@ def _open_card_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    caps = list(raw.get("capabilities", []))
-    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-    fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for entry in fragment["capabilities"]:
-        tests = list(entry.get("tests", []))
-        short_tests = [t.rsplit(".", 1)[-1] for t in tests]
-        pos_tests = [t for t in short_tests if "exact" in t or "allows" in t or "mills" in t] or short_tests[:1]
-        neg_tests = [t for t in short_tests if "fail_closed" in t or "reject" in t or "no_zombie" in t] or short_tests[:1]
-        promoted = {
-            "applicability": {
-                "summary": f"Liliana loyalty capability {entry['id']}",
-                "inputs": ["Loyalty activation and canonical GameState"],
-                "outputs": ["Deterministic state mutation or exact compiler-wired OracleNode"],
-                "exclusions": ["Abilities outside the declared loyalty capability"],
-            },
-            "blockers": [],
-            "dependencies": list(entry.get("dependencies", [])),
-            "dependency_fail_closed_rationale": "Fails closed via explicit_capabilities_gate when capability is missing or untrusted.",
-            "dependency_fail_closed_status": "passed",
-            "id": entry["id"],
-            "implementation_components": list(entry.get("implementation_components", [])),
-            "implementation_mutation_rationale": "Removing the capability blocks exact compilation.",
-            "implementation_mutation_status": "killed",
-            "interaction_tests": short_tests,
-            "multiplayer_tests": short_tests,
-            "negative_tests": neg_tests,
-            "official_rules": list(entry.get("official_rules", [])),
-            "positive_tests": pos_tests,
-            "privacy_tests": short_tests,
-            "replay_tests": short_tests,
-            "required_evidence": ["positive", "negative", "interaction", "replay", "multiplayer", "privacy"],
-            "status": "trusted",
-            "supported_profiles": list(
-                entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"])
-            ),
-            "version": entry.get("version", 1),
-        }
-        if entry["id"] in by_id:
-            caps[by_id[entry["id"]]] = promoted
-        else:
-            caps.append(promoted)
-    default_reg = load_default_capability_registry()
-    raw["capabilities"] = caps
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return promote_fragment_entries_trusted_registry(
+        _FRAGMENT_PATH,
+        registry_path=_REGISTRY_PATH,
+        summary_prefix='Liliana loyalty capability',
+        inputs=['Loyalty activation and canonical GameState'],
+        outputs=['Deterministic state mutation or exact compiler-wired OracleNode'],
+        exclusions=['Abilities outside the declared loyalty capability'],
+        positive_tokens=['exact', 'allows', 'mills'],
+        negative_tokens=['fail_closed', 'reject', 'no_zombie'],
+        dependency_fail_closed_rationale='Fails closed via explicit_capabilities_gate when capability is missing or untrusted.',
+        implementation_mutation_rationale='Removing the capability blocks exact compilation.',
+    )
 
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    excluded = {MILL_ZOMBIE_DRAIN_CAPABILITY, TURN_SUBTYPE_GY_CAST_CAPABILITY}
-    raw["capabilities"] = [
-        entry for entry in raw.get("capabilities", []) if entry.get("id") not in excluded
-    ]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(MILL_ZOMBIE_DRAIN_CAPABILITY, TURN_SUBTYPE_GY_CAST_CAPABILITY, registry_path=_REGISTRY_PATH, use_default_fingerprint=True)
 
 
 class _TestSink:
@@ -235,28 +194,27 @@ def _add_card(
     ann.setdefault("type_line", type_line)
     if keywords:
         ann.setdefault("keywords", list(keywords))
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
-        oracle_id=f"00000000-0000-4000-8000-{abs(hash(object_id)) % 10**12:012d}",
+        oracle_id=f'00000000-0000-4000-8000-{abs(hash(object_id)) % 10 ** 12:012d}',
         printed_name=name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
-        is_token=is_token,
+        annotations={},
         phased_out=phased_out,
+        is_token=is_token,
     )
-    card.annotations = ann
+    card.annotations = dict(ann or {})
+    card = place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True)
     if loyalty is not None:
-        card.counters["loyalty"] = loyalty
-    state.cards[object_id] = card
-    dest_seat = ctrl if zone == "battlefield" else owner
-    state.players[dest_seat].zones[zone].append(object_id)
+        card.counters['loyalty'] = loyalty
     return card
 
 
 def _make_stack_item(controller: str, source_ref: str, targets: tuple[str, ...] = ()) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{source_ref}",
         ref=source_ref,
         kind="activated_ability",

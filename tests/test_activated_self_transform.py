@@ -23,6 +23,8 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class TransformTimestampVersionTests(unittest.TestCase):
@@ -207,6 +209,7 @@ class ActivatedTransformCompilerTests(unittest.TestCase):
             self.assertEqual(base['keywords'],current_printed_face_keywords(None,card,record,base))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "checkpoint", "replay")
 class ActivatedTransformRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -214,7 +217,6 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activated-self-transform-cards.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Activated transform')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
     def add(self,engine,name,**kwargs):
         card=witnesses.BoundEffectProgramRuntimeTests.add(self,engine,name,**kwargs)
         record=self.db.by_oracle_id(card.oracle_id)
@@ -227,8 +229,6 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         self.assertTrue(binding['strict_capability_ready'],binding['blockers'])
         for ability in program.abilities:session.engine.semantics.put(ability)
         return witnesses.BoundEffectProgramRuntimeTests.ready(self,session,source,mana)
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def activation(self,s,card):
@@ -252,9 +252,7 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         self.assertEqual("Monica Rambeau", current.active_face)
         identity, timestamp = current.logical_object_id, current.zone_timestamp
         command = {"action_id": self.activation(session, current)["id"], "pay": "auto"}
-        before = authoritative_state_hash(engine.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(engine.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, engine.state.stack[-1].context.get("source_transform_count"))
         self.assertFalse(any(engine.state.players["A"].mana_pool.values()))
@@ -721,9 +719,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
 
         action, = self.faithful_activations(session, current)
         command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(1, session.state.cards[source.object_id].counters["ki"])
         self.assertIsNone(self.resolve(session))
@@ -1039,9 +1035,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("semantic.choice", self.resolve(session).kind)
                 self.assertIsNone(session.packet("pilot:D", full=True)["decision"])
                 command = {"action_id": "choose", "choice": choice}
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:D", command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:D", command)
                 session = self.replay(session, load=True)
                 accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(session))

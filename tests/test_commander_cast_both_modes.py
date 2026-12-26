@@ -17,7 +17,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.impulse_access_model import ImpulseAccessDuration
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.modal_selection import (
     COMMANDER_CAST_BOTH_MODES_CAPABILITY,
     COMMANDER_CAST_MODE_LIMIT_FIELD,
@@ -308,18 +307,14 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_commanders_mode_capability_withdrawal_preserves_plain_fixed_modes(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         values = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         affected = next(row for row in values["capabilities"] if row["id"] == COMMANDER_CAST_BOTH_MODES_CAPABILITY)
         affected.update(status="blocked", blockers=["commander modal owner withdrawn"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        registry = CapabilityRegistry(values)
-        index = build_index(registry_value=values, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(values, declaration_source=declarations)
         card = self.db.lookup(SPELL, fuzzy=False)
         denied = self.compile(card, registry=registry)
         self.assertNotEqual("exact", denied.status)

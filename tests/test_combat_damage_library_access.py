@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -252,7 +251,7 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(original, capability_registry=self.registry, capability_profile=PROFILE)
 
         self.assertEqual("exact", compile_card().status)
-        with patch("quorune.compiler.trigger_result_templates._bound_source_combat_result", return_value=None):
+        with patch("quorune.compiler.trigger_source_event_results._bound_source_combat_result", return_value=None):
             result = compile_card()
             self.assertNotEqual("exact", result.status)
             self.assertTrue(any(row.span.line == 2 for row in result.material_residuals))

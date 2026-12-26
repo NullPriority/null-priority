@@ -12,7 +12,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..util import stable_json
 from .casting_additional_costs import FixedZoneChangeAdditionalCost
 from .graveyard_payment_sources import compiled_graveyard_payment_specs
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 
 

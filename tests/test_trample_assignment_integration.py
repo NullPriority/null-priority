@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import keep_all, load_assets, make_session, pass_current
+from common import assert_saved_fixture_replay, keep_all, load_assets, make_session, pass_current
 from quorune.combat_damage_assignment import (
     CombatDamageAssignmentError,
 )
@@ -23,6 +23,7 @@ from quorune.record import (
     replay_record,
 )
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class TrampleAssignmentIntegrationTests(unittest.TestCase):
@@ -33,18 +34,15 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.phase_index = 7
@@ -111,11 +109,7 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
 
     def assert_replay(self, session, name: str, commands: int) -> None:
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / name
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, name)
         self.assertEqual(commands, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

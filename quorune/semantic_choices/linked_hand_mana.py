@@ -3,14 +3,17 @@ from dataclasses import dataclass
 from ..rules.linked_hand_copy_cast import (
     IMPRINT_CHOICE, IMPRINT_REQUIREMENTS, IMPRINT_RULES, PAIR_FIELD, effect_pair, instant_imprint_eligible,
 )
-from ..rules.linked_hand_mana_model import CAPABILITY, CHOICE, PAIR, REQUIREMENTS, imprint_pair, imprintable_types
+from ..rules.linked_hand_mana_model import CHOICE, PAIR, REQUIREMENTS, imprint_pair, imprintable_types
 from ..replacement.immutable import FrozenMap
 from ..rules.nonland_imprint_cost import (
     CHOICE as NONLAND_CHOICE, PAIR as NONLAND_PAIR, REQUIREMENTS as NONLAND_REQUIREMENTS,
     nonland_imprint_eligible, nonland_imprint_pair,
 )
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 

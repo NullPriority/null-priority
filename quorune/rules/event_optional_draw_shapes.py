@@ -1,6 +1,7 @@
 """Bind optional draw choices and recipients to closed public occurrences."""
 from collections.abc import Mapping
 from ..native_rules import native
+from .condition_schema_common import controller_step_condition
 from ..compiler.event_optional_draw_results import (
     EVENT_OPTIONAL_DRAW_FIELD, EVENT_OPTIONAL_DRAW_CAPABILITY, EVENT_OPTIONAL_DRAW_MECHANIC,
 )
@@ -103,10 +104,7 @@ def _tempting_draw_token_program_dependencies(program):
 
 
 def controller_end_step_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "end_step"},
-    ]}
+    return controller_step_condition("end_step")
 
 
 def table_draw_attack_restriction_effect():

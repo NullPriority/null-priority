@@ -5,13 +5,28 @@ from __future__ import annotations
 import hmac
 import os
 import re
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
-from fastapi import Depends, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from fastapi import Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+NO_STORE = "no-store"
+PRIVATE_NO_STORE = "private, no-store"
+
+
+def no_store(response: Response) -> None:
+    """Mark a response as uncacheable without replacing its builder."""
+    response.headers["Cache-Control"] = NO_STORE
+
+
+def private_no_store(response: Response) -> None:
+    """Mark a response as private and uncacheable without replacing its builder."""
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
+
 
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
@@ -40,6 +55,11 @@ class PrivateResponseHeaders:
         await self.app(scope, receive, send_with_private_headers)
 
 
+def private_json(payload: Any, *, status: int = 200) -> JSONResponse:
+    """Return a JSON response that must not be stored by shared or browser caches."""
+    return JSONResponse(payload, status_code=status, headers={"Cache-Control": PRIVATE_NO_STORE})
+
+
 class RequestRuntime(Protocol):
     @property
     def store(self) -> ServerStore: ...
@@ -54,7 +74,16 @@ CSRF_COOKIE_NAME = f"commander_csrf{_COOKIE_SUFFIX}"
 TAB_HEADER_NAME = "X-Commander-Tab"
 TAB_COOKIE_PREFIX = f"{COOKIE_NAME}_tab_"
 TAB_PROTOCOL_PREFIX = "commander.tab."
-TAB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+HEX_ID_32_PATTERN = r"^[0-9a-f]{32}$"
+SHA256_HEX_PATTERN = r"^[0-9a-f]{64}$"
+ORACLE_UUID_PATTERN = r"^[0-9a-f-]{36}$"
+HEX_ID_32_RE = re.compile(HEX_ID_32_PATTERN)
+SHA256_HEX_RE = re.compile(SHA256_HEX_PATTERN)
+ORACLE_UUID_RE = re.compile(ORACLE_UUID_PATTERN)
+HexId32 = Annotated[str, StringConstraints(pattern=HEX_ID_32_PATTERN)]
+Sha256Hex = Annotated[str, StringConstraints(pattern=SHA256_HEX_PATTERN)]
+OracleUuid = Annotated[str, StringConstraints(pattern=ORACLE_UUID_PATTERN)]
+TAB_ID_RE = HEX_ID_32_RE
 
 
 def _http_origin(value: str) -> tuple[str, str, int] | None:
@@ -92,19 +121,30 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class RevisionCheck(StrictModel):
+    deck_revision: Sha256Hex
+
+
 def _tab_cookie_name(tab_id: str) -> str:
     return f"{TAB_COOKIE_PREFIX}{tab_id}"
 
 
 def _request_tab_id(request: Request) -> str | None:
-    value = request.headers.get(TAB_HEADER_NAME, "").lower()
-    return value if TAB_ID_RE.fullmatch(value) else None
+    values = request.headers.getlist(TAB_HEADER_NAME)
+    if not values:
+        return None
+    if len(values) != 1 or not TAB_ID_RE.fullmatch(values[0].lower()):
+        # An invalid selector must not select the last player via a shared cookie.
+        raise HTTPException(400, "Invalid browser tab")
+    return values[0].lower()
 
 
 def _bearer(request: Request) -> str | None:
-    authorization = request.headers.get("authorization", "")
-    if authorization.startswith("Bearer "):
-        return authorization[7:]
+    headers = request.headers.getlist("authorization")
+    if headers:
+        if len(headers) != 1 or not headers[0].startswith("Bearer "):
+            return None
+        return headers[0][7:]
     tab_id = _request_tab_id(request)
     if tab_id:
         # A browser tab that presents a valid selector must never fall back to
@@ -144,6 +184,8 @@ def _csrf(
     if (
         not cookie
         or not x_csrf_token
+        or not cookie.isascii()
+        or not x_csrf_token.isascii()
         or not hmac.compare_digest(cookie, x_csrf_token)
     ):
         raise HTTPException(status_code=403, detail="CSRF token mismatch")

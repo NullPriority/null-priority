@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 MODAL='choice.modal.fixed_nonrepeating'
 TEXT='Whenever this creature attacks or blocks, choose one —\n• Create a 3/3 green Beast creature token.\n• You gain 3 life.\n• Draw a card.'
@@ -405,14 +406,13 @@ class ModalEventCompilerTests(unittest.TestCase):
         self.assertEqual((),fixed_modal_capability_dependencies(effects=node.effects,target_schema=broken,mechanics=node.mechanics))
 
     def test_verified_child_or_event_owner_withdrawal_rejects_the_complete_modal_trigger(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in (MODAL,'trigger.event.normalized_public_action','zone.draw.library_to_hand'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['independent branch/event authority withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=decl, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record(TEXT),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('You gain 1 life.'),type_line='Sorcery'),capability_registry=registry).status)
 
@@ -726,9 +726,7 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         self.attack(game, [(source, "B")])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_glissa_counter_mode_chooses_mixed_existing_amounts_then_commits_one_batch_or_zero(self):
         game, source = self.position(103007001)
@@ -858,3 +856,425 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         original = self.db.lookup(source.printed_name)
         altered = replace(original, oracle_text=original.oracle_text.replace("up to three counters", "up to four counters"))
         self.assertTrue(compile_oracle_card(altered, capability_registry=self.registry).material_residuals)
+
+
+class PlayerAttackModeTests(actions.InheritedNativeFixture, unittest.TestCase):
+    """CR 508.3a, 603.3c and 603.4. The player and attacker are fixed, the other attackers can change."""
+
+    oracle_id = "76c43ac8-a878-4239-b0e3-f0254ef63e50"
+    setUpClass = native_fixture.native_database_setup(
+        filename="player-attack-modes.sqlite3", deck_name="Untargeted player attack modes",
+        land="Generic Bound Plains",
+        sources=("bound-effect-program-cards.json", "modal-event-composition-cards.json",
+                 "qualified-attack-batch-cards.json", "attacking-token-result-cards.json",
+                 "activation-restriction-material-cards.json", "combat-removal-cards.json",
+                 "combat-damage-modal-counter-removal-cards.json"),
+    )
+
+    def position(self, seed, *, controller="A"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        # Leave room for two draws without forcing a cleanup discard before the expiry checks.
+        for oid in list(game.state.players["A"].zones["hand"])[5:]:
+            game.engine.move_card(oid, "library", log=False)
+        jin = self.add(game.engine, "Jin Sakai, Ghost of Tsushima", ref="jin", seat=controller)
+        jin.acquired_control_turn_count = -1
+        self.assertEqual(self.oracle_id, jin.oracle_id)
+        self.assert_closed(game, jin)
+        return game, jin
+
+    def ready_creature(self, game, ref, name="Grizzly Bears"):
+        creature = self.add(game.engine, name, ref=ref)
+        creature.acquired_control_turn_count = -1
+        return creature
+
+    def announce(self, game, mode):
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        view = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual(["mode_1", "mode_2"], view["target_schema"]["legal_modes"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "modes": [mode], "targets": []})
+
+    def unblockable(self, game):
+        from quorune.rules.temporary_declaration_restrictions import current_declaration_restrictions
+
+        return {rule.source.ref for rule in current_declaration_restrictions(game.engine)
+                if rule.template.template_id == "intrinsic-unblockable-v1"}
+
+    def has_double_strike(self, game, card):
+        return "double strike" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def test_exact_source_binds_damage_draw_and_both_untargeted_attack_modes(self):
+        from quorune.compiler.modal_program_closure import is_closed_fixed_modal_program
+
+        game, jin = self.position(508603401)
+        card = self.db.by_oracle_id(self.oracle_id)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        draw, attack = ir.faces[0].nodes
+        first, second = card.oracle_text.split("\n", 1)
+        self.assertEqual((first, second), (draw.text, attack.text))
+        self.assertEqual((len(first) + 1, len(card.oracle_text)), (attack.span.start, attack.span.end))
+        # The source-scoped subscription receives the normalized damage.dealt occurrence.
+        self.assertEqual(("damage.dealt.self", "creature.attacks"), (draw.event, attack.event))
+        self.assertEqual({"all": [
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "combat", "op": "truthy", "value": True},
+            {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+        ]}, draw.event_condition)
+        self.assertEqual([{"op": "draw", "count": 1, "player": "$controller", "private": True}], list(draw.effects))
+        programs = {p.event: p for p in game.engine.semantics.programs_for_oracle(jin.oracle_id)}
+        self.assertEqual({"damage.dealt.self", "creature.attacks"}, set(programs))
+        self.assertEqual(draw.event_condition, programs["damage.dealt.self"].event_condition)
+        trigger = programs["creature.attacks"]
+        self.assertTrue(is_closed_fixed_modal_program(trigger))
+        self.assertIn("intervening_condition", trigger.coverage)
+        self.assertNotIn("one_or_more_event_batch", trigger.coverage)
+        self.assertTrue({MODAL, "resolution.event_object.fixed_result", "resolution.event_object.attack_characteristics",
+                         "trigger.condition.fixed_public_state", "trigger.event.qualified_attack_singular",
+                         "combat.damage.participation.strike_steps", "combat.declaration.typed_components",
+                         "continuous.resolution.declaration_rules_until_end_of_turn"} <= set(trigger.capability_dependencies))
+        schema = trigger.target_schema
+        self.assertEqual((1, 1, 1), (schema["mode_count"], schema["min_modes"], schema["max_modes"]))
+        self.assertEqual(["mode_1", "mode_2"], list(schema["modes"]))
+        strike, ghost = schema["modes"].values()
+        self.assertFalse(strike["groups"] or ghost["groups"])
+        self.assertEqual(["Double Strike"], strike["effects"][0]["keywords"])
+        self.assertEqual("unblockable", ghost["effects"][0]["restriction"])
+        for branch in (strike, ghost):
+            effect, = branch["effects"]
+            self.assertEqual("$event.permanent_object", effect["card"])
+
+    def test_changed_attack_condition_or_branch_fails_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.modal_program_closure import is_closed_fixed_modal_program
+
+        game, jin = self.position(508603402)
+        card = self.db.by_oracle_id(jin.oracle_id)
+        neighbors = (("attacks a player", "attacks a planeswalker"),
+                     ("no other creatures", "no other creatures you control"),
+                     ("It gains double strike", "Target creature gains double strike"),
+                     ("can't be blocked this turn", "can't be blocked this combat"))
+        exercised = set()
+        for text, replacement in neighbors:
+            variant = replace(card, oracle_text=card.oracle_text.replace(text, replacement))
+            self.assertNotEqual(card.oracle_text, variant.oracle_text)
+            self.assertTrue(compile_oracle_card(variant, capability_registry=self.registry).material_residuals)
+            exercised.add(text)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(jin.oracle_id) if p.event == "creature.attacks")
+        broken = deepcopy(program.target_schema)
+        broken["modes"]["mode_2"]["effects"][0]["card"] = "$source.zone_object"
+        strike = deepcopy(program.target_schema)
+        strike["modes"]["mode_1"]["effects"][0]["keywords"] = ["First Strike"]
+        variants = {
+            "ghost": replace(program, target_schema=broken),
+            "standoff": replace(program, target_schema=strike),
+            "scope": replace(program, event_condition={"field": "attacking_alone", "op": "truthy", "value": True}),
+            "recheck": replace(program, coverage=[c for c in program.coverage if c != "intervening_condition"]),
+            "batch": replace(program, coverage=[*program.coverage, "one_or_more_event_batch"]),
+        }
+        for owner in (MODAL, "trigger.condition.fixed_public_state", "combat.damage.participation.strike_steps",
+                      "continuous.resolution.declaration_rules_until_end_of_turn"):
+            deps = [cap for cap in program.capability_dependencies if cap != owner]
+            variants[owner] = replace(program, capability_dependencies=deps,
+                                      capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        for case, mutation in variants.items():
+            self.assertFalse(is_closed_fixed_modal_program(mutation), case)
+            binding = bind_semantic_program_runtime(mutation, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(binding["strict"], case)
+            exercised.add(case)
+        self.assertEqual({
+            "attacks a player", "no other creatures", "It gains double strike", "can't be blocked this turn",
+            "ghost", "standoff", "scope", "recheck", "batch", MODAL, "trigger.condition.fixed_public_state",
+            "combat.damage.participation.strike_steps", "continuous.resolution.declaration_rules_until_end_of_turn",
+        }, exercised)
+
+    def test_split_defenders_choose_independently_before_priority_and_replay(self):
+        from quorune.event_counter_reference import EVENT_COUNTER_CONTEXT
+
+        game, jin = self.position(508603403)
+        bear = self.ready_creature(game, "other-attacker")
+        cloak = self.add(game.engine, "Alexi's Cloak", zone="hand")
+        scenario.prepare_checkpoint(self, game, cloak, mana={"U": 1, "C": 1})
+        self.cast_for(game, "A", cloak, [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.attack(game, [(jin, "B"), (bear, "C")])
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        attempts = {
+            "foreign": ("B", ["mode_1"], []), "empty": ("A", [], []),
+            "duplicate": ("A", ["mode_1", "mode_1"], []), "multiple": ("A", ["mode_1", "mode_2"], []),
+            "unknown": ("A", ["mode_3"], []), "target": ("A", ["mode_2"], [jin.ref]),
+        }
+        rejected = set()
+        for case, (principal, modes, targets) in attempts.items():
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + principal, {"action_id": "choose", "modes": modes, "targets": targets},
+            )
+            rejected.add(case)
+        self.assertEqual({"foreign", "empty", "duplicate", "multiple", "unknown", "target"}, rejected)
+        announced = {}
+        for _ in range(2):
+            self.assertEqual("semantic.target", game.state.pending_decision.kind)
+            ref = game.state.pending_decision.payload_by_actor["A"]["stack"]
+            trigger, = (item for item in game.state.stack if item.ref == ref)
+            attacker = trigger.context["card"]
+            announced[attacker] = "mode_1" if attacker == jin.ref else "mode_2"
+            self.announce(game, announced[attacker])
+        self.assertEqual({jin.ref: "mode_1", bear.ref: "mode_2"}, announced)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertEqual(2, self.trigger_count(game, jin))
+        self.assertFalse(self.has_double_strike(game, jin))
+        self.assertFalse(self.unblockable(game))
+        game = self.replay(game, load=True)
+        for item in game.state.stack:
+            card, defender = (jin, "B") if item.context["card"] == jin.ref else (bear, "C")
+            self.assertEqual((defender, [announced[card.ref]], []), (item.context["defender"], item.modes, item.targets))
+            self.assertEqual({"reference": card.ref, "logical_object_id": card.logical_object_id},
+                             item.context[EVENT_COUNTER_CONTEXT])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self.has_double_strike(game, jin))
+        self.assertFalse(self.has_double_strike(game, bear))
+        self.assertEqual({bear.ref}, self.unblockable(game))
+        self.replay(game, load=True)
+
+    def test_same_player_other_controller_and_permanent_attacks_do_not_qualify(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.attack_transition_model import (
+            AttackTransitionAssignment, AttackTransitionEvent, AttackTransitionParticipant,
+        )
+        from quorune.rules.team_combat import TeamCombat
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        game, jin = self.position(508603404)
+        walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
+        battle = self.add(game.engine, "Invasion of Zendikar")
+        battle.battle_protector = "B"
+        battle.counters["defense"] = 3
+        bodies = [self.ready_creature(game, f"attacker-{number}") for number in range(5)]
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, list(zip(bodies, ("B", "B", walker.ref, battle.ref, "C"))))
+        self.announce(game, "mode_1")
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        item, = game.state.stack
+        self.assertEqual(("C", bodies[4].ref), (item.context["defender"], item.context["card"]))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([False, False, False, False, True], [self.has_double_strike(game, card) for card in bodies])
+        self.replay(game, load=True)
+
+        # In shared combat a teammate's creature counts as another attacker of B.
+        program, = (p for p in game.engine.semantics.programs_for_oracle(jin.oracle_id) if p.event == "creature.attacks")
+        match = {}
+        for teammate_defender in ("B", "D"):
+            transition = AttackTransitionEvent.create(
+                turn_sequence=game.state.turn_sequence, priority_epoch=1, active_player="A",
+                shared_combat=TeamCombat(("A", "C"), ("B", "D"), True),
+                participants=(AttackTransitionParticipant("first", "first@1", "first", "A", True),
+                              AttackTransitionParticipant("second", "second@1", "second", "C", True)),
+                assignments=(AttackTransitionAssignment("first", AttackRecipient(AttackRecipientKind.PLAYER, "B", "B")),
+                             AttackTransitionAssignment("second", AttackRecipient(
+                                 AttackRecipientKind.PLAYER, teammate_defender, teammate_defender))),
+            )
+            context = {"card": "first", "controller": "A", "defender": "B", "defending_player": "B",
+                       "attack_transition": transition.to_dict(), "event_id": transition.transition_id}
+            match[teammate_defender] = semantic_event_condition_matches(
+                game.engine, program.event_condition, source=game.state.cards[jin.object_id], context=context,
+            )
+        self.assertEqual({"B": False, "D": True}, match)
+
+        enemy, observer = self.position(508603405, controller="B")
+        attacker = self.ready_creature(enemy, "opposing-creature")
+        scenario.prepare_checkpoint(self, enemy)
+        self.attack(enemy, [(attacker, "C")])
+        self.assertEqual("priority", enemy.state.pending_decision.kind)
+        self.assertEqual(0, self.trigger_count(enemy, observer))
+        self.replay(enemy, load=True)
+
+    def test_added_attacker_rechecks_only_the_original_player(self):
+        exercised = set()
+        for index, defender in enumerate(("B", "C")):
+            game, jin = self.position(508603406 + index)
+            attacker = self.ready_creature(game, "soldier-maker", "Skyknight Vanguard")
+            scenario.prepare_checkpoint(self, game, attacker)
+            self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {attacker.ref: "B"}})
+            self.assertEqual("trigger.order", game.state.pending_decision.kind)
+            refs = {item.get("source_object_id"): item.ref
+                    for batch in game.state.pending_trigger_batches for item in batch.items}
+            self.assertEqual({jin.object_id, attacker.object_id}, set(refs))
+            scenario.accepted_action(self, game.act, "pilot:A",
+                                     {"action_id": "order", "triggers": [refs[jin.object_id], refs[attacker.object_id]]})
+            self.announce(game, "mode_1")
+            self.assertEqual(attacker.object_id, game.state.stack[-1].source_object_id)
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            action, = game.state.pending_decision.payload_by_actor["A"]["legal_actions"]
+            token_ref, = action["choice_schema"]["legal_refs"]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": {token_ref: defender}})
+            token, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
+            self.assertEqual(defender, token.attacking)
+            self.assertEqual(1, self.trigger_count(game, jin))
+            game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(defender != "B", self.has_double_strike(game, attacker))
+            self.assertFalse(self.has_double_strike(game, token))
+            removed = [event.details["stack"] for event in game.state.events
+                       if event.code == "stack.trigger.removed" and event.details.get("reason") == "intervening_condition_false"]
+            self.assertEqual([refs[jin.object_id]] if defender == "B" else [], removed)
+            self.replay(game, load=True)
+            exercised.add(defender)
+        self.assertEqual({"B", "C"}, exercised)
+
+    def test_source_departure_and_blink_preserve_the_declared_incarnation(self):
+        from quorune.event_counter_reference import EVENT_COUNTER_CONTEXT
+        from quorune.rules.attack_batches import sole_player_attack_recheck
+
+        exercised = set()
+        for index, (response, mode) in enumerate((("Unsummon", "mode_1"), ("Unsummon", "mode_2"),
+                                                  ("Cloudshift", "mode_1"), ("Cloudshift", "mode_2"))):
+            game, jin = self.position(508603408 + index)
+            bear = self.ready_creature(game, "declared-attacker")
+            blink = response == "Cloudshift"
+            seat = "A" if blink else "B"
+            spell = self.add(game.engine, response, seat=seat, zone="hand")
+            self.add(game.engine, "Generic Bound Plains" if blink else "Island", seat=seat)
+            scenario.prepare_checkpoint(self, game, spell)
+            self.attack(game, [(bear, "B")])
+            self.announce(game, mode)
+            item, = game.state.stack
+            original = bear.logical_object_id
+            self.assertEqual({"reference": bear.ref, "logical_object_id": original}, item.context[EVENT_COUNTER_CONTEXT])
+            self.assertTrue(sole_player_attack_recheck(game.engine, item.context))
+            for changed in ({"defender": "D"}, {"card": jin.ref}, {"event_id": "stale"},
+                            {EVENT_COUNTER_CONTEXT: {"reference": bear.ref, "logical_object_id": jin.logical_object_id}}):
+                with self.assertRaises(ValueError):
+                    sole_player_attack_recheck(game.engine, {**item.context, **changed})
+            self.cast(game, seat, spell, [bear.ref if blink else jin.ref])
+            self.resolve_top(game)
+            game = self.replay(game, load=True)
+            self.assertEqual(blink, original != game.state.cards[bear.object_id].logical_object_id)
+            self.assertEqual("battlefield" if blink else "hand", game.state.cards[jin.object_id].zone)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(not blink and mode == "mode_1", self.has_double_strike(game, bear))
+            self.assertEqual({bear.ref} if not blink and mode == "mode_2" else set(), self.unblockable(game))
+            self.replay(game, load=True)
+            exercised.add((response, mode))
+        self.assertEqual({("Cloudshift", "mode_1"), ("Cloudshift", "mode_2"),
+                          ("Unsummon", "mode_1"), ("Unsummon", "mode_2")}, exercised)
+
+    def test_leaving_combat_does_not_change_the_untargeted_recipient(self):
+        game, jin = self.position(508603412)
+        attacker = self.ready_creature(game, "withdrawn")
+        remove = self.add(game.engine, "Reconnaissance")
+        scenario.prepare_checkpoint(self, game, remove)
+        self.attack(game, [(attacker, "B")])
+        self.announce(game, "mode_1")
+        self.priority(game, "A")
+        offer, = (action for action in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                  if action["id"].startswith(f"activate:{remove.ref}:") and action.get("target_schema"))
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": offer["id"], "targets": [attacker.ref], "pay": "auto"})
+        self.resolve_top(game)
+        self.assertIsNone(game.state.cards[attacker.object_id].attacking)
+        self.assertFalse(self.has_double_strike(game, attacker))
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self.has_double_strike(game, attacker))
+        self.assertFalse(self.has_double_strike(game, jin))
+        self.replay(game, load=True)
+
+    def test_double_strike_draws_privately_per_combat_hit_and_expires(self):
+        game, jin = self.position(508603413)
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(jin, "B")])
+        self.announce(game, "mode_1")
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self.has_double_strike(game, jin))
+        old_hand = set(game.state.players["A"].zones["hand"])
+        hits = []
+        for remaining in (38, 36):
+            self.until(game, lambda current: bool(current.state.stack))
+            draw, = game.state.stack
+            self.assertEqual((jin.object_id, "damage.dealt", True, "player"),
+                             (draw.source_object_id, draw.context["event"], draw.context["combat"], draw.context["target_kind"]))
+            self.assertEqual(remaining, game.state.players["B"].life)
+            self.assertEqual(old_hand, set(game.state.players["A"].zones["hand"]))
+            self.assertIsNone(self.resolve(game))
+            current_hand = set(game.state.players["A"].zones["hand"])
+            drawn, = current_hand - old_hand
+            self.assertEqual(old_hand | {drawn}, current_hand)
+            ref = json.dumps(game.state.cards[drawn].ref)
+            self.assertIn(ref, json.dumps(game.packet("pilot:A", full=True)))
+            for seat in "BCD":
+                self.assertNotIn(ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+            hits.append((remaining, draw.ref))
+            old_hand = current_hand
+            game = self.replay(game, load=True)
+        self.assertEqual([38, 36], [life for life, _ in hits])
+        self.assertNotEqual(hits[0][1], hits[1][1])
+        self.until(game, lambda current: current.state.step == "end_step")
+        self.assertTrue(self.has_double_strike(game, jin))
+        self.until(game, lambda current: current.state.active_player == "B")
+        self.assertFalse(self.has_double_strike(game, jin))
+        self.replay(game, load=True)
+
+    def test_ghost_forbids_blocking_only_that_attacker_until_cleanup(self):
+        game, jin = self.position(508603414)
+        bear = self.ready_creature(game, "ghost")
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="guard")
+        walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(bear, "B"), (jin, walker.ref)])
+        self.announce(game, "mode_2")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({bear.ref}, self.unblockable(game))
+        self.assertFalse(self.has_double_strike(game, bear))
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
+        blocks = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertIn(jin.ref, blocks[blocker.ref])
+        self.assertNotIn(bear.ref, blocks[blocker.ref])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B",
+                                                    {"action_id": "block", "blocks": {blocker.ref: bear.ref}})
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {blocker.ref: jin.ref}})
+        self.until(game, lambda current: current.state.step == "end_step")
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertEqual({bear.ref}, self.unblockable(game))
+        self.until(game, lambda current: current.state.active_player == "B")
+        self.assertFalse(self.unblockable(game))
+        self.replay(game, load=True)
+
+    def test_noncombat_and_other_creature_damage_do_not_draw(self):
+        game, jin = self.position(508603415)
+        ignition = self.add(game.engine, "Chandra's Ignition", zone="hand")
+        fog = self.add(game.engine, "Fog", seat="B", zone="hand")
+        self.add(game.engine, "Forest", seat="B")
+        scenario.prepare_checkpoint(self, game, ignition, fog, mana={"C": 3, "R": 2})
+        before = len(game.state.players["A"].zones["hand"])
+        self.cast_for(game, "A", ignition, [jin.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([38, 38, 38], [game.state.players[s].life for s in "BCD"])
+        self.assertEqual(before - 1, len(game.state.players["A"].zones["hand"]))
+        self.attack(game, [(jin, "B")])
+        self.announce(game, "mode_1")
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "B", fog)
+        self.resolve_top(game)
+        self.until(game, lambda current: current.state.step == "end_combat")
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertEqual(before - 1, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+        other, jin = self.position(508603416)
+        bear = self.ready_creature(other, "other-dealer")
+        walker = self.add(other.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
+        scenario.prepare_checkpoint(self, other)
+        hand = list(other.state.players["A"].zones["hand"])
+        self.attack(other, [(bear, "B"), (jin, walker.ref)])
+        self.announce(other, "mode_2")
+        self.until(other, lambda current: current.state.step == "end_combat")
+        self.assertEqual(38, other.state.players["B"].life)
+        self.assertEqual(1, other.state.cards[walker.object_id].counters["loyalty"])
+        self.assertEqual(hand, other.state.players["A"].zones["hand"])
+        self.replay(other, load=True)

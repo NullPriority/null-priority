@@ -1,5 +1,5 @@
 """Data-owned source authority for a repeated two-color upkeep price."""
-from ..cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec
+from ..cumulative_upkeep_specs import CumulativeAlternativeManaSpec
 from .cumulative_object_upkeep import CONTROLLER_UPKEEP
 
 

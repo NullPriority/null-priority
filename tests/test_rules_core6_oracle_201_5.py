@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.ir_model import OracleCardIR, OracleFaceIR, OracleNode, SourceSpan
 from quorune.oracle_ir import (

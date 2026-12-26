@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import { roomFormat } from "./RoomSocial";
 import "./room-social.css";
 
@@ -65,7 +65,7 @@ export function Playgroups({ roomId, hasCurrentRoster = false, canInvite = false
     try {
       await operation();
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t update your playgroups.");
+      setProblem(errorMessage(caught, "Couldn’t update your playgroups."));
     } finally {
       pending.current = false;
       setWorking(false);

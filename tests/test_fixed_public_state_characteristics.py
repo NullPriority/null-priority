@@ -14,6 +14,7 @@ from quorune.card_programs import bind_card_program_runtime, compile_card_progra
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class AdditionalConditionalModifierCompilerTests(unittest.TestCase):
@@ -779,6 +780,8 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
                 self.replay(session, load=True)
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class OtherwiseAttachedStatRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -800,13 +803,6 @@ class OtherwiseAttachedStatRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
 
     def assert_original_closed(self, name):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -1398,16 +1394,14 @@ class SourceExcludedPublicStatNativeTests(SourceExcludedPublicStatNativeFixture,
 class SourceExcludedPublicStatWithdrawalTests(SourceExcludedPublicStatNativeFixture,unittest.TestCase):
     def test_genuine_verified_continuous_owner_withdrawal_blocks_both_originals_and_keeps_vanilla(self):
         from copy import deepcopy
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         doc=read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=doc,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=doc, discovered_test_ids=known)
             return registry
         baseline=verified(raw)
         originals=[self.db.lookup(name) for name in ("Shefet Archfiend","Festercreep")]

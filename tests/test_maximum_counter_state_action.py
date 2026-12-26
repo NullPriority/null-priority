@@ -26,9 +26,7 @@ from quorune.compiler.counter_maximum_templates import (
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
-    authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -40,7 +38,8 @@ from quorune.state_based_actions import (
     evaluate_permanent_state_based_actions,
 )
 from native_database_fixture import native_database_teardown
-from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from runtime_assertion_support import assert_fixture_replay_matches_state_hash
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -346,14 +345,7 @@ class CounterMaximumRuntimeTests(unittest.TestCase):
                 visibility=list(engine.seats),
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in ("A", "B", "C", "D"):
             result = session.act(
@@ -382,9 +374,7 @@ class CounterMaximumRuntimeTests(unittest.TestCase):
             [change["object"] for change in event.details["changes"]],
         )
 
-        expected_hash = authoritative_state_hash(engine.state)
-        replay = assert_saved_fixture_replay(self, session, "counter-maximum-record")
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        replay = assert_fixture_replay_matches_state_hash(self, session, "counter-maximum-record", state=engine.state)
 
     def test_compiler_and_snapshot_consumer_mutations_are_killed(self):
         def assert_compiled() -> None:

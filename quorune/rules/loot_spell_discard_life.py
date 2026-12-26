@@ -1,10 +1,13 @@
 """Loot and life change gated by the actual selected discard transaction."""
-from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_loot_discard_spell_life_text,native_discarded_spell_qualifies
+from ..native_rules import native
+native_loot_discard_spell_life_text = native.native_loot_discard_spell_life_text
+native_discarded_spell_qualifies = native.native_discarded_spell_qualifies
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
+from ..replacement.immutable import FrozenMap, freeze_value
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .dependency_validators import activation_matches_program, require_original_battlefield_activation
+from .rdup_5_common import decode_closed_intent,is_closed_native_program
 
 CAPABILITY='activation.resolution.loot_spell_discard_life'
 MECHANIC='loot-spell-discard-opponent-life'
@@ -31,17 +34,11 @@ def node_capabilities(actual,target_schema,active_zone,cost_schema):
 
 def runtime_dependencies(program):
     if CAPABILITY not in program.capability_dependencies and not any(e.get('op')==OPERATION for e in program.effects):return ()
-    from ..compiler.activated_costs import activated_ability_cost
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    if ((program.event,program.active_zone)!=('activate','battlefield') or len(program.handlers)!=1
-            or program.event_condition is not None or program.trigger_limit is not None or program.provenance.get('granted_only')):
-        raise ValueError('Loot life result requires one original tap activation')
-    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    ability=require_original_battlefield_activation(program, 'Loot life result requires one original tap activation')
     required=node_capabilities(program.effects,program.target_schema,program.active_zone,program.cost_schema)
-    if (not required or ability.builtin_semantic_key!=program.key or program.ability_id!=f'ability:{ability.ability_id}'
+    if (not required or not activation_matches_program(program, ability)
             or ability.target_schema is not None or ability.sorcery_speed or ability.mana_ability
-            or not native_loot_discard_spell_life_text(' '.join(ability.effect_text.split()))
-            or FrozenMap(activated_ability_cost(ability))!=FrozenMap(program.cost_schema)):
+            or not native_loot_discard_spell_life_text(' '.join(ability.effect_text.split()))):
         raise ValueError('Loot life result lost its exact activation and committed discard')
     return required
 
@@ -63,9 +60,12 @@ class LootSpellDiscardIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value,Mapping) or set(value)!={'actor','stack_ref','ref','logical_object_id'}:
-        raise ValueError('Loot discard replacement identity has closed fields')
-    return LootSpellDiscardIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({'actor','stack_ref','ref','logical_object_id'}),
+        LootSpellDiscardIntent,
+        'Loot discard replacement identity has closed fields',
+    )
 
 
 def execute(host,intent):
@@ -96,6 +96,4 @@ def execute(host,intent):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

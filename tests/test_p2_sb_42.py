@@ -18,7 +18,6 @@ Covers 2 ``format.commander`` (``Doctor's companion``) cards from WHO:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 from dataclasses import replace
@@ -45,9 +44,8 @@ from quorune.continuous_effect_state import (
     commit_continuous_effect,
     expire_end_of_turn_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -55,7 +53,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.p2_b49 import is_valid_doctors_companion_partner
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -70,7 +67,6 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     SUSAN_FOREMAN_ORACLE_ID,
     SUSAN_FOREMAN_RUNTIME_DEPS,
     SUSAN_FOREMAN_TEMPLATE_ID,
-    SusanForemanPlaneswalkIntent,
     TEGAN_JOVANKA_CAPABILITY,
     TEGAN_JOVANKA_CHOICE_HANDLER_ID,
     TEGAN_JOVANKA_NAME,
@@ -81,7 +77,6 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     TeganBraveHeartIntent,
     active_susan_foreman_sources,
     active_tegan_jovanka_sources,
-    execute_susan_foreman_planeswalk_intent,
     execute_tegan_brave_heart_intent,
     is_historic_card,
     is_historic_type_line,
@@ -90,8 +85,14 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     tegan_jovanka_attack_trigger_items,
     trigger_planeswalk_action,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import (
+    build_registered_semantics,
+    create_uniform_commander_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,12 +104,6 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb42_program(prog) -> bool:
     return any(
         hasattr(e, "get") and e.get("op") in P2_B2_22_OPS for e in (prog.effects or ())
@@ -116,57 +111,32 @@ def _is_sb42_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB42 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    # Register exact Saga fixture card chapter programs as trusted so CR 714.4 SBA checks pass.
     saga_rec = db.lookup("The Birth of Meletis")
-    register_generated_programs(
+    # Register exact Saga fixture card chapter programs as trusted so CR 714.4 SBA checks pass.
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
-        [saga_rec],
-        trust_level="trusted",
+        records,
         capability_registry=default_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        pre_promote=lambda s: register_generated_programs(
+            db,
+            s,
+            [saga_rec],
+            trust_level="trusted",
+            capability_registry=default_reg,
+            capability_profile="commander_review",
+        ),
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb42_program(prog),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb42_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
 
     # Ensure both Stage B programs exist in sem when default_reg gates them out.
-    for oid, key, ability_id, zone, event, op, cap, deps in (
+    for oid, ability_id, zone, event, op, cap, deps in (
         (
             SUSAN_FOREMAN_ORACLE_ID,
-            f"{SUSAN_FOREMAN_ORACLE_ID}:replacement:front:n1",
             "replacement:front:n1",
             "battlefield",
             "replace",
@@ -176,7 +146,6 @@ def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession
         ),
         (
             TEGAN_JOVANKA_ORACLE_ID,
-            f"{TEGAN_JOVANKA_ORACLE_ID}:triggered:front:n1",
             "triggered:front:n1",
             "battlefield",
             "player.attacks",
@@ -185,6 +154,7 @@ def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession
             TEGAN_JOVANKA_RUNTIME_DEPS,
         ),
     ):
+        key = f"{oid}:{ability_id}"
         if sem.get(key) is None and not any(
             _is_sb42_program(p) for p in sem.programs_for_oracle(oid)
         ):
@@ -224,13 +194,14 @@ def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession
             )
             target_keys.add(key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
-    p2_session.advance_to_a_precombat_main(engine, session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB42 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+        opening_mode="keep_and_advance_a_main",
+    )
     return session, trusted_reg
 
 
@@ -242,31 +213,16 @@ def _attach_card(
     *,
     ref: str | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb42_seq"):
-        engine._p2_sb42_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb42_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb42obj{engine._p2_sb42_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        zone_timestamp=engine._next_zone_timestamp(),
-        entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else None,
-        known_to=sorted(engine.state.players) if is_public else [seat],
-        revealed_to=sorted(engine.state.players) if is_public else [],
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb42_seq",
+        id_format="sb42obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
+        ref=ref,
     )
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(

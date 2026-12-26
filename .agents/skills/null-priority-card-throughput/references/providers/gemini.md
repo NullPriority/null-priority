@@ -1,25 +1,40 @@
-# Gemini routing
+# Gemini Helium routing
 
-Load this reference only when Gemini is selected. Do not also load the OpenAI profile. Use the same queue, resource controller, exact-candidate pipeline and acceptance contract as the single throughput skill.
+Load only for a Gemini-led campaign. Use the same skill, immutable queue, hub and acceptance contract. The main chat coordinates; do not create another coordinator or a separate "Gemini implemented" ledger.
 
-## Resolve actual settings
+## Resolve actual Helium settings
 
-Resolve available Gemini models and their supported thinking controls from the current runtime. Do not invent a model alias or assume that a provider's display label is an API value. Record the actual model and configured thinking level in the run ledger.
+Use Gemini Helium at Low, Medium or High according to scope. Google's platform model ID is `gemini-helium` and it documents `LOW`, `MEDIUM` and `HIGH`; subscription hosts may expose different selectors. Resolve the selected host's actual inventory and thinking controls. Do not infer an API entitlement from a subscription, switch to paid API calls, or invent aliases such as a suffix-bearing model name without runtime evidence.
 
-| Role | Requested thinking | Contract |
+| Role or scope | Helium level | Boundary |
 | --- | --- | --- |
-| Root/coordinator | **High** | Queue, dependencies, resource decisions and delivery |
-| Integration/test hub | **High** | Serialized integration, generator order and scripted asynchronous verification |
-| Independent reviewer | **High** | Complete candidate, all clauses, source and exact-commit evidence |
-| Mapper/routine implementer | **Medium** | Existing-owner mapping, bounded established-family consumers and ordinary repairs |
-| Foundation/complex repair worker | **High** | Novel shared contracts, difficult interactions and multi-owner repairs |
+| Main coordinator | Retain effective setting; High is a preference for a new session | Retain the actual selected main model and effort; queue, resources and delivery |
+| Integration/test hub | High | Serialized integration, interactions, failures and acceptance records |
+| Independent reviewer | High | Complete candidate and every card's clause/evidence chain |
+| Mapper and routine implementer | Medium | Known owners, complete source packet, bounded consumer family |
+| Foundation, uncertain interaction, difficult repair | High | One shared contract, canary and explicit downstream dependencies |
+| Qualified simple consumer or mechanical map update | Low | Existing proved owner, no semantic design decision, small disjoint packet |
 
-Use the actual supported Gemini High/Medium controls. A prompt describing a thinking level does not reconfigure a running root. Configure the next session/agent through the runtime and verify its settings. If the requested level or model is unavailable, use a currently authorized compatible route if one exists; otherwise identify the concrete missing capability. Do not ask for authorization again when the current request already supplies it.
+Medium is the default implementation lane. Low is available for actual card implementation only after that task family has passed representative independent review and all gates. "Looks like another card" is insufficient: costs, timing, targeting, faces and continuations must match the proved contract. Use a separate 2–5-card qualification assignment for an unproved Low lane. Once qualified, it may own a normal roughly 30-card batch when the file/behavior contract fits; split on real dependency or uncertainty boundaries. Do not turn every consumer into a separate qualification cycle.
 
-## Work allocation
+Escalate Low to Medium when its brief leaves a behavior decision unresolved. Escalate Medium to High for novel shared mechanics, replacements, layers, hidden information, complex multiplayer continuations, ambiguous rulings or repeated rule defects. Escalation changes the assignment, not the evidence standard. Keep unrelated qualified families moving.
 
-Use Medium for a bounded assignment with known owners, complete Oracle/ruling evidence and clear tests. Use High for novel foundations, uncertain rules interactions or repairs needing broader reasoning. This changes the effort allocation, not the standard of proof. The independent reviewer reviews the whole candidate at High, without sampling cards or relying on worker summaries.
+Record actual model, thinking level, parent, role and assignment for every agent. Verify effective settings through the host rather than prose. If the host silently falls back or cannot expose the requested role setting, record it and stop that unqualified lane. Use a supported already-authorized route where available. Do not claim Low/Medium/High selection merely because the prompt named it.
 
-Give each new worker a fresh compact brief: pinned source, IDs and paths, claim, applicable rules, existing owner, expected behavior and check selectors. Do not inherit the full conversation or load the other provider reference. Reuse an adjacent worker while useful; replace it with a structured handoff when stale context becomes expensive.
+## Make omissions visible
 
-The hub launches scripted asynchronous tests on a frozen commit in a separate worktree and assembles the next candidate elsewhere. Scripts collect resource and process changes without repeated model polling. Choose worker count from live capacity, ready work, queue latency and budget. Root plus 12 subagents is an available layout when justified, not a requirement or ceiling. Unknown token usage is reported honestly and does not create a permanent two-lane cap.
+The hub seals the exact Oracle IDs and full material-clause checklist before dispatch. The worker returns one disposition for **every** assigned ID, plus exact changes, owner references and proposed witnesses. A worker can submit, block or explain unfinished work; it cannot mark a card accepted, remove it from the source queue, waive a clause or edit the completeness classifier to approve itself.
+
+On every handoff, reconcile assigned IDs against returned IDs. Missing and duplicate rows fail the handoff. A timeout, token limit, context reset or unsupported card remains pending or blocked with its priority and next action. No later summary may turn that into success. Test skips, missing faces, empty binding lists and one working sibling are explicit acceptance failures unless the common contract's native/vanilla exception has positive evidence.
+
+Use the common 12-worker ownership wave and rolling whole-batch test cohorts. Run required checks once per coherent frozen candidate and share those results across its cards. Every material clause still needs an independently expected legal-action witness. The separate High reviewer reads the actual integrated source and full clause matrix. Worker-generated tests and a polished summary do not establish correctness. The hub runs the campaign guard and preserves the underlying reports before counting acceptance.
+
+Repeated omissions or unsupported success claims quarantine that lane's affected submissions for complete re-review, reduce its next scope and raise effort. Do not demote acceptance thresholds, change counters or run a second unsynchronized campaign to recover throughput.
+
+## Context and provider handoff
+
+Give workers their assigned source, IDs, clauses, claims, owners, allowed writes, dependencies and selectors. Do not load the OpenAI/Claude profiles or the full conversation. Gemini CLI documents the shared `.agents/skills/` location; verify discovery in the actual host. If another host lacks discovery, load this same core and provider reference explicitly rather than copying a second full skill.
+
+Switch subscriptions using the common ledger: stop new dispatch, preserve outstanding submissions and job identities, transfer the coordinator lease, then resume through one hub. Two providers may supply workers concurrently only when the single coordinator can control both through supported tools and one shared claim registry. A subscription alone does not provide that bridge. Default to a clean handoff when it is absent.
+
+Sources for host setup (recheck when configuring): [Helium model](https://docs.cloud.google.com/gemini/platform/models/gemini/helium), [thinking controls](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking), [Gemini CLI skills](https://geminicli.com/docs/cli/skills/). These document capabilities, not measured Null Priority performance.

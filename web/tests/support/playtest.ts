@@ -1,6 +1,6 @@
 import { errors, expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { driveUntil, viewRevision } from "./progress";
-import { startRoomGame } from "./startup";
+import { driveUntil, viewRevision } from "./progress.ts";
+import { startRoomGame } from "./startup.ts";
 
 export type PlaytestDeck = { commander: string; cards: string };
 

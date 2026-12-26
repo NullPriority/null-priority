@@ -1,8 +1,6 @@
 """Share a verified editable CPython extension within one Ubuntu source plan."""
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 from pathlib import Path
 import platform
@@ -12,13 +10,28 @@ import sys
 import sysconfig
 import tomllib
 
+if __package__:
+    from scripts.tooling_io import (
+        read_json,
+        run_git,
+        sha256_file as digest,
+        write_json,
+    )
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import (
+        read_json,
+        run_git,
+        sha256_file as digest,
+        write_json,
+    )
+
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSION = "_quorune_rules_native" + sysconfig.get_config_var("EXT_SUFFIX")
-
-
-def digest(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def identity() -> dict:
@@ -28,11 +41,13 @@ def identity() -> dict:
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise RuntimeError("Native reuse requires Linux x64")
     # The tree binds generated files, Cargo features, backend and build configuration.
-    subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "rust/rules-runtime",
-                    "pyproject.toml", "quorune", "server"], cwd=ROOT, check=True)
+    run_git(
+        ROOT, "diff", "--quiet", "HEAD", "--", "rust/rules-runtime",
+        "pyproject.toml", "quorune", "server",
+    )
     return {
-        "commit": command("git", "rev-parse", "HEAD"),
-        "tree": command("git", "rev-parse", "HEAD^{tree}"),
+        "commit": run_git(ROOT, "rev-parse", "HEAD", text=True, strip=True),
+        "tree": run_git(ROOT, "rev-parse", "HEAD^{tree}", text=True, strip=True),
         "lock": digest(ROOT / "rust/rules-runtime/Cargo.lock"),
         "profile": "pip-editable",
         "rustc": command("rustc", "-vV"),
@@ -83,8 +98,14 @@ def publish(directory: Path) -> None:
     finally:
         sys.path.pop(0)
     manifest = directory / "manifest.json"
-    manifest.write_text(json.dumps({"identity": identity(), "sha256": checksum},
-                                   sort_keys=True), encoding="utf-8")
+    write_json(
+        manifest,
+        {"identity": identity(), "sha256": checksum},
+        indent=None,
+        sort_keys=True,
+        trailing_newline=False,
+        mkdir=False,
+    )
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
         print(f"manifest_sha256={digest(manifest)}", file=stream)
 
@@ -93,7 +114,7 @@ def validate(directory: Path, expected: str) -> str | None:
     manifest = directory / "manifest.json"
     if digest(manifest) != expected:
         raise ValueError("Native manifest hash mismatch")
-    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+    metadata = read_json(manifest)
     current = identity()
     if metadata["identity"] != current:
         print("Native reuse skipped for mismatched inputs:",

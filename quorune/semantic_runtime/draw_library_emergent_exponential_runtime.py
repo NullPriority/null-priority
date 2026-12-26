@@ -18,8 +18,14 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_controller_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -52,22 +58,27 @@ P2_B7_10_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
 
 
 def _card_db_entry(host_or_query: Any, card: Any) -> Any | None:
@@ -81,30 +92,14 @@ def _card_db_entry(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        tl = getattr(entry, "type_line", None)
-        if not tl and isinstance(entry, Mapping):
-            tl = entry.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[set[str], set[str], set[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return set(), set(), set()
-    types, subtypes, supertypes = type_parts(tl)
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="set", normalize="none")
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -126,9 +121,7 @@ def _legal_basic_land_library_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -147,8 +140,7 @@ def _legal_basic_land_library_refs(
 
 
 def _legal_creature_battlefield_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if str(getattr(card, "zone", "")) != "battlefield":
@@ -168,7 +160,8 @@ def _ensure_annotations_dict(card: Any) -> dict[str, Any]:
     return annotations
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
+from .state_mutators import ensure_counters_dict as _ensure_counters_dict
+from .library_shuffle import shuffle_library_in_place
 
 
 def _move_card_to_battlefield_tapped(
@@ -206,23 +199,15 @@ def _move_card_to_battlefield_tapped(
 
 
 def _shuffle_library(sink: Any, controller: str) -> None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return
-    library = pstate.zones.get("library")
-    if not isinstance(library, list) or len(library) <= 1:
-        return
-    rng = getattr(sink, "rng", None)
-    if rng is None:
-        engine = getattr(sink, "engine", None)
-        rng = getattr(engine, "rng", None) if engine is not None else None
-    if rng is not None and callable(getattr(rng, "shuffle", None)):
-        rng.shuffle(library)
-        return
-    seed = f"{getattr(state, 'game_id', 'game')}:{controller}:{_current_turn_sequence(sink)}:{len(library)}"
-    random.Random(seed).shuffle(library)
+    shuffle_library_in_place(
+        sink,
+        controller,
+        skip_if_len_le_one=True,
+        rng_order="sink_then_engine",
+        seed_fn=lambda state, lib: (
+            f"{getattr(state, 'game_id', 'game')}:{controller}:{_current_turn_sequence(sink)}:{len(lib)}"
+        ),
+    )
 
 
 def _lands_entered_this_turn_count(
@@ -400,9 +385,7 @@ def bind_p2_b7_10_effect(
         return None
     controller = str(getattr(item, "controller", "") or "")
     source_ref = str(getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     if op == EXPONENTIAL_GROWTH_OP:
         x_val = getattr(item, "x_value", None)
         if x_val is None:
@@ -429,9 +412,7 @@ def _execute_emergent_sequence(
 ) -> tuple[str, dict[str, Any]]:
     controller = intent.controller
     selected_ref = intent.selected_ref
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
 
     entered_oid: str | None = None
     entered_ref: str | None = None
@@ -498,9 +479,7 @@ def _execute_exponential_growth(
     controller = intent.controller
     target_ref = intent.target_ref
     x_value = max(0, int(intent.x_value)) if isinstance(intent.x_value, int) and not isinstance(intent.x_value, bool) else 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
 
     card = _card_by_ref(sink, target_ref)
     if card is None or str(getattr(card, "zone", "")) != "battlefield":

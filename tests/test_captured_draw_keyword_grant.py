@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -172,9 +171,9 @@ class CapturedDrawKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_inspiring_call_witness_detects_reselecting_the_creatures_after_draw(self):
-        from quorune.effect_runtime import captured_draw_keyword_grant
+        from quorune.effect_runtime import characteristic_version_dispatch
 
-        original = captured_draw_keyword_grant.apply_captured_draw_keyword_grant
+        original = characteristic_version_dispatch.apply_captured_draw_keyword_grant
 
         def resample(host, effect, *, actor, reason):
             targets = matching_battlefield_objects(host, captured_countered_creature_query(actor))
@@ -185,6 +184,6 @@ class CapturedDrawKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
             }}
             return original(host, wrong, actor=actor, reason=reason)
 
-        with patch.object(captured_draw_keyword_grant, "apply_captured_draw_keyword_grant", side_effect=resample):
+        with patch.object(characteristic_version_dispatch, "apply_captured_draw_keyword_grant", side_effect=resample):
             with self.assertRaisesRegex(AssertionError, "Bear created"):
                 self.test_actual_draw_replacements_create_new_eligible_bears_without_enlarging_the_captured_set()

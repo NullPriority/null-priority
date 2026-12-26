@@ -1,7 +1,8 @@
 """Group actual combat-creature damage to the current monarch by recipient."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_monarch_combat_groups
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..native_rules import native
+native_monarch_combat_groups = native.native_monarch_combat_groups
+from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap
 
 CAPABILITY='trigger.event.monarch_combat_creature_batch_tap_stun'
@@ -22,12 +23,10 @@ def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 
 def runtime_dependencies(program):
     if CAPABILITY not in getattr(program,'capability_dependencies',()) and not any(e.get('op')==OPERATION for e in program.effects):return ()
-    if ((program.event,program.active_zone)!=(EVENT,'battlefield') or not program.ability_id.startswith('trigger:')
-            or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-            or tuple(FrozenMap(e) for e in program.effects)!=(FrozenMap(effect()),)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('Monarch combat tap and stun requires its original grouped damage occurrence')
+    require_exact_trigger_effects(
+        program, EVENT, condition(), (effect(),),
+        'Monarch combat tap and stun requires its original grouped damage occurrence',
+    )
     return DEPENDENCIES
 
 

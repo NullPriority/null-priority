@@ -42,6 +42,21 @@ def exploration_links(host, source_object_id, source_logical_object_id):
 def exploration_program_dependencies(program):
     from .linked_exile_play import LINKED_EXILE_PLAY_FIELD, LINKED_EXILE_PLAY_HANDLER
     from ..semantic_runtime.draw_exile_play import LINKED_DRAW_EXILE_PLAY_HANDLER_ID
+    from ..semantic_runtime.tokens_counters_08_runtime import SYNTH_ATTACK_CAPABILITY, SYNTH_ATTACK_OP
+
+    if (SYNTH_ATTACK_CAPABILITY in program.capability_dependencies
+            or any(effect.get("op") == SYNTH_ATTACK_OP for effect in program.effects)):
+        expected = {"op": SYNTH_ATTACK_OP, "p2_b1_15_version": 1, "energy": 2}
+        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or program.handlers or program.target_schema is not None or program.cost_schema is not None
+                or program.trigger_limit is not None or tuple(program.effects) != (expected,)
+                or type(program.effects[0]["energy"]) is not int
+                or type(program.effects[0]["p2_b1_15_version"]) is not int
+                or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+                or {EXPLORE_EXILE_CAPABILITY, EXPLORE_SETTLE_CAPABILITY}.intersection(program.capability_dependencies)):
+            raise ValueError("An attack exile requires exactly one self attack and two energy or normal play")
+        return (SYNTH_ATTACK_CAPABILITY, "counter.producer.fixed_player_effect", "trigger.placement.apnap",
+                "trigger.event.normalized_public_action", "zone.change.destination_replacement")
 
     if (not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD,EXPLORE_SETTLE_FIELD))
             and not {EXPLORE_EXILE_CAPABILITY,EXPLORE_SETTLE_CAPABILITY}.intersection(program.capability_dependencies)):

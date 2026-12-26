@@ -7,16 +7,41 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_card_type_parts_49d1f2cf as _card_type_parts
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from ..characteristic_evaluation import card_type_parts as _card_type_parts, type_parts
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
+from .context import (
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_player_stats,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+from .state_access import state_turn_sequence as _current_turn_sequence
 
 
 # === p2_b3_35_runtime ===
@@ -717,8 +742,10 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(types)
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
+
 
 
 
@@ -764,12 +791,9 @@ def pyromancers_goggles_mana_riders(
     only_unconsumed: bool = False,
 ) -> tuple[dict[str, Any], ...]:
     """Return recorded Pyromancer's Goggles mana riders for ``actor``."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(PYROMANCERS_GOGGLES_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -1045,8 +1069,7 @@ def bind_p2_b4_21_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_21_OPS:
         return None
-    if raw_effect.get("p2_b4_21_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_21_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_21_version", op)
 
     actor = str(item.controller)
     source_ref = ""
@@ -1063,9 +1086,7 @@ def bind_p2_b4_21_effect(
             or ""
         )
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     return bound
 
 

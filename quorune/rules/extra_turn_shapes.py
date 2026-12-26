@@ -11,6 +11,7 @@ from ..compiler.extra_turn_templates import (
     fixed_next_turn_control_instruction, fixed_next_turn_control_target,
 )
 from ..public_history_query_model import SPELL_COLOR_HISTORY_FIELD
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..compensated_turn_control import COMPENSATED_CONTROL_CAPABILITY, COMPENSATION_FIELD
 from ..replacement.immutable import FrozenMap
 from ..replacement.immutable import thaw_value
@@ -274,6 +275,4 @@ def fixed_extra_turn_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def is_closed_fixed_extra_turn_program(program):
-    required = fixed_extra_turn_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_extra_turn_node_capabilities, program)

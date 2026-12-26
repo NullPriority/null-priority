@@ -10,16 +10,14 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
-    NIMBLE_HOBBIT_CAPABILITY,
     NIMBLE_HOBBIT_COST_EVENT,
     NIMBLE_HOBBIT_NAME,
     NIMBLE_HOBBIT_OP,
@@ -28,14 +26,12 @@ from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     NIMBLE_HOBBIT_TAP_OP,
     OPTION_DECLINE,
     OPTION_PAY_MANA,
-    PIPPINS_BRAVERY_CAPABILITY,
     PIPPINS_BRAVERY_EVENT,
     PIPPINS_BRAVERY_FOOD_OP,
     PIPPINS_BRAVERY_NAME,
     PIPPINS_BRAVERY_OP,
     PIPPINS_BRAVERY_STATS_KEY,
     SACRIFICE_FOOD_PREFIX,
-    NimbleHobbitCostIntent,
     NimbleHobbitTapIntent,
     PippinsBraveryIntent,
     bind_p2_b6_32_effect,
@@ -45,6 +41,10 @@ from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     legal_opponent_creatures,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 NIMBLE_HOBBIT_OID = "547da0ef-f1e1-4b04-ba83-4845552b0dc4"
 PIPPINS_BRAVERY_OID = "c7ec52b1-295a-4daa-86fd-dcbe6fb412d7"
@@ -54,55 +54,11 @@ SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_32.jso
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_272.json"
 
 
-class _FakeSink:
-    """Minimal GameState host supporting ``_log`` with full Event objects."""
-
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("stack", [])
-    state = GameState(
-        game_id="test_p2_sb_272",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    state.active_player = "p1"
-    state.phase = "combat"
-    state.step = "declare_attackers"
-    return state
+    return make_basic_state('test_p2_sb_272', turn_sequence=turn_sequence, phase='combat', step='declare_attackers', zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -125,32 +81,30 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=ann,
     )
     card.tapped = tapped
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(ref: str, controller: str, source_oid: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
         kind="triggered_ability" if "nimble" in op else "spell",
         controller=controller,
         source_object_id=source_oid,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

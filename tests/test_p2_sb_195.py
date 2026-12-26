@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, PlayerState, StackItem
+from quorune.model import CardInstance, Event, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -35,6 +35,7 @@ from quorune.semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     P2_B5_15_OPS,
     bind_p2_b5_15_effect,
 )
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_card_sink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_15.json"
@@ -56,23 +57,10 @@ def _make_card(
     tapped: bool = False,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    if type_line:
-        ann["type_line"] = type_line
-    if mana_value:
-        ann["mana_value"] = mana_value
-    if power:
-        ann["power"] = power
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        tapped=tapped,
-        annotations=ann,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, tapped=tapped, annotations=annotations,
+        type_line=type_line or None, mana_value=mana_value or None, power=power or None,
     )
 
 
@@ -85,36 +73,13 @@ def _make_sink(
     p1_life: int = 40,
     p2_life: int = 40,
 ) -> SimpleNamespace:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True, life=p1_life)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True, life=p2_life)
-    card_map: dict[str, CardInstance] = {}
-    for card in cards or ():
-        card_map[card.object_id] = card
-        owner_state = p1 if card.owner == "p1" else p2
-        ctrl_state = p1 if card.controller == "p1" else p2
-        if card.zone == "battlefield":
-            ctrl_state.zones["battlefield"].append(card.object_id)
-        else:
-            owner_state.zones.setdefault(card.zone, []).append(card.object_id)
-
-    state = SimpleNamespace(
-        players={"p1": p1, "p2": p2},
-        cards=card_map,
-        stack=list(stack or ()),
-        events=[],
-        annotations=[],
-        turn_order=["p1", "p2"],
+    return make_namespace_card_sink(
+        cards,
         active_player=active_player,
         turn_sequence=turn_sequence,
-        turn_history=SimpleNamespace(schema_version=1, turn_sequence=turn_sequence),
-        revision=1,
-        phase="main1",
-        step="main1",
-    )
-    return SimpleNamespace(
-        state=state,
-        actor=active_player,
-        card_db=None,
+        stack=stack,
+        lives={"p1": p1_life, "p2": p2_life},
+        include_phase=True,
     )
 
 

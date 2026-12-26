@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_invoke_savra_runtime import (
@@ -30,6 +30,9 @@ from quorune.semantic_runtime.damage_removal_invoke_savra_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from fake_runtime_support import FakeLogsSink
 
 INVOKE_OID = "2037659f-2efe-4321-afaf-961bbec35e9e"
 SAVRA_OID = "641db975-cf94-44c6-a391-f540a952e0d8"
@@ -38,41 +41,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_40.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    for p in players.values():
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-            "stack": [],
-        }
-    return GameState(
-        game_id="test-p2-sb-340",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    from runtime_assertion_support import make_basic_state
+
+    return make_basic_state(
+        "test-p2-sb-340",
+        seats=seats,
+        seed=None,
+        active_player=None,
+        turn_sequence=None,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"),
     )
 
 
@@ -88,21 +69,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations is not None else {},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    zone_seat = ctrl if zone == "battlefield" else owner
-    state.players[zone_seat].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 def _make_stack_item(
@@ -115,17 +92,10 @@ def _make_stack_item(
     kind: str = "spell",
     extra_effect: dict | None = None,
 ) -> StackItem:
-    effect: dict = {"op": op, "player": "$controller"}
-    if extra_effect:
-        effect.update(extra_effect)
-    return StackItem(
-        ref=ref,
-        stack_id=ref,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=ref, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"player": "$controller"}, extra_effect=extra_effect,
     )
 
 

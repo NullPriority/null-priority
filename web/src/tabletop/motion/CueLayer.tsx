@@ -6,6 +6,7 @@ import { strikeTiming, lateContactLimit } from "./contactPose";
 import { combatCueEntities, combatCueEntity, planCombatCues, type CombatCue } from "./planCues";
 import styles from "./combatCues.module.css";
 import { combatContactEnabled, type CombatMotion } from "../renderingOptions";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 const cueLifetime = 560;
 const cueDeadline = 900;
@@ -71,7 +72,7 @@ export default function CueLayer({
       active.current = [];
     }
 
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     media.addEventListener("change", clear);
     owner.addEventListener("resize", clear);
     owner.addEventListener("pagehide", clear);
@@ -127,7 +128,7 @@ export default function CueLayer({
     const offsets = new Map<string, number>();
     const residual = new Map<string, MountedCue>();
     const animate =
-      motionEnabled && combatMotion !== "amount" && !owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      motionEnabled && combatMotion !== "amount" && !prefersReducedMotion(owner);
     const allowContact =
       combatContactEnabled &&
       animate &&

@@ -4,7 +4,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
+from quorune.model import GameConfig, TurnEntry
 from quorune.planar import PlanarSetup
 from quorune.rules.planes import (
     Ability,
@@ -16,6 +16,7 @@ from quorune.rules.planes import (
 )
 from quorune.team import TeamLedger
 from quorune.variant_setup import Card, Kind, Profile, Seat, VariantSetup
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 _PLANAR_SAMPLE = "quorune.rules.die_roll_occurrence.roll_fixed_die"
@@ -34,16 +35,15 @@ class _Host:
 
 
 def _make_state(plan, seed):
-    state = GameState(
-        game_id=f"b7w7-{seed}",
-        config=GameConfig(format_name="planechase", seed=seed),
-        players={n: PlayerState(n, n, life=20) for n in plan.turn_order},
-        cards={},
+    state = _make_basic_state(
+        f"b7w7-{seed}",
+        seats=tuple(plan.turn_order),
+        active_player=None,
+        turn_sequence=None,
+        life=20,
         deck_names={},
         commander_oracle_ids={},
-        turn_order=list(plan.turn_order),
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(format_name="planechase", seed=seed),
     )
     for player in state.players.values():
         player.mulligan_status = "kept"

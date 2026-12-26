@@ -7,7 +7,7 @@ from ..rules.subtype_graveyard_play import (
     subtype_play_node_dependencies,
 )
 from ..targeted_graveyard_cast_model import GRAVEYARD_CAST_MECHANIC
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import gate_if_closed
 
 
 def subtype_graveyard_play(ability, text):
@@ -29,7 +29,10 @@ def subtype_graveyard_play_gate(**scope):
         required = subtype_play_node_dependencies(scope["effects"], scope["target_schema"])
     except (TypeError, ValueError, KeyError):
         required = ()
-    if not required or scope["active_zone"] != "battlefield":
-        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
-    return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
-                                     capability_profile=scope["capability_profile"])
+    return gate_if_closed(
+        required,
+        fallback_blocker=f"capability:{CAPABILITY}",
+        capability_registry=scope["capability_registry"],
+        capability_profile=scope["capability_profile"],
+        allowed=scope["active_zone"] == "battlefield",
+    )

@@ -20,10 +20,7 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 from pathlib import Path
 import unittest
 
@@ -32,13 +29,11 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage_death_exile_model import ResolvedDamageDeathExile
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, IdentitySnapshot, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
@@ -61,6 +56,9 @@ from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import build_predicate_promoted_session
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,24 +69,13 @@ _TARGET_ORACLE_IDS = (
 
 
 def _cloned_registry_with_sb64_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "damage.batch.fixed_set")
-    for cap_id, deps in (
-        (THE_WAR_DOCTOR_TIME_COUNTER_CAPABILITY, list(THE_WAR_DOCTOR_TIME_COUNTER_DEPS)),
-        (THE_WAR_DOCTOR_ATTACK_CAPABILITY, list(THE_WAR_DOCTOR_ATTACK_DEPS)),
-        (THIS_IS_HOW_IT_ENDS_CAPABILITY, list(THIS_IS_HOW_IT_ENDS_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+    overrides = {"dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    specs = [
+        (THE_WAR_DOCTOR_TIME_COUNTER_CAPABILITY, "damage.batch.fixed_set", {**overrides, "dependencies": list(THE_WAR_DOCTOR_TIME_COUNTER_DEPS)}),
+        (THE_WAR_DOCTOR_ATTACK_CAPABILITY, "damage.batch.fixed_set", {**overrides, "dependencies": list(THE_WAR_DOCTOR_ATTACK_DEPS)}),
+        (THIS_IS_HOW_IT_ENDS_CAPABILITY, "damage.batch.fixed_set", {**overrides, "dependencies": list(THIS_IS_HOW_IT_ENDS_DEPS)}),
+    ]
+    return extend_registry_with_templates(_REGISTRY_PATH, specs, deep_copy=True, verify_evidence=False)
 
 
 def _is_sb64_program(prog) -> bool:
@@ -98,60 +85,17 @@ def _is_sb64_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 6401) -> tuple[CommanderSession, SemanticRegistry]:
-    deck = DeckDefinition(
-        "P2 SB64 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    default_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
+        deck_name="P2 SB64 Test",
+        seed=seed,
+        capability_registry=load_default_capability_registry(),
+        promote_predicate=_is_sb64_program,
+        opening_mode="first_action",
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb64_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        principal = principals[0]
-        seat = principal.split(":", 1)[1] if ":" in principal else principal
-        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
-        if not actions:
-            break
-        session.act(principal, {"action_id": actions[0]["action_id"]})
-    return session, sem
+    return session, session.engine.semantics
 
 
 def _place_permanent(
@@ -164,28 +108,26 @@ def _place_permanent(
     controller: str | None = None,
     token: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
     rec = db.by_oracle_id(oracle_id) if oracle_id else db.lookup(name)
     assert rec is not None, f"Card not found in DB: {name!r} / {oracle_id!r}"
     oid = engine._next_ref("OBJ")
     known_to = list(engine.seats)
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(rec),
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=oid,
         ref=oid,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
+        is_token=token,
+        initial_identity=IdentitySnapshot.capture(rec),
         zone_timestamp=engine._next_zone_timestamp(),
         known_to=known_to,
         revealed_to=list(known_to),
-        is_token=token,
     )
-    engine.state.cards[oid] = card
-    engine.state.players[ctrl].zones["battlefield"].append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _place_spell_on_stack(

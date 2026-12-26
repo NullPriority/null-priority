@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -68,7 +69,7 @@ from quorune.menace import current_menace_restriction
 from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -80,6 +81,9 @@ from quorune.semantic_runtime import (
 )
 from quorune.tap_state import tap_declared_attackers
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
+from stub_state_support import NoRulingsDatabase
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -155,11 +159,7 @@ COMPLETE_CARD_LOWER_BOUND = (
 )
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(
@@ -2615,6 +2615,8 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
                 self.test_original_bria_granted_prowess_locks_recipient_after_source_bounce_and_replays()
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class SourceCounterAnthemRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2627,20 +2629,11 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'source-counter-anthems.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/source-counter-anthem-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source-counter anthem',[DeckEntry('Generic Bound Commander',1,'commander'),
-                               DeckEntry('Generic Bound Plains',18)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Source-counter anthem', land_count=18, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    ready=_bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
 
     def test_source_counter_scaling_omission_mutant_is_killed_by_original_boon(self):
         from dataclasses import replace
@@ -2730,11 +2723,7 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "announced-x-activation-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified grants", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 18),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Qualified grants', land_count=18, db=cls.db)
 
     def test_other_countered_creatures_receive_only_the_printed_keyword(self):
         for index, (name, mana, keyword) in enumerate((

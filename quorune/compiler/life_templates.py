@@ -7,7 +7,8 @@ from . import regex_working_set as re
 from ..native_rules import native
 from typing import Any, Mapping
 
-from .descriptor_template_common import player_target_schema as _player_target_schema
+from .descriptor_template_common import descriptor_envelope, player_target_schema as _player_target_schema
+from .effect_template_result import SingleEffectTemplate
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -57,8 +58,11 @@ def static_life_gain_prohibition_handler(text):
         return None
     relation = 'any' if match['players'].casefold() == 'players' else 'opponent'
     return (f'static-life-gain-prohibition-{relation}-v1',
-        {'handler_id':LIFE_GAIN_PROHIBITION_HANDLER,'schema_version':1,'event':LIFE_GAIN_PROHIBITION_EVENT,
-         'condition':FixedLifeGainProhibitionSpec(relation).to_dict()},LIFE_GAIN_PROHIBITION_CAPABILITY)
+        descriptor_envelope(
+            LIFE_GAIN_PROHIBITION_HANDLER,
+            LIFE_GAIN_PROHIBITION_EVENT,
+            condition=FixedLifeGainProhibitionSpec(relation).to_dict(),
+        ),LIFE_GAIN_PROHIBITION_CAPABILITY)
 
 
 def static_opponent_life_gain_to_loss_handler(text: str) -> tuple[str, Mapping[str, Any], str] | None:
@@ -72,7 +76,7 @@ def static_opponent_life_gain_to_loss_handler(text: str) -> tuple[str, Mapping[s
 
     return (
         "life-gain-to-equal-loss-opponent-static-v1",
-        {"handler_id": OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, "schema_version": 1, "event": "life.change"},
+        descriptor_envelope(OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, "life.change"),
         OPPONENT_LIFE_GAIN_TO_LOSS_CAPABILITY,
     )
 
@@ -84,8 +88,10 @@ def static_all_life_gain_zero_handler(text: str) -> tuple[str, Mapping[str, Any]
 
     return (
         "life-gain-all-to-zero-static-v1",
-        {"handler_id": ALL_LIFE_GAIN_ZERO_HANDLER_ID, "schema_version": 1, "event": "life.change",
-         "condition": {"affected_player_relation": "any"}, "modification": {"multiplier": 0}},
+        descriptor_envelope(
+            ALL_LIFE_GAIN_ZERO_HANDLER_ID, "life.change",
+            condition={"affected_player_relation": "any"}, modification={"multiplier": 0},
+        ),
         "life.gain.replacement.static_multiplier",
     )
 
@@ -101,7 +107,7 @@ def static_life_handler(
         )
 
         return ("own-turn-opponent-life-loss-multiplier-v1",
-                {"handler_id": OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID, "schema_version": 1, "event": "life.change"},
+                descriptor_envelope(OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID, "life.change"),
                 OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY)
 
     addition = _PLUS_CONTROLLER_LIFE_GAIN.fullmatch(text)
@@ -111,13 +117,12 @@ def static_life_handler(
             return None
         return (
             "life-gain-fixed-addition-controller-static-v1",
-            {
-                "handler_id": "replacement.life.gain.addition.v1",
-                "schema_version": 1,
-                "event": "life.change",
-                "condition": {"affected_player_relation": "source_controller"},
-                "modification": {"addition": amount},
-            },
+            descriptor_envelope(
+                "replacement.life.gain.addition.v1",
+                "life.change",
+                condition={"affected_player_relation": "source_controller"},
+                modification={"addition": amount},
+            ),
             "life.gain.replacement.static_addition",
         )
     if _DOUBLE_CONTROLLER_LOW_LIFE_GAIN.fullmatch(text) is not None:
@@ -143,38 +148,18 @@ def static_life_handler(
 def _life_gain_multiplier_template(template_id, handler_id, capability):
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "life.change",
-            "condition": {"affected_player_relation": "source_controller"},
-            "modification": {"multiplier": 2},
-        },
+        descriptor_envelope(
+            handler_id, "life.change",
+            condition={"affected_player_relation": "source_controller"},
+            modification={"multiplier": 2},
+        ),
         capability,
     )
 
 
 @dataclass(frozen=True, slots=True)
-class FixedLifeEffectTemplate:
-    template_id: str
-    effect: Mapping[str, Any]
-    target_schema: Mapping[str, Any] | None = None
+class FixedLifeEffectTemplate(SingleEffectTemplate):
     mechanic_ids: tuple[str, ...] = (LIFE_MECHANIC,)
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            (self.effect,),
-            self.target_schema,
-            self.mechanic_ids,
-        )
 
 def _public_actual_life_transfer_template(text,source_name):
     if source_name is None:return None

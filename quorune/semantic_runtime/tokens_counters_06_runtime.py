@@ -8,21 +8,43 @@ import copy
 from dataclasses import dataclass, replace
 import hashlib
 from typing import Any, Mapping
-from dataclasses import dataclass
 from random import Random
 
 from ..replacement.immutable import thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
-from ..characteristic_evaluation import type_parts
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import mana_value_from_cost
 from ..entity_models import StackItem
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    getter = getattr(host_or_query, "card_record", None)
+    if callable(getter):
+        rec = getter(card)
+        if rec is not None:
+            return rec
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                return lookup(card.printed_name)
+            except Exception:
+                return None
+    return None
+from .card_type_queries import is_creature_card_checked
+from .event_logging import log_sink_event as _emit_log
 
 
 # === p2_b2_28_runtime ===
@@ -643,16 +665,7 @@ class EleventhHourCh3Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.target_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("The Eleventh Hour ch3 intent requires nonempty identities")
 
 
@@ -852,17 +865,13 @@ P2_B4_17_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", "") or ""
-        if tl:
-            return str(tl)
-    return str(getattr(card, "type_line", "") or "")
+    return effective_type_line(host_or_query, card)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    types, _subtypes, _supertypes = type_parts(_card_type_line(host_or_query, card))
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
@@ -871,17 +880,20 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
+    if card is None:
+        return 0
     rec = _card_record(host_or_query, card)
     if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)):
-            return max(0, int(mv))
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return max(0, int(raw))
         mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str) and mc:
+        if isinstance(mc, str) and mc.strip():
             return max(0, int(mana_value_from_cost(mc)))
-    mc_card = getattr(card, "mana_cost", None)
-    if isinstance(mc_card, str) and mc_card:
-        return max(0, int(mana_value_from_cost(mc_card)))
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str) and mc.strip():
+        return max(0, int(mana_value_from_cost(mc)))
     return 0
 
 
@@ -907,8 +919,7 @@ def battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def graveyard_permanent_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    player = state.players.get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return ()
     refs: list[str] = []
@@ -1030,8 +1041,7 @@ def consume_ride_the_avalanche_on_cast(
 
     Returns the refs of the created ``StackItem`` objects.
     """
-    state = _resolve_state(sink)
-    player = state.players.get(seat)
+    state, player = shared_resolve_state_player(sink, seat, _resolve_state)
     if player is None:
         return ()
     current_turn = int(getattr(state, "turn_sequence", 0))
@@ -1312,8 +1322,7 @@ def bind_p2_b4_17_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     op = raw_effect.get("op")
     if op not in P2_B4_17_OPS:
         return None
-    if raw_effect.get("p2_b4_17_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_17_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_17_version", op, repr_op=True)
 
     bound = dict(raw_effect)
     actor = bound.get("player")

@@ -13,11 +13,11 @@ No locked engine/compiler/registry files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
-import json
 from typing import Any
+
+from .p2_common import state_replay_hash as _state_replay_hash
 
 FAMILY_ID = "p2-sa-13"
 
@@ -290,8 +290,7 @@ def resolve_wojek_investigator_upkeep(
 
 def sa_13_state_digest(payload: Any) -> str:
     """Return a deterministic SHA-256 hex digest for sa-13 replay checks."""
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return _state_replay_hash(payload, ensure_ascii=True)
 
 
 __all__ = [

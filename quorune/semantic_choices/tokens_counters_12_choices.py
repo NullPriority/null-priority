@@ -19,13 +19,21 @@ from ..semantic_runtime.tokens_counters_11_runtime import (
     is_creature_row,
     is_nonlegendary_creature_row,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     LORTHOS_CAPABILITY,
@@ -46,11 +54,8 @@ from ..semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     available_mana_total,
     legal_permanent_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_mode_c8f0ab1d as _extract_mode
+from .response_extraction import shared_extract_bool_strict, shared_extract_mode_c8f0ab1d as _extract_mode, shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_unique_str_refs
 from ..semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     NIMBLE_HOBBIT_CAPABILITY,
     NIMBLE_HOBBIT_HANDLER_ID,
@@ -80,7 +85,6 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
     KERAL_KEEP_DISCIPLES_CAPABILITY,
     KERAL_KEEP_DISCIPLES_DAMAGE,
     KERAL_KEEP_DISCIPLES_HANDLER_ID,
-    KERAL_KEEP_DISCIPLES_NAME,
     KERAL_KEEP_DISCIPLES_OP,
     LILIANAS_SCROUNGER_CAPABILITY,
     LILIANAS_SCROUNGER_HANDLER_ID,
@@ -93,8 +97,6 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
     _liliana_planeswalker_refs,
     creature_died_this_turn,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
 
 
 # === p2_b3_36_choices ===
@@ -165,11 +167,7 @@ class HorusHeresyChapter1ChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_96",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_36_version") != 1:
-            raise SemanticChoiceError("The Horus Heresy Chapter I version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("The Horus Heresy Chapter I requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_36_version", "The Horus Heresy Chapter I version is invalid", "The Horus Heresy Chapter I requires a valid actor")
 
         selections = tuple(effect.get("_selections") or ())
         if "_remaining_opponents" in effect:
@@ -292,11 +290,7 @@ class HorusHeresyChapter3ChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_96",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_36_version") != 1:
-            raise SemanticChoiceError("The Horus Heresy Chapter III version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("The Horus Heresy Chapter III requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_36_version", "The Horus Heresy Chapter III version is invalid", "The Horus Heresy Chapter III requires a valid actor")
 
         chosen_refs = tuple(str(r) for r in (effect.get("_chosen_refs") or ()) if r)
         if "_remaining_players" in effect:
@@ -379,57 +373,26 @@ P2_B3_36_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_48_choices ===
 def _extract_bool(response: Any) -> bool:
-    if isinstance(response, Mapping):
-        for key in ("pay_mana", "pay", "value", "choice"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, bool):
-                    return val
-                if isinstance(val, str):
-                    return val.strip().lower() in ("yes", "true", "1", "pay")
-        return False
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        return response.strip().lower() in ("yes", "true", "1", "pay")
-    if response is None:
-        return False
-    raise SemanticChoiceError(f"Unsupported boolean response: {type(response).__name__}")
+    return shared_extract_bool_strict(
+        response,
+        ("pay_mana", "pay", "value", "choice"),
+        default=False,
+        default_on_non_mapping=False,
+        true_tokens=("yes", "true", "1", "pay"),
+        allow_none_false=True,
+    )
 
 
 def _extract_ref_tuple(response: Any, legal_set: set[str]) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    raw: Any = response
-    if isinstance(response, Mapping):
-        for key in ("target_refs", "selected_refs", "refs", "object_refs"):
-            if key in response:
-                raw = response[key]
-                break
-        else:
-            raw = ()
-    if isinstance(raw, str):
-        items = [raw] if raw else []
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
-    else:
-        raise SemanticChoiceError(f"target_refs must be a sequence of refs, got {type(raw).__name__}")
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if type(item) is not str or not item:
-            raise SemanticChoiceError("target_refs entries must be non-empty strings")
-        if item not in legal_set:
-            raise SemanticChoiceError(f"Illegal target permanent ref {item!r}")
-        if item in seen:
-            raise SemanticChoiceError(f"Duplicate target permanent ref {item!r}")
-        seen.add(item)
-        result.append(item)
-    if len(result) > LORTHOS_MAX_TARGETS:
-        raise SemanticChoiceError(
-            f"{LORTHOS_NAME} allows at most {LORTHOS_MAX_TARGETS} targets, got {len(result)}"
-        )
-    return tuple(result)
+    return shared_extract_unique_str_refs(
+        response, "target_refs", ("selected_refs", "refs", "object_refs"),
+        allow_str=True, strict_type=True, legal_set=legal_set, max_items=LORTHOS_MAX_TARGETS,
+        bad_seq_error="target_refs must be a sequence of refs, got {type}",
+        bad_entry_error="target_refs entries must be non-empty strings",
+        illegal_error="Illegal target permanent ref {item!r}",
+        duplicate_error="Duplicate target permanent ref {item!r}",
+        max_error=f"{LORTHOS_NAME} allows at most {LORTHOS_MAX_TARGETS} targets, got {{length}}",
+    )
 
 
 
@@ -699,28 +662,12 @@ P2_B4_48_CHOICE_HANDLERS = (
 
 # === p2_b6_32_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "cost_choice",
-            "food_choice",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("cost_choice", "food_choice", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)
@@ -1010,30 +957,9 @@ P2_B6_32_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_27_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response if response else None
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        if len(set(response)) != len(response):
-            raise SemanticChoiceError(
-                f"Duplicate refs for '{field_name}': {response!r}"
-            )
-        if len(response) > 1:
-            raise SemanticChoiceError(
-                f"Expected at most 1 ref for '{field_name}', got {len(response)}"
-            )
-        return response[0] if response else None
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected optional ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), preserve_empty_list_elem=True,
+        reject_duplicates=True, error_template="Expected optional ref response for '{field}', got {type}",
     )
 
 
@@ -1060,11 +986,9 @@ class KeralKeepDisciplesChoiceHandler:
         skip_reason = _keral_keep_disciples_skip_reason(
             host_or_query, effect, item, controller
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if skip_reason is not None:
             cont["skip_reason"] = skip_reason
             return automatic_preparation(
@@ -1139,11 +1063,9 @@ class LilianasScroungerChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
 
         died = creature_died_this_turn(host_or_query, effect, item)
         cont["creature_died_this_turn"] = died

@@ -23,7 +23,6 @@ from common import minimal_card_record
 from quorune.aura import (
     AuraControllerRelation,
     AuraEnchantSubject,
-    AuraEntryChoiceRequired,
     AuraEntryContinuation,
     SimpleEnchantSpec,
     TypedEnchantSpec,
@@ -60,6 +59,13 @@ from quorune.model import StackItem
 from scripts.build_test_database import _card_payload, build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    keep_all_and_clear_pending,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
@@ -541,8 +547,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int = 3034):
         session = make_session(
@@ -554,15 +559,10 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.stack.clear()
         set_fixture_turn(engine, 3)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         return session
 
@@ -789,9 +789,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                     "payment": {"U": 1},
                 },
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual(target.object_id, aura.attached_to)
 
@@ -818,9 +816,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             )
             item = engine.state.stack[-1]
             self.assertTrue(item.context["aura_spell"])
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual("battlefield", aura.zone)
             self.assertEqual(target.object_id, aura.attached_to)
@@ -845,9 +841,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                 reason="remove Aura target",
                 log=False,
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual("graveyard", aura.zone)
             self.assertFalse(engine.state.stack)
@@ -898,9 +892,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                     "payment": {"U": 1},
                 },
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual("player:B", aura.attached_to)
             self.assertIn(aura.object_id, engine.state.players["B"].attachments)
@@ -921,9 +913,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             engine.state.priority_passes = []
             engine._grant_priority("A")
             engine.pump()
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
             result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
             record_dir = folder / "player-aura-replay"
             session.save(record_dir)
@@ -1038,18 +1028,12 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                     "payment": {"U": 1},
                 },
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
-            engine.state.priority_passes = []
+            clear_engine_priority(engine, clear_passes=True)
             engine._prepare_stack_resolution()
             self.assertEqual(target.object_id, aura.attached_to)
             self.assertTrue(engine.state.stack)
 
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
-            engine.state.priority_passes = []
+            clear_engine_priority(engine, clear_passes=True)
             engine._prepare_stack_resolution()
             delayed = next(
                 trigger
@@ -1065,10 +1049,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                 {"phase": "beginning", "step": "upkeep", "player": "B"},
             )
             engine._start_trigger_batch(matches, after="grant_priority")
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
-            engine.state.priority_passes = []
+            clear_engine_priority(engine, clear_passes=True)
             engine._prepare_stack_resolution()
 
         self.assertEqual(
@@ -1231,9 +1212,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
         engine.move_card(aura.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool.update({"C": 12, "R": 9, "W": 5})
         SelfPublicZoneRuntimeTests.prepare(self, game, actor="B", active="B", mana={"C": 1, "B": 1})
-        game.initial_checkpoint = checkpoint_envelope(engine.state)
-        game.commands.clear()
-        game.decisions.clear()
+        reset_session_checkpoint_and_logs(game, engine.state, checkpoint_envelope)
         SelfPublicZoneRuntimeTests.cast(self, game, "B", aura, [creature.ref])
         return game, aura, creature, answers
 
@@ -1407,9 +1386,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                     "payment": {"U": 1},
                 },
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual(target.object_id, aura.attached_to)
             self.assertIn(aura.object_id, target.attachments)
@@ -1443,9 +1420,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
                     "payment": {"U": 1},
                 },
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual(target.object_id, aura.attached_to)
 
@@ -1626,10 +1601,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         targets = []
         for seat in engine.seats:
             creature = next(
@@ -1768,9 +1740,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             self.assertNotIn(target.object_id, rendered)
             self.assertNotIn(aura.object_id, rendered)
 
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
             result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"action_id": "choose", "aura_target": target.ref},

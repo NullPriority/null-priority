@@ -10,6 +10,7 @@ from tests.test_fixed_extra_turns import (
     tempfile,
     unittest,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -43,9 +44,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
                 game.engine.move_card(oid, "library", log=False, semantic_events=False)
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def assert_private_view(self, game, seat, *, visible=(), hidden=()):
         encoded = json.dumps(game.packet(f"pilot:{seat}", full=True))

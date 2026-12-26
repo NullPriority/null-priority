@@ -6,22 +6,26 @@ control artifacts named Scepter of Empires and Throne of Empires).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_controller as _card_controller, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from ..object_query import is_battlefield_creature
+from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -159,13 +163,11 @@ def _effective_card_name(host: Any, card: Any) -> str:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", "") != "battlefield":
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    return True
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
+    )
 
 
 def _battlefield_cards(state: Any) -> list[Any]:
@@ -175,22 +177,8 @@ def _battlefield_cards(state: Any) -> list[Any]:
     return []
 
 
-def _player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
-
-
 def _active_seats(host: Any, state: Any) -> tuple[str, ...]:
-    seats = getattr(host, "active_seats", None)
-    if seats:
-        return tuple(str(s) for s in seats)
-    players = getattr(state, "players", None)
-    eliminated = set(getattr(state, "eliminated_players", ()) or ())
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys() if s not in eliminated)
-    return ()
+    return filtered_active_seats(host, state, direct_if_not_none=False, filter_eliminated=True)
 
 
 def _seed_for_sink(sink: Any, state: Any) -> Any:
@@ -210,10 +198,7 @@ def _seed_for_sink(sink: Any, state: Any) -> Any:
 
 
 def _is_creature(host: Any, card: Any) -> bool:
-    if not _is_on_battlefield(card):
-        return False
-    types, _, _ = _effective_type_parts(host, card)
-    return "creature" in types
+    return is_battlefield_creature(host, card, type_parts_fn=_effective_type_parts) if _is_on_battlefield(card) else False
 
 
 def _is_any_target_permanent(host: Any, card: Any) -> bool:

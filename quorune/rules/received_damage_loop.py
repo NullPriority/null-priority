@@ -4,7 +4,6 @@ from hashlib import sha256
 
 from ..event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT, EventDamageSourceInformation
 from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_DAMAGE_WATCH_FIELD, ReceivedDamageWatch
-from ..replacement.immutable import thaw_value
 from ..semantic_runtime.damage_replacements import DamageReplacementCondition, FixedDamagePreventionHandler
 from ..util import stable_json
 from .received_damage_watch import watched_damage_result

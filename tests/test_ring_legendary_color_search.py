@@ -3,6 +3,7 @@ import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
+from fixture_db_support import attach_fixture_db_deck
 
 
 class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -12,9 +13,6 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         from tempfile import TemporaryDirectory
         import json
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         from scripts.compact_ci_dependencies import read_card_fixture
 
@@ -42,10 +40,7 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         fixture.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "ring-color-search.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ring then physical color search", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Ring then physical color search')
 
     def _ring_search(self, *, colored):
         game = self.session(122831 + colored)

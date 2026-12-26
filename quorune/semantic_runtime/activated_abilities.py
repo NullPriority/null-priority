@@ -17,7 +17,7 @@ from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from ..replacement.immutable import thaw_value
 from ..util import rules_descriptor_cache_key
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 ACTIVATED_ABILITY_CATALOG_HANDLER_ID = "activation.catalog.pinned.v1"
@@ -402,18 +402,15 @@ class ActivatedAbilityCatalogHandler:
             {"handler_id", "schema_version", "event", "ability"} | required,
             field="activated ability catalog handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError(
-                "Activated ability catalog handler ID mismatch"
-            )
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported activated ability catalog schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Activated ability catalog handlers must use activate"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Activated ability catalog handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported activated ability catalog schema version",
+            event=self.event,
+            event_msg="Activated ability catalog handlers must use activate",
+        )
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError(

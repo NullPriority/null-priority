@@ -7,24 +7,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .state_access import card_controller as _card_controller, card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,44 +114,35 @@ UPKEEP_DISCARD_AND_CANT_BLOCK_PING_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
-    """Return casefolded MTG card types for ``card`` (excluding supertypes and
-    subtypes). Uses ``type_parts(type_line)`` -> 3-tuple ``(types, subtypes, supertypes)``.
-    """
+    """Return casefolded MTG card types for ``card`` (excluding supertypes and subtypes)."""
     if card is None:
         return frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
         rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    raw_types: list[str] = []
-    if type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        raw_types.extend(str(t).casefold() for t in types)
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    ann = getattr(card, "annotations", None)
+    if not tl and isinstance(ann, Mapping):
+        tl = str(ann.get("type_line") or "")
+    if tl:
+        raw = (str(t).casefold() for t in type_parts(tl)[0] if str(t))
+    elif isinstance(ann, Mapping):
+        raw = (str(t).casefold() for t in (ann.get("types") or ()) if str(t))
     else:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            for t in ann.get("types") or ():
-                raw_types.append(str(t).casefold())
-    out: set[str] = set()
-    for t in raw_types:
-        if t not in _MTG_CARD_TYPES:
-            continue
-        out.add("kindred" if t == "tribal" else t)
-    return frozenset(out)
+        return frozenset()
+    return frozenset("kindred" if t == "tribal" else t for t in raw if t in _MTG_CARD_TYPES)
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
         return False
     return "creature" in _card_types_normalized(host_or_query, card)
+
+
 
 
 def legal_creature_refs_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
@@ -177,17 +160,12 @@ def legal_creature_refs_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
 
 
 def hand_refs_for(host_or_query: Any, player: str) -> tuple[str, ...]:
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == player:
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        player,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda _host, card, seat: str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == seat,
+    )
 
 
 def ordered_players_from_controller(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -221,22 +199,16 @@ def ordered_players_from_controller(host_or_query: Any, controller: str) -> tupl
     return ordered
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
+
+
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "graveyard"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    gy_list = getattr(pstate, "graveyard", None) if pstate is not None else None
-    if isinstance(gy_list, list) and oid and oid not in gy_list:
-        gy_list.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
+    _shared_move_card_to_graveyard(
+        state, card, remove_from_all_zones_fn=_remove_from_all_zones, card_owner_fn=_card_owner,
+    )
 
 
 def cant_block_refs_for_turn(

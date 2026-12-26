@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { api, gameOpenBlockLabel, request, type RecentGame, type SavedDeck } from "./api";
+import { api, errorMessage, gameOpenBlockLabel, request, type RecentGame, type SavedDeck } from "./api";
 import { dressGame, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import "./solo-practice.css";
@@ -57,7 +57,7 @@ export function SoloPractice({ guest, onGame }: { guest: string; onGame: (gameId
         onGame(result.game_id, result.room_id);
       }
     } catch (error) {
-      if (!active.signal.aborted) setProblem(error instanceof Error ? error.message : "Practice couldn't start.");
+      if (!active.signal.aborted) setProblem(errorMessage(error, "Practice couldn't start."));
     } finally {
       if (launch.current === active) launch.current = null;
       if (!active.signal.aborted) setBusy(false);
