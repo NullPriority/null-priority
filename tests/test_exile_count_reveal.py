@@ -99,7 +99,8 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
         return item.ref
 
     def _events(self, game, start, kind):
-        return [row for row in game.state.events[start:] if row.code == kind]
+        # Standard save files omit priority and decision rows but retain event IDs.
+        return [row for row in game.state.events if row.event_id > start and row.code == kind]
 
     def _verify_prefix(self, game, start, prefix, library, *, finished=True):
         reveals = self._events(game, start, "library.reveal")
@@ -158,7 +159,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertIn("creature", game.engine._effective_type_parts(game.state.cards[land.object_id])[0])
         self.priority(game, "A")
-        start = len(game.state.events)
+        start = game.state.event_sequence
         library = game.state.players["A"].zones["library"][:-4]
         self._cast(game, spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -197,7 +198,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
                 game, spell, cards = self._game(6118150 + i, names, exact=True)
                 subjects = [self.add(game.engine, "Walking Corpse", ref=f"subject-{j}") for j in range(count)]
                 scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "U": 1})
-                start = len(game.state.events)
+                start = game.state.event_sequence
                 old_count = game.state.players["A"].stats.get("shuffle_count", 0)
                 self._cast(game, spell)
                 pending = self.resolve(game)
@@ -228,7 +229,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Soul Warden", seat="B", ref="opposing-warden")
         victims = [self.add(game.engine, "Walking Corpse", ref=f"victim-{i}") for i in range(2)]
         scenario.prepare_checkpoint(self, game, spell, own, other, mana={"C": 5, "U": 1})
-        start = len(game.state.events)
+        start = game.state.event_sequence
         life = [game.state.players[s].life for s in "ABCD"]
         library = list(game.state.players["A"].zones["library"])
         self._cast(game, spell)
@@ -267,7 +268,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
         subject = self.add(game.engine, "Walking Corpse")
         donor = self.add(game.engine, "Grizzly Bears", seat="B")
         scenario.prepare_checkpoint(self, game, spell, top[1], mana={"C": 5, "U": 1})
-        start = len(game.state.events)
+        start = game.state.event_sequence
         library = list(game.state.players["A"].zones["library"])
         self._cast(game, spell)
         self.assertEqual("replacement.order", self.resolve(game).kind)
@@ -335,7 +336,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
                 if shape == "mixed":
                     ids.insert(1, ordinary.object_id)
                     refs.insert(1, ordinary.ref)
-                start = len(game.state.events)
+                start = game.state.event_sequence
                 library = list(game.state.players["A"].zones["library"])
                 spell_ref = self._cast(game, spell)
                 pending = self.resolve(game)
@@ -419,7 +420,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
         reply = self.add(game.engine, response, seat="B", zone="hand")
         game.state.players["B"].mana_pool.update(U=2)
         scenario.prepare_checkpoint(self, game, spell, reply, mana={"C": 5, "U": 1})
-        start = len(game.state.events)
+        start = game.state.event_sequence
         library = list(game.state.players["A"].zones["library"])
         stack_ref = self._cast(game, spell)
         counter = response == "Counterspell"
@@ -501,16 +502,26 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
 
         record, program = self._original()
         self.assertEqual(set(owner.IMMEDIATE_DEPS), set(program.capability_dependencies))
+        # Removing these rows or their dependents would leave dangling aggregate
+        # references. Block the supplier itself, then omit it on the program too.
+        shared = {
+            "permanent.exile.effect", "trigger.placement.apnap",
+            "library.shuffle.fixed_controller", "zone.change.destination_replacement",
+        }
         checked = set()
         for key in owner.IMMEDIATE_DEPS:
             with self.subTest(oracle_id=self.oracle_id, dependency=key):
-                registry = registry_without_cap_transitive(ROOT / "quorune/rules/capability-registry.json", key)
-                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
-                self.assertNotEqual("exact", ir.status)
-                self.assertIn("capability:missing:" + key, {b for r in ir.material_residuals for b in r.blockers})
+                if key in shared:
+                    self.assert_shared_capability_required(self.oracle_id, key)
+                else:
+                    registry = registry_without_cap_transitive(ROOT / "quorune/rules/capability-registry.json", key)
+                    ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertIn("capability:missing:" + key, {b for r in ir.material_residuals for b in r.blockers})
                 remaining = [dep for dep in program.capability_dependencies if dep != key]
                 changed = replace(program, capability_dependencies=remaining,
                     capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+                self.assertNotIn(key, changed.capability_dependencies)
                 self.assertFalse(owner.closed(changed))
                 self.assertFalse(self._bind(changed)["strict"])
                 checked.add(key)
@@ -532,7 +543,7 @@ class ImmediateCountedExileTests(InheritedNativeFixture, unittest.TestCase):
         game, spell, top = self._game(6118165, ("Grizzly Bears", "Forest"))
         subject = self.add(game.engine, "Walking Corpse")
         scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "U": 1})
-        start = len(game.state.events)
+        start = game.state.event_sequence
         library = list(game.state.players["A"].zones["library"])
         self._cast(game, spell)
         if omit:
