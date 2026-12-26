@@ -766,10 +766,15 @@ class CommandZoneUpkeepTriggerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(seed)
         if team:
             order = tuple(game.state.turn_order)
-            variant = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
-                teams=tuple("red" if seat in "AC" else "blue" for seat in order))
+            self.assertEqual(("A", "B", "C", "D"), order)
+            variant = VariantSpec.resolve(Variant.ALTERNATING_TEAMS, order,
+                                          teams=("red", "blue", "red", "blue"), radius=None)
+            roster = variant.turn_start(order)
+            self.assertEqual({"B", "D"}, set(roster.opponents("A")))
+            self.assertEqual(("A",), roster.team_access("C")["discussion"])
+            self.assertNotIn("A", roster.team_access("C")["inspect_hands"])
             game.state.config.multiplayer = variant
-            game.state.influence_snapshot = variant.turn_start(order).influence
+            game.state.influence_snapshot = roster.influence
         source = self.add(game.engine, self.name, ref="life-source")
         if borrowed:
             source.owner = "C"
