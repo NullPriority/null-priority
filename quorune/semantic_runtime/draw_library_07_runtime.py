@@ -24,6 +24,7 @@ def _active_opponent_order(host: Any, caster: str) -> tuple[str, ...]:
 
 
 from .context import (
+    ReadOnlyHandlerContext, SemanticNodeError,
     card_has_semantic_capability,
     shared_bind_versioned_actor_source,
     shared_player_stats,
@@ -72,6 +73,8 @@ TRAVERSE_ETERNITY_HANDLER_ID = "choice.p2_b3_05.traverse_eternity_draw.v1"
 TRAVERSE_ETERNITY_DEPS: tuple[str, ...] = (
     "zone.draw.library_to_hand",
 )
+HISTORIC_DRAW_HANDLER_ID = "p2.b3_05.historic_maximum_draw.v1"
+HISTORIC_DRAW_DEPS = (TRAVERSE_ETERNITY_CAPABILITY, *TRAVERSE_ETERNITY_DEPS)
 
 TRUTH_OR_CONSEQUENCES_ORACLE_ID = "58d944fb-d1ba-4141-baaf-37dd10978656"
 TRUTH_OR_CONSEQUENCES_NAME = "Truth or Consequences"
@@ -134,12 +137,14 @@ def is_historic_permanent(host: Any, card: Any) -> bool:
     """Return True iff live battlefield permanent ``card`` is historic."""
     if card is None or getattr(card, "zone", None) != "battlefield":
         return False
-    if getattr(card, "face_down", False):
+    if getattr(card, "phased_out", False):
         return False
     eff = _card_effective_data(host, card)
     type_line = eff.get("type_line")
     if isinstance(type_line, str) and type_line.strip():
         return is_historic_type_line(type_line)
+    if getattr(card, "face_down", False):
+        return False
     rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
     if rec is not None:
         rec_tl = getattr(rec, "type_line", None)
@@ -150,6 +155,8 @@ def is_historic_permanent(host: Any, card: Any) -> bool:
 
 def permanent_mana_value(host: Any, card: Any) -> int:
     """Return the non-negative integer mana value of ``card`` (X counts as 0)."""
+    if getattr(card, "face_down", False):
+        return 0
     eff = _card_effective_data(host, card)
     raw = eff.get("mana_value")
     if raw is None:
@@ -198,6 +205,54 @@ def greatest_historic_mana_value(host: Any, controller: str) -> int:
 
 
 
+def _bind_historic_draw(host, item, effect):
+    """Capture one public maximum after responses and before any draw replacements."""
+    expected = {"op": TRAVERSE_ETERNITY_OP, "p2_b3_05_version": 1, "player": "$controller"}
+    if dict(effect) != expected or type(effect["p2_b3_05_version"]) is not int:
+        raise ValueError("A historic draw requires the original controller-only instruction")
+    if (item.kind not in {"spell", "spell_copy"} or item.targets or item.modes
+            or item.context.get("currently_resolving") is not True
+            or not host.state.stack or host.state.stack[-1] is not item
+            or item.controller not in host.active_seats):
+        raise ValueError("A historic draw needs its original resolving spell and active controller")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(HISTORIC_DRAW_DEPS) <= set(program.capability_dependencies)
+            or tuple(program.effects) != (expected,)):
+        raise ValueError("A historic draw requires its complete trusted spell program")
+    return {
+        **expected,
+        "player": item.controller,
+        "draw_count": greatest_historic_mana_value(host, item.controller),
+        "stack_ref": item.ref,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricMaximumDrawHandler:
+    """Lower the captured value into an ordinary draw instruction."""
+
+    operation: str = TRAVERSE_ETERNITY_OP
+    handler_id: str = HISTORIC_DRAW_HANDLER_ID
+    schema_version: int = 1
+    family: str = "zone.draw"
+    rule_references: tuple[str, ...] = ("121.1", "121.2", "121.2a", "121.2b", "202.3e", "608.2h", "700.6")
+    capability_dependencies: tuple[str, ...] = HISTORIC_DRAW_DEPS
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext):
+        from .intents import DrawCardsIntent, IntentPlan
+
+        if (set(effect) != {"op", "p2_b3_05_version", "player", "draw_count", "stack_ref"}
+                or effect["op"] != self.operation or type(effect["p2_b3_05_version"]) is not int
+                or effect["p2_b3_05_version"] != self.schema_version
+                or context.source is None or effect["stack_ref"] != context.source.stack_ref
+                or type(effect["player"]) is not str or effect["player"] != context.actor
+                or type(effect["draw_count"]) is not int or effect["draw_count"] < 0):
+            raise SemanticNodeError("A historic draw lost its captured source, player or count")
+        actor = context.query.require_active_seat(context.actor)
+        draw = DrawCardsIntent(player=actor, count=effect["draw_count"], reason=context.default_reason, private=True)
+        return IntentPlan(self.operation, self.handler_id, (draw,))
+
 
 # ---------------------------------------------------------------------------
 # Stack-item binding helpers (called from stack_effect_binding.py)
@@ -210,17 +265,7 @@ def bind_p2_b3_05_effect(
 ) -> dict[str, Any] | None:
     op = raw_effect.get("op")
     if op == TRAVERSE_ETERNITY_OP:
-        if raw_effect.get("p2_b3_05_version") != 1:
-            raise ValueError("Traverse Eternity effect requires p2_b3_05_version == 1")
-        if item.controller not in host.state.players or not host.state.players[item.controller].in_game:
-            raise ValueError("Traverse Eternity requires an active controller")
-        draw_count = greatest_historic_mana_value(host, item.controller)
-        return {
-            "op": TRAVERSE_ETERNITY_OP,
-            "p2_b3_05_version": 1,
-            "player": item.controller,
-            "draw_count": draw_count,
-        }
+        return _bind_historic_draw(host, item, raw_effect)
 
     if op == TRUTH_OR_CONSEQUENCES_OP:
         if raw_effect.get("p2_b3_05_version") != 1:
@@ -890,6 +935,9 @@ __all__ = [
     "P2_B3_05_INTENT_TYPES",
     "P2_B3_05_OPS",
     "P2_B3_05_ORACLE_IDS",
+    "HISTORIC_DRAW_DEPS",
+    "HISTORIC_DRAW_HANDLER_ID",
+    "HistoricMaximumDrawHandler",
     "TRAVERSE_ETERNITY_CAPABILITY",
     "TRAVERSE_ETERNITY_DEPS",
     "TRAVERSE_ETERNITY_HANDLER_ID",

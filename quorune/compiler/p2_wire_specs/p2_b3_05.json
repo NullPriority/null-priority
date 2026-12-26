@@ -39,7 +39,7 @@
             "zone.draw.library_to_hand"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via TraverseEternityDrawChoiceHandler and bind_p2_b3_05_effect computing greatest mana value among layer-evaluated historic permanents (artifacts, legendaries, and Sagas) controlled by the caster at resolution time (X counts as 0 per CR 202.3e / ruling 54436) and prepending a standard CR 121 draw effect."
+          "reason": "A resolving spell captures the greatest mana value among its controller's current historic permanents once. The registered historic draw handler submits the resulting count to the draw coordinator."
         }
       ]
     },

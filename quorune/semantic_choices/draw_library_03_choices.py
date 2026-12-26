@@ -113,9 +113,12 @@ class TraverseEternityDrawChoiceHandler:
         player = effect.get("player")
         draw_count = effect.get("draw_count")
         if (
-            effect.get("p2_b3_05_version") != 1
+            set(effect) != {"op", "p2_b3_05_version", "player", "draw_count"}
+            or effect["op"] != self.operation
+            or type(effect["p2_b3_05_version"]) is not int
+            or effect["p2_b3_05_version"] != self.schema_version
             or type(player) is not str
-            or player != context.actor
+            or player != context.actor or player != context.stack_controller
             or player not in context.query.active_seats
             or type(draw_count) is not int
             or draw_count < 0
