@@ -293,8 +293,10 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(count, len(tokens))
         for card in tokens:
             self.assertEqual(("Borg Token", "A", "A"), (card.printed_name, card.owner, card.controller))
+            definition = game.engine._copyable_characteristics(card)
+            self.assertEqual("Token Artifact Creature — Borg", definition["type_line"])
             data = game.engine._effective_card_data(card)
-            self.assertEqual("Token Artifact Creature — Borg", data["type_line"])
+            self.assertEqual("Artifact Creature — Borg", data["type_line"])
             self.assertFalse(data["colors"])
             self.assertEqual((1, 1), tuple(game.engine._numeric_stat(card.object_id, stat)
                                           for stat in ("power", "toughness")))
@@ -385,6 +387,7 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         result = DestructionFollowup.from_destruction_effect(effect)
         self.assertEqual(("creature",), result.scope.query.types_all)
         self.assertEqual(("artifact",), result.scope.query.excluded_types)
+        self.assertEqual("Token Artifact Creature — Borg", result.effect["characteristics"]["type_line"])
         self.assertFalse(result.uses_destroyed_controllers or result.uses_sized_token)
         self.assertEqual((), result.from_committed_count(0).effects)
         self.assertEqual(3, result.from_committed_count(3).effects[0]["quantity"])
@@ -418,9 +421,27 @@ class CommittedDestructionQuantityTests(InheritedNativeFixture, unittest.TestCas
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", game.state.cards[stolen.object_id].controller)
         action = self.action(game, "A", spell)["id"]
-        for forged in ({"targets": [own.ref]}, {"x": 1}):
+        for forged in ({"targets": [own.ref]}, {"x": -1}):
             command = {"action_id": action, "pay": "auto", **forged}
             assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+
+        # The generic cast request accepts a nonnegative X. Its value cannot
+        # determine how many nonartifact creatures this spell destroys.
+        before_cast = authoritative_state_hash(game.state)
+        submitted = self.replay(game, load=True)
+        command = {"action_id": action, "pay": "auto", "x": 1}
+        assert_rejected_action_preserves_state_hash(self, submitted, "pilot:B", command)
+        scenario.accepted_action(self, submitted.act, "pilot:A", command)
+        self.assertFalse(submitted.state.stack[-1].targets)
+        self.assertFalse(any(submitted.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(submitted))
+        # No Coating response in this branch. Four of the five victims are nonartifacts.
+        destroyed, = [event for event in submitted.state.events if event.code == "effect.permanent.destroy_set"]
+        self.assertEqual(5, destroyed.details["destroyed_count"])
+        self._borg(submitted, 4)
+        self.replay(submitted)
+        self.assertEqual(before_cast, authoritative_state_hash(game.state))
+
         self.cast_for(game, "A", spell)
         self.assertFalse(game.state.stack[-1].targets)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
