@@ -373,10 +373,14 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.variant_spec import Variant, VariantSpec
 
         order = tuple(game.state.turn_order)
-        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
-                                   teams=tuple("blue" if s in "AC" else "red" for s in order))
+        self.assertEqual(("A", "B", "C", "D"), order)
+        spec = VariantSpec.resolve(Variant.ALTERNATING_TEAMS, order,
+                                   teams=("blue", "red", "blue", "red"), radius=None)
+        roster = spec.turn_start(order)
+        self.assertEqual({"B", "D"}, set(roster.opponents("A")))
+        self.assertEqual({"A", "C"}, set(roster.opponents("B")))
         game.state.config.multiplayer = spec
-        game.state.influence_snapshot = spec.turn_start(order).influence
+        game.state.influence_snapshot = roster.influence
 
     def _tokens(self, game, seat="A", subtype="Treasure"):
         return [card for card in game.state.cards.values() if card.is_token and card.controller == seat
