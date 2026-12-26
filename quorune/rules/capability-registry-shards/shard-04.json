@@ -6,78 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.royal_guard_legendary_indestructible_while_controlled and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_b45_all_cards_exact_with_caps, test_p2_wire_b45_preserves_already_exact_nodes, test_p2_wire_b45_fail_closed_without_caps_or_none, test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.royal_guard_legendary_indestructible_while_controlled (P2_wire_b45_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.indestructible.ordinary",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (permanent.indestructible.ordinary, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_b45_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sb_2",
-        "quorune.rules.p2_b45.resolve_royal_guard_trigger",
-        "quorune.rules.p2_b45.has_royal_guard_indestructible"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "negative_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "603.2",
-        "611.2b",
-        "702.12"
-      ],
-      "positive_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_preserves_already_exact_nodes",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_b45_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_b45_all_cards_exact_with_caps",
-        "test_p2_wire_b45_preserves_already_exact_nodes",
-        "test_p2_wire_b45_ruling_thancred_and_warring_triad_and_duplication"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens and its trusted dependencies."
         ],
         "outputs": [
@@ -1761,60 +1689,92 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Voluntary decline of the zone choice, different sources, unrelated events, counted or unrestricted searches, additional results and forged continuations"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb_or_attack.search_basic_land_or_named_card_to_hand and its trusted dependencies."
+          "A source-scoped permanent entry and attack subscription pair on one untargeted mandatory trigger",
+          "One literal name and the basic land alternative with the same player and up to one total result"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_generated_programs, test_p2_wire_sa_02_ruling_captain_kirk_and_scott."
+          "A private zone election followed by a bounded authorized search and live public minimum",
+          "Reveal the find, move it to hand through destination replacements and shuffle only a library actually searched"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_attack.search_basic_land_or_named_card_to_hand (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "On self entry or a declared attack, choose library, graveyard or both and search for one basic land or one card with an exact printed name."
       },
       "blockers": [],
       "dependencies": [
-        "library.search.basic_land_after_shuffle_untap",
+        "library.search.named_library_graveyard",
+        "library.search.restriction.static",
+        "trigger.effect.fixed_event",
         "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.subscription.fixed_multi_event",
+        "variant.commander.zone_return",
+        "zone.change.destination_replacement"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (library.search.basic_land_after_shuffle_untap, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_rationale": "Reconstruct both self subscriptions, the mandatory basic-land or named-card union, the selected library and graveyard window, and the hand result. Withhold the event, named search and movement suppliers independently. The unrelated tapped battlefield placement and conditional untap authority must have no effect on this result.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb_or_attack.search_basic_land_or_named_card_to_hand",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_02.is_captain_kirk_searchable_card",
-        "quorune.rules.p2_sa_02.resolve_captain_kirk_search"
+        "quorune.compiler.named_search_templates.named_zone_search_template",
+        "quorune.compiler.fixed_public_multi_event_bindings._source_pair_spec",
+        "quorune.compiler.trigger_runtime_coverage.fixed_typed_result_requires_current_ability",
+        "quorune.named_search_model.NamedZoneSearchSpec",
+        "quorune.named_search_model.decode_named_zone_selection",
+        "quorune.rules.named_searches.basic_or_named_program_dependencies",
+        "quorune.rules.named_searches.require_resolving_named_union",
+        "quorune.rules.named_searches.named_zone_search_minimum",
+        "quorune.semantic_choices.named_zone_search.NamedZoneSearchChoiceHandler",
+        "quorune.selection.search_descriptor_validation.materialize_semantic_search_bound",
+        "quorune.selection.searching.HiddenSearchOwnerMixin",
+        "quorune.library_search_model.is_counted_library_search"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omit actual named-search lowering. Independently remove the stack result or event subscriptions, change a saved identity, and suppress the public minimum in a fresh game. Each must be distinguished from the intact trace.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "test_enter_or_attack_search_uses_original_controller_and_event",
+        "test_basic_or_named_search_selects_exact_zones_and_respects_prohibitions",
+        "test_basic_or_named_search_reveals_before_conditional_shuffle_and_replays"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "test_enter_or_attack_search_uses_original_controller_and_event",
+        "test_basic_or_named_search_selects_exact_zones_and_respects_prohibitions"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "test_basic_or_named_search_rejects_forged_scopes_and_keeps_all_siblings"
       ],
       "official_rules": [
+        "400.2",
+        "400.7",
+        "508.3a",
+        "508.4",
         "603.2",
+        "603.3b",
         "603.6a",
-        "701.19",
-        "701.20",
-        "701.23"
+        "608.2c",
+        "608.2d",
+        "701.20a",
+        "701.23a",
+        "701.23b",
+        "701.23e",
+        "701.23f",
+        "701.24a",
+        "903.9b"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_generated_programs",
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "test_spacecraft_anthem_source_attacks_with_vigilance",
+        "test_enter_or_attack_search_uses_original_controller_and_event",
+        "test_basic_or_named_search_preserves_public_minimum_and_one_card_limit"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "test_basic_or_named_search_selects_exact_zones_and_respects_prohibitions",
+        "test_basic_or_named_search_reveals_before_conditional_shuffle_and_replays"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_generated_programs",
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "test_spacecraft_anthem_source_attacks_with_vigilance",
+        "test_enter_or_attack_search_uses_original_controller_and_event",
+        "test_basic_or_named_search_reveals_before_conditional_shuffle_and_replays"
       ],
       "required_evidence": [
         "positive",
@@ -1830,7 +1790,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -2112,59 +2072,103 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other grant pairs, amounts, triggered events, optional or targeted results, grants to arbitrary players or later turns",
+          "No broadening of printed Undaunted, fixed numeric next-spell discounts, granted payment choices or unrelated spell modifiers"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft and its trusted dependencies."
+          "The source-bound self-entry and controller first main subscriptions on one battlefield trigger",
+          "A resolved turn-bound grant with two independent spell queries, a captured controller, a resolution identity and a stack-only Layer 6 keyword component",
+          "The proposed cast face, live opponents and ordinary total price"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_11_all_cards_exact_with_caps, test_p2_wire_sa_11_fail_closed_without_caps_or_none, test_p2_wire_sa_11_ruling_vox_and_world_at_war."
+          "Apply the ability once per distinct granting resolution, consuming all matching pending subjects on completed cast. Preserve the unconsumed subject through other casts.",
+          "Reduce the generic total by one per current opponent per applicable grant. Display the granted keyword on the spell until stack departure. Unused pending effects expire this turn."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft (P2_wire_sa_11_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "An untargeted self-entry or controller first-main trigger grants undaunted to the next artifact creature spell and next Spacecraft spell cast by its controller this turn."
       },
       "blockers": [],
       "dependencies": [
+        "casting.cost.next_eligible_spell_reduction",
         "casting.cost.undaunted",
+        "casting.cost.self_public_reduction",
+        "trigger.subscription.fixed_multi_event",
+        "trigger.event.normalized_zone_change",
         "trigger.event.normalized_public_action",
+        "trigger.effect.fixed_event",
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (casting.cost.undaunted, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_11_capabilities.json.",
+      "dependency_fail_closed_rationale": "Reject altered events, scope, controller, grant receipts and duration. Exercise one isolated registry withdrawal and one stripped registered declaration per authority, checking the specific refusal.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_11.VoxUndauntedGrant",
-        "quorune.rules.p2_sa_11.vox_triggers_on_event",
-        "quorune.rules.p2_sa_11.apply_vox_undaunted_to_spell"
+        "quorune.compiler.next_spell_cost_templates.next_spell_cost_reduction_template",
+        "quorune.next_spell_cost_model.undaunted_grant_instruction",
+        "quorune.next_spell_cost_model.validate_next_spell_cost_instruction",
+        "quorune.rules.temporary_cast_restrictions.temporary_cast_runtime_dependencies",
+        "quorune.next_spell_costs.apply_next_spell_cost_reduction",
+        "quorune.next_spell_costs._grant_undaunted",
+        "quorune.next_spell_costs._undaunted_prices",
+        "quorune.next_spell_costs.attach_reserved_spell_grants",
+        "quorune.continuous_effect_state.PendingNextSpellEffect",
+        "quorune.rules.casting.spell_context.PendingNextSpellReservation",
+        "quorune.self_cast_reductions.cast_reduction_multiplier"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_11_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omit the live Undaunted modifier producer only. With the same paid entry trigger and two pending windows, the normal {5} artifact creature costs {2}, costs {5} without the implementation and returns to {2} on restoration.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_overlap_and_stack",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_price",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_entry",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_expiry_and_commit"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_opponents",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_first_main",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_independent"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_11_fail_closed_without_caps_or_none"
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_source",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_entry",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_expiry_and_commit"
       ],
       "official_rules": [
+        "113.7a",
+        "118.7a",
         "202.3",
-        "505.1",
+        "505.1a",
+        "505.1b",
+        "514.2",
+        "601.2a",
+        "601.2b",
         "601.2f",
-        "603.2",
-        "702.125"
+        "601.2h",
+        "601.2i",
+        "603.2c",
+        "603.3a",
+        "603.6a",
+        "611.2f",
+        "613.1f",
+        "702.125a",
+        "702.125b",
+        "702.125c"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_source",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_entry",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_independent",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_first_main"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_11_fail_closed_without_caps_or_none"
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_independent"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_ruling_vox_and_world_at_war"
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_entry",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_first_main",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_independent",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_opponents",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_expiry_and_commit",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_overlap_and_stack",
+        "tests.test_next_spell_cost_reductions.NextSpellUndauntedTests.test_vox_price"
       ],
       "required_evidence": [
         "positive",
@@ -2180,7 +2184,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -19717,67 +19721,123 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other zones, noncreature hand choices, targets or multiple entrants per trigger",
+          "Unlinked source substitution, next-controller-only timing or end-of-turn haste",
+          "Sacrifice, exile, top placement, synchronous draw or draw after redirected movement"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw and its trusted dependencies."
+          "Controlled land.enter event with original battlefield trigger source and controller",
+          "Optional private creature choice locked through a replacement-aware entry",
+          "Hand entry version 7 and linked object action version 3, closed bottom_then_reflexive_draw variant"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_11_all_cards_exact_with_caps, test_p2_wire_sa_11_fail_closed_without_caps_or_none, test_p2_wire_sa_11_preserves_exact_nodes_untouched, test_p2_wire_sa_11_farragut_and_unification_helpers."
+          "Haste linked only to the actual battlefield incarnation",
+          "One next end step delayed trigger that keeps the original controller",
+          "Ordinary replacement-aware move to the owner's library bottom followed by one reflexive draw only upon that committed result"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw (P2_wire_sa_11_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Each controlled land arrival permits one creature from the resolving controller's hand. The entered incarnation gains persistent haste. At the next end step its successful move to library bottom triggers a separate draw."
       },
       "blockers": [],
       "dependencies": [
+        "zone.move.fixed_private_hand_choice",
+        "zone.change.destination_replacement",
+        "continuous.resolution.fixed_keyword_zone_object",
         "combat.attack.haste",
-        "library.move.bottom_committed_creature_result",
+        "activation.tap_untap_cost.haste",
+        "trigger.delayed.fixed_object_action",
+        "trigger.reflexive.fixed_action_result",
+        "trigger.placement.apnap",
+        "trigger.event.normalized_zone_change",
         "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
+        "zone.draw.library_to_hand"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (combat.attack.haste, library.move.bottom_committed_creature_result, trigger.event.normalized_public_action, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_11_capabilities.json.",
+      "dependency_fail_closed_rationale": "Require the hand choice, typed delayed action, public arrival, persistent grant, replacement and reflexive result authorities. Independently withdraw the private move, delay, reflexive, station and scope gates for full-card binding.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_11.landfall_triggers_on_event",
-        "quorune.rules.p2_sa_11.resolve_uss_farragut_landfall",
-        "quorune.rules.p2_sa_11.resolve_uss_farragut_delayed_end_step"
+        "quorune.compiler.hand_entry_templates.landfall_hand_entry_node",
+        "quorune.rules.hand_entry_followup.decode_hand_entry_followup",
+        "quorune.rules.hand_entry_followup.landfall_hand_entry_dependencies",
+        "quorune.rules.public_zone_move_capability_shapes.fixed_private_hand_entry_node_capabilities",
+        "quorune.rules.reanimation_followup.LandfallHandEntry",
+        "quorune.rules.reanimation_followup.commit_battlefield_entry_followup",
+        "quorune.rules.reanimation_followup.linked_departure_intent",
+        "quorune.rules.reanimation_followup.commit_delayed_bottom_draw",
+        "quorune.semantic_choices.zone_move_identity.DelayedBottomDrawIntent",
+        "quorune.semantic_choices.zone_move_identity.zone_move_intent_identity",
+        "quorune.semantic_choices.intent_replacement.validate_semantic_intent_identity",
+        "quorune.semantic_choices.zone_intent_host.ZoneIntentMixin.move_object_intent"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_11_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Suppress the exact compiler production and independently suppress enqueue_resolving_reflexive during normal delayed resolution. Require bottom movement without a draw in the omitted branch, then prove the restored draw trigger from the same replay point.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_11_farragut_and_unification_helpers"
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_hand_entry_triggers_per_land_and_respects_private_choice",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_committed_creature_gets_persistent_haste_through_source_departure",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_delayed_bottom_uses_next_end_step_and_original_incarnation",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_delayed_bottom_queues_one_reflexive_draw_after_movement_and_replays",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_farragut_station_cost_timing_and_current_or_last_power",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_farragut_charge_threshold_copy_animation_and_attack_timing"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_11_farragut_and_unification_helpers"
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_hand_entry_triggers_per_land_and_respects_private_choice",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_delayed_bottom_uses_next_end_step_and_original_incarnation",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_farragut_station_cost_timing_and_current_or_last_power"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_11_fail_closed_without_caps_or_none"
+        "tests.test_p2_wire_sa_11.P2WireSA11CompilerTests.test_farragut_binds_landfall_and_independent_station_siblings",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_delayed_bottom_uses_next_end_step_and_original_incarnation",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_farragut_station_cost_timing_and_current_or_last_power"
       ],
       "official_rules": [
         "121.1",
+        "400.7",
+        "400.7j",
         "401.3",
-        "603.2",
-        "603.7",
         "603.12",
-        "702.10"
+        "603.12a",
+        "603.2",
+        "603.3b",
+        "603.6a",
+        "603.7",
+        "603.7a",
+        "603.7b",
+        "603.7c",
+        "603.7e",
+        "608.2c",
+        "608.2h",
+        "614.6",
+        "702.10",
+        "702.10a",
+        "702.10b",
+        "702.184a",
+        "702.184b",
+        "702.184c",
+        "707.2",
+        "722.1",
+        "722.2a",
+        "722.2b",
+        "722.2c",
+        "722.3",
+        "722.4",
+        "903.9b"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_11_farragut_and_unification_helpers"
+        "tests.test_p2_wire_sa_11.P2WireSA11CompilerTests.test_farragut_binds_landfall_and_independent_station_siblings",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_committed_creature_gets_persistent_haste_through_source_departure",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_delayed_bottom_queues_one_reflexive_draw_after_movement_and_replays"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_11_fail_closed_without_caps_or_none"
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_hand_entry_triggers_per_land_and_respects_private_choice",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_committed_creature_gets_persistent_haste_through_source_departure",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_delayed_bottom_queues_one_reflexive_draw_after_movement_and_replays"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_11_all_cards_exact_with_caps",
-        "test_p2_wire_sa_11_preserves_exact_nodes_untouched",
-        "test_p2_wire_sa_11_farragut_and_unification_helpers"
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_hand_entry_triggers_per_land_and_respects_private_choice",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_committed_creature_gets_persistent_haste_through_source_departure",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_landfall_delayed_bottom_uses_next_end_step_and_original_incarnation",
+        "tests.test_hand_entry_followup.HandEntryFollowupNativeTests.test_delayed_bottom_queues_one_reflexive_draw_after_movement_and_replays",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_farragut_station_cost_timing_and_current_or_last_power",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_farragut_charge_threshold_copy_animation_and_attack_timing"
       ],
       "required_evidence": [
         "positive",
@@ -19793,7 +19853,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -22118,57 +22178,89 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Token entries, opponent-controlled entrants, batched occurrences, different counters, thresholds or token definitions.",
+          "Contingent placement rewards and reads from a new incarnation."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.nontoken_artifact_etb.quest_counter_borg_tokens and its trusted dependencies."
+          "One nontoken artifact entering under the control of a battlefield source’s controller, including the source itself.",
+          "One ordered quest counter placement on the original source followed by a threshold read."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_03_all_cards_exact_with_caps, test_p2_wire_sa_03_fail_closed_without_caps_or_none, test_p2_wire_sa_03_ruling_conquest_mission_and_ensign_kim."
+          "A single creation instruction for one colorless 1/1 Borg artifact creature token or two at six quest counters."
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.nontoken_artifact_etb.quest_counter_borg_tokens (P2_wire_sa_03_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Count committed quest counters on the original source after placement, or use the departure snapshot if it left, to select one token quantity."
       },
       "blockers": [],
       "dependencies": [
-        "token.creation.fixed_definition",
         "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap"
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "counter.producer.fixed_effect",
+        "counter.placement.quantity_replacement",
+        "resolution.effect_program.closed_components",
+        "quantity_expression.scalar_effect_amount",
+        "token.creation.fixed_definition",
+        "token.creation.quantity_replacement"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (token.creation.fixed_definition, trigger.event.normalized_zone_change, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_03_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw the enclosing trigger or the scalar counter read and require residuals under normal admission. Reject malformed or incomplete event, placement and quantity data.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.nontoken_artifact_etb.quest_counter_borg_tokens",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_03.is_nontoken_artifact_entry",
-        "quorune.rules.p2_sa_03.resolve_conquest_mission_trigger"
+        "quorune.compiler.fixed_public_event_trigger_bindings._nontoken_artifact_entry_spec",
+        "quorune.compiler.source_counter_quantity_sequences._source_counter_token_result",
+        "quorune.rules.source_counter_token_threshold.runtime_dependencies",
+        "quorune.rules.source_counter_token_threshold.resolve",
+        "quorune.semantic_runtime.values.resolve_semantic_value"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_03_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "The same five-to-six resolution must fail when the replacement quantity branch is suppressed. Reordered results, an omitted token predicate, stale source and missing counter evidence have independent controls.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_03_ruling_conquest_mission_and_ensign_kim"
+        "test_mission_counter_replacements_and_rollback",
+        "test_mission_token_replacements_and_no_loop"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_03_ruling_conquest_mission_and_ensign_kim"
+        "test_mission_simultaneous_entries_and_order",
+        "test_mission_departure_and_reentry"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_03_fail_closed_without_caps_or_none"
+        "test_mission_counter_replacements_and_rollback",
+        "test_mission_missing_lki_and_schema_withdrawal"
       ],
       "official_rules": [
         "111.1",
-        "122.1a",
+        "111.2",
+        "111.4",
+        "113.7a",
+        "117.2e",
+        "122.2",
+        "122.6",
+        "400.7",
         "603.2",
-        "608.2h"
+        "603.2c",
+        "603.3a",
+        "603.3b",
+        "603.6a",
+        "608.2c",
+        "608.2h",
+        "608.3f",
+        "614.1",
+        "614.6",
+        "614.12",
+        "616.1",
+        "701.7a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_03_all_cards_exact_with_caps",
-        "test_p2_wire_sa_03_ruling_conquest_mission_and_ensign_kim"
+        "test_mission_original_and_entry_scope",
+        "test_mission_postplacement_threshold"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_03_fail_closed_without_caps_or_none"
+        "test_mission_simultaneous_entries_and_order",
+        "test_mission_counter_replacements_and_rollback"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_03_all_cards_exact_with_caps",
-        "test_p2_wire_sa_03_ruling_conquest_mission_and_ensign_kim"
+        "test_mission_simultaneous_entries_and_order",
+        "test_mission_departure_and_reentry",
+        "test_mission_token_replacements_and_no_loop"
       ],
       "required_evidence": [
         "positive",
@@ -22184,7 +22276,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -29382,9 +29474,11 @@
         "counter.producer.time_travel",
         "counter.producer.saga_lore",
         "trigger.event.normalized_damage",
-        "trigger.placement.apnap"
+        "trigger.placement.apnap",
+        "counter.placement.quantity_replacement",
+        "casting.lifecycle.fixed_zone_cast"
       ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_3_ignores_noncombat_and_expires_next_turn.",
+      "dependency_fail_closed_rationale": "Require the exact current trigger and independently verified denial when the dedicated authority, event or result dependency is withdrawn. Preserve neighboring valid consumers.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.saga.chapter_3_delayed_combat_damage_time_travel",
       "implementation_components": [
@@ -29392,32 +29486,48 @@
         "quorune.semantic_runtime.tokens_counters_girl_master_runtime.GirlChapter3DelayHandler",
         "quorune.semantic_runtime.tokens_counters_girl_master_runtime.execute_girl_chapter_3_intent",
         "quorune.semantic_runtime.tokens_counters_girl_master_runtime.collect_girl_in_fireplace_combat_damage_triggers",
-        "quorune.damage._collect_dealt_damage_triggers"
+        "quorune.damage._collect_dealt_damage_triggers",
+        "quorune.rules.time_travel.time_travel_program_dependencies",
+        "quorune.rules.time_travel.execute_time_travel"
       ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_chapter_3_schedules_delayed_combat_damage_time_travel.",
+      "implementation_mutation_rationale": "A missing execution step or wrong event boundary must fail an independent ordered gameplay witness before the original implementation is restored and replayed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_final_chapter_delayed_combat_and_simultaneous_time"
       ],
       "multiplayer_tests": [
-        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_final_chapter_delayed_combat_and_simultaneous_time"
       ],
       "negative_tests": [
-        "test_chapter_3_ignores_noncombat_and_expires_next_turn"
+        "test_chapter_3_ignores_noncombat_and_expires_next_turn",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_final_chapter_delayed_combat_and_simultaneous_time",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_delayed_time_travel_withdrawal_and_omission"
       ],
       "official_rules": [
         "603.7",
-        "701.56",
-        "714.3"
+        "603.7b",
+        "701.56a",
+        "715.2b",
+        "715.3a",
+        "715.3c",
+        "715.4",
+        "704.5s"
       ],
       "positive_tests": [
-        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_saga_order_lore_and_final_sacrifice",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_final_chapter_delayed_combat_and_simultaneous_time"
       ],
       "privacy_tests": [
-        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_final_chapter_delayed_combat_and_simultaneous_time"
       ],
       "replay_tests": [
-        "test_chapter_3_schedules_delayed_combat_damage_time_travel"
+        "test_chapter_3_schedules_delayed_combat_damage_time_travel",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_saga_order_lore_and_final_sacrifice",
+        "tests.test_p2_sb_33.P2Sb33GirlInFireplaceTests.test_registered_final_chapter_delayed_combat_and_simultaneous_time"
       ],
       "required_evidence": [
         "positive",
@@ -29429,11 +29539,9 @@
       ],
       "status": "trusted",
       "supported_profiles": [
-        "traditional",
-        "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -34420,42 +34528,63 @@
       },
       "blockers": [],
       "dependencies": [
-        "combat.goad.attached_creature"
+        "combat.goad.attached_creature",
+        "trigger.event.normalized_zone_change",
+        "trigger.subscription.fixed_multi_event",
+        "trigger.placement.apnap",
+        "target.permanent.characteristic_predicate",
+        "target.revalidate_resolution",
+        "token.creation.fixed_definition",
+        "continuous.attached.fixed_characteristics",
+        "attachment.aura.simple_object"
       ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_cannot_target_self_and_autocontinues_when_alone_p2_sb_61.",
+      "dependency_fail_closed_rationale": "Require the exact current trigger and independently verified denial when the dedicated authority, event or result dependency is withdrawn. Preserve neighboring valid consumers.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.the_rani.etb_or_attack_mark_aura_token",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_01",
         "quorune.semantic_runtime.combat_triggers_06_runtime.bind_p2_b3_01_effect",
         "quorune.semantic_runtime.combat_triggers_06_runtime.execute_the_rani_mark_token_intent",
-        "quorune.semantic_choices.combat_triggers_03_choices.TheRaniMarkTokenChoiceHandler"
+        "quorune.semantic_choices.combat_triggers_03_choices.TheRaniMarkTokenChoiceHandler",
+        "quorune.semantic_runtime.combat_triggers_06_runtime.attached_goad_trigger_dependencies",
+        "quorune.semantic_runtime.combat_metadata.active_attached_goaders"
       ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61.",
+      "implementation_mutation_rationale": "A missing execution step or wrong event boundary must fail an independent ordered gameplay witness before the original implementation is restored and replayed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_the_rani_compiles_with_spec_p2_sb_61"
+        "test_the_rani_compiles_with_spec_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_attachment_layers_goad_and_departure"
       ],
       "multiplayer_tests": [
-        "test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61"
+        "test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_target_is_announced_on_entry_or_attack"
       ],
       "negative_tests": [
-        "test_the_rani_mark_cannot_target_self_and_autocontinues_when_alone_p2_sb_61"
+        "test_the_rani_mark_cannot_target_self_and_autocontinues_when_alone_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_target_is_announced_on_entry_or_attack",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_subscription_denial_and_trigger_omission"
       ],
       "official_rules": [
         "303.4",
         "603.2",
-        "701.6",
-        "701.38"
+        "603.3d",
+        "608.2b",
+        "701.15b",
+        "613.1g"
       ],
       "positive_tests": [
-        "test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61"
+        "test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_target_is_announced_on_entry_or_attack",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_attachment_layers_goad_and_departure"
       ],
       "privacy_tests": [
-        "test_fragment_and_registry_handlers_p2_sb_61"
+        "test_fragment_and_registry_handlers_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_target_is_announced_on_entry_or_attack"
       ],
       "replay_tests": [
-        "test_the_rani_replay_hash_deterministic_p2_sb_61"
+        "test_the_rani_replay_hash_deterministic_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_target_is_announced_on_entry_or_attack",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_mark_attachment_layers_goad_and_departure"
       ],
       "required_evidence": [
         "positive",
@@ -34471,7 +34600,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -34488,41 +34617,53 @@
       },
       "blockers": [],
       "dependencies": [
-        "keyword_action.investigate.fixed"
+        "keyword_action.investigate.fixed",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_ungoaded_or_noncombat_does_not_investigate_p2_sb_61.",
+      "dependency_fail_closed_rationale": "Require the exact current trigger and independently verified denial when the dedicated authority, event or result dependency is withdrawn. Preserve neighboring valid consumers.",
       "dependency_fail_closed_status": "passed",
       "id": "trigger.the_rani.goaded_combat_damage_investigate",
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b3_01",
         "quorune.semantic_runtime.combat_triggers_06_runtime.bind_p2_b3_01_effect",
         "quorune.semantic_runtime.combat_triggers_06_runtime.execute_p2_b3_01_investigate_intent",
-        "quorune.semantic_choices.combat_triggers_03_choices.TheRaniInvestigateChoiceHandler"
+        "quorune.semantic_choices.combat_triggers_03_choices.TheRaniInvestigateChoiceHandler",
+        "quorune.semantic_runtime.combat_triggers_06_runtime.attached_goad_trigger_dependencies",
+        "quorune.semantic_runtime.combat_triggers_06_runtime.goaded_combat_hit"
       ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_goaded_combat_damage_investigates_p2_sb_61.",
+      "implementation_mutation_rationale": "A missing execution step or wrong event boundary must fail an independent ordered gameplay witness before the original implementation is restored and replayed.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_the_rani_compiles_with_spec_p2_sb_61"
+        "test_the_rani_compiles_with_spec_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_goaded_combat_event_investigates_for_opponent_only"
       ],
       "multiplayer_tests": [
-        "test_the_rani_goaded_combat_damage_investigates_p2_sb_61"
+        "test_the_rani_goaded_combat_damage_investigates_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_goaded_combat_event_investigates_for_opponent_only"
       ],
       "negative_tests": [
-        "test_the_rani_ungoaded_or_noncombat_does_not_investigate_p2_sb_61"
+        "test_the_rani_ungoaded_or_noncombat_does_not_investigate_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_goaded_combat_event_investigates_for_opponent_only",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_investigation_authority_withdrawals_preserve_the_independent_mark"
       ],
       "official_rules": [
         "603.2",
-        "701.35",
-        "701.38"
+        "701.15b",
+        "701.16a",
+        "111.10f"
       ],
       "positive_tests": [
-        "test_the_rani_goaded_combat_damage_investigates_p2_sb_61"
+        "test_the_rani_goaded_combat_damage_investigates_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_goaded_combat_event_investigates_for_opponent_only"
       ],
       "privacy_tests": [
-        "test_fragment_and_registry_handlers_p2_sb_61"
+        "test_fragment_and_registry_handlers_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_goaded_combat_event_investigates_for_opponent_only"
       ],
       "replay_tests": [
-        "test_the_rani_replay_hash_deterministic_p2_sb_61"
+        "test_the_rani_replay_hash_deterministic_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_goaded_combat_event_investigates_for_opponent_only"
       ],
       "required_evidence": [
         "positive",
@@ -34538,7 +34679,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -37822,6 +37963,97 @@
       "supported_profiles": [
         "traditional",
         "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Mana payments, multiple payments, another Equipment incarnation, other keywords and intervening priority."
+        ],
+        "inputs": [
+          "The battlefield Equipment controller’s upkeep, a single optional energy payment and the current or last attached creature."
+        ],
+        "outputs": [
+          "After payment untap the equipped creature, then place a chosen menace, trample or lifelink counter on that same creature."
+        ],
+        "summary": "One optional energy payment gives an ordered untap and keyword counter placement on the bound Equipment recipient."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "counter.producer.fixed_effect",
+        "counter.characteristic.keyword",
+        "counter.placement.quantity_replacement",
+        "permanent.untap.effect",
+        "trigger.placement.apnap",
+        "attachment.reference.current_or_lki",
+        "object.reference.source_attachment_information"
+      ],
+      "dependency_fail_closed_rationale": "Independently withdraw the trigger, a typed effect dependency and a sibling. Reject incomplete event, recipient, amount and current-ability descriptors at strict binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.upkeep.pay_energy_untap_equipped_keyword_counter",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_17",
+        "quorune.rules.attachment_action_capability_shapes.equipped_trigger_dependencies",
+        "quorune.semantic_runtime.tokens_counters_09_runtime.bind_t45_upkeep",
+        "quorune.semantic_choices.tokens_counters_13_choices.T45UpkeepPayAndCounterChoiceHandler",
+        "quorune.semantic_runtime.tokens_counters_09_runtime.execute_t45_upkeep_intent"
+      ],
+      "implementation_mutation_rationale": "Suppress the reached upkeep execution and require the same one-energy debit assertion to detect the omission, then restore and repeat.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_registered_armor_untap_step_and_moving_attachment",
+        "test_registered_armor_payment_and_all_keyword_counters",
+        "test_registered_armor_recipient_lki_replacement_and_rollback"
+      ],
+      "multiplayer_tests": [
+        "test_registered_armor_entry_energy_and_equip",
+        "test_registered_armor_untap_step_and_moving_attachment",
+        "test_registered_armor_recipient_lki_replacement_and_rollback"
+      ],
+      "negative_tests": [
+        "test_registered_armor_entry_energy_and_equip",
+        "test_registered_armor_payment_and_all_keyword_counters",
+        "test_registered_armor_source_and_authority_controls"
+      ],
+      "official_rules": [
+        "107.14",
+        "122.1b",
+        "301.5",
+        "502.1",
+        "503.1",
+        "603.2c",
+        "608.2h",
+        "701.26b",
+        "702.6a"
+      ],
+      "positive_tests": [
+        "test_registered_armor_entry_energy_and_equip",
+        "test_registered_armor_untap_step_and_moving_attachment",
+        "test_registered_armor_payment_and_all_keyword_counters"
+      ],
+      "privacy_tests": [
+        "test_registered_armor_payment_and_all_keyword_counters",
+        "test_registered_armor_recipient_lki_replacement_and_rollback"
+      ],
+      "replay_tests": [
+        "test_registered_armor_entry_energy_and_equip",
+        "test_registered_armor_untap_step_and_moving_attachment",
+        "test_registered_armor_payment_and_all_keyword_counters",
+        "test_registered_armor_recipient_lki_replacement_and_rollback"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
         "commander_review"
       ],
       "version": 1
@@ -74450,6 +74682,96 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Face-down cards, tokens and noncard copies, opponent-owned cards, stale incarnations or temporary grants confined to other zones.",
+          "Alternate destinations, additional targets or instructions, broad exile retrieval, text matches and resolving player selections."
+        ],
+        "inputs": [
+          "A single resolving spell with a fixed target in exile, owner relation you, explicit face-up requirement and flashback keyword predicate.",
+          "An announced incarnation and current effective characteristics of that public card."
+        ],
+        "outputs": [
+          "One revalidated move of the original eligible target to its owner’s hand or the applicable replacement destination.",
+          "Public zone history, hidden unrelated hand cards, atomic rejection and checkpoint replay."
+        ],
+        "summary": "Resolve one targeted owner-hand move for a physical face-up card in exile owned by the spell controller with current flashback. Revalidate its identity and characteristics, then apply any destination replacement and the ordinary hand visibility rules."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.single_owner_move.fixed_destination",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "The closed target and hand movement pair require direct declarations for target revalidation, ordinary owner movement and zone replacement. Strict binding separately checks all three declarations and the scoped return authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "zone.single_owner_move.exiled_flashback_to_hand",
+      "implementation_components": [
+        "quorune.compiler.fixed_owner_zone_move_templates.fixed_owner_zone_move_effect_template",
+        "quorune.compiler.fixed_owner_zone_move_templates._targeted_public_card_owner_move",
+        "quorune.rules.public_zone_move_capability_shapes.fixed_owner_zone_move_node_capabilities",
+        "quorune.rules.public_zone_move_capability_shapes.exiled_flashback_hand_runtime_dependencies",
+        "quorune.selection.targeting.TargetSelectionOwnerMixin",
+        "quorune.target_characteristics.TargetCharacteristicSnapshot.matches",
+        "quorune.effect_runtime.linked_zone_movement.commit_resolved_zone_movement",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_card"
+      ],
+      "implementation_mutation_rationale": "Delete the current flashback predicate from the actual semantic program while retaining its owner-hand move and dependencies. Independently alter ownership, face status, count, destination and compiler recognition, then withdraw the scoped authority while retaining the adjacent owner shuffle.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_repetition_return_and_revalidate",
+        "test_repetition_hidden_and_temporary"
+      ],
+      "multiplayer_tests": [
+        "test_repetition_owned_face_up_target",
+        "test_repetition_actions_replay_views"
+      ],
+      "negative_tests": [
+        "test_repetition_authority_withdrawal",
+        "test_repetition_hidden_and_temporary",
+        "test_repetition_owned_face_up_target"
+      ],
+      "official_rules": [
+        "108.3",
+        "115.1a",
+        "400.7",
+        "406.3",
+        "406.3a",
+        "601.2c",
+        "608.2b",
+        "608.2c",
+        "702.34a",
+        "709.4"
+      ],
+      "positive_tests": [
+        "test_repetition_source_binding",
+        "test_repetition_owned_face_up_target"
+      ],
+      "privacy_tests": [
+        "test_repetition_hidden_and_temporary",
+        "test_repetition_actions_replay_views"
+      ],
+      "replay_tests": [
+        "test_repetition_actions_replay_views",
+        "test_repetition_return_and_revalidate"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {

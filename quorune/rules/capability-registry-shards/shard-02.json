@@ -1572,53 +1572,70 @@
         "exclusions": [
           "Per-owner and per-controller distributed results",
           "Variable token characteristics, mana choices and library searches",
-          "Other preceding action or chronology references"
+          "Other preceding action or chronology references",
+          "For the nonartifact count, a narrower sweep, regeneration prohibition, a death-only count, altered recipient, or a token definition without its separate creation authority"
         ],
         "inputs": [
           "One fixed public destruction set and one closed following instruction",
           "Typed battlefield characteristics, controller and token status before commitment",
-          "Canonical logical destruction result after both replacement stages"
+          "Canonical logical destruction result after both replacement stages",
+          "For the nonartifact result, a complete creature sweep that permits regeneration and one untapped colorless artifact creature definition"
         ],
         "outputs": [
-          "One closed draw, life change, token or source-counter instruction with its committed quantity"
+          "One closed draw, life change, token or source-counter instruction with its committed quantity",
+          "Count the intersection of the pre-destruction nonartifact creature set and committed destructions, including destroyed tokens and objects redirected to exile. Zero emits no token instruction."
         ],
-        "summary": "Bind the following instruction to successful logical destructions from the same batch after replacements and represented physical ordering. One exact all-creatures spell groups actual destruction by original controller for a simultaneous life loss."
+        "summary": "Bind the following instruction to successful logical destructions from the same batch after replacements and represented physical ordering. One exact all-creatures spell groups actual destruction by original controller for a simultaneous life loss. A creature sweep can count the destroyed objects that were nonartifact creatures immediately before the sweep and create that many tokens of one independently authorized fixed definition for the spell controller."
       },
       "blockers": [],
       "dependencies": [
         "permanent.destroy.fixed_set"
       ],
-      "dependency_fail_closed_rationale": "The verified capability-withdrawal witness leaves the counted spell residual and keeps ordinary fixed-set destruction exact.",
+      "dependency_fail_closed_rationale": "The verified capability-withdrawal witness leaves the counted spell residual and keeps ordinary fixed-set destruction exact. For the nonartifact result, remove the fixed set, committed quantity and fixed token permissions one at a time. Each removed declaration must fail runtime binding with a recomputed closure. Each independently blocked row must deny the original while an unrelated spell remains available.",
       "dependency_fail_closed_status": "passed",
       "id": "permanent.destroy.result_quantity",
       "implementation_components": [
         "quorune.compiler.destruction_followup_templates.destruction_followup_template",
-        "quorune.rules.destruction_result_model.DestructionFollowup",
         "quorune.destruction_sets.resolve_destruction_set",
+        "quorune.destruction_sets.snapshot_destruction_set",
         "quorune.replacement_decisions.apply_effect_with_replacement_choice",
+        "quorune.rules.committed_quantity_followups.fixed_followup_capabilities",
+        "quorune.rules.committed_quantity_followups.quantity_followup_from_count",
+        "quorune.rules.destruction_result_model.DestructionFollowup",
         "quorune.semantic_choices.counter_coordination.continue_semantic_completion"
       ],
-      "implementation_mutation_rationale": "Replacing a committed count by a nonzero sentinel fails the typed quantity witness, including a printed multiplier.",
+      "implementation_mutation_rationale": "Replacing a committed count by a nonzero sentinel fails the typed quantity witness, including a printed multiplier. The same saved cast destroys five creatures with or without the nonartifact exclusion. Omitting that exclusion only from the count snapshot must yield five tokens instead of the three produced after restoration.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_actual_death_begets_life_draws_for_committed_redirected_results",
-        "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
-        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
         "test_actual_bane_of_progress_places_counters_from_its_committed_results",
+        "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
+        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return",
+        "test_actual_death_begets_life_draws_for_committed_redirected_results",
         "test_actual_decree_draws_once_after_composed_order_and_save_load",
-        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return"
+        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
+        "test_collective_none",
+        "test_collective_replacements",
+        "test_collective_sweep",
+        "test_collective_tokens"
       ],
       "multiplayer_tests": [
-        "test_actual_death_begets_life_draws_for_committed_redirected_results",
         "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
-        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
+        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return",
+        "test_actual_death_begets_life_draws_for_committed_redirected_results",
         "test_actual_decree_draws_once_after_composed_order_and_save_load",
-        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return"
+        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
+        "test_collective_replacements",
+        "test_collective_sweep",
+        "test_collective_tokens"
       ],
       "negative_tests": [
+        "test_collective_none",
+        "test_collective_original",
+        "test_collective_replacements",
+        "test_collective_sweep",
+        "test_committed_destruction_quantity_multiplier_mutation_is_killed",
         "test_destruction_followup_rejects_unbound_and_malformed_results",
-        "test_destruction_followup_withdrawn_capability_keeps_ordinary_destroy",
-        "test_committed_destruction_quantity_multiplier_mutation_is_killed"
+        "test_destruction_followup_withdrawn_capability_keeps_ordinary_destroy"
       ],
       "official_rules": [
         "608.2c",
@@ -1629,28 +1646,49 @@
         "701.8a",
         "702.89a",
         "731.3",
-        "610.3"
+        "610.3",
+        "111.2",
+        "111.3",
+        "111.4",
+        "603.3b",
+        "614.16",
+        "701.19a",
+        "701.7a",
+        "701.7b",
+        "701.8b",
+        "701.8c",
+        "702.12b",
+        "704.5d"
       ],
       "positive_tests": [
-        "test_destruction_followup_preserves_source_span_and_typed_scope",
-        "test_committed_destruction_quantity_multiplier_mutation_is_killed",
-        "test_actual_death_begets_life_draws_for_committed_redirected_results",
-        "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
-        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
         "test_actual_bane_of_progress_places_counters_from_its_committed_results",
+        "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
+        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return",
+        "test_actual_death_begets_life_draws_for_committed_redirected_results",
         "test_actual_decree_draws_once_after_composed_order_and_save_load",
-        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return"
+        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
+        "test_collective_none",
+        "test_collective_original",
+        "test_collective_sweep",
+        "test_collective_tokens",
+        "test_committed_destruction_quantity_multiplier_mutation_is_killed",
+        "test_destruction_followup_preserves_source_span_and_typed_scope"
       ],
       "privacy_tests": [
-        "test_actual_death_begets_life_draws_for_committed_redirected_results"
+        "test_actual_death_begets_life_draws_for_committed_redirected_results",
+        "test_collective_replacements"
       ],
       "replay_tests": [
-        "test_actual_death_begets_life_draws_for_committed_redirected_results",
-        "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
-        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
         "test_actual_bane_of_progress_places_counters_from_its_committed_results",
+        "test_actual_ceaseless_conflict_counts_predeparture_controller_and_nontokens",
+        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return",
+        "test_actual_death_begets_life_draws_for_committed_redirected_results",
         "test_actual_decree_draws_once_after_composed_order_and_save_load",
-        "test_actual_counted_destruction_retains_draws_through_conditional_aura_return"
+        "test_actual_rain_of_daggers_loses_life_for_the_selected_opponents_results",
+        "test_collective_none",
+        "test_collective_replacements",
+        "test_collective_sweep",
+        "test_collective_tokens"
       ],
       "required_evidence": [
         "positive",
@@ -1666,7 +1704,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 2
+      "version": 3
     },
     {
       "applicability": {
@@ -10815,7 +10853,7 @@
       "blockers": [],
       "dependencies": [],
       "dependency_fail_closed_rationale": "This primitive has no unconditional dependency; each emitted node separately requires its actual cost, query, target, and result owners. Fresh combined-group owner withdrawal, descriptor stripping and actual producer/promotion/commit omission witnesses preserve this boundary.",
-      "dependency_fail_closed_status": "not_applicable",
+      "dependency_fail_closed_status": "passed",
       "id": "quantity_expression.declared_effect_amount",
       "implementation_components": [
         "quorune.card_programs.descriptor_requirements.typed_result_amount_runtime_dependencies",
@@ -10995,7 +11033,8 @@
         "test_verified_quantity_withdrawals_preserve_fixed_independent_drain",
         "test_versions_keep_legacy_encoding_and_reject_malformed_coefficients",
         "test_raw_modifier_denies_targeted_and_unowned_declared_x_scopes",
-        "test_actual_zero_x_still_resolves_the_choice_and_changes_no_statistics"
+        "test_actual_zero_x_still_resolves_the_choice_and_changes_no_statistics",
+        "test_wolf_verified_shared_authority_withdrawals_block_whole_card_binding"
       ],
       "official_rules": [
         "107.3a",
@@ -11188,7 +11227,8 @@
         "test_unfunded_tax_keeps_the_untaxed_exact_x_quote_bounded_and_available",
         "test_zero_cost_defined_x_is_legal_without_resources_and_does_no_damage",
         "test_actual_paid_unity_locks_current_elves_and_excludes_later_and_returned_incarnations",
-        "test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays"
+        "test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays",
+        "test_wolf_omitting_negative_scaling_changes_deaths_then_restores_through_cleanup"
       ],
       "required_evidence": [
         "positive",
@@ -14326,7 +14366,8 @@
         "test_verified_quantity_withdrawals_preserve_fixed_independent_drain",
         "test_zero_public_count_creates_no_choice_or_scry_surveil_event",
         "test_leading_where_x_reuses_only_the_existing_closed_quantity_and_target",
-        "test_original_chapters_resolve_current_lands_once_and_replay"
+        "test_original_chapters_resolve_current_lands_once_and_replay",
+        "test_wolf_verified_shared_authority_withdrawals_block_whole_card_binding"
       ],
       "official_rules": [
         "109.2",
@@ -14455,7 +14496,8 @@
         "test_real_attack_reads_soldiers_after_response_and_creates_only_one_artifact_batch",
         "test_real_departed_myrel_trigger_resolves_and_excludes_its_departed_soldier",
         "test_trusted_query_scaled_activation_uses_real_action_path_and_replays",
-        "test_original_chapters_resolve_current_lands_once_and_replay"
+        "test_original_chapters_resolve_current_lands_once_and_replay",
+        "test_wolf_omitting_negative_scaling_changes_deaths_then_restores_through_cleanup"
       ],
       "required_evidence": [
         "positive",
@@ -18635,61 +18677,89 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Chosen-order bottom, opponent draw and post-draw consequences on replaced events"
         ],
         "inputs": [
-          "Compiled card program node gated by replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random and its trusted dependencies."
+          "One pending draw and its live controller replacement",
+          "First-match library prefix and original physical identities"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_07_all_wired_cards_exact_with_caps, test_p2_wire_sa_07_fail_closed_without_cap_or_none, test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match."
+          "Ordinary hand move and replacement-aware resume",
+          "Private random bottom before the remaining draws"
         ],
-        "summary": "Hub-verified P2 wiring capability replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random (P2_wire_sa_07_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Replace one controller draw with an optional land or nonland public reveal. Move the first match to hand and put only the remaining revealed cards on the bottom in a random order before the next draw."
       },
       "blockers": [],
       "dependencies": [
-        "replacement.draw.opponent_multidraw_split",
-        "zone.draw.replacement.controller_library_choice"
+        "library.select.reveal_until_controller",
+        "zone.change.destination_replacement",
+        "zone.draw.result_generated_ordering"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (replacement.draw.opponent_multidraw_split, zone.draw.replacement.controller_library_choice) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_07_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withdraw random ordering, controller reveal, destination replacements and draw sequencing separately using a verified index. Withdrawing the random mode must preserve the chosen-order control.",
       "dependency_fail_closed_status": "passed",
       "id": "replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_07.resolve_chekov_single_draw",
-        "quorune.rules.p2_sa_07.resolve_chekov_multidraw"
+        "quorune.compiler.draw_templates.static_draw_result_handler",
+        "quorune.semantic_runtime.draw_replacements.RandomLibraryChoiceDrawReplacementHandler",
+        "quorune.semantic_runtime.draw_replacements.collect_draw_replacement_effects",
+        "quorune.replacement.operations.ReplaceDrawWithLibraryChoice",
+        "quorune.drawing.transaction._commit_library_choice_event",
+        "quorune.drawing.model.DrawLibraryChoiceOccurrence",
+        "quorune.drawing.library_choice_coordination._finish_random_remainder",
+        "quorune.rules.library_selection.commit_random_library_bottom_order"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_07_fail_closed_without_cap_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "After the first matching land reaches hand, omitting the random bottom move must leave the wrong card on top. Restoring the move must reproduce the same library order and state on replay.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"
+        "test_replaced_draws_choose_each_category_separately_and_resume_the_draw_sequence",
+        "test_competing_draw_sources_follow_current_controller_and_do_not_repeat",
+        "test_random_bottom_resumes_redirected_hand_moves_with_private_replay_and_rollback",
+        "test_chekov_omitting_random_bottom_changes_the_next_card_and_restores"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"
+        "test_replaced_draws_choose_each_category_separately_and_resume_the_draw_sequence",
+        "test_competing_draw_sources_follow_current_controller_and_do_not_repeat"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_07_fail_closed_without_cap_or_none"
+        "test_random_remainder_and_chosen_order_are_distinct_closed_draw_descriptors",
+        "test_random_bottom_resumes_redirected_hand_moves_with_private_replay_and_rollback",
+        "test_competing_draw_sources_follow_current_controller_and_do_not_repeat",
+        "test_chekov_random_replacement_requires_each_verified_supplier"
       ],
       "official_rules": [
         "121.1",
+        "121.2",
         "121.4",
-        "121.6",
-        "614.1",
-        "614.1a",
+        "121.5",
+        "121.6a",
+        "121.6b",
+        "121.6c",
+        "614.5",
         "614.6",
         "614.11",
         "616.1",
-        "701.16a"
+        "701.20a",
+        "701.20b",
+        "701.20d",
+        "704.5b"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_07_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"
+        "test_random_remainder_and_chosen_order_are_distinct_closed_draw_descriptors",
+        "test_replaced_draws_choose_each_category_separately_and_resume_the_draw_sequence",
+        "test_revealed_prefix_puts_first_match_in_hand_and_randomizes_only_the_remainder",
+        "test_empty_and_no_match_replacements_do_not_attempt_a_draw"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_07_fail_closed_without_cap_or_none"
+        "test_revealed_prefix_puts_first_match_in_hand_and_randomizes_only_the_remainder",
+        "test_random_bottom_resumes_redirected_hand_moves_with_private_replay_and_rollback"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_07_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"
+        "test_replaced_draws_choose_each_category_separately_and_resume_the_draw_sequence",
+        "test_random_bottom_resumes_redirected_hand_moves_with_private_replay_and_rollback",
+        "test_revealed_prefix_puts_first_match_in_hand_and_randomizes_only_the_remainder",
+        "test_empty_and_no_match_replacements_do_not_attempt_a_draw",
+        "test_competing_draw_sources_follow_current_controller_and_do_not_repeat",
+        "test_chekov_omitting_random_bottom_changes_the_next_card_and_restores"
       ],
       "required_evidence": [
         "positive",
@@ -18705,7 +18775,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -18843,63 +18913,106 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "No zone, player or subtype restriction on the original public creature selection",
+          "No fixed base stats, transient donor modifiers, arbitrary additional grants or hidden model selection",
+          "No added definition on decline"
         ],
         "inputs": [
-          "Compiled card program node gated by replacement.entry.copy_creature_nonlegendary_distinct_lands_pt and its trusted dependencies."
+          "One public creature on the battlefield, or decline",
+          "Current copiable face and exceptions",
+          "Current battlefield lands by distinct public English name"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_colossal_clone_master."
+          "One nonlegendary copiable form with the copied abilities and an additional live layer 7a definition",
+          "Recomputed entry replacements and final-form triggers"
         ],
-        "summary": "Hub-verified P2 wiring capability replacement.entry.copy_creature_nonlegendary_distinct_lands_pt (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "An optional creature entry copy removes legendary and grants a copiable definition of power and toughness from differently named lands controlled by that object’s current controller."
       },
       "blockers": [],
       "dependencies": [
-        "activation.condition.shared_land_name",
         "continuous.characteristics.composition_copiable_values",
-        "zone.change.destination_replacement"
+        "continuous.characteristics.query_power_toughness_definition",
+        "quantity_expression.distinct_public_names",
+        "zone.change.destination_replacement",
+        "zone.entry.fixed_copy"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.condition.shared_land_name, continuous.characteristics.composition_copiable_values, zone.change.destination_replacement) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_rationale": "The canonical handler derives the live-definition dependencies from the typed exception. Removing a required declaration must fail runtime binding, and the copy program must agree with both the exception and its capability.",
       "dependency_fail_closed_status": "passed",
       "id": "replacement.entry.copy_creature_nonlegendary_distinct_lands_pt",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_02.count_differently_named_lands",
-        "quorune.rules.p2_sa_02.compute_colossal_clone_copy"
+        "quorune.compiler.entry_copy_ability_nodes._distinct_land_definition_copy",
+        "quorune.compiler.entry_copy_templates.entry_copy_spec",
+        "quorune.compiler.query_characteristic_templates.query_power_toughness_definition_handler",
+        "quorune.entry_copy.EntryCopySpec",
+        "quorune.semantic_runtime.entry_copy.EntryCopyHandler",
+        "quorune.semantic_runtime.entry_copy.entry_copy_replacement_effects",
+        "quorune.semantic_runtime.entry_copy._copiable_values",
+        "quorune.characteristic_evaluation._query_characteristic_effects"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "With only the new quoted-definition producer disabled, the full source must remain inexact and ordinary Clone must remain supported.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_02_ruling_colossal_clone_master"
+        "test_clone_master_copied_entry_replacements_precede_one_final_trigger",
+        "test_clone_master_copies_current_token_and_nested_forms_without_transient_values",
+        "test_clone_master_copies_face_and_zero_x_cost_without_copying_animation",
+        "test_clone_master_distinct_current_land_names_track_controller_and_layers",
+        "test_clone_master_nonlegendary_and_definition_pass_to_a_later_copy"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_02_ruling_colossal_clone_master"
+        "test_clone_master_copied_entry_replacements_precede_one_final_trigger",
+        "test_clone_master_copies_face_and_zero_x_cost_without_copying_animation",
+        "test_clone_master_distinct_current_land_names_track_controller_and_layers",
+        "test_clone_master_entry_choice_is_optional_nontargeting_and_incarnation_scoped"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "test_clone_master_decline_without_a_model_or_under_a_toughness_bonus",
+        "test_clone_master_entry_choice_is_optional_nontargeting_and_incarnation_scoped",
+        "test_clone_master_whole_copy_contract_rejects_missing_definition_and_authority"
       ],
       "official_rules": [
-        "107.3b",
-        "201.1",
-        "614.1",
+        "107.3g",
+        "201.2a",
+        "201.2b",
+        "400.7",
+        "603.6a",
+        "604.3a",
+        "613.1a",
+        "613.4a",
+        "613.7",
         "614.1c",
         "614.12",
+        "614.13a",
+        "616.1c",
+        "704.5f",
         "707.2",
         "707.5",
-        "707.9",
+        "707.8",
+        "707.9a",
         "707.9b",
         "707.9d"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_colossal_clone_master"
+        "test_clone_master_copied_entry_replacements_precede_one_final_trigger",
+        "test_clone_master_copies_current_token_and_nested_forms_without_transient_values",
+        "test_clone_master_copies_face_and_zero_x_cost_without_copying_animation",
+        "test_clone_master_decline_without_a_model_or_under_a_toughness_bonus",
+        "test_clone_master_distinct_current_land_names_track_controller_and_layers",
+        "test_clone_master_entry_choice_is_optional_nontargeting_and_incarnation_scoped",
+        "test_clone_master_nonlegendary_and_definition_pass_to_a_later_copy",
+        "test_clone_master_whole_copy_contract_rejects_missing_definition_and_authority"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "test_clone_master_copied_entry_replacements_precede_one_final_trigger",
+        "test_clone_master_entry_choice_is_optional_nontargeting_and_incarnation_scoped"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_colossal_clone_master"
+        "test_clone_master_copied_entry_replacements_precede_one_final_trigger",
+        "test_clone_master_copies_current_token_and_nested_forms_without_transient_values",
+        "test_clone_master_copies_face_and_zero_x_cost_without_copying_animation",
+        "test_clone_master_decline_without_a_model_or_under_a_toughness_bonus",
+        "test_clone_master_distinct_current_land_names_track_controller_and_layers",
+        "test_clone_master_entry_choice_is_optional_nontargeting_and_incarnation_scoped",
+        "test_clone_master_nonlegendary_and_definition_pass_to_a_later_copy"
       ],
       "required_evidence": [
         "positive",
@@ -18915,7 +19028,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -69816,16 +69929,14 @@
         ],
         "summary": "Create two 1/1 colorless Borg artifact creature tokens, then grant the resolving spell controller's current artifact creatures protection from one chosen color until end of turn."
       },
-      "blockers": [
-        "Updated implementation pending runtime verification"
-      ],
+      "blockers": [],
       "dependencies": [
         "continuous.resolution.fixed_characteristics_until_end_of_turn",
         "protection.typed.debt",
         "token.creation.fixed_definition"
       ],
       "dependency_fail_closed_rationale": "Remove each of the spell, fixed token, typed protection and temporary characteristic authorities independently from the live bound program. Recompute the actual remaining closure and require the exact missing runtime dependency blocker. The SA02 registry absence check independently denies compilation without the spell capability.",
-      "dependency_fail_closed_status": "not_run",
+      "dependency_fail_closed_status": "passed",
       "id": "spell.tokens_and_artifact_creature_protection_choice",
       "implementation_components": [
         "quorune.compiler.source_protection_choices.source_protection_choice_template",
@@ -69837,7 +69948,7 @@
         "quorune.effect_runtime.zones_and_attachments._commit_temporary_stat_set"
       ],
       "implementation_mutation_rationale": "Omit the fixed-token compiler and require loss of exact compilation. Withhold the ability-layer commit from a real color response, require both token identities to survive without protection, then resume the saved decision with the implementation restored and require the chosen protection on both.",
-      "implementation_mutation_status": "not_run",
+      "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_replaced_token_batches_settle_before_protection_and_replay",
         "test_chosen_color_blocks_targeting_damage_and_blockers_only_for_protected_recipients",
@@ -69900,7 +70011,7 @@
         "privacy",
         "replay"
       ],
-      "status": "blocked",
+      "status": "trusted",
       "supported_profiles": [
         "traditional",
         "commander_duel",
@@ -70081,6 +70192,132 @@
       ],
       "replay_tests": [
         "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.travel_through_caradhras.exile_self"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.travel_through_caradhras.exile_self"
+        ],
+        "summary": "Exile the resolving sorcery card itself instead of leaving it in the graveyard."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_travel_through_caradhras_vote_search_return_exile.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.travel_through_caradhras.exile_self",
+      "implementation_components": [
+        "quorune.semantic_runtime.draw_library_travel_azor_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_79.TestP2Sb79.test_p2_sb_79_travel_through_caradhras_vote_search_return_exile.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "multiplayer_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "negative_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "official_rules": [
+        "406",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "privacy_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "replay_tests": [
+        "test_p2_sb_79_travel_through_caradhras_vote_search_return_exile"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for spell.traverse_eternity.draw_greatest_historic_mv"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for spell.traverse_eternity.draw_greatest_historic_mv"
+        ],
+        "summary": "Stage B verified capability spell.traverse_eternity.draw_greatest_historic_mv (p2_sb_65)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_65.TestTraverseEternityE2E.test_legendary_permanent_draws_greatest_mv.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.traverse_eternity.draw_greatest_historic_mv",
+      "implementation_components": [
+        "quorune.semantic_runtime.draw_library_07_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_65.TestTraverseEternityE2E.test_greatest_historic_mv_ignores_nonhistoric_and_opponents.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents",
+        "test_legendary_permanent_draws_greatest_mv",
+        "test_saga_counts_as_historic"
+      ],
+      "multiplayer_tests": [
+        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+      ],
+      "negative_tests": [
+        "test_legendary_permanent_draws_greatest_mv"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+      ],
+      "privacy_tests": [
+        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
+      ],
+      "replay_tests": [
+        "test_greatest_historic_mv_ignores_nonhistoric_and_opponents"
       ],
       "required_evidence": [
         "positive",

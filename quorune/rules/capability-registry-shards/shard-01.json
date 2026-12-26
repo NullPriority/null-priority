@@ -6688,7 +6688,8 @@
         "test_actual_player_hexproof_invalidates_the_entire_untap_transfer_and_haste_result",
         "test_raw_composition_rejects_alternate_roles_amounts_and_order",
         "test_original_program_has_one_charge_payment_and_target_only_in_second_mode",
-        "test_unattached_pump_is_offered_pays_and_resolves_without_a_creature"
+        "test_unattached_pump_is_offered_pays_and_resolves_without_a_creature",
+        "test_wolf_verified_shared_authority_withdrawals_block_whole_card_binding"
       ],
       "official_rules": [
         "611.2a",
@@ -6883,7 +6884,8 @@
         "test_actual_zero_mana_value_keeps_prevention_even_when_toughness_is_unchanged",
         "test_original_cast_equip_combat_and_each_paid_mode_preserve_authority_and_replay",
         "test_pump_uses_live_attachment_or_final_departure_attachment_and_expires",
-        "test_unattached_pump_is_offered_pays_and_resolves_without_a_creature"
+        "test_unattached_pump_is_offered_pays_and_resolves_without_a_creature",
+        "test_wolf_omitting_negative_scaling_changes_deaths_then_restores_through_cleanup"
       ],
       "required_evidence": [
         "positive",
@@ -19461,6 +19463,109 @@
     {
       "applicability": {
         "exclusions": [
+          "No graveyard, exile, library, token, second entrant, targeting, arbitrary numeric response or arbitrary subtype. No shared-name activation threshold.",
+          "No change to zone.move.fixed_private_hand_choice, zone.reanimate.entry_counters or counter.producer.effect_entry. Their scopes do not grant variable hand-origin entry counters.",
+          "No counter transfers, removals, later static type changes, independent quantity-replacement algorithms or post-arrival counter grants."
+        ],
+        "inputs": [
+          "One original private hand incarnation, selected controller, valid originating activation and a creature-or-Spacecraft front-face predicate. The activation checks hand authority before invoking this producer.",
+          "Current public English names of the resolving controller’s lands. Resolve the count before proposing any counters. Zero omits both counter instructions without suppressing entry.",
+          "Prospective battlefield characteristics for each original subject. Resolve the creature and Spacecraft conditions independently. Each applicable counter contribution is a fixed positive integer before quantity replacements."
+        ],
+        "outputs": [
+          "A creature enters with X additional +1/+1 counters and a Spacecraft with X additional charge counters. A dual-type entrant receives both. Combine same-kind intrinsic and additional contributions before ordinary quantity replacements.",
+          "One identity-pinned, destination-aware move. An entry diverted to exile carries no battlefield counters. Trigger observers see committed counters at arrival. Preserve existing replacement selections, replay, rollback and private-hand visibility."
+        ],
+        "summary": "For one authorized hand entry, derive a nonnegative count of differently named controlled lands at resolution and add independent creature and Spacecraft counter proposals in the entry replacement tree."
+      },
+      "blockers": [],
+      "dependencies": [
+        "quantity_expression.distinct_public_names",
+        "zone.change.destination_replacement",
+        "counter.placement.quantity_replacement"
+      ],
+      "dependency_fail_closed_rationale": "The typed hand-entry producer requires current public names, prospective destination authorization and fixed integral quantity replacement. Withdraw these independently and reject modified query, controller, cost, destination or event bindings before creating instructions.",
+      "dependency_fail_closed_status": "passed",
+      "id": "counter.producer.distinct_land_hand_entry",
+      "implementation_components": [
+        "quorune.hand_entry_queries.creature_or_spacecraft_entry_queries",
+        "quorune.hand_entry_queries.hand_entry_query_capabilities",
+        "quorune.rules.hand_entry_followup.distinct_land_entry_capabilities",
+        "quorune.rules.hand_entry_followup.distinct_land_entry_runtime_dependencies",
+        "quorune.hand_entry_move.resolve_selected_hand_entry_card",
+        "quorune.hand_entry_move.distinct_land_hand_entry_intent",
+        "quorune.rules.distinct_public_names.distinct_public_name_count",
+        "quorune.entry_counter_model.EffectEntryCounter",
+        "quorune.entry_counters.effect_entry_counter_effects",
+        "quorune.semantic_runtime.zone_replacement_inputs.subject_entry_counter_fields",
+        "quorune.replacement.entry_counter_application.apply_entry_counter_operation",
+        "quorune.effect_runtime.linked_zone_movement.commit_resolved_zone_movement"
+      ],
+      "implementation_mutation_rationale": "Suppress the actual creature or Spacecraft instruction at zone_replacements.effect_entry_counter_effects without altering the source program. Observe no counters of the omitted kind, preserve the other kind for a dual-type permanent, then resume the same pending choice after restoration and observe both. Inspect counters at zone-event dispatch.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_enters_with_additional_counters_before_triggers",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_spacecraft_and_dual_type_receive_distinct_entry_counters",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution"
+      ],
+      "multiplayer_tests": [
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_or_spacecraft_entry_is_optional_and_private",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution"
+      ],
+      "negative_tests": [
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_private_entry_activation_costs_and_priority",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_conditional_hand_entry_rejects_stale_and_injected_choices"
+      ],
+      "official_rules": [
+        "113.7a",
+        "122.1",
+        "122.1a",
+        "122.6",
+        "201.1",
+        "201.2",
+        "201.2a",
+        "201.2b",
+        "205.3g",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "614.1c",
+        "614.12"
+      ],
+      "positive_tests": [
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_enters_with_additional_counters_before_triggers",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_spacecraft_and_dual_type_receive_distinct_entry_counters",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution"
+      ],
+      "privacy_tests": [
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_or_spacecraft_entry_is_optional_and_private",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_conditional_hand_entry_rejects_stale_and_injected_choices"
+      ],
+      "replay_tests": [
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_enters_with_additional_counters_before_triggers",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_spacecraft_and_dual_type_receive_distinct_entry_counters",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_conditional_hand_entry_rejects_stale_and_injected_choices"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "counter choices, optional placement, multiple counter kinds, and entry counters on another object",
           "multikicker and repeated-kicker quantities",
           "history absent or stale in the bounded turn journal, previous-turn facts, and unavailable departure-history modes",
@@ -21009,7 +21114,7 @@
     {
       "applicability": {
         "exclusions": [
-          "spell copies and cast predicates outside the exact Magecraft or Heroic bindings",
+          "spell copies and cast predicates outside the exact Magecraft, Heroic and controlled instant-copy source-counter bindings",
           "opponent or arbitrary-player draws or life gains",
           "attack triggers for another object, attack-recipient predicates, attacks-alone or aggregate attack events outside exact Battalion, and objects put onto the battlefield attacking",
           "multi-subtype, multiword-subtype, characteristic-qualified, one-or-more aggregated, alternate-zone, and combined zone-change events",
@@ -21025,7 +21130,8 @@
           "one already represented exact effect body containing a counter-placement operation",
           "current battlefield source and controller",
           "immutable normalized event facts",
-          "closed source-controller, opponent, source-exclusion, token, one-word subtype, caster-relation, cast-card-type, source-target, cast-or-copy, controlled-enchantment, and sealed attacker-count predicates"
+          "closed source-controller, opponent, source-exclusion, token, one-word subtype, caster-relation, cast-card-type, source-target, cast-or-copy, controlled-enchantment, and sealed attacker-count predicates",
+          "A committed spell-copy receipt with its origin stack reference, matching controller and instant type"
         ],
         "outputs": [
           "one ordinary triggered CardProgram",
@@ -21033,33 +21139,38 @@
           "ordinary APNAP trigger placement",
           "body-specific target revalidation",
           "replacement-aware counter placement",
-          "exact continuation replay"
+          "exact continuation replay",
+          "One ordinary source-counter trigger per qualifying instant copy, independent of the copied spell's later fate"
         ],
-        "summary": "Compile and resolve one exact counter-producing effect, including a paid counter result inside an independently represented fixed resolution payment, triggered by a represented beginning-of-step, fixed public permanent-entry or creature-death subject, single-subtype permanent entry, controlled-land-entry, closed spell-cast subject, source-self attack, Heroic, Magecraft, Constellation, Battalion, controller-life-gain, controller-card-draw, controller-second-draw, repeatable public sacrifice, or typed discard event through ordinary APNAP trigger placement and the canonical resumable counter transaction. A separate fine producer admits a mandatory fixed source-counter result over an already closed public subscription with observer incarnation pinning. A separate fine producer also admits one mandatory fixed direct-target counter with its unchanged target schema and revalidation."
+        "summary": "Compile and resolve one exact counter-producing effect, including a paid counter result inside an independently represented fixed resolution payment, triggered by a represented beginning-of-step, fixed public permanent-entry or creature-death subject, single-subtype permanent entry, controlled-land-entry, closed spell-cast subject, source-self attack, Heroic, Magecraft, Constellation, Battalion, controller-life-gain, controller-card-draw, controller-second-draw, repeatable public sacrifice, or typed discard event through ordinary APNAP trigger placement and the canonical resumable counter transaction. A separate fine producer admits a mandatory fixed source-counter result over an already closed public subscription with observer incarnation pinning. A separate fine producer also admits one mandatory fixed direct-target counter with its unchanged target schema and revalidation. A controlled instant spell copy committed to the stack produces one mandatory +1/+1 counter on the observing permanent's original battlefield incarnation. The normalized event distinguishes copies from casts, other controllers, noninstants, copied cards and copied abilities."
       },
       "blockers": [],
       "dependencies": [
         "trigger.placement.apnap"
       ],
-      "dependency_fail_closed_rationale": "The source-spanned trigger remains material when normalized event production, APNAP placement, counter replacement, or any body-specific effect dependency is unavailable.",
+      "dependency_fail_closed_rationale": "The source-spanned trigger remains material when normalized event production, APNAP placement, counter replacement, or any body-specific effect dependency is unavailable. The controlled instant-copy trigger separately requires both normal event producers, APNAP placement and the fixed counter and public source-counter authorities. Removing a direct dependency from its detached registered program must prevent strict binding.",
       "dependency_fail_closed_status": "passed",
       "id": "counter.producer.fixed_event_trigger",
       "implementation_components": [
         "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
+        "quorune.compiler.event_counter_results.public_event_source_counter_result",
+        "quorune.compiler.fixed_counter_trigger_nodes.fixed_counter_event_trigger_node",
         "quorune.compiler.fixed_counter_trigger_nodes.FixedCounterTriggerBinding",
         "quorune.compiler.fixed_counter_trigger_nodes.FixedSpellCastSubject",
-        "quorune.compiler.fixed_counter_trigger_nodes.fixed_counter_event_trigger_node",
         "quorune.compiler.fixed_effect_payment_templates.is_optional_resolution_payment",
+        "quorune.compiler.fixed_public_event_trigger_bindings.fixed_public_event_binding_spec",
         "quorune.counter_placement.place_counters_on_refs",
         "quorune.player_result_events.dispatch_card_draw_event",
         "quorune.player_result_events.dispatch_life_gain_event",
         "quorune.rules.casting.commit._dispatch_cast_events",
+        "quorune.rules.event_spell_copy.instant_copy_counter_dependencies",
+        "quorune.rules.life_gain_counted_results.life_gain_counter_payment_node_capabilities",
         "quorune.semantic_runtime.counter_placement_handlers.FixedCounterPlacementHandler",
+        "quorune.spell_copy_engine_adapter.dispatch_normalized_spell_copy_event",
         "quorune.trigger_discovery.dispatch_semantic_event",
-        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence",
-        "quorune.rules.life_gain_counted_results.life_gain_counter_payment_node_capabilities"
+        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence"
       ],
-      "implementation_mutation_rationale": "Focused compiler mutations remove the shared normalized-event lowering or the single-subtype entry grammar and prove every represented trigger in those families loses exact trust.",
+      "implementation_mutation_rationale": "Focused compiler mutations remove the shared normalized-event lowering or the single-subtype entry grammar and prove every represented trigger in those families loses exact trust. The instant-copy controls omit fixed public source-counter compilation, normalized spell-copy dispatch and placement intents independently, then exercise the unmodified legal continuation.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
         "test_actual_counter_replacement_applies_once_to_one_event_sized_placement",
@@ -21084,6 +21195,10 @@
         "test_cast_counter_trigger_uses_normalized_event",
         "test_creature_death_counter_trigger_uses_lki_subject_filters",
         "test_draw_counter_triggers_use_public_normalized_events",
+        "test_kalamax_first_instant_and_responses",
+        "test_kalamax_locked_choices_and_replay",
+        "test_kalamax_real_copy_occurrences",
+        "test_kalamax_source_incarnation_and_order",
         "test_land_entry_counter_trigger_uses_normalized_event",
         "test_life_gain_counter_trigger_uses_replacement_resolved_amount",
         "test_multiple_scheduled_counter_triggers_use_one_apnap_batch",
@@ -21115,6 +21230,10 @@
         "test_another_excludes_self_sacrifice_while_foreign_owned_controlled_subject_counts",
         "test_death_counter_replacement_is_private_and_replays_exactly",
         "test_four_player_counter_trigger_choice_is_private_and_replays_exactly",
+        "test_kalamax_first_instant_and_responses",
+        "test_kalamax_locked_choices_and_replay",
+        "test_kalamax_real_copy_occurrences",
+        "test_kalamax_source_incarnation_and_order",
         "test_opponent_death_counter_trigger_uses_previous_controller"
       ],
       "negative_tests": [
@@ -21129,6 +21248,11 @@
         "test_full_original_and_existing_granted_magnitude_controls_admit_normally_with_each_owner_required",
         "test_genuinely_verified_scalar_price_counter_and_life_event_withdrawals_block_whole_cradle",
         "test_history_foreign_antecedent_arbitrary_receiver_multiplier_and_material_riders_stay_unrepresented",
+        "test_kalamax_first_instant_and_responses",
+        "test_kalamax_locked_choices_and_replay",
+        "test_kalamax_real_copy_occurrences",
+        "test_kalamax_source_binding_and_omission",
+        "test_kalamax_source_incarnation_and_order",
         "test_new_event_bindings_fail_closed_with_event_capability",
         "test_new_receiving_subscriptions_bind_grouped_all_or_combat_transport",
         "test_omitted_marker_cannot_turn_into_an_unproved_v2_scalar_payment",
@@ -21161,7 +21285,14 @@
         "614.16",
         "616.1",
         "400.7",
-        "608.2h"
+        "608.2h",
+        "601.2h",
+        "601.2i",
+        "603.2c",
+        "603.4",
+        "608.2a",
+        "707.10",
+        "707.10c"
       ],
       "positive_tests": [
         "test_actual_counter_replacement_applies_once_to_one_event_sized_placement",
@@ -21184,6 +21315,10 @@
         "test_explicit_marker_preserves_fixed_price_target_and_one_event_scalar",
         "test_four_strict_ability_word_bindings_compile_through_shared_owner",
         "test_full_original_and_existing_granted_magnitude_controls_admit_normally_with_each_owner_required",
+        "test_kalamax_first_instant_and_responses",
+        "test_kalamax_locked_choices_and_replay",
+        "test_kalamax_real_copy_occurrences",
+        "test_kalamax_source_incarnation_and_order",
         "test_new_receiving_subscriptions_bind_grouped_all_or_combat_transport",
         "test_original_public_departure_source_counter_cast_pending_reentry_and_replay",
         "test_original_public_source_counter_controller_ordering_and_replay",
@@ -21216,6 +21351,7 @@
         "test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity",
         "test_death_counter_replacement_is_private_and_replays_exactly",
         "test_four_player_counter_trigger_choice_is_private_and_replays_exactly",
+        "test_kalamax_locked_choices_and_replay",
         "test_noncreature_nonland_discard_trigger_uses_replaced_public_result_and_private_choice"
       ],
       "replay_tests": [
@@ -21237,6 +21373,11 @@
         "test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity",
         "test_death_counter_replacement_is_private_and_replays_exactly",
         "test_four_player_counter_trigger_choice_is_private_and_replays_exactly",
+        "test_kalamax_first_instant_and_responses",
+        "test_kalamax_locked_choices_and_replay",
+        "test_kalamax_real_copy_occurrences",
+        "test_kalamax_source_binding_and_omission",
+        "test_kalamax_source_incarnation_and_order",
         "test_noncreature_nonland_discard_trigger_uses_replaced_public_result_and_private_choice",
         "test_pending_sacrifice_trigger_does_not_modify_blinked_source"
       ],
@@ -21254,7 +21395,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 13
+      "version": 14
     },
     {
       "applicability": {
@@ -43663,62 +43804,109 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Entering attacking, detached other hosts, counting multiple attachments on one host and arbitrary unbound limits"
         ],
         "inputs": [
-          "Compiled card program node gated by equipment.grant.attack_draw_and_lands_by_communicators and its trusted dependencies."
+          "An attached creature grant, declared attack identity and resolving controller",
+          "Current other creature incarnations with live Communicator attachments"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_09_all_cards_compile_exact, test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability, test_p2_wire_sa_09_starfleet_communicator_x_calculated_once."
+          "One replacement-aware draw count per resolving trigger",
+          "Private tapped land entry using the captured maximum"
         ],
-        "summary": "Hub-verified P2 wiring capability equipment.grant.attack_draw_and_lands_by_communicators (P2_wire_sa_09_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "An equipped creature draws once per other current controlled creature with a Communicator and may put up to that many land cards from hand onto the battlefield tapped together."
       },
       "blockers": [],
       "dependencies": [
-        "attachment.equip.fixed_mana",
-        "stack.copy.cast_event_spell",
-        "trigger.placement.apnap"
+        "attachment.aura.typed_restriction",
+        "continuous.attached.fixed_characteristics",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.draw.library_to_hand",
+        "zone.entry.tapped_state",
+        "zone.move.fixed_private_hand_choice",
+        "zone.move.private_hand_collection"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (attachment.equip.fixed_mana, stack.copy.cast_event_spell, trigger.placement.apnap) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_09_capabilities.json.",
+      "dependency_fail_closed_rationale": "Withhold the attack grant and each direct supplier separately using verified evidence. Withdrawing cast-copy or equip must block the corresponding printed line while leaving the independent attack grant available.",
       "dependency_fail_closed_status": "passed",
       "id": "equipment.grant.attack_draw_and_lands_by_communicators",
       "implementation_components": [
-        "quorune.rules.p2_sa_09.count_other_communicator_creatures",
-        "quorune.rules.p2_sa_09.resolve_starfleet_communicator_attack",
-        "quorune.compiler.p2_wire_specs.sa_01_14"
+        "quorune.compiler.attached_granted_ability_nodes.compile_attached_granted_ability_nodes",
+        "quorune.rules.communicator_attack.program_dependencies",
+        "quorune.rules.communicator_attack.pair_blockers",
+        "quorune.rules.communicator_attack.bind_attack_instruction",
+        "quorune.semantic_runtime.stack_instruction_preparation._prepare_ordered_quantity",
+        "quorune.private_hand_entry_model.PrivateHandCollectionSpec",
+        "quorune.semantic_choices.hand_entry_collections.private_hand_life_facts",
+        "quorune.semantic_choices.hand_entry_collections.PrivateHandCollectionHandler",
+        "quorune.semantic_runtime.private_hand_collections.SelectedHandEntryHandler",
+        "quorune.semantic_runtime.private_hand_entry_intent.PrivateHandEntryIntent",
+        "quorune.rules.communicator_attack._count_other_hosts"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "After a declared attack with two other equipped creatures, omitting the host count must suppress both draws and the land choice. Restoring it must reproduce the private two-land offer and the same tapped entry on replay.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_starfleet_communicator_x_calculated_once"
+        "test_communicator_count_is_frozen_through_replaced_draw_and_private_replay",
+        "test_communicator_enters_selected_lands_together_with_replacements_and_replay",
+        "test_communicator_trigger_survives_detachment_and_rechecks_other_current_hosts",
+        "test_communicator_token_and_original_equip_independently_and_revalidate_targets",
+        "test_communicator_omitting_host_count_suppresses_draw_and_land_choice_then_restores"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_starfleet_communicator_x_calculated_once"
+        "test_communicator_attack_belongs_to_the_recipient_and_stacks_per_attachment",
+        "test_communicator_trigger_survives_detachment_and_rechecks_other_current_hosts",
+        "test_communicator_private_hand_selection_after_draw_is_bounded_and_atomic"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_communicator_registration_requires_the_grant_child_and_complete_bound_sequence",
+        "test_communicator_counter_windows_and_direct_entry_keep_the_two_spells_independent",
+        "test_communicator_zero_no_land_and_empty_library_keep_normal_draw_semantics",
+        "test_communicator_private_hand_selection_after_draw_is_bounded_and_atomic",
+        "test_communicator_verified_grant_withdrawals_are_distinct_from_copy_and_equip"
       ],
       "official_rules": [
-        "301.5",
-        "301.5a",
-        "508.1",
-        "603.2",
-        "608.2h"
+        "111.13",
+        "113.7a",
+        "121.2",
+        "121.4",
+        "301.5d",
+        "305.4",
+        "400.7",
+        "508.3a",
+        "603.3a",
+        "603.3b",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "608.3f",
+        "614.12",
+        "616.1",
+        "702.6a",
+        "704.5b",
+        "707.10",
+        "707.10f"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_starfleet_communicator_x_calculated_once"
+        "test_communicator_attack_belongs_to_the_recipient_and_stacks_per_attachment",
+        "test_communicator_cast_trigger_copies_the_original_spell_without_recasting",
+        "test_communicator_enters_selected_lands_together_with_replacements_and_replay",
+        "test_communicator_token_and_original_equip_independently_and_revalidate_targets"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_communicator_private_hand_selection_after_draw_is_bounded_and_atomic",
+        "test_communicator_count_is_frozen_through_replaced_draw_and_private_replay"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_starfleet_communicator_x_calculated_once"
+        "test_communicator_attack_belongs_to_the_recipient_and_stacks_per_attachment",
+        "test_communicator_cast_trigger_copies_the_original_spell_without_recasting",
+        "test_communicator_count_is_frozen_through_replaced_draw_and_private_replay",
+        "test_communicator_counter_windows_and_direct_entry_keep_the_two_spells_independent",
+        "test_communicator_enters_selected_lands_together_with_replacements_and_replay",
+        "test_communicator_private_hand_selection_after_draw_is_bounded_and_atomic",
+        "test_communicator_token_and_original_equip_independently_and_revalidate_targets",
+        "test_communicator_trigger_survives_detachment_and_rechecks_other_current_hosts",
+        "test_communicator_zero_no_land_and_empty_library_keep_normal_draw_semantics",
+        "test_communicator_omitting_host_count_suppresses_draw_and_land_choice_then_restores"
       ],
       "required_evidence": [
         "positive",
@@ -43734,7 +43922,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -66003,6 +66191,106 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Alternative costs, delayed permission, land-play quota, identity drift, other cards and exile-origin permissions"
+        ],
+        "inputs": [
+          "One publicly revealed top library card with a bound incarnation",
+          "Current controlled land names and canonical resolving library face, target and price offers"
+        ],
+        "outputs": [
+          "An optional immediate spell with legal additional costs, an optional tapped land placement and a replacement-aware conditional draw"
+        ],
+        "summary": "Count current differently named controlled lands, compare the proposed spell face at X zero, and offer an immediate free library cast. Put the same land onto the battlefield tapped by choice. Draw only when the same incarnation remains on top."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.select.fixed_controller",
+        "quantity_expression.distinct_public_names",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement",
+        "zone.draw.library_to_hand",
+        "zone.entry.tapped_state"
+      ],
+      "dependency_fail_closed_rationale": "Require the exact subscription and typed dependencies. Reject changed bodies, substituted origins and stale choices before mutation.",
+      "dependency_fail_closed_status": "passed",
+      "id": "library.top.revealed_distinct_land_cast_put_or_draw",
+      "implementation_components": [
+        "quorune.rules.shared_type_library_model.revealed_land_count_result",
+        "quorune.rules.shared_type_library_play.controlled_land_name_count",
+        "quorune.rules.shared_type_library_play.shared_type_library_play_options",
+        "quorune.rules.shared_type_library_play.execute_shared_type_library_play",
+        "quorune.rules.shared_type_library_play_model.revealed_top_followup_identity",
+        "quorune.semantic_choices.shared_type_library_play.prepare_revealed_top_followup",
+        "quorune.semantic_choices.shared_type_library_play.complete_revealed_land"
+      ],
+      "implementation_mutation_rationale": "A missing subscription or a mutated comparison, tapped placement or conditional draw must prevent original-card admission.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_revealed_free_cast_costs_targets_and_timing",
+        "test_revealed_land_is_put_tapped_without_a_land_play",
+        "test_revealed_top_conditional_draw_tracks_incarnation"
+      ],
+      "multiplayer_tests": [
+        "test_revealed_spell_uses_distinct_lands_and_face_value",
+        "test_revealed_top_rejects_stale_and_foreign_responses"
+      ],
+      "negative_tests": [
+        "test_revealed_top_rejects_stale_and_foreign_responses",
+        "test_revealed_free_cast_costs_targets_and_timing",
+        "test_p2_wire_sa_03_generated_programs_smoke"
+      ],
+      "official_rules": [
+        "107.3b",
+        "117.2e",
+        "118.9a",
+        "118.9d",
+        "121.1",
+        "201.2",
+        "202.3e",
+        "305.4",
+        "400.7",
+        "601.2",
+        "608.2c",
+        "608.2g",
+        "608.2h",
+        "614.12",
+        "701.20a",
+        "701.20b"
+      ],
+      "positive_tests": [
+        "test_revealed_spell_uses_distinct_lands_and_face_value",
+        "test_revealed_free_cast_costs_targets_and_timing",
+        "test_revealed_land_is_put_tapped_without_a_land_play",
+        "test_revealed_top_conditional_draw_tracks_incarnation"
+      ],
+      "privacy_tests": [
+        "test_revealed_top_on_entry_and_attack_replays"
+      ],
+      "replay_tests": [
+        "test_revealed_free_cast_costs_targets_and_timing",
+        "test_revealed_land_is_put_tapped_without_a_land_play",
+        "test_revealed_top_conditional_draw_tracks_incarnation",
+        "test_revealed_top_rejects_stale_and_foreign_responses"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     },
     {
       "applicability": {

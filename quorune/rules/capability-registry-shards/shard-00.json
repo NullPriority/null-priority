@@ -1945,41 +1945,60 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Announced X and discard costs, scanning until a match, permanent spells, land plays, alternative costs, multiple or delayed casts, unrelated exile objects and replacement incarnations."
         ],
         "inputs": [
-          "Compiled card program node gated by activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random and its trusted dependencies."
+          "One battlefield activation with exactly four generic mana, one source tap, one opponent and no announced X.",
+          "Current land names of the resolving controller and identities in the targeted library prefix."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_07_handlers_discovered, test_p2_wire_sa_07_all_wired_cards_exact_with_caps, test_p2_wire_sa_07_fail_closed_without_cap_or_none, test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast."
+          "One simultaneous face-up exile, one optional legal free spell, and a private seeded bottom order for remaining actual arrivals."
         ],
-        "summary": "Hub-verified P2 wiring capability activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random (P2_wire_sa_07_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "A four-mana tap activation targets one opponent. Count distinct names of lands the controller currently controls at resolution, exile that many top cards of the targeted library together, optionally cast one legal instant or sorcery face for free, then return the other original arrivals to that library’s bottom at random."
       },
       "blockers": [],
       "dependencies": [
         "activation.mana_cost.static_generic",
-        "casting.alternative_cost.conditional_zero_mana",
-        "quantity_expression.distinct_public_names"
+        "quantity_expression.distinct_public_names",
+        "target.revalidate_resolution",
+        "zone.exile.fixed_top_resolving_cast",
+        "casting.permission.one_shot_exile_without_mana",
+        "zone.change.destination_replacement",
+        "library.exile_until_instant_or_sorcery.cast_and_return"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.mana_cost.static_generic, casting.alternative_cost.conditional_zero_mana, quantity_expression.distinct_public_names) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_07_capabilities.json.",
+      "dependency_fail_closed_rationale": "Both the activation and its descriptor require the target, land-count, fixed-exile, free-cast, replacement and supplier cleanup owners. Remove each declaration independently and withdraw the primary and quantity owners in the evidence-backed registry.",
       "dependency_fail_closed_status": "passed",
       "id": "activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_07.count_differently_named_lands",
-        "quorune.rules.p2_sa_07.validate_uhura_free_cast",
-        "quorune.rules.p2_sa_07.resolve_uhura_activation"
+        "quorune.compiler.discover_templates.distinct_land_prefix_activation",
+        "quorune.fixed_top_exile.validate_fixed_top_exile",
+        "quorune.rules.discover_capability_shapes.validate_distinct_land_activation",
+        "quorune.discover_casting.bind_distinct_land_prefix",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.rules.distinct_public_names.distinct_public_name_count",
+        "quorune.semantic_choices.fixed_top_exile.FixedTopExileHandler",
+        "quorune.discover_casting.fixed_top_exile_cast_options",
+        "quorune.discover_casting.execute_discover_cast",
+        "quorune.rules.resolving_cast_payments.commit_resolving_exile_cast",
+        "quorune.discover_model.ExileCastProgress",
+        "quorune.discover_cleanup.execute_discover_cleanup",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_exiled_cards_to_library_bottom_random"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_07_fail_closed_without_cap_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omit the compiler hook from the original source, alter the price, controller, count, target and result scope, then challenge the live offer with a foreign card, wrong face, payment or stale response.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"
+        "test_opponent_prefix_counts_distinct_lands_only_on_resolution",
+        "test_opponent_exile_free_spell_preserves_additional_costs_and_zero_x",
+        "test_opponent_exile_returns_only_the_uncast_remainder_in_random_order"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"
+        "test_distinct_lands_opponent_exile_requires_the_original_tap_activation",
+        "test_opponent_prefix_counts_distinct_lands_only_on_resolution",
+        "test_opponent_top_batch_retains_actual_exile_arrivals_and_hidden_suffix"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_07_fail_closed_without_cap_or_none"
+        "test_distinct_lands_opponent_exile_requires_the_original_tap_activation",
+        "test_opponent_fixed_exile_is_capability_bound_and_replays_pending_choices"
       ],
       "official_rules": [
         "107.3b",
@@ -1989,24 +2008,38 @@
         "118.9c",
         "118.9d",
         "201.2",
+        "302.6",
+        "400.7",
+        "400.7j",
+        "406.3",
+        "601.2",
         "602.2",
         "602.2a",
         "602.2b",
         "608.2",
-        "701.16a"
+        "608.2b",
+        "608.2c",
+        "608.2d",
+        "608.2g",
+        "701.5",
+        "701.13",
+        "701.13a",
+        "701.24",
+        "701.24a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_07_handlers_discovered",
-        "test_p2_wire_sa_07_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"
+        "test_distinct_lands_opponent_exile_requires_the_original_tap_activation",
+        "test_opponent_exile_offers_a_single_legal_spell_face_during_resolution",
+        "test_opponent_exile_free_spell_preserves_additional_costs_and_zero_x"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_07_fail_closed_without_cap_or_none"
+        "test_distinct_lands_opponent_exile_requires_the_original_tap_activation",
+        "test_opponent_top_batch_retains_actual_exile_arrivals_and_hidden_suffix"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_07_handlers_discovered",
-        "test_p2_wire_sa_07_all_wired_cards_exact_with_caps",
-        "test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"
+        "test_opponent_exile_offers_a_single_legal_spell_face_during_resolution",
+        "test_opponent_exile_returns_only_the_uncast_remainder_in_random_order",
+        "test_opponent_fixed_exile_is_capability_bound_and_replays_pending_choices"
       ],
       "required_evidence": [
         "positive",
@@ -2022,7 +2055,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -10650,57 +10683,96 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "No shared-name threshold, target, announced X, sacrifice, multiple cards, opponent hand or graveyard return.",
+          "Neither the fixed private choice nor a reanimation capability authorizes additional counters. This contract requires its specialist for the complete hand-entry extension.",
+          "No unconditional +1/+1 bonus from crossing a station threshold during entry, and no post-entry counter placement."
         ],
         "inputs": [
-          "Compiled card program node gated by activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters and its trusted dependencies."
+          "One printed nonmana activation with a six-generic tap cost. The activation owner retains the base price, static generic tax/reduction handling and effective haste checks.",
+          "The activating controller selects zero or one creature or Spacecraft from their hand at resolution. The private-choice dependency covers the common choice, permission and sealed hand incarnation only.",
+          "A single resolved choice passes to counter.producer.distinct_land_hand_entry. It computes the public name count and supplies prospective entry instructions, including when both creature and Spacecraft apply."
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_captain_kirk_and_scott."
+          "Decline or no eligible choice moves nothing",
+          "For a chosen card, each qualifying creature or Spacecraft type independently supplies X additional +1/+1 or charge counters on entry, respectively, before triggers"
         ],
-        "summary": "Hub-verified P2 wiring capability activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Resolve one untargeted {6}, {T} battlefield activation. Reuse the private hand choice for a controller-only, optional, revalidated selection. The separate distinct-land hand-entry producer governs the creature or Spacecraft union and its additional entry counters."
       },
       "blockers": [],
       "dependencies": [
-        "activation.condition.shared_land_name",
-        "zone.reanimate.entry_counters"
+        "counter.producer.distinct_land_hand_entry",
+        "zone.move.fixed_private_hand_choice",
+        "quantity_expression.distinct_public_names",
+        "zone.change.destination_replacement",
+        "counter.placement.quantity_replacement",
+        "activation.mana_cost.static_generic",
+        "activation.tap_untap_cost.haste"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.condition.shared_land_name, zone.reanimate.entry_counters) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_rationale": "Replace the graveyard-return dependency with counter.producer.distinct_land_hand_entry. Independently withhold each listed dependency and the outer activation in the original production compiler. Keep the paid activation, distinct public names, live tap/haste gate and entry-replacement choice bound to the original source.",
       "dependency_fail_closed_status": "passed",
       "id": "activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_02.count_differently_named_lands",
-        "quorune.rules.p2_sa_02.resolve_chief_montgomery_scott"
+        "quorune.compiler.activation_paid_sacrifice_results._distinct_land_counter_activation",
+        "quorune.hand_entry_queries.creature_or_spacecraft_entry_query",
+        "quorune.rules.hand_entry_followup.distinct_land_entry_runtime_dependencies",
+        "quorune.rules.public_zone_move_capability_shapes.fixed_private_hand_entry_node_capabilities",
+        "quorune.semantic_choices.object_selection.PutTypedCardFromHandHandler",
+        "quorune.hand_entry_move.distinct_land_hand_entry_intent",
+        "quorune.entry_counter_model.EffectEntryCounter",
+        "quorune.replacement.entry_counter_application.apply_entry_counter_operation",
+        "quorune.effect_runtime.linked_zone_movement.commit_resolved_zone_movement"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omit the complete _distinct_land_counter_activation compiler production and compare the original before and after restoration. Independently omit each prospective counter instruction in the zone replacement snapshot and compare real selected arrivals against a replayed, restored choice.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_enters_with_additional_counters_before_triggers",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_spacecraft_and_dual_type_receive_distinct_entry_counters",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_or_spacecraft_entry_is_optional_and_private",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_private_entry_activation_costs_and_priority",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "tests.test_p2_wire_sa_02.TestP2WireSa02.test_p2_wire_sa_02_fail_closed_without_caps_or_none",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_conditional_hand_entry_rejects_stale_and_injected_choices",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_private_entry_activation_costs_and_priority"
       ],
       "official_rules": [
+        "113.7a",
         "122.1",
         "122.1a",
+        "122.6",
         "201.1",
-        "608.2",
-        "614.1c"
+        "201.2",
+        "201.2a",
+        "201.2b",
+        "205.3g",
+        "302.6",
+        "602.2",
+        "602.2b",
+        "608.2c",
+        "608.2d",
+        "608.2h",
+        "614.1c",
+        "614.12"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "tests.test_p2_wire_sa_02.TestP2WireSa02.test_p2_wire_sa_02_generated_programs",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_private_entry_activation_costs_and_priority"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_or_spacecraft_entry_is_optional_and_private",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_conditional_hand_entry_rejects_stale_and_injected_choices"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_captain_kirk_and_scott"
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_conditional_hand_entry_rejects_stale_and_injected_choices",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_enters_with_additional_counters_before_triggers",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_creature_or_spacecraft_entry_is_optional_and_private",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_hand_entry_counts_distinct_lands_at_resolution",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_private_entry_activation_costs_and_priority",
+        "tests.test_hand_entry_expansion.HandEntryExpansionRuntimeTests.test_spacecraft_and_dual_type_receive_distinct_entry_counters"
       ],
       "required_evidence": [
         "positive",
@@ -10716,7 +10788,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -17652,61 +17724,91 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other cost predicates, any self-sacrifice or tap requirement, targeting or a different clock",
+          "Hidden destinations and later incarnations. No search for a replacement subject."
         ],
         "inputs": [
-          "Compiled card program node gated by activation.sacrifice_nontoken.delayed_end_step_return and its trusted dependencies."
+          "A current nontargeted activation, its source and controller, and the actual committed selected cost",
+          "Public post-move physical identities of that sacrifice and any merged components"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_09_all_cards_compile_exact, test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability, test_p2_wire_sa_09_guardian_of_forever_delayed_return."
+          "Next actual end-step trigger and one simultaneous owner-controlled entry batch after revalidation"
         ],
-        "summary": "Hub-verified P2 wiring capability activation.sacrifice_nontoken.delayed_end_step_return (P2_wire_sa_09_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Pay four generic mana and sacrifice another controlled nontoken creature. On activation resolution create a single next-end-step trigger returning eligible original public arrivals under their owners’ control."
       },
       "blockers": [],
       "dependencies": [
         "activation.selected_zone_change.fixed",
-        "combat.attack.defender"
+        "attachment.aura.simple_object",
+        "attachment.aura.typed_restriction",
+        "trigger.delayed.fixed_object_action",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.composition.destination_result"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (activation.selected_zone_change.fixed, combat.attack.defender) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_09_capabilities.json.",
+      "dependency_fail_closed_rationale": "The activation requires its nontoken sacrifice predicate, public arrival receipt, delayed trigger and entry authorities. Withdrawing any declared prerequisite must deny binding. The printed Defender node independently requires combat.attack.defender.",
       "dependency_fail_closed_status": "passed",
       "id": "activation.sacrifice_nontoken.delayed_end_step_return",
       "implementation_components": [
-        "quorune.rules.p2_sa_09.activate_guardian_of_forever",
-        "quorune.rules.p2_sa_09.resolve_guardian_of_forever_delayed_return",
-        "quorune.compiler.p2_wire_specs.sa_01_14"
+        "quorune.compiler.delayed_object_templates.paid_sacrifice_return_template",
+        "quorune.rules.sacrifice_battlefield_return.paid_sacrifice_return_program_dependencies",
+        "quorune.delayed_object_model.PaidSacrificeReceipt",
+        "quorune.rules.sacrifice_battlefield_return.pay_delayed_sacrifice",
+        "quorune.rules.sacrifice_battlefield_return.capture_sacrifice_arrivals",
+        "quorune.delayed_object_actions._bind_paid_sacrifice_return",
+        "quorune.delayed_object_actions._schedule_paid_sacrifice_return",
+        "quorune.delayed_object_actions._resolve_paid_sacrifice_return"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Omit scheduling at the actual parent resolution and require zero delayed records. Restore the real scheduler and require one delayed record and the original return. Reject changed controller, owner or incarnation against the saved payment facts.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_guardian_of_forever_delayed_return"
+        "test_guardian_replacement_and_merged_payment",
+        "test_guardian_departure_and_reentry"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_guardian_of_forever_delayed_return"
+        "test_guardian_stolen_creature_and_controller",
+        "test_guardian_end_step_clock_and_replay"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_guardian_countered_parent_and_child",
+        "test_guardian_departure_and_reentry",
+        "test_guardian_withdrawal_and_receipt"
       ],
       "official_rules": [
+        "113.7a",
+        "302.6",
         "400.7",
+        "400.7j",
         "513.1",
-        "602.1",
-        "603.7",
-        "603.7a"
+        "513.2",
+        "601.2h",
+        "602.1a",
+        "602.2b",
+        "603.3b",
+        "603.7a",
+        "603.7b",
+        "603.7c",
+        "603.7e",
+        "608.2c",
+        "614.6",
+        "614.12",
+        "616.1",
+        "701.21a",
+        "731.3c",
+        "800.4a"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_guardian_of_forever_delayed_return"
+        "test_guardian_original_and_defender",
+        "test_guardian_price_and_eligibility"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_09_fail_closed_none_registry",
-        "test_p2_wire_sa_09_fail_closed_missing_capability"
+        "test_guardian_price_and_eligibility",
+        "test_guardian_replacement_and_merged_payment"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_09_all_cards_compile_exact",
-        "test_p2_wire_sa_09_guardian_of_forever_delayed_return"
+        "test_guardian_end_step_clock_and_replay",
+        "test_guardian_replacement_and_merged_payment",
+        "test_guardian_countered_parent_and_child"
       ],
       "required_evidence": [
         "positive",
@@ -17722,7 +17824,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
@@ -25591,6 +25693,113 @@
       "replay_tests": [
         "test_p2_wire_sac_source_all_cards_exact_with_caps",
         "test_p2_wire_sac_source_rulings_magus_of_the_balance"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Optional limits, opponent graveyards, duplicate or stale targets, and redirected or prevented moves",
+          "Activation and combat-trigger recipes, additional instructions and unrecognized copy exceptions"
+        ],
+        "inputs": [
+          "Direct resolving spell with exact unscaled announced X targets in its controller's graveyard",
+          "Revalidated physical creature card identities and committed face-up exile arrivals"
+        ],
+        "outputs": [
+          "One simultaneous exile attempt for all surviving incarnations",
+          "One token-creation batch with an independent copiable snapshot per committed arrival"
+        ],
+        "summary": "Resolve an X-target own-graveyard creature exile and create simultaneous 4/4 black Zombie copies of the committed exiles."
+      },
+      "blockers": [],
+      "dependencies": [
+        "card.exile.public_graveyard_fixed_creature_token",
+        "card.exile.public_graveyard",
+        "target.revalidate_resolution",
+        "target.cardinality.mana_announced_x",
+        "zone.change.destination_replacement",
+        "token.creation.fixed_copy",
+        "token.creation.quantity_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing the copy-set or announced cardinality authority must leave the intact resolving spell inexact before a legal cast can be issued.",
+      "dependency_fail_closed_status": "passed",
+      "id": "card.exile.announced_own_graveyard_zombie_copy_set",
+      "implementation_components": [
+        "quorune.compiler.graveyard_exile_token_templates.graveyard_exile_token_template",
+        "quorune.graveyard_exile_token_model.GraveyardExileCopyTokenSpec",
+        "quorune.rules.graveyard_exile_tokens.graveyard_exile_token_runtime_dependencies",
+        "quorune.rules.graveyard_exile_tokens.is_closed_announced_graveyard_copy_spell",
+        "quorune.semantic_runtime.graveyard_exile_token_handlers.GraveyardExileTokenHandler",
+        "quorune.semantic_runtime.graveyard_exile_token_intent.GraveyardExileTokenIntent",
+        "quorune.rules.graveyard_exile_tokens._commit_announced_copy_set",
+        "quorune.rules.graveyard_exile_tokens._create_committed_copies"
+      ],
+      "implementation_mutation_rationale": "Removing the committed-exile membership link alone must fail binding even though the complete 4/4 exception remains. Crediting every attempted exile would also copy a redirected creature. Omit the reached creation call after a paid spell commits its exile. Require no creation event or copy, then restore the call and match the independent unmodified game, including its exact 4/4 black Zombie and final state hash.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_hour_committed_exiles",
+        "test_hour_copiable_exceptions",
+        "test_hour_simultaneous_copy_entry"
+      ],
+      "multiplayer_tests": [
+        "test_hour_actions_replay_views",
+        "test_hour_simultaneous_copy_entry"
+      ],
+      "negative_tests": [
+        "test_hour_announce_x",
+        "test_hour_authority_withdrawal",
+        "test_hour_committed_exiles",
+        "test_hour_actions_replay_views"
+      ],
+      "official_rules": [
+        "107.3a",
+        "111.3",
+        "111.4",
+        "115.3",
+        "400.7j",
+        "601.2b",
+        "601.2c",
+        "601.2f",
+        "608.2b",
+        "608.2c",
+        "608.2h",
+        "614.6",
+        "701.13a",
+        "707.2",
+        "707.9",
+        "707.9b"
+      ],
+      "positive_tests": [
+        "test_hour_source_binding",
+        "test_hour_copiable_exceptions",
+        "test_hour_announce_x"
+      ],
+      "privacy_tests": [
+        "test_hour_actions_replay_views",
+        "test_hour_committed_exiles",
+        "test_hour_simultaneous_copy_entry"
+      ],
+      "replay_tests": [
+        "test_hour_committed_exiles",
+        "test_hour_simultaneous_copy_entry",
+        "test_hour_actions_replay_views",
+        "test_hour_copiable_exceptions",
+        "test_hour_announce_x"
       ],
       "required_evidence": [
         "positive",
@@ -72656,55 +72865,88 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "This grant does not admit a printed Replicate keyword on a permanent, multiple printed Replicate lines, or a zero, variable or nonmana printed price. The printed instant-or-sorcery producer has its own unchanged boundary.",
+          "No grant from a phased-out, departed, noncontrolling or incomplete source. No other recipient predicate, arbitrary grant price or additional cast from a spell copy.",
+          "The fixed-mana dependency provides the per-instance payment and trigger machinery only. It cannot authorize grant discovery, grant multiplicity or permanent conversion by itself. Other granted mechanics retain their own authorities."
         ],
         "inputs": [
-          "Compiled card program node gated by continuous.ability.grant_artifact_spells_replicate_2u and its trusted dependencies."
+          "A complete, current, source-bound battlefield cast-cost descriptor with the exact artifact-spell predicate and fixed {2}{U} price",
+          "The caster and effective spell characteristics on the proposed face, plus each applicable current ability instance keyed by battlefield incarnation",
+          "An independent nonnegative payment count per grant and correlated immutable cast facts, using the fixed ordinary-mana vector for one instance at a time"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_05_all_cards_exact_with_caps, test_p2_wire_sa_05_fail_closed_without_caps_or_none, test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter."
+          "Each paid grant produces one independent trigger for that instance’s payments. Losing the grant or countering the original after casting does not erase a pending trigger.",
+          "The copy preserves announced values and choices, with optional legal target changes where applicable. Copies are spells, are never cast by this effect, and may each be countered separately.",
+          "A resolving copy of an artifact permanent spell becomes the same object as a token permanent without a token creation event."
         ],
-        "summary": "Hub-verified P2 wiring capability continuous.ability.grant_artifact_spells_replicate_2u (P2_wire_sa_05_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "One live battlefield grant gives its controller’s artifact spells replicate {2}{U}. Only this specialist authorizes collecting independent instances from all qualifying sources, validating each additional payment and resolving the resulting artifact permanent spell copies."
       },
       "blockers": [],
       "dependencies": [
         "casting.additional_cost.replicate_fixed_mana"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (casting.additional_cost.replicate_fixed_mana) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_05_capabilities.json.",
+      "dependency_fail_closed_rationale": "Require both directly registered component authorities independently, including when the omitted fixed-price owner remains reachable through the specialist. Block the grant, fixed-price, spell-cast event, APNAP and target revalidation rows one at a time with the dependency graph preserved, and require the specific blocker and refusal of both compilation and strict binding.",
       "dependency_fail_closed_status": "passed",
       "id": "continuous.ability.grant_artifact_spells_replicate_2u",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_05.plan_hugh_replicate_copies"
+        "quorune.compiler.replicate_nodes.replicate_static_node",
+        "quorune.replicate_model.ArtifactReplicateGrant",
+        "quorune.semantic_runtime.replicate.ArtifactReplicateGrantHandler",
+        "quorune.semantic_runtime.battlefield_cascade_grants.current_battlefield_keyword_grants",
+        "quorune.rules.casting.replicate_costs._artifact_grants",
+        "quorune.rules.casting.replicate_costs.compiled_replicate_specs",
+        "quorune.rules.casting.replicate_costs._expand_instances",
+        "quorune.rules.casting.replicate_costs.validate_replicate_commit",
+        "quorune.replicate.replicate_trigger_items",
+        "quorune.stack_resolution._complete_permanent_spell_copy_resolution"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_05_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_rationale": "Use the ordinary two-source payment witness as the positive control. Omit one or all actual live grant contributions and compare issued quotes. In a separate restored branch with both payments committed, omit one of the actual generated triggers and compare the lost trigger against normal ordered trigger and permanent-copy outcomes.",
       "implementation_mutation_status": "killed",
       "interaction_tests": [
-        "test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_copy",
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_departure",
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_independent",
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_payments"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_independent"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_05_fail_closed_without_caps_or_none"
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_original",
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_payments"
       ],
       "official_rules": [
+        "111.13",
+        "113.7a",
+        "118.8",
+        "601.2b",
+        "601.2f",
+        "601.2h",
+        "601.2i",
+        "603.3a",
+        "603.3b",
         "604.1",
+        "608.2h",
+        "608.3f",
+        "611.3a",
+        "611.3b",
+        "701.6a",
         "702.56a",
         "702.56b",
         "707.10",
+        "707.10c",
         "707.10f"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_05_all_cards_exact_with_caps",
-        "test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_copy",
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_original"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_05_fail_closed_without_caps_or_none"
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_decisions"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_05_all_cards_exact_with_caps",
-        "test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_decisions",
+        "tests.test_fixed_replicate.GrantedReplicateArtifactTests.test_replicate_independent"
       ],
       "required_evidence": [
         "positive",
@@ -72720,7 +72962,7 @@
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
