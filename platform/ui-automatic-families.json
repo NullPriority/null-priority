@@ -1384,6 +1384,38 @@
       "operations": [
         "nahiri_create_stoneforged_blade_token"
       ]
+    },
+    {
+      "families": [
+        "F01",
+        "F22"
+      ],
+      "evidence": "The Curse of Fenric announces chapter targets on placement. Chapter I allows up to one creature per player, II requires one nontoken creature and III requires a Mutant and a distinct creature named Fenric. _AnnouncedChapter.prepare consumes the announced targets automatically. See test_p2_sb_32.RegisteredDoctorTests.test_fenric_cast_announces_targets_before_each_chapter.",
+      "operations": [
+        "p2_b2_17_curse_of_fenric_ch1",
+        "p2_b2_17_curse_of_fenric_ch2",
+        "p2_b2_17_curse_of_fenric_ch3"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F22"
+      ],
+      "evidence": "Xolatoyac announces a land target when the trigger is placed. XolatoyacFloodChoiceHandler.prepare rechecks that land and automatically prepares the flood effect. See test_p2_sb_25.P2Sb25XolatoyacEngineTests.test_xolatoyac_entry_target_precedes_departure_and_replays.",
+      "operations": [
+        "p2_b2_10_xolatoyac_flood_land"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F22"
+      ],
+      "evidence": "The Flood of Mars announces another target creature or land on attack. FloodOfMarsAttackChoiceHandler.prepare rechecks the target and automatically prepares the effect. See test_p2_sb_45.RegisteredChapterAndAttackTests.test_flood_attack_announces_another_land_or_creature.",
+      "operations": [
+        "p2_b2_30_flood_of_mars_attack"
+      ]
     }
   ]
 }
