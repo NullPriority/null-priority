@@ -6206,6 +6206,17 @@
     },
     {
       "card_names": [
+        "Hawkeye, Avenging Archer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Both registrations use the name of the Hawkeye record read before withdrawing and restoring the damage history capability.",
+      "source": "tests/test_source_damage_death_triggers.py",
+      "symbol": "SourceDamageDeathActionTests._withdraw_history"
+    },
+    {
+      "card_names": [
         "Sylvan Hierophant"
       ],
       "deck_files": [],

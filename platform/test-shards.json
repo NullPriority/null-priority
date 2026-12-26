@@ -5456,6 +5456,7 @@
       "test_top_graveyard_creature_delayed_exile",
       "test_toughness_assignment",
       "test_turn_structure_rules",
+      "test_turned_face_up_fight",
       "test_two_controller_creature_control_and_haste",
       "test_undaunted",
       "test_up_to_two_forest_search",

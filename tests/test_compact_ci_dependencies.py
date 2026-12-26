@@ -1501,5 +1501,83 @@ class CompactCIDependencyTests(unittest.TestCase):
         )
 
 
+class CompactWriterDiagnosticTests(unittest.TestCase):
+    def report(self, source, declarations=None):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        return TemporaryDependencyRepository(
+            Path(directory),
+            cards=[card("Fixture Card", "00000000-0000-4000-8000-000000000001")],
+            source=source,
+            declarations=declarations,
+        ).report()
+
+    def error(self, report):
+        self.assertFalse(report["closed"])
+        with mock.patch.object(compact_writer, "build_dependency_report", return_value=report) as build:
+            with self.assertRaises(ValueError) as raised:
+                compact_writer.render()
+        build.assert_called_once_with(root=compact_writer.ROOT)
+        message = str(raised.exception)
+        self.assertTrue(message.startswith(
+            "Compact CI card/deck dependency coverage is open; run "
+            "scripts/build_test_database.py validate-ci-dependencies for details"
+        ))
+        return message
+
+    def test_unresolved_sites_are_bounded_and_deterministic(self):
+        report = self.report(
+            "import os\nclass FixtureTests:\n"
+            + "".join(
+                f"    def test_dynamic_{i}(self):\n        self.db.lookup(os.environ['PRIVATE_INPUT'])\n"
+                for i in range(6)
+            )
+        )
+        message = self.error(report)
+        self.assertIn("dynamic=6", message)
+        self.assertIn("open_shards=2", message)
+        self.assertIn("tests/test_fixture.py:4::FixtureTests.test_dynamic_0", message)
+        self.assertEqual(4, message.count("tests/test_fixture.py:"))
+        self.assertNotIn("test_dynamic_4", message)
+        self.assertNotIn("PRIVATE_INPUT", message)
+        self.assertEqual(message, self.error(report))
+
+    def test_missing_and_stale_inputs_show_locations_without_values(self):
+        report = self.report('db.lookup("Confidential Card")\n', declarations=[{
+            "source": "tests/test_fixture.py", "symbol": "FixtureTests.test_removed",
+            "card_names": ["Old Card"], "oracle_ids": [], "deck_files": [],
+            "fixture_files": [], "rationale": "Removed test input.",
+        }])
+        message = self.error(report)
+        self.assertIn("stale=1 cards=1", message)
+        self.assertIn("tests/test_fixture.py::FixtureTests.test_removed", message)
+        self.assertIn("tests/test_fixture.py:1::<module>", message)
+        self.assertNotIn("Confidential Card", message)
+        self.assertNotIn("Old Card", message)
+
+    def test_free_text_and_unsafe_locations_are_never_printed(self):
+        report = self.report('db.lookup("Fixture Card")\n')
+        self.assertTrue(report["closed"])
+        with mock.patch.object(compact_writer, "build_dependency_report", return_value=report):
+            self.assertEqual((dependency_report_bytes(report), report_markdown(report)), compact_writer.render())
+        secret = "private-input"
+        report.update(
+            closed=False,
+            dynamic_unresolved_requirements=[
+                {"source": f"/home/{secret}/tests/test_x.py", "symbol": "test_x", "line": 3},
+                {"source": "tests/test_x.py", "symbol": f"test_x\n{secret}", "line": 4},
+                {"source": "tests/test_x.py", "symbol": "x" * 500, "line": 5},
+            ],
+            discovery_errors=[secret],
+            conflicting_fixture_identities=[{"identity": secret}],
+            full_database_only_modules_assigned_to_compact_shards=[secret],
+            missing_deck_entries=[{"deck_file": secret, "error": secret}],
+            missing_fixture_requirements=[{"fixture_file": secret, "error": secret}],
+        )
+        message = self.error(report)
+        self.assertIn("decks=1 fixtures=1 conflicts=1 discovery=1 excluded=1", message)
+        self.assertNotIn("sites=", message)
+        self.assertNotIn(secret, message)
+
+
 if __name__ == "__main__":
     unittest.main()
