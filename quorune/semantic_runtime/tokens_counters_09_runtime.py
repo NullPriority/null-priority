@@ -146,13 +146,45 @@ def _require_resolving_trigger(item: Any, *, label: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def equipped_attack_defender(host, item):
+    """Follow the attacker's own current or last combat edge (CR 508.5, 508.7)."""
+    from ..attachment_references import AttachmentReferenceKind, SourceAttachmentSnapshot
+    from ..combat_relationship_state import consistent_attack_recipient, current_attacker, sealed_attack_recipient
+
+    context = item.context
+    snapshot = SourceAttachmentSnapshot.from_dict(context.get("source_attachment_snapshot"))
+    attacker = snapshot.attached_object
+    if (snapshot.relation is not AttachmentReferenceKind.EQUIPPED
+            or snapshot.source.object_id != item.source_object_id
+            or snapshot.source.logical_object_id != context.get("source_logical_object_id")
+            or attacker is None or attacker.reference != context.get("card")):
+        raise ValueError("Attack trigger lost its original equipment or attacker identity")
+    combat = host.state.combat
+    oid = attacker.object_id
+    card = host.state.cards.get(oid)
+    previous = combat.last_attacks.get(oid)
+    if card is not None and card.logical_object_id == attacker.logical_object_id and current_attacker(combat, card):
+        edge = combat.attack_target_context.get(oid)
+        if not sealed_attack_recipient(host, oid, card.attacking, edge):
+            raise ValueError("Current attack recipient is inconsistent")
+        player = edge["defending_player"]
+    elif previous is not None and previous.get("attacker") == attacker.logical_object_id:
+        if not consistent_attack_recipient(oid, previous.get("target"), previous):
+            raise ValueError("Last attack recipient is inconsistent")
+        player = previous["defending_player"]
+    else:
+        # Combat may have ended. Never adopt a new incarnation's assignment.
+        player = context.get("defending_player")
+    if type(player) is not str or player not in host.state.players:
+        raise ValueError("Unknown defending player")
+    return player
+
+
 def bind_nuka_nuke_arm(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
     """Bind Nuka-Nuke Launcher's resolving attack trigger to the defending player."""
     _require_resolving_trigger(item, label="Nuka-Nuke Launcher attack trigger")
     if item.context.get("event") != "creature.attacks":
         raise ValueError("Nuka-Nuke Launcher trigger requires a creature.attacks occurrence")
-    from ..rad_counter_model import equipped_attack_defender
-
     defending_player = equipped_attack_defender(host, item)
     rad_amount = raw_effect.get("rad_amount")
     if type(rad_amount) is not int or rad_amount != 2:
