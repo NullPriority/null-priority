@@ -216,14 +216,14 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         teardown_prepared_rules_cls(cls)
 
-    def session(self, seed: int, *, players: int = 4):
+    def session(self, seed: int, *, players: int = 4, auto_pass_empty: bool = True):
         session = make_session(
             self.db,
             self.mishra,
             self.zimone,
             players=players,
             seed=seed,
-            auto_pass_empty=True,
+            auto_pass_empty=auto_pass_empty,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
         engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
@@ -319,6 +319,171 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats),
         )
         return place_zone_card(engine.state, card, seat=seat, strict=True)
+
+    def test_typed_dual_entry_surveys_one_privately_then_each_intrinsic_mana_option(self):
+        from capability_registry_support import add_fixture_card
+        from common import add_fixture_permanent, assert_fixture_replays, register_current_fixture_programs
+        from engine_advance_support import enter_main_grant_and_reset_checkpoint
+        from runtime_assertion_support import (
+            advance_journey_until, assert_rejected_action_preserves_state_hash, pass_all_priority,
+        )
+
+        # Each printed land type gives a separate action, independent of reminder text.
+        cases = (
+            ("9ea747cf-5d04-4aa7-bdc3-8145860cd1ba", "Elegant Parlor", {"mountain": "R", "plains": "W"}),
+            ("840119bf-e60f-4ff7-9c9b-d420d09df545", "Underground Mortuary", {"swamp": "B", "forest": "G"}),
+            ("d2bcff58-7a8a-46ef-b6b3-39501d4c8e6e", "Thundering Falls", {"island": "U", "mountain": "R"}),
+            ("216a2a92-9ca3-4ca3-8af7-686c13b04290", "Shadowy Backstreet", {"plains": "W", "swamp": "B"}),
+            ("04e5e84f-8fd4-43ab-8f9d-5b24646f7ae5", "Raucous Theater", {"swamp": "B", "mountain": "R"}),
+        )
+        exercised = set()
+        for oracle_id, name, colors in cases:
+            record = self.db.lookup(name, fuzzy=False)
+            self.assertEqual(oracle_id, record.oracle_id)
+            first, second = colors
+            for mode, subtype in (("top", first), ("graveyard", second), ("depart", None), ("empty", None)):
+                with self.subTest(oracle_id=oracle_id, land=name, mode=mode, subtype=subtype):
+                    session = self.session(305614, players=2, auto_pass_empty=False)
+                    engine = session.engine
+                    land = add_fixture_card(
+                        self.db, session, self.capabilities, record, seat="A", zone="hand", ref="Dual",
+                        register_programs=register_current_fixture_programs, card_cls=CardInstance,
+                    )
+                    programs = engine.semantics.programs_for_oracle(oracle_id)
+                    self.assertCountEqual(
+                        ["zone.change", "permanent.enter.self", "intrinsic_ability", "intrinsic_ability"],
+                        [program.event for program in programs],
+                    )
+                    trigger, = (program for program in programs if program.event == "permanent.enter.self")
+                    self.assertIn(SURVEIL_CAPABILITY, trigger.capability_dependencies)
+                    self.assertTrue(engine.semantic_program_is_current_trusted(trigger))
+                    if mode == "depart":
+                        mine = add_fixture_permanent(engine, self.db, seat="B", name="Strip Mine", ref="Mine")
+                    if mode == "empty":
+                        for oid in list(session.state.players["A"].zones["library"]):
+                            engine.move_card(oid, "graveyard", log=False)
+                    session.state.players["A"].land_plays_remaining = 1
+                    enter_main_grant_and_reset_checkpoint(session, checkpoint_fn=checkpoint_envelope)
+                    decision = session.packet("pilot:A", full=True)["decision"]
+                    play, = (a for a in decision["legal_actions"] if a["id"] == f"play-land:{land.ref}")
+                    scenario.accepted_action(self, session.act, "pilot:A", {"action_id": play["id"]})
+                    land = session.state.cards[land.object_id]
+                    self.assertEqual(("battlefield", "A", True), (land.zone, land.controller, land.tapped))
+                    types, subtypes, supertypes = engine._effective_type_parts(land)
+                    self.assertEqual({"land"}, set(types))
+                    self.assertEqual(set(colors), set(subtypes))
+                    self.assertNotIn("basic", supertypes)
+                    item, = session.state.stack
+                    self.assertEqual(("triggered_ability", "A", trigger.key, land.object_id),
+                                     (item.kind, item.controller, item.semantic_key, item.source_object_id))
+                    self.assertEqual("priority", session.state.pending_decision.kind)
+                    actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                    self.assertFalse([a for a in actions if a.get("source") == land.ref])
+                    for unavailable in colors:
+                        assert_rejected_action_preserves_state_hash(
+                            self, session, "pilot:A", {"action_id": f"activate:{land.ref}:intrinsic_{unavailable}"},
+                        )
+                    if mode == "depart":
+                        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
+                        legal = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                        destroy, = (a for a in legal if a["id"].startswith(f"activate:{mine.ref}:")
+                                    and a.get("target_schema"))
+                        scenario.accepted_action(self, session.act, "pilot:B",
+                                                 {"action_id": destroy["id"], "targets": [land.ref]})
+                        pass_all_priority(session, stop_stack_len=1)
+                        self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
+                        self.assertEqual([trigger.key], [entry.semantic_key for entry in session.state.stack])
+
+                    self._resolve_dual_land_surveil(session, mode)
+                    if subtype is not None:
+                        turn = session.state.turn_sequence
+                        advance_journey_until(
+                            self, session, lambda s: s.state.turn_sequence > turn and s.state.active_player == "A"
+                            and s.state.phase == "precombat_main", decision_principal="pilot:A",
+                        )
+                        self.assertFalse(session.state.cards[land.object_id].tapped)
+                        actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                        offers = [a for a in actions if a.get("source") == land.ref]
+                        self.assertCountEqual([f"intrinsic_{t}" for t in colors], [a["ability"] for a in offers])
+                        for action in offers:
+                            self.assertEqual("activate", action["action"])
+                            self.assertTrue(action["mana_ability"])
+                        chosen, = (a for a in offers if a["ability"] == f"intrinsic_{subtype}")
+                        other, = (a for a in offers if a["id"] != chosen["id"])
+                        assert_rejected_action_preserves_state_hash(
+                            self, session, "pilot:B", {"action_id": chosen["id"]},
+                        )
+                        self.assertFalse(any(session.state.players["A"].mana_pool.values()))
+                        scenario.accepted_action(self, session.act, "pilot:A", {"action_id": chosen["id"]})
+                        self.assertTrue(session.state.cards[land.object_id].tapped)
+                        self.assertFalse(session.state.stack)
+                        pool = session.state.players["A"].mana_pool
+                        self.assertEqual({colors[subtype]: 1}, {k: v for k, v in pool.items() if v})
+                        actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                        self.assertFalse([a for a in actions if a.get("source") == land.ref])
+                        assert_rejected_action_preserves_state_hash(
+                            self, session, "pilot:A", {"action_id": other["id"]},
+                        )
+                    assert_fixture_replays(self, session, self.db, "surveil-dual")
+                    exercised.add((land.oracle_id, mode, colors.get(subtype)))
+        self.assertEqual(20, len(exercised))
+        self.assertEqual({
+            (oid, mode, color) for oid, _, colors in cases
+            for mode, color in zip(("top", "graveyard", "depart", "empty"), (*colors.values(), None, None))
+        }, exercised)
+
+    def _resolve_dual_land_surveil(self, session, mode):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash, pass_all_priority
+
+        library = list(session.state.players["A"].zones["library"])
+        graveyard = list(session.state.players["A"].zones["graveyard"])
+        self.assertFalse(any(e.code == "library.surveil" for e in session.state.events))
+        pass_all_priority(session)
+        buried = []
+        if mode == "empty":
+            self.assertFalse(library)
+            self.assertEqual("priority", session.state.pending_decision.kind)
+        else:
+            top = session.state.cards[library[-1]]
+            unseen = session.state.cards[library[-2]]
+            decision = session.state.pending_decision
+            self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+            choice = session.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+            self.assertEqual("ordered_partition", choice["shape"])
+            self.assertEqual([top.ref], choice["legal_refs"])
+            self.assertEqual({"top": "top_to_bottom", "graveyard": "graveyard_top_to_bottom"},
+                             {key: value["order"] for key, value in choice["partitions"].items()})
+            self.assertTrue(choice["complete"] and choice["distinct"])
+            opponent = session.packet("pilot:B", full=True)
+            self.assertIsNone(opponent["decision"])
+            self.assertNotIn(top.ref, json.dumps(opponent))
+            self.assertNotIn(unseen.ref, json.dumps(opponent))
+            if mode == "graveyard":
+                buried = [top.ref]
+            answer = {"action_id": "choose", "cards": {"top": [] if buried else [top.ref], "graveyard": buried}}
+            assert_rejected_action_preserves_state_hash(self, session, "pilot:B", answer)
+            for invalid in ({"top": [], "graveyard": []}, {"top": [unseen.ref], "graveyard": []},
+                            {"top": [top.ref], "graveyard": [top.ref]}):
+                assert_rejected_action_preserves_state_hash(
+                    self, session, "pilot:A", {"action_id": "choose", "cards": invalid},
+                )
+            # Invalidate the issued top, then restore the checkpoint order for a legal retry and replay.
+            session.state.players["A"].zones["library"][-2:] = reversed(library[-2:])
+            assert_rejected_action_preserves_state_hash(self, session, "pilot:A", answer)
+            session.state.players["A"].zones["library"][:] = library
+            scenario.accepted_action(self, session.act, "pilot:A", answer)
+            if buried:
+                graveyard.append(library.pop())
+            view = json.dumps(StateProjector(self.db, session.state)._snapshot("pilot:B"))
+            self.assertEqual(bool(buried), top.ref in view)
+            self.assertNotIn(unseen.ref, view)
+        self.assertFalse(session.state.stack)
+        self.assertEqual(library, session.state.players["A"].zones["library"])
+        self.assertEqual(graveyard, session.state.players["A"].zones["graveyard"])
+        event, = (e for e in session.state.events if e.code == "library.surveil")
+        self.assertEqual(("A", len(buried)), (event.details["player"], event.details["graveyard_count"]))
+        self.assertEqual((1, 0 if mode == "empty" else 1, buried),
+                         (event.details["count"], event.details["looked_count"], event.details["objects"]))
 
     def test_modified_surveil_invalid_amount_and_zero(self):
         from unittest.mock import Mock
