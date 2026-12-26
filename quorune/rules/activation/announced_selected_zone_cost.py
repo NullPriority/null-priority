@@ -54,7 +54,7 @@ def pay_announced_selected_zone_cost(host, actor, ability, choice, response):
     )
 
 
-def variable_object_activation_offer(host, actor, ability, hint, x_schema):
+def variable_object_activation_offer(host, actor, ability, hint, x_schema, *, source, targets):
     if ability.variable_colored_reveal_price is not None:
         from .variable_colored_reveal import variable_colored_reveal_offer
 
@@ -64,17 +64,22 @@ def variable_object_activation_offer(host, actor, ability, hint, x_schema):
     if choice is None:
         return {}
     refs = hint["choose_cost"][0]["legal_refs"]
+    maximum = len(refs)
     if tap:
+        from .announced_artifact_payment import artifact_tap_x_offer
+
+        refs, maximum = artifact_tap_x_offer(host, actor, source, ability, refs, targets)
+        hint["choose_cost"][0].update(legal_refs=refs, minimum=0, maximum=maximum)
         payment, label = "tap", "Tap X other untapped artifacts you control"
     elif choice.kind == ANNOUNCED_HAND_DISCARD_KIND:
         payment, label = "discard", "Discard X cards from your hand"
     else:
         payment, label = "sacrifice", "Sacrifice X matching permanents you control"
     return {
-        "x": {**x_schema, "maximum": len(refs)},
+        "x": {**x_schema, "maximum": maximum},
         "cost_objects": {
             "type": "object_ref_array", "legal_refs": refs, "zone": choice.zone,
-            "minimum": 0, "maximum": len(refs), "distinct": True,
+            "minimum": 0, "maximum": maximum, "distinct": True,
             "payment": payment, "count_from": "x", "label": label,
         },
     }

@@ -77,9 +77,88 @@ def artifact_sacrifice_x_offer(host, seat, source, ability):
             "x_bound_group": group["id"], "x_bounds_by_ref": bounds}
 
 
+def _artifact_tap_context(host, seat, source, ability):
+    from ...mana_restrictions import ability_has_x_if_relevant, ability_source_colors_if_relevant
+
+    return ability_mana_spend_context(
+        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=seat, has_x=ability_has_x_if_relevant(host, seat, ability),
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+    )
+
+
+def _tap_reservations(groups, count):
+    """Enumerate disjoint funding choices once per identical source profile."""
+    if not count:
+        yield set()
+        return
+    if not groups:
+        return
+    first, *rest = groups
+    minimum = max(0, count - sum(map(len, rest)))
+    for n in range(minimum, min(len(first), count) + 1):
+        for others in _tap_reservations(rest, count - n):
+            yield others.union(first[:n])
+
+
+def artifact_tap_x_offer(host, seat, source, ability, refs, targets):
+    """Quote feasible individual refs and the largest jointly funded tap count."""
+    from ...cost_payments import cost_affordability_quote
+
+    if not refs or not targets:
+        return [], 0
+    context = _artifact_tap_context(host, seat, source, ability)
+    affordable = cost_affordability_quote(host, seat, spend_context=context)
+    producers = {m.object_id: m for m in host.available_mana_sources(seat, spend_context=context)}
+    ids = {ref: host._target_snapshot(ref)["object_id"] for ref in refs}
+
+    def prices(x):
+        result = []
+        for target in targets:
+            try:
+                price, announced = activation_requirements(host, seat, source, ability, {"x": x}, targets=(target,))
+            except ValueError:
+                continue
+            if announced == x and price not in result:
+                result.append(price)
+        return result
+
+    def payable(options, reserved):
+        return any(affordable(price, exclude_sources={source.object_id, *reserved}) for price in options)
+
+    one = prices(1)
+    legal = [ref for ref in refs if payable(one, {ids[ref]})]
+    groups = []
+    free = 0
+    for ref in legal:
+        oid = ids[ref]
+        if oid not in producers:
+            free += 1
+            continue
+        for group in groups:
+            a, b = producers[oid], producers[group[0]]
+            if (a.modes, a.snow, a.treasure) == (b.modes, b.snow, b.treasure):
+                group.append(oid)
+                break
+        else:
+            groups.append([oid])
+    # A larger X cannot cost less or require fewer objects. Nonproducers
+    # may always be reserved first without changing mana availability.
+    low, high = min(1, len(legal)), len(legal)
+    while low < high:
+        x = (low + high + 1) // 2
+        options = prices(x)
+        if payable(options, ()) and any(
+            payable(options, selected) for selected in _tap_reservations(groups, max(0, x - free))
+        ):
+            low = x
+        else:
+            high = x - 1
+    return legal, low
+
+
 def quote_announced_artifact_taps(host, seat, source, ability, response, requirements, value):
     """Reserve the symbol and selected objects before checking available mana."""
-    from ...mana_restrictions import ability_has_x_if_relevant, ability_source_colors_if_relevant
     from ..activation_costs import prepare_announced_artifact_tap
 
     if any(key in response for key in ("pay_mana", "check_summoning_sickness", "artifact_ids", "x_value")):
@@ -88,11 +167,7 @@ def quote_announced_artifact_taps(host, seat, source, ability, response, require
     reserved = {source.object_id}
     if plan is not None:
         reserved.update(card.object_id for card in plan.selected)
-    context = ability_mana_spend_context(
-        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
-        activation_id=ability.ability_id, payer=seat, has_x=ability_has_x_if_relevant(host, seat, ability),
-        source_colors=ability_source_colors_if_relevant(host, seat, source),
-    )
+    context = _artifact_tap_context(host, seat, source, ability)
     if sum(requirements.values()) and not host._cost_is_affordable(
         seat, requirements, exclude_sources=reserved, spend_context=context,
     ):

@@ -71,14 +71,17 @@ def announced_artifact_tap_dependencies(program):
     price = getattr(program, "cost_schema", None) or {}
     catalog = tuple(row.get("ability") for row in getattr(program, "handlers", ())
                     if row.get("handler_id") == "activation.catalog.pinned.v1")
-    selected = isinstance(price, Mapping) and any(
-        isinstance(row, Mapping) and row.get("k") == ANNOUNCED_ARTIFACT_TAP_KIND for row in price.get("choices") or ()
-    )
-    if not selected and not any(
-        isinstance(ability, Mapping) and any(isinstance(row, Mapping) and row.get("kind") == ANNOUNCED_ARTIFACT_TAP_KIND
-                                            for row in ability.get("choices") or ())
-        for ability in catalog
-    ):
+
+    def carries_tap(value, text_key, kind_key):
+        return isinstance(value, Mapping) and (
+            value.get(text_key) == ARTIFACT_TAP_X_COST
+            or any(isinstance(row, Mapping) and row.get(kind_key) == ANNOUNCED_ARTIFACT_TAP_KIND
+                   for row in value.get("choices") or ())
+        )
+
+    if (ARTIFACT_TAP_X_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not carries_tap(price, "text", "k")
+            and not any(carries_tap(row, "cost_text", "kind") for row in catalog)):
         return ()
     from .abilities import ActivatedAbility
     from .query_effect_amount_model import CastXAmountSpec
@@ -88,12 +91,23 @@ def announced_artifact_tap_dependencies(program):
     if (program.event != "activate" or program.active_zone != "battlefield"
             or len(catalog) != 1 or len(program.handlers) != 1 or not isinstance(catalog[0], Mapping)):
         raise ValueError("A selected artifact tap needs its battlefield activation catalog")
-    ability = ActivatedAbility.from_dict(thaw_value(catalog[0]))
+    # The printed price is {X} with no fixed component. Neither serialized
+    # view is an independent authority for the other, even when they agree.
+    fixed_mana = {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0}
+    descriptor = thaw_value(catalog[0])
+    if (not isinstance(price, Mapping) or price.get("announced_x_symbols") != 1
+            or descriptor.get("announced_x_symbols") != 1 or not price.get("choices")
+            or not descriptor.get("choices")):
+        raise ValueError("The selected artifact tap lost its announced price marker")
+    if (stable_json(descriptor.get("mana")) != stable_json(fixed_mana)
+            or stable_json(thaw_value(price.get("mana"))) != stable_json(fixed_mana)):
+        raise ValueError("Announced artifact taps have no fixed mana component")
+    ability = ActivatedAbility.from_dict(descriptor)
     choice = announced_artifact_tap_choice(ability)
     if choice is None:
         raise ValueError("The catalog lost its selected artifact tap")
     expected = {
-        "text": ARTIFACT_TAP_X_COST, "mana": dict(ability.mana), "complex_symbols": [],
+        "text": ARTIFACT_TAP_X_COST, "mana": fixed_mana, "complex_symbols": [],
         "tap_source": True, "untap_source": False, "discard_source": False, "sacrifice_source": False,
         "exile_source": False, "life_payment": 0, "energy_payment": 0, "loyalty_delta": None,
         "source_counter_removal_cost": None, "choices": [choice.compact()], "uncompiled_costs": [],

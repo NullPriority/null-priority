@@ -995,7 +995,10 @@ def _activation_announced_cost_choices(host, seat, source, selected, hint, publi
         choice_schema = {**(choice_schema or {}), "x": x_choice}
         from .announced_selected_zone_cost import variable_object_activation_offer
 
-        choice_schema.update(variable_object_activation_offer(host, seat, selected, hint, choice_schema["x"]))
+        choice_schema.update(variable_object_activation_offer(
+            host, seat, selected, hint, choice_schema["x"], source=source,
+            targets=(public_schema or {}).get("legal_refs", ()),
+        ))
     from ..announced_artifact_sacrifice_return import has_announced_artifact_sacrifice
 
     if has_announced_artifact_sacrifice(selected):

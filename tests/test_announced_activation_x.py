@@ -225,6 +225,7 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_artifact_tap_x_issued_cost_target_and_private_replay(self):
+        from quorune.activation_x import announced_artifact_tap_dependencies
         from quorune.mana_provenance import add_mana
 
         game = self.session(71304210)
@@ -240,7 +241,29 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.assertTrue(self.binding(game, source)["strict_capability_ready"])
         program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id, event="activate")
                     if row.effects)
+        self.assertTrue(announced_artifact_tap_dependencies(program))
+        descriptor, = program.handlers
+        for change, reason in (
+            ({"mana": {**program.cost_schema["mana"], "GENERIC": 1}}, "no fixed mana"),
+            ({"mana": {**program.cost_schema["mana"], "B": 1}}, "no fixed mana"),
+            ({"choices": []}, "price marker"),
+            ({"announced_x_symbols": None}, "price marker"),
+        ):
+            with self.subTest(coordinated=change):
+                # Simulate coordinated drift after initial descriptor validation.
+                # The binder must reject it even if both mutable views agree.
+                mutant = replace(program, cost_schema={**program.cost_schema, **change})
+                mutant.handlers = [{**descriptor, "ability": {**descriptor["ability"], **change}}]
+                with self.assertRaisesRegex(ValueError, reason):
+                    announced_artifact_tap_dependencies(mutant)
+                rejected = bind_semantic_program_runtime(mutant, capability_registry=self.registry,
+                                                         profile="commander_review")
+                self.assertFalse(rejected["strict"], rejected)
+                self.assertTrue(any("runtime_announced_artifact_tap:invalid:" in b for b in rejected["blockers"]),
+                                rejected)
         for mutant in (
+            replace(program, cost_schema={k: v for k, v in program.cost_schema.items()
+                                          if k != "announced_x_symbols"}),
             replace(program, cost_schema={**program.cost_schema, "choices": []}),
             replace(program, cost_schema={**program.cost_schema, "tap_source": False}),
             replace(program, effects=({"op": "lose_life", "player": "$controller", "amount": 1},)),
@@ -279,7 +302,10 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.prepare(game)
         self.checkpoint(game)
         action = self.action(game, source)
-        self.assertEqual({ring.ref, tool.ref}, set(action["choice_schema"]["cost_objects"]["legal_refs"]))
+        self.assertEqual([tool.ref], action["choice_schema"]["cost_objects"]["legal_refs"])
+        self.assertEqual([tool.ref], action["cost_summary"]["choose_cost"][0]["legal_refs"])
+        self.assertEqual(1, action["choice_schema"]["x"]["maximum"])
+        self.assertEqual(1, action["choice_schema"]["cost_objects"]["maximum"])
         command = {"action_id": action["id"], "targets": ["C"], "x": 1, "cost_objects": [tool.ref], "pay": "auto"}
         invalid = [{"cost_objects": [bad]} for bad in (source.ref, ring.ref, tapped.ref, enemy.ref, bear.ref, "stale")]
         invalid.extend({"x": value} for value in (None, -1, True, "1", 1.5, 0, 2))
@@ -293,6 +319,28 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual(39, game.state.players["C"].life)
         self.replay(game, load=True)
+
+        # Either Ring can be selected while the other pays mana. Selecting
+        # both would leave no payer, even though X=2 has a valid selection.
+        joint = self.session(71304213)
+        leader = self.add(joint.engine, "Necron Overlord")
+        leader.acquired_control_turn_count = -1
+        first = self.add(joint.engine, "Sol Ring", ref="ring-first")
+        second = self.add(joint.engine, "Sol Ring", ref="ring-second")
+        spare = self.add(joint.engine, "Panacea")
+        self.prepare(joint)
+        self.checkpoint(joint)
+        offer = self.action(joint, leader)
+        self.assertEqual({first.ref, second.ref, spare.ref}, set(offer["choice_schema"]["cost_objects"]["legal_refs"]))
+        self.assertEqual(2, offer["choice_schema"]["x"]["maximum"])
+        paired = {"action_id": offer["id"], "targets": ["D"], "x": 2, "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(
+            self, joint, "pilot:A", {**paired, "cost_objects": [first.ref, second.ref]},
+        )
+        scenario.accepted_action(self, joint.act, "pilot:A", {**paired, "cost_objects": [first.ref, spare.ref]})
+        self.assertTrue(all(joint.state.cards[c.object_id].tapped for c in (leader, first, second, spare)))
+        self.assertIsNone(self.resolve(joint))
+        self.assertEqual(38, joint.state.players["D"].life)
 
         from quorune.rules.activation.commit import commit_activation
         from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
