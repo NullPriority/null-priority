@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
+from fixture_db_support import attach_fixture_db_deck
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import finish_native_database, native_database_teardown
+from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
@@ -329,6 +330,9 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual('2',row['power'])
 
 
+ASSIMILATION_ASSESSOR = "Assimilation Assessor"
+
+
 class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase):
     """An opponent's current graveyard supplies the original source's attack choice."""
 
@@ -336,10 +340,13 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
     def setUpClass(cls):
         from common import DB_PATH
 
-        finish_native_database(cls, DB_PATH, deck_name="Linked graveyard assimilation")
+        attach_fixture_db_deck(
+            cls, DB_PATH, "Linked graveyard assimilation",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
-    name = "Assimilation Assessor"
+    name = ASSIMILATION_ASSESSOR
 
     def scene(self, seed, *, haste=True):
         game = self.session(seed)
@@ -405,7 +412,7 @@ class LinkedGraveyardAssimilationTests(InheritedNativeFixture, unittest.TestCase
         from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
         from quorune.semantics import SemanticRegistry
 
-        record = self.db.lookup(self.name, fuzzy=False)
+        record = self.db.lookup(ASSIMILATION_ASSESSOR, fuzzy=False)
         self.assertEqual("48848570-00c4-4a89-a84c-e3df47a8b0d2", record.oracle_id)
         self.assertEqual(("{4}{B}", "5", "5", "Artifact Creature — Borg"),
                          (record.mana_cost, record.power, record.toughness, record.type_line))
