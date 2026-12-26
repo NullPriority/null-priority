@@ -205,6 +205,54 @@ class Batch3Wave6Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({("07792d72-d5db-41b9-871c-e720e12ce659", case, actor)
                           for case, actor in (("zombie", "A"), ("bear", None), ("redirect", "B"))}, completed)
 
+    def test_recruitment_retains_announced_identity_and_rejects_malformed_snapshots(self):
+        from quorune import return_to_hand
+        from quorune.rules.graveyard_card_targets import PUBLIC_GRAVEYARD_RETURN_VERSION
+        from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticNodeError
+        from quorune.semantic_runtime.return_to_hand_handlers import ReturnGraveyardCardToOwnerHandHandler
+
+        game, spell, zombie, bear = self._recruitment_game(608231)
+        scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 1})
+        self.cast_for(game, "A", spell, [zombie.ref])
+        item, = game.state.stack
+        announced = item.context["target_snapshots"][zombie.ref]
+        snapshot = {"ref": zombie.ref, "object_id": zombie.object_id, "zone_change_counter": zombie.zone_change_counter}
+        self.assertEqual(announced["object_id"], snapshot["object_id"])
+        self.assertEqual(announced["zone_change_counter"], snapshot["zone_change_counter"])
+        effect = graveyard_return_subtype_draw_effect("zombie", card=zombie.ref)
+        handler = ReturnGraveyardCardToOwnerHandHandler()
+        context = ReadOnlyHandlerContext.from_sequences(
+            actor="A", default_reason="Subtype return", seats="ABCD", active_seats="ABCD", apnap_order="ABCD",
+        )
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(ValueError):
+            validate_graveyard_return_subtype_draw({**graveyard_return_subtype_draw_effect("zombie"),
+                                                    "target_snapshot": snapshot})
+        malformed = (
+            {**effect, "target_snapshot": None},
+            {**effect, "target_snapshot": {**snapshot, "ref": bear.ref}},
+            {**effect, "target_snapshot": {**snapshot, "zone_change_counter": True}},
+            {**effect, "target_snapshot": snapshot, "extra": True},
+            {**effect, "graveyard_return_subtype_draw": {"schema_version": True, "subtype": "zombie"}},
+            {"op": handler.operation, "card": zombie.ref, "schema_version": 2},
+            {"op": handler.operation, "card": zombie.ref, "schema_version": float(PUBLIC_GRAVEYARD_RETURN_VERSION)},
+            {"op": handler.operation, "card": zombie.ref, "schema_version": PUBLIC_GRAVEYARD_RETURN_VERSION},
+            {"op": handler.operation, "card": zombie.ref, "target_snapshot": {"ref": zombie.ref}},
+        )
+        for bad in malformed:
+            with self.subTest(effect=bad), self.assertRaises(SemanticNodeError):
+                handler.lower(bad, context)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        move = return_to_hand.return_graveyard_card_to_owner_hand
+        with patch.object(return_to_hand, "return_graveyard_card_to_owner_hand", wraps=move) as observed:
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, observed.call_count)
+        self.assertEqual(snapshot, dict(observed.call_args.kwargs["target_snapshot"]))
+        self.assertEqual("hand", game.state.cards[zombie.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
+
     def test_recruitment_stale_target(self):
         # 2024-11-08 ruling: the only chosen target becoming illegal prevents
         # both the return and the draw, even if another creature remains legal.
