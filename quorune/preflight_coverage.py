@@ -200,6 +200,44 @@ def _has_intrinsic_siege_creature_cast(record):
     )
 
 
+def _bound_land_composition(record, ir, bound, db, registry, profile):
+    """Only a complete, current lowering can explain a compound land hint."""
+    if db is None or not record.is_land or len(ir.faces) != 1 or ir.status != "exact":
+        return False, ()
+    face, = ir.faces
+    if not bound or len(bound) != len(face.nodes):
+        return False, ()
+    templates = {node.template_id for node in face.nodes}
+    chosen = "activated-mana-source-chosen-color-v1" in templates and (
+        "intrinsic-tapped-entry-color-composition-v1" in templates
+        or {"intrinsic-entry-reveal-hand-or-tapped-v1", "intrinsic-entry-designation-v1"} <= templates
+    ) and any(handler.get("designation") == "color" for node in face.nodes for handler in node.handlers)
+    grants = tuple(
+        face.oracle_text[node.span.start:node.span.end].strip()
+        for node in face.nodes if node.template_id == "retaining-land-attack-grant-v1"
+        and any(child.kind == "granted_triggered_ability"
+                and child.node_id == node.node_id + ":granted"
+                and child.span.line == node.span.line
+                and node.span.start < child.span.start < child.span.end < node.span.end
+                for child in face.nodes)
+    )
+    if not chosen and not grants:
+        return False, ()
+
+    # A trusted key or span alone does not prove the cost, catalog, operations,
+    # granted-only identity, or all handlers of a compound replacement.
+    from .compiler.program_generation import _generated_programs_from_ir
+
+    expected = _generated_programs_from_ir(
+        db, record, ir, trust_level="trusted", capability_registry=registry,
+        capability_profile=profile, has_rules_derived_trust_carrier=False,
+    )
+    current = {program.key: program for program in bound.values()}
+    if len(current) != len(expected) or any(current.get(program.key) != program for program in expected):
+        return False, ()
+    return chosen, grants
+
+
 def _trusted_generated_source_coverage(
     record,
     oracle_ir,
@@ -217,6 +255,7 @@ def _trusted_generated_source_coverage(
 
     siege_check = has_intrinsic_siege_fn or _has_intrinsic_siege_creature_cast
     ranges = {face.face_id: [] for face in oracle_ir.faces}
+    bound_land_nodes = {}
     covered_occurrences = set()
     all_occurrences = set()
     activation_lines = set()
@@ -247,6 +286,8 @@ def _trusted_generated_source_coverage(
                 profile=profile,
             )["strict"]:
                 continue
+            if record.is_land and verified_sources:
+                bound_land_nodes[node.node_id] = program
             ranges[face.face_id].append((node.span.start, node.span.end))
             if ":sibling:" in node.node_id or ":numeric-instance:" in node.node_id:
                 bound_clauses[node.node_id] = program.key
@@ -316,7 +357,7 @@ def _trusted_generated_source_coverage(
             for face_id, match in matches
         ):
             keywords.add(keyword.casefold())
-    return lines, keywords, lines & activation_lines, native_activation_slots
+    return lines, keywords, lines & activation_lines, native_activation_slots, bound_land_nodes
 
 
 def _unresolved_source_materials(
@@ -326,7 +367,7 @@ def _unresolved_source_materials(
     capability_registry,
     capability_profile,
     *,
-    verified_sources,
+    db,
     abilities,
     default_capability_registry_fn: Callable[[], CapabilityRegistry] | None = None,
     has_intrinsic_siege_fn: Callable[[Any], bool] | None = None,
@@ -341,13 +382,14 @@ def _unresolved_source_materials(
         for value in program.coverage
     }
     registry_loader = default_capability_registry_fn or load_default_capability_registry
-    source_lines, source_keywords, activation_lines, native_activation_slots = _trusted_generated_source_coverage(
+    registry = capability_registry or registry_loader()
+    source_lines, source_keywords, activation_lines, native_activation_slots, bound = _trusted_generated_source_coverage(
         record,
         oracle_ir,
         trusted_programs,
-        capability_registry or registry_loader(),
+        registry,
         capability_profile,
-        verified_sources=verified_sources,
+        verified_sources=db is not None,
         has_intrinsic_siege_fn=has_intrinsic_siege_fn,
     )
     replacement_lines = {
@@ -413,7 +455,10 @@ def _unresolved_source_materials(
         )
     ):
         unresolved.append("zone_permission")
-    return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines, native_activation_slots
+    land = _bound_land_composition(record, oracle_ir, bound, db, registry, capability_profile)
+    if len(bound) != len(trusted_programs):
+        land = False, ()
+    return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines, native_activation_slots, land
 
 
 def _material_trigger_residuals(oracle_ir: OracleCardIR) -> Iterator[tuple[str, OracleResidual]]:

@@ -3,6 +3,9 @@ import scenario_protocol_fixture as scenario
 
 from dataclasses import replace
 import unittest
+import json
+
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject_unchanged
 
 from common import (
     add_fixture_permanent,
@@ -184,6 +187,156 @@ class ReplacementFamilyWave1Tests(unittest.TestCase):
         self.assertEqual("battlefield", cur_n.zone)
         self.assertTrue(cur_n.tapped)
         assert_fixture_replays(self, session_no, self.db, "temple_dragon_queen_tapped")
+
+    def _select_dragon_entry(self, game, land, dragon, color, *, reveal, color_first, hidden):
+        from quorune.effect_runtime.hand_inspection import validate_entry_hand_reveal
+        from quorune.errors import GameRuleError
+        from quorune.record import authoritative_state_hash
+
+        play = {"action_id": "play-land:" + land.ref}
+        self.assertIn(play["action_id"], {row["id"] for row in game.packet(
+            "pilot:A", full=True)["decision"]["legal_actions"]})
+        reject_unchanged(self, game, "pilot:B", play)
+        scenario.accepted_action(self, game.act, "pilot:A", play)
+        reject_unchanged(self, game, "pilot:A", {"action_id": f"activate:{land.ref}:ab3"})
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual("hand", game.state.cards[land.object_id].zone)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        choices = {row["id"] for row in options}
+        colors = {key[-1]: key for key in choices if key.rsplit(":", 1)[-1] in set("WUBRG")}
+        self.assertEqual(set("WUBRG"), set(colors))
+        selected, = [key for key in choices if key.endswith(":" + dragon.ref)]
+        decline, = [key for key in choices if key.endswith(":decline")]
+        for other in hidden:
+            self.assertFalse(any(key.endswith(":" + other.ref) for key in choices))
+        for viewer in ("pilot:B", "spectator"):
+            self.assertNotIn(dragon.ref, json.dumps(game.packet(viewer, full=True)))
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            validate_entry_hand_reveal(game.engine, {
+                "object_id": dragon.object_id, "logical_object_id": dragon.logical_object_id + ":old",
+                "ref": dragon.ref, "player": "A", "oracle_id": dragon.oracle_id, "name": dragon.printed_name,
+            })
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        reject_unchanged(self, game, "pilot:B", {"action_id": "choose", "replacement": selected})
+        for forged in (selected.replace(dragon.ref, hidden[0].ref), colors[color][:-1] + "C"):
+            reject_unchanged(self, game, "pilot:A", {"action_id": "choose", "replacement": forged})
+        pair = [colors[color], selected if reveal else decline]
+        if not color_first:
+            pair.reverse()
+        for index, key in enumerate(pair):
+            current = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            self.assertIn(key, {option["id"] for option in current})
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": key})
+            if index == 0:
+                self.assertEqual("hand", game.state.cards[land.object_id].zone)
+                self.assertEqual("replacement.order", game.state.pending_decision.kind)
+                assert_fixture_replays(self, game, self.db, "independent-entry-pending")
+        current = game.state.cards[land.object_id]
+        self.assertEqual(("battlefield", color), (current.zone, current.annotations["chosen_color"]))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(0, game.state.players["A"].land_plays_remaining)
+        hand = game.state.cards[dragon.object_id]
+        self.assertEqual("hand", hand.zone)
+        self.assertEqual(set("AB" if reveal else "A"), set(hand.known_to))
+        snapshot = json.dumps(game.projector._snapshot("pilot:B"))
+        self.assertEqual(reveal, hand.ref in snapshot)
+        for other in hidden:
+            if other.owner == "A" and other.object_id != land.object_id:
+                self.assertNotIn(other.ref, snapshot)
+
+    def test_dragon_reveal_designation_and_live_mana_are_independent_on_reentry(self):
+        from common import pass_fixture_stack
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
+        oid = "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3"
+        cases = (
+            ("reveal", "W", True, False), ("decline", "U", False, True),
+            ("control", "B", False, False), ("both", "R", True, False),
+            ("opponent", "G", False, True), ("external", "R", True, True),
+            ("lost-type", "B", False, True), ("reentry", "G", False, True),
+        )
+        exercised = set()
+        for index, (case, color, reveal, tapped) in enumerate(cases):
+            with self.subTest(oracle_id=oid, case=case, color=color):
+                game = self._session(81120 + index)
+
+                def private(name, ref, seat="A"):
+                    card = self._add_card(game, name, seat=seat, zone="hand", ref=ref)
+                    card.known_to = [seat]
+                    card.revealed_to = [seat]
+                    return card
+
+                land = private("Temple of the Dragon Queen", "dragon-temple")
+                self.assertEqual(oid, land.oracle_id)
+                dragon = private("Shivan Dragon", "own-dragon")
+                extra = private("Shivan Dragon", "spare-dragon")
+                hidden = (private("Shivan Dragon", "opponent-dragon", "B"), land,
+                          private("Temple of the Dragon Queen", "other-temple"),
+                          private("Dragon Hunter", "dragon-name"), private("Elite Vanguard", "soldier"))
+                if case in ("control", "both", "opponent", "lost-type"):
+                    target = self._add_card(game, "Shivan Dragon", seat="B" if case == "opponent" else "A",
+                                            zone="battlefield", ref="live-dragon")
+                if case == "external":
+                    self._add_card(game, "Kismet", seat="B", zone="battlefield", ref="external-tap")
+                if case == "lost-type":
+                    inversion = private("Nameless Inversion", "type-loss")
+                    game.state.players["A"].mana_pool.update(B=1, C=1)
+                if case == "reentry":
+                    bounce = private("Boomerang", "bounce", "B")
+                    game.state.players["B"].mana_pool.update(U=2)
+                game.state.phase_index = 3
+                prepare_fixture_main_phase(game, "A")
+                game.initial_checkpoint = checkpoint_envelope(game.state)
+                if case == "lost-type":
+                    scenario.accepted_action(self, game.act, "pilot:A", {
+                        "action_id": "cast:" + inversion.ref, "pay": "auto", "targets": [target.ref],
+                    })
+                    pass_fixture_stack(game)
+                    self.assertNotIn("dragon", game.engine._effective_type_parts(game.state.cards[target.object_id])[1])
+                self._select_dragon_entry(game, land, dragon, color, reveal=reveal,
+                                          color_first=bool(index % 2), hidden=hidden)
+                current = game.state.cards[land.object_id]
+                self.assertEqual(tapped, current.tapped)
+                self.assertNotIn(extra.ref, json.dumps(game.projector._snapshot("pilot:B")))
+                if tapped:
+                    reject_unchanged(self, game, "pilot:A", {"action_id": f"activate:{current.ref}:ab3"})
+                    if case == "reentry":
+                        old = current.logical_object_id
+                        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+                        scenario.accepted_action(self, game.act, "pilot:B", {
+                            "action_id": "cast:" + bounce.ref, "pay": "auto", "targets": [current.ref],
+                        })
+                        pass_fixture_stack(game)
+                        returned = game.state.cards[land.object_id]
+                        self.assertEqual("hand", returned.zone)
+                        self.assertNotIn("chosen_color", returned.annotations)
+                    until = QualifiedPublicHistoryNativeTests.until
+                    until(self, game, lambda s: s.state.active_player == "B")
+                    until(self, game, lambda s: s.state.active_player == "A" and s.state.phase == "precombat_main")
+                    if case == "reentry":
+                        color = "W"
+                        self._select_dragon_entry(game, game.state.cards[land.object_id], dragon, color,
+                                                  reveal=True, color_first=True, hidden=hidden)
+                        self.assertNotEqual(old, game.state.cards[land.object_id].logical_object_id)
+                current = game.state.cards[land.object_id]
+                self.assertFalse(current.tapped)
+                rows = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                mana, = [row for row in rows if row.get("source") == current.ref and row.get("mana_ability")]
+                self.assertEqual("ab3", mana["ability"])
+                command = {"action_id": mana["id"], "mana_output": {color: 1}}
+                reject_unchanged(self, game, "pilot:B", command)
+                reject_unchanged(self, game, "pilot:A", {**command, "mana_output": {"W" if color != "W" else "U": 1}})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertTrue(game.state.cards[land.object_id].tapped)
+                self.assertEqual({color: 1}, {key: n for key, n in game.state.players["A"].mana_pool.items() if n})
+                self.assertFalse(game.state.stack)
+                reject_unchanged(self, game, "pilot:A", command)
+                assert_fixture_replays(self, game, self.db, "dragon-entry-" + case)
+                exercised.add((land.oracle_id, case, color))
+        self.assertEqual({(oid, case, "W" if case == "reentry" else color) for case, color, _, _ in cases}, exercised)
+        self.assertEqual(set("WUBRG"), {color for _, _, color in exercised})
 
     def test_repl1_entry_reveal_v2_fail_closed_validation_and_capability(self) -> None:
         for name in ("Fortified Beachhead", "Temple of the Dragon Queen"):

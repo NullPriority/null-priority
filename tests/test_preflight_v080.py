@@ -229,6 +229,98 @@ class SemanticPreflightV2Tests(unittest.TestCase):
         self.assertIn('static_ability',row['unresolved'])
         self.assertNotEqual('fully_playable',row['status'])
 
+    # CR 605, 611 and 614. A quoted trigger belongs to its source activation.
+    _land_abilities = {
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f": ("static:front:n1", "ability:ab2", "ability:ab3"),
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa": ("static:front:n1", "ability:ab2"),
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3": ("static:front:n1", "static:front:n2", "ability:ab3"),
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf": (
+            "static:front:n1", "ability:ab2", "ability:ab3", "trigger:front:n3:granted",
+        ),
+    }
+
+    def test_exact_land_lines_require_current_bound_entry_and_grant_pairs(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        exercised = set()
+        caps = load_default_capability_registry()
+        for oracle_id, expected in self._land_abilities.items():
+            with self.subTest(oracle_id=oracle_id):
+                record = self.db.by_oracle_id(oracle_id)
+                registry = SemanticRegistry()
+                self.assertNotEqual("fully_playable", card_semantic_status(record, registry, db=self.db)["status"])
+                register_current_fixture_programs(self.db, registry, (record,), capability_registry=caps)
+                programs = registry.programs_for_oracle(oracle_id)
+                self.assertCountEqual(expected, [program.ability_id for program in programs])
+                self.assertNotEqual("fully_playable", card_semantic_status(record, registry)["status"])
+                row = card_semantic_status(record, registry, db=self.db, capability_registry=caps)
+                self.assertEqual(("fully_playable", "trusted", []),
+                                 (row["status"], row["trust_level"], row["unresolved"]))
+                self.assertTrue(row["source_hash_match"])
+                for program in programs:
+                    self.assertTrue(bind_semantic_program_runtime(
+                        program, capability_registry=caps, profile="commander_review",
+                    )["strict"])
+                    self.assertEqual(row["oracle_hash"], program.provenance["source_oracle_hash"])
+                    self.assertEqual(row["rulings_hash"], program.provenance["source_rulings_hash"])
+                    exercised.add((oracle_id, program.ability_id))
+        self.assertEqual({(oid, key) for oid, keys in self._land_abilities.items() for key in keys}, exercised)
+        self.assertEqual(12, len(exercised))
+
+    def test_typed_land_source_coverage_rejects_missing_children_and_unrelated_siblings(self):
+        from capability_registry_support import registry_downgrading
+
+        caps = load_default_capability_registry()
+        exercised = set()
+        for oracle_id, expected in self._land_abilities.items():
+            record = self.db.by_oracle_id(oracle_id)
+            registry = SemanticRegistry()
+            register_current_fixture_programs(self.db, registry, (record,), capability_registry=caps)
+            programs = registry.programs_for_oracle(oracle_id)
+            self.assertCountEqual(expected, [program.ability_id for program in programs])
+            hint = "triggered_ability" if any(key.endswith(":granted") for key in expected) else "replacement_effect"
+
+            def blocked(capabilities=caps):
+                row = card_semantic_status(record, registry, db=self.db, capability_registry=capabilities)
+                self.assertNotEqual("fully_playable", row["status"], row)
+                self.assertIn(hint, row["unresolved"], row)
+
+            for current in programs:
+                with self.subTest(oracle_id=oracle_id, ability=current.ability_id):
+                    registry.remove(current.key)
+                    blocked()
+                    provenance = current.provenance
+                    span = provenance["source_span"]
+                    changes = [
+                        {"trust_level": "provisional"},
+                        {"provenance": {**provenance, "face_id": "back"}},
+                        {"provenance": {**provenance, "template_id": "unregistered-variant"}},
+                        {"provenance": {**provenance, "source_rulings_hash": "0" * 64}},
+                        {"provenance": {**provenance, "source_span": {**span, "end": span["end"] - 1}}},
+                        {"capability_closure": {**current.capability_closure, "fingerprint": "0" * 64}},
+                    ]
+                    for field in ("handlers", "effects"):
+                        operations = getattr(current, field)
+                        changes.extend({field: operations[:i] + operations[i + 1:]} for i in range(len(operations)))
+                    for change in changes:
+                        registry.put(replace(current, **change))
+                        blocked()
+                    registry.put(current)
+                    exercised.add((oracle_id, current.ability_id))
+            for dependency in sorted({key for program in programs for key in program.capability_dependencies}):
+                with self.subTest(oracle_id=oracle_id, dependency=dependency):
+                    blocked(registry_downgrading(dependency, verified_fingerprint=caps.evidence_fingerprint))
+            for suffix in ("\nWhenever a land dreams, draw a card.", " Then choose an unknown value."):
+                with self.subTest(oracle_id=oracle_id, suffix=suffix):
+                    altered = replace(record, oracle_text=record.oracle_text + suffix)
+                    separate = SemanticRegistry()
+                    register_current_fixture_programs(self.db, separate, (altered,), capability_registry=caps)
+                    row = card_semantic_status(altered, separate, db=self.db, capability_registry=caps)
+                    self.assertNotEqual("fully_playable", row["status"])
+                    self.assertIn("triggered_ability" if suffix.startswith("\n") else hint, row["unresolved"])
+        self.assertEqual({(oid, key) for oid, keys in self._land_abilities.items() for key in keys}, exercised)
+        self.assertEqual(12, len(exercised))
+
     def test_preflight_v2_records_exact_sources_and_material_fields(self):
         with patch.object(
             CapabilityRegistry, "from_path", wraps=CapabilityRegistry.from_path,

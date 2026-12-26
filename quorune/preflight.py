@@ -156,14 +156,14 @@ def _resolve_card_unresolved(
         for program in trusted_programs
         for value in program.coverage
     }
-    material_unresolved, legacy_coverage, source_lines, activation_lines, native_activation_slots = (
+    material_unresolved, legacy_coverage, source_lines, activation_lines, native_activation_slots, land = (
         _unresolved_source_materials(
             record,
             oracle_ir,
             trusted_programs,
             capability_registry,
             capability_profile,
-            verified_sources=db is not None,
+            db=db,
             abilities=abilities,
             default_capability_registry_fn=load_default_capability_registry,
             has_intrinsic_siege_fn=_has_intrinsic_siege_creature_cast,
@@ -173,7 +173,7 @@ def _resolve_card_unresolved(
     generic_status = "none"
     if record.is_land:
         generic_status, generic_unresolved = _generic_land_status(
-            record, trusted_programs, source_lines, abilities=abilities,
+            record, trusted_programs, source_lines, abilities=abilities, bound_composition=land,
         )
         unresolved.extend(generic_unresolved)
     unresolved.extend(_unresolved_printed_activations(

@@ -306,6 +306,7 @@ def _kernel_compiles_cast_cost(record: CardRecord) -> bool:
 
 def _generic_land_status(
     record: CardRecord, trusted_programs=(), source_lines=(), *, abilities: tuple[Any, ...],
+    bound_composition: tuple[bool, tuple[str, ...]] = (False, ()),
 ) -> tuple[str, list[str]]:
     from .color_set_mana_abilities import COMMANDER_TYPE_SCRY_MANA_HANDLER_ID
 
@@ -313,7 +314,8 @@ def _generic_land_status(
         handler.get("handler_id") == COMMANDER_TYPE_SCRY_MANA_HANDLER_ID
         for program in trusted_programs for handler in program.handlers
     )
-    covered_trigger_lines = source_lines if spends_mana_with_delayed_trigger else ()
+    bound_choice, bound_grants = bound_composition
+    covered_trigger_lines = source_lines if spends_mana_with_delayed_trigger else bound_grants
     oracle = record.oracle_text.casefold()
     compiled_entry = any(
         static_entry_state_handler(line, source_name=record.name) is not None
@@ -324,6 +326,7 @@ def _generic_land_status(
         not oracle
         or "add {" in oracle
         or compiled_entry
+        or bound_choice
         or "search your library for a" in oracle
     )
     uncovered_material = "\n".join(
