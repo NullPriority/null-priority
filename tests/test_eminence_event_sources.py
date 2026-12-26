@@ -449,9 +449,19 @@ class EminenceEventSourceTests(InheritedNativeFixture, unittest.TestCase):
                                  ("provenance", {**program.provenance, "granted_only": True}),
                                  ("coverage", [x for x in program.coverage if x != "intervening_condition"])):
                 with self.subTest(zone=program.active_zone, field=field):
-                    report = bind_semantic_program_runtime(replace(program, **{field: value}),
-                                                          capability_registry=self.registry, profile=PROFILE)
+                    if field == "trigger_limit":
+                        with self.assertRaisesRegex(ValueError, "Trigger limit has a closed versioned field set"):
+                            replace(program, trigger_limit=value)
+                        # Also check a descriptor corrupted after construction, without modifying the registered program.
+                        changed = replace(program)
+                        changed.trigger_limit = value
+                    else:
+                        changed = replace(program, **{field: value})
+                    report = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
                     self.assertFalse(report["strict"], report)
+                    if field == "trigger_limit":
+                        for prefix in ("runtime_trigger_limit:invalid:", "runtime_eminence_event:invalid:"):
+                            self.assertTrue(any(b.startswith(prefix) for b in report["blockers"]), report)
             for missing in program.capability_dependencies:
                 with self.subTest(zone=program.active_zone, missing=missing):
                     deps = [c for c in program.capability_dependencies if c != missing]
