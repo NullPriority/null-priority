@@ -44,6 +44,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
+    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.static_control_03_choices import (
@@ -621,9 +622,24 @@ class P2Sb17NiptonLotteryEngineTests(InheritedNativeFixture, unittest.TestCase):
                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
                 self.assertFalse(_is_closed_effect_program(reduced))
                 self.assertFalse(bind(reduced)["strict"])
-                withheld = registry_without_cap_transitive(_REGISTRY_PATH, key)
+                # Removing a shared supplier would invalidate unrelated aggregates
+                # before the compiler can observe that the supplier is unavailable.
+                if key in {"permanent.destroy.effect", "permanent.untap.effect"}:
+                    raw = read_capability_registry_document(_REGISTRY_PATH)
+                    row = next(r for r in raw["capabilities"] if r["id"] == key)
+                    self.assertEqual("trusted", row["status"])
+                    row.update(status="blocked", blockers=["Withheld in dependency test"])
+                    withheld = CapabilityRegistry(raw)
+                    withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+                    reasons = {f"status:{key}:blocked", f"capability:status:{key}:blocked"}
+                else:
+                    withheld = registry_without_cap_transitive(_REGISTRY_PATH, key)
+                    reasons = {"capability:missing:" + key}
                 ir = compile_oracle_card(card, capability_registry=withheld, capability_profile="commander_review")
-                self.assertIn("capability:missing:" + key, {b for r in ir.material_residuals for b in r.blockers})
+                self.assertNotEqual("exact", ir.status)
+                blockers = {b for r in ir.material_residuals for b in r.blockers}
+                self.assertTrue(reasons.intersection(blockers), blockers)
+                self.assertNotIn("evidence_index:unverified", blockers)
                 self.assertFalse(bind(program, withheld)["strict"])
         self.assertEqual(proof, bind(program))
 
