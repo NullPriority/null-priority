@@ -95,14 +95,41 @@ class VehicleSelfAttackCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MillCardsIntent(**{**dict(actor="A", player="A", count=3, reason="attack", followup=descriptor),
                                    **invalid})
+        # A separate live count includes older graveyard creatures. It cannot
+        # substitute for the committed Mill result, even when both yield tokens.
+        from quorune.characteristic_fragments import CharacteristicQuantityScope
+        from quorune.query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
+
+        with self.subTest(neighbor="in your graveyard"):
+            changed = replace(original, oracle_text=original.oracle_text.replace("milled this way", "in your graveyard"))
+            alternate = compile_record(changed)
+            self.assertEqual("exact", alternate.status, alternate.material_residuals)
+            _, counted, _ = alternate.faces[0].nodes
+            self.assertEqual((attack.event, attack.event_condition), (counted.event, counted.event_condition))
+            self.assertNotIn(PUBLIC_CREATURE_TOKEN_CAPABILITY, counted.capability_dependencies)
+            self.assertNotIn(MILLED_CREATURE_TOKEN_CAPABILITY, counted.capability_dependencies)
+            self.assertIn(PUBLIC_QUERY_AMOUNT_CAPABILITY, counted.capability_dependencies)
+            self.assertFalse(milled_creature_token_node_capabilities(counted.effects, counted.target_schema))
+            mill, create = counted.effects
+            self.assertEqual({"op": "mill", "player": "$controller", "count": 3}, mill)
+            self.assertEqual("create_token", create["op"])
+            self.assertEqual(token["characteristics"], create["characteristics"])
+            amount = PublicQueryAmountSpec.from_dict(create["quantity"])
+            self.assertEqual(1, amount.coefficient)
+            self.assertEqual(CharacteristicQuantityScope.CONTROLLER_ZONE, amount.quantity.scope)
+            self.assertEqual(("graveyard",), amount.quantity.query.zones)
+            self.assertEqual(("creature",), amount.quantity.query.types_all)
         for old, new in (("this Vehicle attacks", "a creature attacks"),
                          ("this Vehicle attacks", "this Vehicle attacks alone"),
                          ("mill three cards", "mill four cards"), ("creature card", "artifact card"),
-                         ("milled this way", "in your graveyard"), ("a 2/2", "a tapped 2/2"),
+                         ("milled this way", "milled this way and still in your graveyard"),
+                         ("a 2/2", "a tapped 2/2"),
                          ("artifact creature token.", "artifact creature token. Draw a card.")):
             with self.subTest(neighbor=new):
                 changed = replace(original, oracle_text=original.oracle_text.replace(old, new))
-                self.assertNotEqual("exact", compile_record(changed).status)
+                neighbor = compile_record(changed)
+                self.assertNotEqual("exact", neighbor.status)
+                self.assertTrue(neighbor.material_residuals)
         with patch("quorune.compiler.trigger_binding_result_fallback.source_attack_mill_creature_tokens",
                    return_value=None):
             self.assertNotEqual("exact", compile_record(original).status)
@@ -261,9 +288,14 @@ class VehicleSelfAttackRuntimeTests(unittest.TestCase):
                                            for stat in ("power", "toughness")))
 
     def test_crew_four_payment_animation_and_summoning_restrictions(self):
+        from quorune.control_history import record_battlefield_acquisition
         from quorune.haste import is_summoning_sick
 
         game, source, pilots = self._vehicle_game(70212251, zone="hand", pilot_count=5)
+        # The fixture inserts permanents directly. Establish this turn's
+        # acquisition for every pilot before recording the replay checkpoint.
+        for pilot in pilots:
+            record_battlefield_acquisition(game.state, pilot, pilot.zone_timestamp)
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-pilot")
         other = self.add(game.engine, "Grizzly Bears", ref="other-attacker")
         other.acquired_control_turn_count = -1
@@ -279,6 +311,7 @@ class VehicleSelfAttackRuntimeTests(unittest.TestCase):
         vehicle = game.state.cards[source.object_id]
         self.assertNotIn("creature", game.engine._effective_type_parts(vehicle)[0])
         self.assertTrue(all(is_summoning_sick(game.engine, game.state.cards[p.object_id]) for p in pilots))
+        self.assertFalse(is_summoning_sick(game.engine, game.state.cards[other.object_id]))
         offer, = [a for a in self.actions(game) if a["id"].startswith("activate:" + vehicle.ref + ":")]
         payment = {"action_id": offer["id"], "cost_cards": [p.ref for p in pilots[:2]]}
         for invalid in ([pilots[0].ref], [pilots[0].ref] * 2, [pilots[0].ref, foreign.ref],
