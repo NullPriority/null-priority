@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Resolve a replaced draw through its public prefix and ordered remainder."""
+"""Resolve a replaced draw through its public prefix and committed remainder policy."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -11,7 +11,7 @@ from ..replacement.immutable import thaw_value
 from ..replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
 from ..reveal_until_library_selection_model import REVEAL_UNTIL_OPERATION, read_reveal_until_prefix
 from ..rules.library_partition import commit_ordered_library_arrivals, partition_refs
-from ..rules.library_selection import LibrarySelectionObjectIdentity
+from ..rules.library_selection import LibrarySelectionObjectIdentity, commit_random_library_bottom_order
 from ..rules.revealed_library_bottom import RevealedLibraryBottomOrder
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
@@ -63,9 +63,13 @@ class LibraryChoiceDrawContinuation:
     def remaining(self):
         return self.revealed[:-1] if self.matched else self.revealed
 
+    @property
+    def schema_version(self):
+        return 2 if self.occurrence.remainder_order == "random" else 1
+
     def to_dict(self):
         return {
-            "schema_version": 1, "occurrence": self.occurrence.to_dict(), "after": self.after.to_dict(),
+            "schema_version": self.schema_version, "occurrence": self.occurrence.to_dict(), "after": self.after.to_dict(),
             "turn_sequence": self.turn_sequence, "category": self.category, "matched": self.matched,
             "revealed": [card.to_dict() for card in self.revealed], "reveal_event_id": self.reveal_event_id,
         }
@@ -77,16 +81,19 @@ class LibraryChoiceDrawContinuation:
                 "schema_version", "occurrence", "after", "turn_sequence",
                 "category", "matched", "revealed", "reveal_event_id",
             }
-            or type(value["schema_version"]) is not int or value["schema_version"] != 1
+            or type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2)
             or not isinstance(value["revealed"], (tuple, list))
         ):
             raise DrawError("Malformed library-choice draw continuation")
-        return cls(
+        step = cls(
             DrawLibraryChoiceOccurrence.from_dict(value["occurrence"]), DrawResume.from_dict(value["after"]),
             value["turn_sequence"], value["category"],
             tuple(LibrarySelectionObjectIdentity.from_dict(card) for card in value["revealed"]),
             value["matched"], value["reveal_event_id"],
         )
+        if step.schema_version != value["schema_version"]:
+            raise DrawError("The library choice changed its committed remainder policy")
+        return step
 
 
 def _event(host, identity):
@@ -96,8 +103,7 @@ def _event(host, identity):
 def _validate_step(host, step):
     occurrence = step.occurrence
     replaced = _event(host, occurrence.journal_event_id)
-    expected = {"draw_event_id": occurrence.draw_event_id, "effect_id": occurrence.effect_id,
-                "library_size": occurrence.library_size}
+    expected = occurrence.event_details()
     if (
         step.turn_sequence != host.state.turn_sequence or occurrence.seat not in host.active_seats
         or replaced is None or replaced.actor != occurrence.seat or replaced.code != DRAW_LIBRARY_CHOICE_EVENT
@@ -166,6 +172,8 @@ def _finish_order(host, step, order):
     from .coordinator import resume_after_draw
 
     _validate_step(host, step)
+    if step.occurrence.remainder_order != "chosen":
+        raise DrawError("A random library remainder cannot be ordered by a player")
     seat = step.occurrence.seat
     cards = {identity.ref: _live_card(host, seat, identity) for identity in step.remaining}
     ordered = partition_refs(order, field="revealed library bottom order")
@@ -183,7 +191,30 @@ def _finish_order(host, step, order):
     resume_after_draw(host, step.after)
 
 
+def _finish_random_remainder(host, step):
+    from .coordinator import resume_after_draw
+
+    _validate_step(host, step)
+    seat = step.occurrence.seat
+    cards = tuple(_live_card(host, seat, identity) for identity in step.remaining)
+    if cards:
+        # The public event identifies the original reveal, never the private permutation.
+        commit_random_library_bottom_order(
+            host, seat, step.occurrence.draw_event_id, cards, looked_are_public=True,
+        )
+        host._log(
+            seat, "library.revealed_remainder_bottom",
+            f"{seat} put the other revealed cards on the bottom of their library in a random order.",
+            {"count": len(cards), "draw_event_id": step.occurrence.draw_event_id},
+            changed_players=[seat], importance=1,
+        )
+    resume_after_draw(host, step.after)
+
+
 def _begin_order(host, step):
+    if step.occurrence.remainder_order == "random":
+        _finish_random_remainder(host, step)
+        return
     if len(step.remaining) < 2:
         _finish_order(host, step, tuple(identity.ref for identity in step.remaining))
         return
@@ -262,7 +293,8 @@ def complete_library_choice_draw(host, decision):
             raise DrawError("Choose exactly land or nonland for this replaced draw")
         _complete_category(host, step, response["category"])
         return
-    if (decision.kind != BOTTOM_DECISION or step.category is None or len(step.remaining) < 2
+    if (decision.kind != BOTTOM_DECISION or step.occurrence.remainder_order != "chosen"
+            or step.category is None or len(step.remaining) < 2
             or set(response) != {"action", "order"} or response["action"] != "order"):
         raise DrawError("The revealed remainder requires its original bottom-order choice")
     _finish_order(host, step, response["order"])

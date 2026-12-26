@@ -384,18 +384,25 @@ def static_draw_result_handler(
 
         return "draw-result-controller-empty-library-win-v1", empty_library_win_descriptor(), DEPENDENCIES
 
-    if " ".join(text.casefold().split()) == (
+    library_choice = re.fullmatch(
         "if you would draw a card, you may instead choose land or nonland and reveal cards "
-        "from the top of your library until you reveal a card of the chosen kind. "
+        r"from the top of your library until you reveal a card of the chosen kind\. "
         "put that card into your hand and put all other cards revealed this way on the bottom "
-        "of your library in any order."
-    ):
-        from ..semantic_runtime.draw_replacements import LibraryChoiceDrawReplacementHandler, library_choice_draw_descriptor
+        r"of your library in (?P<order>any|a random) order\.",
+        " ".join(text.casefold().split()),
+    )
+    if library_choice:
+        from ..semantic_runtime.draw_replacements import (
+            LibraryChoiceDrawReplacementHandler, RandomLibraryChoiceDrawReplacementHandler,
+            library_choice_draw_descriptor,
+        )
 
+        random_bottom = library_choice["order"] == "a random"
+        handler = RandomLibraryChoiceDrawReplacementHandler() if random_bottom else LibraryChoiceDrawReplacementHandler()
         return (
-            "draw-result-controller-library-choice-v1",
-            library_choice_draw_descriptor(),
-            LibraryChoiceDrawReplacementHandler().capability_dependencies,
+            "draw-result-controller-library-random-bottom-v2" if random_bottom else "draw-result-controller-library-choice-v1",
+            library_choice_draw_descriptor(random_bottom=random_bottom),
+            handler.capability_dependencies,
         )
 
     if re.fullmatch(

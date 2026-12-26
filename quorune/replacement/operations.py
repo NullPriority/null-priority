@@ -960,9 +960,19 @@ class ReplaceDrawWithLibraryChoice:
     """Replace one draw with its controller's public library category choice."""
 
     schema_version: int = OPERATION_SCHEMA_VERSION
+    remainder_order: str = "chosen"
+
+    def __post_init__(self) -> None:
+        if (type(self.schema_version) is not int or self.schema_version != OPERATION_SCHEMA_VERSION
+                or type(self.remainder_order) is not str or self.remainder_order not in {"chosen", "random"}):
+            raise ReplacementOperationError("A library draw replacement requires a supported remainder policy")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"op": "replace_draw_with_library_choice"}
+        # Preserve the byte shape of the existing player-ordered effect.
+        result = {"op": "replace_draw_with_library_choice"}
+        if self.remainder_order == "random":
+            result["remainder_order"] = self.remainder_order
+        return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -1487,6 +1497,11 @@ def _draw_operation_from_dict(value: Mapping[str, Any], operation: str) -> Repla
         _exact_fields(value, {"op", "grant_id"}, operation=op)
         return ReplaceDrawWithScheduledResult(value["grant_id"])
     if op == "replace_draw_with_library_choice":
+        if "remainder_order" in value:
+            _exact_fields(value, {"op", "remainder_order"}, operation=op)
+            if type(value["remainder_order"]) is not str or value["remainder_order"] != "random":
+                raise ReplacementOperationError("The explicit library remainder must use random order")
+            return ReplaceDrawWithLibraryChoice(remainder_order="random")
         _exact_fields(value, {"op"}, operation=op)
         return ReplaceDrawWithLibraryChoice()
     if op == "create_result_draws":

@@ -504,15 +504,23 @@ class DredgeReplacementHandler:
 
 LIBRARY_CHOICE_DRAW_HANDLER_ID = "replacement.draw.controller_library_choice.v1"
 LIBRARY_CHOICE_DRAW_CAPABILITY = "zone.draw.replacement.controller_library_choice"
+RANDOM_LIBRARY_CHOICE_DRAW_HANDLER_ID = "replacement.draw.controller_library_random_bottom.v2"
+RANDOM_LIBRARY_CHOICE_DRAW_CAPABILITY = "replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random"
+LIBRARY_CHOICE_DRAW_HANDLERS = frozenset({LIBRARY_CHOICE_DRAW_HANDLER_ID, RANDOM_LIBRARY_CHOICE_DRAW_HANDLER_ID})
 
 
-def library_choice_draw_descriptor():
+def library_choice_draw_descriptor(*, random_bottom=False):
+    if type(random_bottom) is not bool:
+        raise SemanticNodeError("The library choice requires a definite remainder policy")
+    modification = {"operation": "replace_draw_with_library_choice"}
+    if random_bottom:
+        modification["remainder_order"] = "random"
     return {
-        "handler_id": LIBRARY_CHOICE_DRAW_HANDLER_ID,
-        "schema_version": 1,
+        "handler_id": RANDOM_LIBRARY_CHOICE_DRAW_HANDLER_ID if random_bottom else LIBRARY_CHOICE_DRAW_HANDLER_ID,
+        "schema_version": 2 if random_bottom else 1,
         "event": "draw",
         "condition": {"affected_player_relation": "source_controller"},
-        "modification": {"operation": "replace_draw_with_library_choice"},
+        "modification": modification,
         "requires_complete_card_program": True,
     }
 
@@ -532,7 +540,8 @@ class LibraryChoiceDrawReplacementHandler:
     )
 
     def validate(self, descriptor):
-        if (descriptor != library_choice_draw_descriptor() or type(descriptor["schema_version"]) is not int
+        expected = library_choice_draw_descriptor(random_bottom=self.handler_id == RANDOM_LIBRARY_CHOICE_DRAW_HANDLER_ID)
+        if (descriptor != expected or type(descriptor["schema_version"]) is not int
                 or descriptor["requires_complete_card_program"] is not True):
             raise SemanticNodeError("The library-choice replacement requires its complete controller draw grammar")
 
@@ -540,6 +549,8 @@ class LibraryChoiceDrawReplacementHandler:
         from ..replacement.operations import ReplaceDrawWithLibraryChoice
 
         self.validate(descriptor)
+        if not context.source_controller:
+            raise SemanticNodeError("A library-choice draw needs its current source controller")
         source = f"{context.source_object_id}@{context.source_zone_change_counter}"
         component = context.component_id or "printed"
         return ReplacementEffect(
@@ -548,13 +559,30 @@ class LibraryChoiceDrawReplacementHandler:
             event_kind="draw",
             replacement_class=ReplacementClass.OTHER,
             conditions={"is_draw": {"eq": True}, "affected_player": {"eq": context.source_controller}},
-            operations=(ReplaceDrawWithLibraryChoice(),),
+            operations=(ReplaceDrawWithLibraryChoice(
+                remainder_order=descriptor["modification"].get("remainder_order", "chosen"),
+            ),),
             label=f"{context.source_ref}: choose land or nonland instead of drawing",
             optional=True,
         )
 
     def lower(self, descriptor, context):
         return (self.replacement_effect(descriptor, context),)
+
+
+@dataclass(frozen=True, slots=True)
+class RandomLibraryChoiceDrawReplacementHandler(LibraryChoiceDrawReplacementHandler):
+    """An independent capability with the same per-draw category and hand movement."""
+
+    handler_id: str = RANDOM_LIBRARY_CHOICE_DRAW_HANDLER_ID
+    schema_version: int = 2
+    rule_references: tuple[str, ...] = ("121.5", "121.6a", "121.6b", "614.5", "616.1", "701.20a", "701.20d")
+    capability_dependencies: tuple[str, ...] = (
+        RANDOM_LIBRARY_CHOICE_DRAW_CAPABILITY,
+        "zone.draw.result_generated_ordering",
+        "library.select.reveal_until_controller",
+        "zone.change.destination_replacement",
+    )
 
 
 class DrawReplacementRegistry(
@@ -594,6 +622,7 @@ def default_draw_replacement_registry() -> DrawReplacementRegistry:
         DrawStepExemptRedirectHandler(),
         DrawStepExemptDiscardHandler(),
         LibraryChoiceDrawReplacementHandler(),
+        RandomLibraryChoiceDrawReplacementHandler(),
         DrawResultMultiplierHandler(
             handler_id=DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID,
             capability_dependencies=(DRAW_STEP_EXEMPT_MULTIPLIER_CAPABILITY, "zone.draw.result_generated_ordering"),
@@ -678,7 +707,7 @@ def collect_draw_replacement_effects(
                     continue
                 if handler_id == EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID and host.state.players[player].zones["hand"]:
                     continue
-                if handler_id in {LIBRARY_CHOICE_DRAW_HANDLER_ID, EMPTY_LIBRARY_WIN_HANDLER_ID}:
+                if handler_id in LIBRARY_CHOICE_DRAW_HANDLERS or handler_id == EMPTY_LIBRARY_WIN_HANDLER_ID:
                     from ..card_programs.admission import program_has_complete_card_program_admission
 
                     if not program_has_complete_card_program_admission(program):
@@ -686,7 +715,7 @@ def collect_draw_replacement_effects(
                 if handler_id in _DRAW_STEP_EXEMPT_HANDLERS or handler_id in {
                     EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, DRAW_EXILE_PLAY_HANDLER_ID,
                     LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
-                    LIBRARY_CHOICE_DRAW_HANDLER_ID, EMPTY_LIBRARY_WIN_HANDLER_ID,
+                    *LIBRARY_CHOICE_DRAW_HANDLERS, EMPTY_LIBRARY_WIN_HANDLER_ID,
                 }:
                     if component_map is None:
                         component_map = host._effective_static_component_key_map()
