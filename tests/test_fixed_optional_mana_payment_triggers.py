@@ -1871,7 +1871,7 @@ class PaidCombatDamageSweepTests(InheritedNativeFixture, unittest.TestCase):
                          "state_query.permanent.negative_color", FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY}
                         <= set(node.capability_closure))
         for dependency in ("damage.batch.fixed_set", "state_query.permanent.negative_color",
-                           FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY, "trigger.event.normalized_public_action"):
+                           FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY, "trigger.event.normalized_damage"):
             with self.subTest(withdrawn=dependency):
                 self.assert_shared_capability_required(record.oracle_id, dependency)
 
