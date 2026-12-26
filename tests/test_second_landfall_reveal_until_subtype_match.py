@@ -494,8 +494,29 @@ class FirstLandfallCreatureRevealTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(1, len(self._completed(game, source)))
         self.assertEqual("battlefield", self._live(game, cards[4]).zone)
         turn = game.state.turn_sequence
-        self.until(game, lambda g: g.state.turn_sequence > turn and g.state.active_player == "A"
-                   and g.state.phase == "precombat_main" and g.state.priority_player == "A")
+
+        def next_main(current):
+            state = current.state
+            return (state.turn_sequence > turn and state.active_player == "A"
+                    and state.phase == "precombat_main" and state.priority_player == "A")
+
+        def next_main_or_discard(current):
+            decision = current.state.pending_decision
+            return next_main(current) or (decision is not None and decision.kind == "cleanup.discard")
+
+        for _ in range(len(game.state.turn_order) + 1):
+            self.until(game, next_main_or_discard)
+            if next_main(game):
+                break
+            seat, = game.state.pending_decision.actors
+            self.assertEqual(game.state.active_player, seat)
+            ctx = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+            selected = [row["id"] for row in ctx["hand"][:ctx["count"]]]
+            self.assertGreater(ctx["count"], 0)
+            self.assertEqual(ctx["count"], len(selected))
+            self.act_ok(game, seat, {"action_id": "discard", "cards": selected})
+        else:
+            self.fail("Did not reach A's next precombat main phase after cleanup")
         self.assertFalse(self._completed(game, source))
         self.assertEqual("hand", self._live(game, cards[5]).zone)
         self.play_land(game, lands[2])
