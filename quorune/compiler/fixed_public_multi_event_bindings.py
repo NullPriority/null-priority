@@ -138,6 +138,33 @@ def controlled_commander_proliferate_node(*, node_id, line, material_line, span,
     )
 
 
+def controlled_commander_counter_land_node(*, node_id, line, material_line, span, card_name,
+                                          capability_registry, capability_profile, residuals):
+    prefix = "whenever a commander you control enters or attacks, put a +1/+1 counter on it, then "
+    normalized = " ".join(material_line.split())
+    if not normalized.casefold().startswith(prefix):
+        return None
+    from .reveal_until_library_selection_templates import reveal_until_library_selection_effect_template
+    from ..rules.owned_commander_occurrences import (
+        COUNTER_LAND_MECHANICS, COUNTER_LAND_TEMPLATE, commander_counter_effect,
+        controlled_commander_counter_land_capabilities, controlled_commander_event_condition,
+    )
+
+    result = reveal_until_library_selection_effect_template(normalized[len(prefix):])
+    if result is None or result[2] is not None:
+        return None
+    effects = (commander_counter_effect(), *result[1])
+    required = controlled_commander_counter_land_capabilities(effects, None)
+    if not required:
+        return None
+    return _commander_entry_or_attack_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        effects=effects, required=required, condition=controlled_commander_event_condition(),
+        template=COUNTER_LAND_TEMPLATE, mechanics=COUNTER_LAND_MECHANICS,
+    )
+
+
 def _commander_entry_or_attack_node(*, node_id, line, span, capability_registry, capability_profile,
                                     residuals, effects, required, condition, template, mechanics):
     from ..rules.owned_commander_occurrences import COVERAGE, ENTRY_EVENT
