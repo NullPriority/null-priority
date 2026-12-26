@@ -97,34 +97,23 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
         return None
 
 
+from .card_type_queries import card_type_line_ordered, card_type_parts_resolved
+
+
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
 
 
 from ..characteristic_evaluation import type_parts
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(sp.lower() for sp in supertypes),
+    return card_type_parts_resolved(
+        host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts,
+        type_line_fn=_card_type_line, container="frozenset", normalize="lower",
     )
 
 

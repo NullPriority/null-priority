@@ -7,7 +7,7 @@ from typing import Annotated, Protocol
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Response
 
-from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime, private_no_store
 from .spectator_admission import (
     SpectatorAdmissionError,
     WatchDecision,
@@ -42,7 +42,7 @@ def register_spectator_admission_routes(app: FastAPI) -> None:
     def my_requests(
         response: Response, guest: dict = Depends(_guest), runtime: _SpectatorRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         return {"requests": viewer_spectator_requests(runtime.store, guest["guest_id"])}
 
     @router.post("/games/{game_id}/spectator-requests", dependencies=write)
@@ -50,7 +50,7 @@ def register_spectator_admission_routes(app: FastAPI) -> None:
         game_id: _ID, response: Response, guest: dict = Depends(_guest),
         runtime: _SpectatorRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             return {"status": request_spectator_admission(runtime.store, game_id, guest["guest_id"])}
         except SpectatorAdmissionError as exc:
@@ -61,7 +61,7 @@ def register_spectator_admission_routes(app: FastAPI) -> None:
         game_id: _ID, response: Response, guest: dict = Depends(_guest),
         runtime: _SpectatorRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             return {"requests": host_spectator_requests(runtime.store, game_id, guest["guest_id"])}
         except SpectatorAdmissionError as exc:
@@ -72,7 +72,7 @@ def register_spectator_admission_routes(app: FastAPI) -> None:
         game_id: _ID, request_id: _ID, body: _Review, response: Response, guest: dict = Depends(_guest),
         runtime: _SpectatorRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             status, revoked = await asyncio.to_thread(
                 decide_spectator_admission, runtime.store, game_id, guest["guest_id"], request_id, body.decision,

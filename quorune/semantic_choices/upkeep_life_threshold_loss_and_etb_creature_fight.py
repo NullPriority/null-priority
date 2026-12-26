@@ -22,6 +22,7 @@ from ..semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight import
     VampireLaceratorUpkeepIntent,
     legal_opponent_creature_refs,
 )
+from .handler_mixins import NonRepeatingHostCompleteMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -37,13 +38,8 @@ from .response_extraction import (
 )
 
 
-
-def _extract_turn_sequence(effect: Mapping[str, Any]) -> int | None:
-    return _shared_optional_int(effect.get("turn_sequence"))
-
-
 @dataclass(frozen=True)
-class VampireLaceratorChoiceHandler:
+class VampireLaceratorChoiceHandler(NonRepeatingHostCompleteMixin):
     handler_id: str = VAMPIRE_LACERATOR_HANDLER_ID
     operation: str = VAMPIRE_LACERATOR_OP
     capability: str = VAMPIRE_LACERATOR_CAPABILITY
@@ -66,7 +62,7 @@ class VampireLaceratorChoiceHandler:
         if not controller:
             raise SemanticChoiceError(f"{VAMPIRE_LACERATOR_NAME}: missing controller")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        turn_seq = _extract_turn_sequence(effect)
+        turn_seq = _shared_optional_int(effect.get("turn_sequence"))
         return automatic_preparation(
             reason="vampire_lacerator_upkeep_trigger",
             intent=VampireLaceratorUpkeepIntent(
@@ -74,17 +70,6 @@ class VampireLaceratorChoiceHandler:
                 source_ref=source_ref,
                 turn_sequence=turn_seq,
             ),
-        )
-
-    def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        continuation_effect: Mapping[str, Any],
-        response: Mapping[str, Any],
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-            repeat_effect=False,
         )
 
 
@@ -119,7 +104,7 @@ class GruulRagebeastChoiceHandler:
         entering_ref = str(
             effect.get("entering_creature_ref") or source_ref or ""
         )
-        turn_seq = _extract_turn_sequence(effect)
+        turn_seq = _shared_optional_int(effect.get("turn_sequence"))
         target_ref = str(effect.get("target_ref") or "")
         had_target = bool(effect.get("had_target", True))
         removed_from_stack = bool(effect.get("removed_from_stack", False))
@@ -210,7 +195,7 @@ class GruulRagebeastChoiceHandler:
         source_ref = str(continuation_effect.get("source_ref") or "")
         entering_ref = str(continuation_effect.get("entering_creature_ref") or source_ref)
         legal_refs = tuple(str(r) for r in (continuation_effect.get("legal_refs") or ()))
-        turn_seq = _extract_turn_sequence(continuation_effect)
+        turn_seq = _shared_optional_int(continuation_effect.get("turn_sequence"))
 
         chosen = _extract_single_ref(response, "target_ref")
         if not chosen or chosen not in legal_refs:

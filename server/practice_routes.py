@@ -24,7 +24,7 @@ from .practice import (
     StartingSeat, close_unstarted_practice_room, create_practice_room, practice_library,
     lesson_setup, practice_opponent_deck, practice_setup, save_practice_setup,
 )
-from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 from .store import RoomStartSpec, StoreConflict, StoreForbidden, StoreNotFound
 
@@ -103,7 +103,7 @@ def register_practice_routes(app: FastAPI) -> None:
     def owner_practice(
         response: Response, guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         library = practice_library(runtime.store, guest["guest_id"])
         library["runs"] = describe_game_open_status(library["runs"], runtime.settings.game_root)
         return library
@@ -113,7 +113,7 @@ def register_practice_routes(app: FastAPI) -> None:
         body: _NewSetup, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         owner, name = guest["guest_id"], body.name.strip()
         if not name:
             raise HTTPException(422, "Enter a setup name.")
@@ -161,7 +161,7 @@ def register_practice_routes(app: FastAPI) -> None:
         setup_id: Annotated[str, Path(pattern=_HEX_ID)], request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         owner = guest["guest_id"]
         try:
             setup = await asyncio.to_thread(practice_setup, runtime.store, owner, setup_id)

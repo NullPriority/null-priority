@@ -39,6 +39,7 @@ from ..semantic_runtime.static_control_13_runtime import (
     _current_turn_sequence,
     legal_tapped_creatures_on_battlefield,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -65,7 +66,7 @@ def _extract_scry_choices(response: Any) -> tuple[tuple[str, ...], tuple[str, ..
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class HyperionsAtomicVisionBeholdChoiceHandler:
+class HyperionsAtomicVisionBeholdChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = HYPERIONS_ATOMIC_VISION_BEHOLD_OP
     handler_id: str = HYPERIONS_ATOMIC_VISION_BEHOLD_HANDLER_ID
     schema_version: int = 1
@@ -81,13 +82,6 @@ class HyperionsAtomicVisionBeholdChoiceHandler:
             reason="behold_hero_additional_cost_cast_time",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

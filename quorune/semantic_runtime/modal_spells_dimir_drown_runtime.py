@@ -80,7 +80,7 @@ from .card_lookup import card_by_key_or_ref_str as _card_by_ref
 from .card_lookup import card_by_oid as _card_by_oid
 
 
-from .card_type_queries import card_db_entry_by_oracle_id as _card_db_entry
+from .card_type_queries import card_db_entry_by_oracle_id as _card_db_entry, is_creature_card_checked
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -90,11 +90,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:

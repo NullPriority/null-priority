@@ -260,26 +260,13 @@ def _add_program_specific_dependencies(program, required, blockers):
             blockers.add(f"runtime_trigger_limit:invalid:{exc}")
 
 
-def bind_semantic_program_runtime(
+def _bind_program_effects(
     program: Any,
-    *,
-    capability_registry: Any,
-    profile: str,
-) -> dict[str, Any]:
-    """Bind one ability to exact registered handlers and capability closure."""
-
-    semantic_handlers = default_semantic_handler_registry()
-    snapshot = _DECK_COMPONENT_INVENTORY.get()
-    component_handlers = _binding_component_handlers(snapshot)
+    semantic_handlers: Any,
+    required: set[str],
+    blockers: set[str],
+) -> tuple[list[dict[str, Any]], set[str]]:
     semantic_identities: list[dict[str, Any]] = []
-    component_identities: list[dict[str, Any]] = []
-    required, blockers = _semantic_program_requirements(program)
-    _add_program_specific_dependencies(program, required, blockers)
-    from ..rules.recruit import recruit_program_dependencies
-    try:
-        required.update(recruit_program_dependencies(program))
-    except ValueError as exc:
-        blockers.add(f"runtime_recruit:invalid:{exc}")
     unregistered_operations: set[str] = set()
     for effect in program.effects:
         operation = str(effect.get("op") or "")
@@ -311,6 +298,18 @@ def bind_semantic_program_runtime(
             continue
         semantic_identities.append(descriptor)
         required.update(effect_descriptor_capability_dependencies(effect, descriptor))
+    return semantic_identities, unregistered_operations
+
+
+def _bind_program_handlers(
+    program: Any,
+    component_handlers: Mapping[str, dict[str, Any]],
+    capability_registry: Any,
+    snapshot: _DeckComponentInventory | None,
+    required: set[str],
+    blockers: set[str],
+) -> list[dict[str, Any]]:
+    component_identities: list[dict[str, Any]] = []
     for descriptor in program.handlers:
         handler_id = str(descriptor.get("handler_id") or "")
         registered = component_handlers.get(handler_id)
@@ -368,6 +367,33 @@ def bind_semantic_program_runtime(
             blockers.add(f"runtime_handler:schema_mismatch:{handler_id}")
         if descriptor.get("event") != registered["event"]:
             blockers.add(f"runtime_handler:event_mismatch:{handler_id}")
+    return component_identities
+
+
+def bind_semantic_program_runtime(
+    program: Any,
+    *,
+    capability_registry: Any,
+    profile: str,
+) -> dict[str, Any]:
+    """Bind one ability to exact registered handlers and capability closure."""
+
+    semantic_handlers = default_semantic_handler_registry()
+    snapshot = _DECK_COMPONENT_INVENTORY.get()
+    component_handlers = _binding_component_handlers(snapshot)
+    required, blockers = _semantic_program_requirements(program)
+    _add_program_specific_dependencies(program, required, blockers)
+    from ..rules.recruit import recruit_program_dependencies
+    try:
+        required.update(recruit_program_dependencies(program))
+    except ValueError as exc:
+        blockers.add(f"runtime_recruit:invalid:{exc}")
+    semantic_identities, unregistered_operations = _bind_program_effects(
+        program, semantic_handlers, required, blockers,
+    )
+    component_identities = _bind_program_handlers(
+        program, component_handlers, capability_registry, snapshot, required, blockers,
+    )
     declared = set(program.capability_dependencies)
     for dependency in sorted(required - declared):
         blockers.add(f"capability:undeclared_runtime_dependency:{dependency}")

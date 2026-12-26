@@ -31,7 +31,10 @@ from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .card_type_queries import card_type_line_eff_ann_card_db as shared_card_type_line_80ceb73c
+from .card_type_queries import (
+    card_type_line_eff_ann_card_db as shared_card_type_line_80ceb73c,
+    is_creature_card_checked,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,11 +99,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:

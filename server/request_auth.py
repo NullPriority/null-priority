@@ -8,7 +8,7 @@ import re
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.datastructures import MutableHeaders
@@ -41,9 +41,17 @@ class PrivateResponseHeaders:
         await self.app(scope, receive, send_with_private_headers)
 
 
+PRIVATE_NO_STORE = "private, no-store"
+
+
+def private_no_store(response: Response) -> None:
+    """Mark a response as private and uncacheable without replacing its builder."""
+    response.headers["Cache-Control"] = PRIVATE_NO_STORE
+
+
 def private_json(payload: Any, *, status: int = 200) -> JSONResponse:
     """Return a JSON response that must not be stored by shared or browser caches."""
-    return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
+    return JSONResponse(payload, status_code=status, headers={"Cache-Control": PRIVATE_NO_STORE})
 
 
 class RequestRuntime(Protocol):

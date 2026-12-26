@@ -371,109 +371,64 @@ def _protection_dependency_gate(
     )
 
 
-def keyword_dependency_gate(
+def _dedicated_lowering_keyword_gate(
     *,
     material_line: str,
     mechanics: tuple[str, ...],
-    trusted_mechanics: frozenset[str],
-    capability_registry: CapabilityRegistry | None,
-    capability_profile: str,
-    source_name: str | None = None,
-) -> DependencyGate:
-    """Select a reviewed keyword capability before generic mechanic gating."""
-
+) -> DependencyGate | None:
     if mechanics == (_AFTERLIFE_MECHANIC,):
         return DependencyGate(
             blockers=("mechanic:afterlife-dedicated-lowering-required",),
             capabilities=("trigger.keyword.afterlife.fixed",),
         )
-
     if "fortify" in mechanics:
         return DependencyGate(blockers=("mechanic:fortify-dedicated-lowering-required",))
     if mechanics == ("epic",):
         from ..rules.epic import EPIC_CAPABILITY, parse_epic_line
 
-        if parse_epic_line(material_line):
-            return DependencyGate(
-                blockers=("mechanic:epic-dedicated-lowering-required",),
-                capabilities=(EPIC_CAPABILITY,),
-            )
-        return DependencyGate(
-            blockers=("mechanic:epic-unsupported-wording",),
-            capabilities=(EPIC_CAPABILITY,),
+        blocker = (
+            "mechanic:epic-dedicated-lowering-required"
+            if parse_epic_line(material_line)
+            else "mechanic:epic-unsupported-wording"
         )
+        return DependencyGate(blockers=(blocker,), capabilities=(EPIC_CAPABILITY,))
     if mechanics == ("haunt",):
         from ..rules.haunt import HAUNT_CAPABILITY, parse_haunt_line
 
-        if parse_haunt_line(material_line):
-            return DependencyGate(
-                blockers=("mechanic:haunt-dedicated-lowering-required",),
-                capabilities=(HAUNT_CAPABILITY,),
-            )
-        return DependencyGate(
-            blockers=("mechanic:haunt-unsupported-wording",),
-            capabilities=(HAUNT_CAPABILITY,),
+        blocker = (
+            "mechanic:haunt-dedicated-lowering-required"
+            if parse_haunt_line(material_line)
+            else "mechanic:haunt-unsupported-wording"
         )
+        return DependencyGate(blockers=(blocker,), capabilities=(HAUNT_CAPABILITY,))
     if mechanics == ("aura swap",):
         from ..rules.aura_swap import AURA_SWAP_CAPABILITY, parse_aura_swap_line
 
-        if parse_aura_swap_line(material_line) is not None:
-            return DependencyGate(
-                blockers=("mechanic:aura-swap-dedicated-lowering-required",),
-                capabilities=(AURA_SWAP_CAPABILITY,),
-            )
-        return DependencyGate(
-            blockers=("mechanic:aura-swap-unsupported-wording",),
-            capabilities=(AURA_SWAP_CAPABILITY,),
+        blocker = (
+            "mechanic:aura-swap-dedicated-lowering-required"
+            if parse_aura_swap_line(material_line) is not None
+            else "mechanic:aura-swap-unsupported-wording"
         )
+        return DependencyGate(blockers=(blocker,), capabilities=(AURA_SWAP_CAPABILITY,))
     if mechanics == ("transfigure",):
         from ..rules.transfigure import TRANSFIGURE_CAPABILITY, parse_transfigure_line
 
-        if parse_transfigure_line(material_line) is not None:
-            return DependencyGate(
-                blockers=("mechanic:transfigure-dedicated-lowering-required",),
-                capabilities=(TRANSFIGURE_CAPABILITY,),
-            )
-        return DependencyGate(
-            blockers=("mechanic:transfigure-unsupported-wording",),
-            capabilities=(TRANSFIGURE_CAPABILITY,),
+        blocker = (
+            "mechanic:transfigure-dedicated-lowering-required"
+            if parse_transfigure_line(material_line) is not None
+            else "mechanic:transfigure-unsupported-wording"
         )
-    if "space sculptor" in mechanics:
-        from ..rules.sectors import SCULPTOR_KEYWORD
-        if mechanics != (SCULPTOR_KEYWORD,) or material_line.strip().removesuffix(".").casefold() != SCULPTOR_KEYWORD:
-            return DependencyGate(blockers=("mechanic:space-sculptor-unsupported-wording",))
-        return explicit_capability_gate(
-            "state.sector.space_sculptor", capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
+        return DependencyGate(blockers=(blocker,), capabilities=(TRANSFIGURE_CAPABILITY,))
+    return None
 
-    equip = fixed_equip_ability_spec(material_line)
-    if mechanics == ("equip",) and equip is not None:
-        if equip.requires_catalog:
-            return DependencyGate(blockers=('mechanic:equip-nonmana-dedicated-lowering-required',),
-                capabilities=(equip.capability_id,))
-        return explicit_capability_gate(
-            equip.capability_id,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if mechanics == (_DREDGE_MECHANIC,) and re.fullmatch(
-        r"Dredge\s+[1-9]\d*\.?",
-        material_line,
-        re.IGNORECASE,
-    ):
-        return explicit_capability_gate(
-            "zone.draw.library_to_hand",
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if bloodthirst := _bloodthirst_dependency_gate(
-        mechanics,
-        material_line,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    ):
-        return bloodthirst
+
+def _counter_keyword_dependency_gate(
+    mechanics: tuple[str, ...],
+    material_line: str,
+    *,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+) -> DependencyGate | None:
     if mechanics == (_FABRICATE_MECHANIC,):
         matches = tuple(
             part
@@ -510,6 +465,81 @@ def keyword_dependency_gate(
             blockers=("mechanic:evolve-unsupported-wording",),
             capabilities=("counter.producer.evolve",),
         )
+    if mechanics in {(_PERSIST_MECHANIC,), (_UNDYING_MECHANIC,)}:
+        mechanic = mechanics[0]
+        if material_line.strip().rstrip(".").casefold() == mechanic:
+            return explicit_capability_gate(
+                f"counter.producer.{mechanic}",
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        return DependencyGate(
+            blockers=(f"mechanic:{mechanic}-unsupported-wording",),
+            capabilities=(f"counter.producer.{mechanic}",),
+        )
+    return None
+
+
+def keyword_dependency_gate(
+    *,
+    material_line: str,
+    mechanics: tuple[str, ...],
+    trusted_mechanics: frozenset[str],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    source_name: str | None = None,
+) -> DependencyGate:
+    """Select a reviewed keyword capability before generic mechanic gating."""
+
+    dedicated_gate = _dedicated_lowering_keyword_gate(
+        material_line=material_line,
+        mechanics=mechanics,
+    )
+    if dedicated_gate is not None:
+        return dedicated_gate
+    if "space sculptor" in mechanics:
+        from ..rules.sectors import SCULPTOR_KEYWORD
+        if mechanics != (SCULPTOR_KEYWORD,) or material_line.strip().removesuffix(".").casefold() != SCULPTOR_KEYWORD:
+            return DependencyGate(blockers=("mechanic:space-sculptor-unsupported-wording",))
+        return explicit_capability_gate(
+            "state.sector.space_sculptor", capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+
+    equip = fixed_equip_ability_spec(material_line)
+    if mechanics == ("equip",) and equip is not None:
+        if equip.requires_catalog:
+            return DependencyGate(blockers=('mechanic:equip-nonmana-dedicated-lowering-required',),
+                capabilities=(equip.capability_id,))
+        return explicit_capability_gate(
+            equip.capability_id,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if mechanics == (_DREDGE_MECHANIC,) and re.fullmatch(
+        r"Dredge\s+[1-9]\d*\.?",
+        material_line,
+        re.IGNORECASE,
+    ):
+        return explicit_capability_gate(
+            "zone.draw.library_to_hand",
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if bloodthirst := _bloodthirst_dependency_gate(
+        mechanics,
+        material_line,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    ):
+        return bloodthirst
+    if counter_gate := _counter_keyword_dependency_gate(
+        mechanics,
+        material_line,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    ):
+        return counter_gate
     spell_cast_trigger = _spell_cast_trigger_dependency_gate(
         mechanics, material_line, capability_registry, capability_profile
     )
@@ -524,18 +554,6 @@ def keyword_dependency_gate(
         source_name=source_name,
     ):
         return ward
-    if mechanics in {(_PERSIST_MECHANIC,), (_UNDYING_MECHANIC,)}:
-        mechanic = mechanics[0]
-        if material_line.strip().rstrip(".").casefold() == mechanic:
-            return explicit_capability_gate(
-                f"counter.producer.{mechanic}",
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        return DependencyGate(
-            blockers=(f"mechanic:{mechanic}-unsupported-wording",),
-            capabilities=(f"counter.producer.{mechanic}",),
-        )
     if mechanics == ("enchant",):
         enchant_gate = _enchant_dependency_gate(
             material_line,

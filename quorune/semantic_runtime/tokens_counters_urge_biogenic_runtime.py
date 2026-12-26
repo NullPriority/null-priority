@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from .card_type_queries import card_type_line_ordered
 from .context import SemanticNodeError, shared_require_version_flag
 from .effect_source_binding import (
     bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
@@ -94,33 +95,11 @@ def _card_by_ref(host: Any, ref: str | None) -> Any | None:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return card_type_line_ordered(
+        host, card, steps=("eff", "ann", "card", "db"), eff_catch=True,
+        db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="direct",
+        require_str=True, require_strip=True,
+    )
 
 
 def _is_on_battlefield(card: Any) -> bool:

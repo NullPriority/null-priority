@@ -12,7 +12,7 @@ from quorune.decision_bookmark_boundary import DecisionBookmarkConflict, Decisio
 from quorune.runtime import GameActor
 
 from .decision_bookmarks import current_bookmark_seat, recent_decision_bookmarks, save_decision_bookmark
-from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_no_store
 from .store import StoreForbidden, token_hash
 
 
@@ -33,7 +33,7 @@ def register_decision_bookmark_routes(app: FastAPI) -> None:
         body: _BookmarkBody, request: Request, response: Response,
         guest: dict = Depends(_guest), runtime: _BookmarkRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
             seat = current_bookmark_seat(runtime.store, game_id, guest_id)
@@ -57,5 +57,5 @@ def register_decision_bookmark_routes(app: FastAPI) -> None:
     def my_decision_bookmarks(
         response: Response, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         return {"bookmarks": recent_decision_bookmarks(runtime.store, guest["guest_id"])}

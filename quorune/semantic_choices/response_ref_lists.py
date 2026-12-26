@@ -656,3 +656,40 @@ def shared_extract_attr_or_mapping_refs(response: Any, field_name: str, *, singl
             return items[0]
         return items
     raise SemanticChoiceError(f"Invalid object choice response for {field_name!r}: {response!r}")
+
+
+def library_selection_identity(row: Any) -> Any:
+    """Build a LibrarySelectionObjectIdentity from a choice object row."""
+    from ..rules.library_selection import LibrarySelectionObjectIdentity
+
+    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+
+
+def library_selection_identities(rows: Iterable[Any]) -> tuple[Any, ...]:
+    """Build LibrarySelectionObjectIdentity values for each choice object row."""
+    return tuple(library_selection_identity(row) for row in rows)
+
+
+def ref_and_logical_identities(rows: Iterable[Any]) -> tuple[tuple[Any, Any], ...]:
+    """Extract (ref, logical_object_id) identity tuples for each row."""
+    return tuple((row.ref, row.logical_object_id) for row in rows)
+
+
+def controller_ref_and_logical_identities(
+    rows: Iterable[Any],
+) -> tuple[tuple[Any, Any, Any], ...]:
+    """Extract (controller, ref, logical_object_id) offer tuples for each row."""
+    return tuple((row.controller, row.ref, row.logical_object_id) for row in rows)
+
+
+def bottom_to_top_cards_ordering_choice(group: Any, *, visibility: str) -> Any:
+    """Build a bottom-to-top cards OrderingChoice for an arrival-order group."""
+    from ..replacement.immutable import FrozenMap
+    from .model import OrderingChoice
+
+    return OrderingChoice(
+        "cards",
+        group.refs,
+        visibility=visibility,
+        schema_extras=FrozenMap({"order": "bottom_to_top"}),
+    )

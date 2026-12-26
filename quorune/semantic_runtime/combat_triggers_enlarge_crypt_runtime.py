@@ -16,6 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .card_type_queries import (
+    card_record_for_str_oid_hasattr as _card_record_for,
+    card_type_line_ordered,
+)
 from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..object_query import is_battlefield_creature
@@ -70,43 +74,13 @@ from .state_access import current_turn_sequence_strict as _current_turn_sequence
 from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if isinstance(oid, str) and oid:
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
-
-
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:

@@ -79,6 +79,7 @@ P2_B3_51_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .card_lookup import card_by_ref_strict as _card_by_ref
+from .card_type_queries import is_creature_card_checked
 from .state_mutators import ensure_annotations_list as _ensure_state_annotations
 
 
@@ -102,11 +103,7 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_creature_row(row: Any) -> bool:

@@ -238,6 +238,142 @@ def _typed_declaration_fragment_sequence_node(
     )
 
 
+def _declaration_cost_static_node(
+    *,
+    node_id: str,
+    line: str,
+    card_name: str,
+    material: str,
+    span: SourceSpan,
+    residuals: list[OracleResidual],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+) -> OracleNode | None:
+    cost_parse = parse_declaration_cost_line(material, card_name=card_name)
+    if not cost_parse.recognized:
+        return None
+    template = cost_parse.template
+    if cost_parse.exact and template is not None:
+        return _typed_declaration_node(
+            node_id=node_id,
+            line=line,
+            span=span,
+            template=template,
+            handler_id=DECLARATION_COST_FRAGMENT_HANDLER_ID,
+            residuals=residuals,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            dependency_reason=(
+                "declaration cost depends on untrusted mechanic or "
+                "capability contracts"
+            ),
+            cost={
+                "kind": "declaration_mana",
+                "declarations": list(template.declarations),
+                "scope": template.scope,
+                "mana": dict(template.mana),
+                "printed": template.printed_cost,
+                "source_condition": template.source_condition,
+                "includes_planeswalkers": template.includes_planeswalkers,
+                **({"mana_calculation": template.mana_calculation} if template.mana_calculation else {}),
+                **({'phyrexian_life': template.phyrexian_life} if template.phyrexian_life is not None else {}),
+            },
+        )
+    residual_id = append_residual(
+        residuals,
+        kind="declaration_cost",
+        text=line,
+        span=span,
+        reason=cost_parse.reason or "declaration cost grammar is unresolved",
+        blockers=(
+            "nonmana declaration costs",
+            "variable and alternative mana declaration costs",
+            "conditional declaration-cost grammar",
+        ),
+    )
+    return OracleNode(
+        node_id=node_id,
+        kind="static_ability",
+        text=line,
+        span=span,
+        active_zone="battlefield",
+        event="continuous",
+        lowerable=False,
+        exact=False,
+        mechanics=cost_parse.declarations,
+        residual_ids=(residual_id,),
+    )
+
+
+def _declaration_restriction_static_node(
+    *,
+    node_id: str,
+    line: str,
+    card_name: str,
+    material: str,
+    span: SourceSpan,
+    residuals: list[OracleResidual],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+) -> OracleNode | None:
+    restriction_parse = parse_declaration_restriction_line(
+        material, card_name=card_name
+    )
+    if not restriction_parse.recognized:
+        return None
+    template = restriction_parse.template
+    if restriction_parse.exact and template is not None:
+        return _typed_declaration_node(
+            node_id=node_id,
+            line=line,
+            span=span,
+            template=template,
+            handler_id=DECLARATION_RESTRICTION_FRAGMENT_HANDLER_ID,
+            residuals=residuals,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            dependency_reason=(
+                "declaration restriction depends on untrusted mechanic or "
+                "capability contracts"
+            ),
+        )
+    dependencies = tuple(
+        mechanic
+        for declaration, mechanic in (
+            ("attack", "cr-508-declare-attackers-step"),
+            ("block", "cr-509-declare-blockers-step"),
+        )
+        if declaration in restriction_parse.declarations
+    )
+    residual_id = append_residual(
+        residuals,
+        kind="declaration_restriction",
+        text=line,
+        span=span,
+        reason=(
+            restriction_parse.reason
+            or "declaration restriction grammar is unresolved"
+        ),
+        blockers=(
+            "conditional declaration predicates",
+            "temporary declaration restrictions",
+            "broader evasion and group constraints",
+        ),
+    )
+    return OracleNode(
+        node_id=node_id,
+        kind="static_ability",
+        text=line,
+        span=span,
+        active_zone="battlefield",
+        event="continuous",
+        lowerable=False,
+        exact=False,
+        mechanics=dependencies,
+        residual_ids=(residual_id,),
+    )
+
+
 def declaration_static_node(
     *,
     node_id: str,
@@ -307,115 +443,27 @@ def declaration_static_node(
             ),
         )
 
-    cost_parse = parse_declaration_cost_line(material, card_name=card_name)
-    if cost_parse.recognized:
-        template = cost_parse.template
-        if cost_parse.exact and template is not None:
-            return _typed_declaration_node(
-                node_id=node_id,
-                line=line,
-                span=span,
-                template=template,
-                handler_id=DECLARATION_COST_FRAGMENT_HANDLER_ID,
-                residuals=residuals,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-                dependency_reason=(
-                    "declaration cost depends on untrusted mechanic or "
-                    "capability contracts"
-                ),
-                cost={
-                    "kind": "declaration_mana",
-                    "declarations": list(template.declarations),
-                    "scope": template.scope,
-                    "mana": dict(template.mana),
-                    "printed": template.printed_cost,
-                    "source_condition": template.source_condition,
-                    "includes_planeswalkers": template.includes_planeswalkers,
-                    **({"mana_calculation": template.mana_calculation} if template.mana_calculation else {}),
-                    **({'phyrexian_life': template.phyrexian_life} if template.phyrexian_life is not None else {}),
-                },
-            )
-        residual_id = append_residual(
-            residuals,
-            kind="declaration_cost",
-            text=line,
-            span=span,
-            reason=cost_parse.reason or "declaration cost grammar is unresolved",
-            blockers=(
-                "nonmana declaration costs",
-                "variable and alternative mana declaration costs",
-                "conditional declaration-cost grammar",
-            ),
-        )
-        return OracleNode(
-            node_id=node_id,
-            kind="static_ability",
-            text=line,
-            span=span,
-            active_zone="battlefield",
-            event="continuous",
-            lowerable=False,
-            exact=False,
-            mechanics=cost_parse.declarations,
-            residual_ids=(residual_id,),
-        )
-
-    restriction_parse = parse_declaration_restriction_line(
-        material, card_name=card_name
-    )
-    if not restriction_parse.recognized:
-        return None
-    template = restriction_parse.template
-    if restriction_parse.exact and template is not None:
-        return _typed_declaration_node(
-            node_id=node_id,
-            line=line,
-            span=span,
-            template=template,
-            handler_id=DECLARATION_RESTRICTION_FRAGMENT_HANDLER_ID,
-            residuals=residuals,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            dependency_reason=(
-                "declaration restriction depends on untrusted mechanic or "
-                "capability contracts"
-            ),
-        )
-    dependencies = tuple(
-        mechanic
-        for declaration, mechanic in (
-            ("attack", "cr-508-declare-attackers-step"),
-            ("block", "cr-509-declare-blockers-step"),
-        )
-        if declaration in restriction_parse.declarations
-    )
-    residual_id = append_residual(
-        residuals,
-        kind="declaration_restriction",
-        text=line,
-        span=span,
-        reason=(
-            restriction_parse.reason
-            or "declaration restriction grammar is unresolved"
-        ),
-        blockers=(
-            "conditional declaration predicates",
-            "temporary declaration restrictions",
-            "broader evasion and group constraints",
-        ),
-    )
-    return OracleNode(
+    cost_node = _declaration_cost_static_node(
         node_id=node_id,
-        kind="static_ability",
-        text=line,
+        line=line,
+        card_name=card_name,
+        material=material,
         span=span,
-        active_zone="battlefield",
-        event="continuous",
-        lowerable=False,
-        exact=False,
-        mechanics=dependencies,
-        residual_ids=(residual_id,),
+        residuals=residuals,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    if cost_node is not None:
+        return cost_node
+    return _declaration_restriction_static_node(
+        node_id=node_id,
+        line=line,
+        card_name=card_name,
+        material=material,
+        span=span,
+        residuals=residuals,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
     )
 
 

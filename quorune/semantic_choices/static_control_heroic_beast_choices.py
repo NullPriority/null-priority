@@ -40,6 +40,7 @@ from ..semantic_runtime.static_control_13_runtime import (
     _current_turn_sequence,
     legal_creatures_on_battlefield,
 )
+from .handler_mixins import TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -61,7 +62,7 @@ from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwo
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class HeroicTeamworkKeywordChoiceHandler:
+class HeroicTeamworkKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = HEROIC_TEAMWORK_KEYWORD_OP
     handler_id: str = HEROIC_TEAMWORK_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -71,23 +72,10 @@ class HeroicTeamworkKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "heroic_teamwork_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True, slots=True)
-class BeastModeKeywordChoiceHandler:
+class BeastModeKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = BEAST_MODE_KEYWORD_OP
     handler_id: str = BEAST_MODE_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -97,19 +85,6 @@ class BeastModeKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "beast_mode_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

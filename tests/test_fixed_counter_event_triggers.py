@@ -3938,7 +3938,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 )
 
         with patch(
-            "quorune.compiler.trigger_result_templates."
+            "quorune.compiler.trigger_binding_result_fallback."
             "fixed_source_combat_growth_effect_template",
             return_value=(None, (), None, ()),
         ):
@@ -3952,7 +3952,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertEqual('fixed-typed-effect-source-attacks-trigger-v1', mutated.faces[0].nodes[0].template_id)
         self.assertEqual('$source.zone_object', mutated.faces[0].nodes[0].effects[0]['card'])
         with patch('quorune.compiler.source_self_effect_templates.normalized_source_result_body', return_value=None), patch(
-            'quorune.compiler.trigger_result_templates.fixed_source_combat_growth_effect_template',
+            'quorune.compiler.trigger_binding_result_fallback.fixed_source_combat_growth_effect_template',
             return_value=(None, (), None, ())):
             unavailable = self.compile('Whenever this creature attacks, it gets +2/+0 until end of turn.',
                 type_line='Creature — Test')

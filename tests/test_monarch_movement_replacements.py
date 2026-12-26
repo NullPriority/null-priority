@@ -148,7 +148,7 @@ class MonarchMovementReplacementTests(InheritedNativeFixture, unittest.TestCase)
             self.assertNotEqual("exact", compile_oracle_card(
                 altered, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
-        with patch("quorune.compiler.trigger_result_templates.monarch_movement_replacement_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results.monarch_movement_replacement_result", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)

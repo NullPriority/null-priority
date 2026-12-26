@@ -111,6 +111,9 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
     return None
 
 
+from .card_type_queries import is_creature_card_checked
+
+
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     return effective_type_line(host_or_query, card)
 
@@ -118,11 +121,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def graveyard_creature_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:

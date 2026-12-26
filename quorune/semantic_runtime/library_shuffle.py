@@ -2,7 +2,7 @@
 
 Also serves as the canonical library shuffling helper owner for
 ``quorune.semantic_runtime``, consolidating helpers previously split across
-``semantic_runtime_helpers_03``, ``_06``, ``_08``, and ``_11`` while preserving
+retired helper modules (including ``_06``, ``_08``, and ``_11``) while preserving
 exact deterministic RNG seeding, method-preference vs in-place fallback, and
 list-identity contracts.
 """

@@ -59,6 +59,7 @@ from .card_type_queries import lookup_card_record_with_attr as _lookup_card_reco
 from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 from .card_type_queries import is_land_card_or_flag as _is_land_card
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
+from .event_logging import log_event_with_id
 from .state_access import current_turn_sequence as _shared_current_turn_sequence, resolve_state as _shared_resolve_state
 
 
@@ -69,28 +70,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _shared_resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_shared_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or "main"),
-                step=str(getattr(state, "step", "") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_id(sink, actor, code, summary, details, event_id_mode="int", revision_mode="state", active_player_mode="raw", turn_sequence_fn=_shared_current_turn_sequence, turn_seq_arg="state", default_phase="main", default_step="main")
 def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
     oid = str(getattr(card, "object_id", "") or "")
     ref = str(getattr(card, "ref", "") or "")

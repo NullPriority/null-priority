@@ -21,6 +21,7 @@ from ..semantic_runtime.damage_removal_04_runtime import (
     HARSH_MERCY_OP,
     HarshMercyDestroyIntent,
 )
+from .handler_mixins import TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -924,7 +925,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class WidowsBiteKeywordChoiceHandler:
+class WidowsBiteKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = WIDOWS_BITE_KEYWORD_OP
     handler_id: str = WIDOWS_BITE_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -934,19 +935,6 @@ class WidowsBiteKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "widows_bite_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "./api";
 import { savedDeckPath } from "./lobbyRoutes";
+import { copyTextToClipboard } from "./clipboard";
 
 function revisionAddress(fragment: string) {
   const url = new URL(window.location.pathname, window.location.origin);
@@ -36,12 +37,8 @@ export function DeckWorkspaceShare({ deckId, archived, publicDeck, revision, vis
   async function copy(value: string, success: string) {
     setCopyFallback("");
     setStatus("");
-    try {
-      await navigator.clipboard.writeText(value);
-      setStatus(success);
-    } catch {
-      setCopyFallback(value);
-    }
+    if (await copyTextToClipboard(value)) setStatus(success);
+    else setCopyFallback(value);
   }
 
   async function update(enabled: boolean) {

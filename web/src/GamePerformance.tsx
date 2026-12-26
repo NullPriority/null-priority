@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ApiError, request } from "./api";
+import { mediumDateTimeFormat as date } from "./formatLabel";
 import "./game-performance.css";
 
 type Match = { id: string; status: string; created_at: string; recorded: number };
@@ -46,7 +47,6 @@ const eventNames: Record<string, string> = {
 };
 const statusNames: Record<string, string> = { active: "In progress", complete: "Complete", paused: "Paused", aborted: "Ended" };
 const millis = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function duration(ms: number) {
   return ms >= 1000 ? millis.format(ms / 1000) + " s" : millis.format(ms) + " ms";

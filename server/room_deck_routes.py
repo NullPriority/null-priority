@@ -19,7 +19,7 @@ from .deck_import_match import matching_imports
 from .deck_library_routes import deck_editor_payload
 from .deck_readiness import compact_deck_preflight, has_integrity_blocker
 from .lobby_lifecycle import LEASE_RENEWAL, lobby_time, refresh_lobby_lease
-from .request_auth import _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
 
@@ -89,7 +89,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
         submitted = runtime.store.room_deck_editor(guest["guest_id"], room_id)
         if submitted is None:
             raise HTTPException(status_code=404, detail="Editable room deck not found")
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         return editor(runtime, submitted)
 
     @app.put(

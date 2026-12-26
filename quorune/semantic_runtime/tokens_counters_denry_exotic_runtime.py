@@ -105,12 +105,11 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 
 
+from .card_type_queries import is_creature_card_checked
+
+
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 from ..characteristic_evaluation import type_parts

@@ -7,7 +7,7 @@ from typing import Annotated, Any, Protocol
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from pydantic import Field, model_validator
 
-from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .store import StoreForbidden, StoreNotFound
 from .turn_clock import TurnClockConflict, TurnClockOperation, TurnClockRegistry
 
@@ -42,7 +42,7 @@ def register_turn_clock_routes(app: FastAPI) -> None:
         body: TurnClockChange, request: Request, response: Response, guest: dict = Depends(_guest),
         runtime: _ClockRuntime = Depends(_runtime),
     ) -> dict:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
             runtime.store.require_game_owner(game_id, guest_id)

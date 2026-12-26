@@ -125,6 +125,146 @@ def _checked_evidence_declarations(raw, registry):
     return declarations
 
 
+def _validate_evidence_declaration_row(
+    index: int,
+    row: Any,
+    *,
+    declaration_fields: frozenset[str] | set[str],
+    declaration_field_count: int,
+    capability_rules_profiles: Mapping[str, tuple[frozenset[str], frozenset[str]]],
+    known_profiles: frozenset[str],
+    evidence_classes: set[str],
+    test_id_pattern: re.Pattern[str],
+    valid_test_ids: set[str],
+    identities: set[tuple[str, str, str]],
+    verified_strings: dict[tuple[str, ...], tuple[str, ...]],
+    verified_sets: dict[tuple[str, ...], frozenset[str]],
+    previous_identity: tuple[str, str, str] | None,
+    canonical_order: bool,
+) -> tuple[str, str, tuple[str, ...], tuple[str, str, str], bool]:
+    if type(row) is dict:
+        if len(row) != declaration_field_count or row.keys() != declaration_fields:
+            _exact_fields(row, declaration_fields, field=f"declarations[{index}]")
+    else:
+        if not isinstance(row, Mapping):
+            raise CapabilityEvidenceError(
+                f"declarations[{index}] must be an object"
+            )
+        _exact_fields(
+            row, declaration_fields, field=f"declarations[{index}]"
+        )
+    capability_id = str(row.get("capability_id") or "")
+    expected_meta = capability_rules_profiles.get(capability_id)
+    if expected_meta is None:
+        raise CapabilityEvidenceError(
+            f"Unknown capability evidence target: {capability_id}"
+        )
+    expected_rules, expected_cap_profiles = expected_meta
+    evidence_class = str(row.get("evidence_class") or "")
+    if evidence_class not in evidence_classes:
+        raise CapabilityEvidenceError(
+            f"Unknown evidence class: {evidence_class}"
+        )
+    test_id = str(row.get("test_id") or "")
+    if test_id not in valid_test_ids:
+        if test_id_pattern.fullmatch(test_id) is None:
+            raise CapabilityEvidenceError(
+                f"Invalid fully qualified test_id: {test_id!r}"
+            )
+        valid_test_ids.add(test_id)
+    identity = (capability_id, evidence_class, test_id)
+    if identity in identities:
+        raise CapabilityEvidenceError(
+            "Duplicate capability evidence declaration: "
+            + ":".join(identity)
+        )
+    identities.add(identity)
+    rules = _verified_strings(
+        row.get("official_rule_ids"),
+        field=f"declarations[{index}].official_rule_ids",
+        verified=verified_strings,
+    )
+    profiles = _verified_strings(
+        row.get("supported_profiles"),
+        field=f"declarations[{index}].supported_profiles",
+        verified=verified_strings,
+    )
+    if not rules:
+        raise CapabilityEvidenceError(
+            f"declarations[{index}] requires official_rule_ids"
+        )
+    rules_set = verified_sets.get(rules)
+    if rules_set is None:
+        rules_set = frozenset(rules)
+        verified_sets[rules] = rules_set
+    if rules_set != expected_rules:
+        raise CapabilityEvidenceError(
+            f"{test_id} must cite the current official rules for "
+            f"{capability_id}"
+        )
+    profiles_set = verified_sets.get(profiles)
+    if profiles_set is None:
+        profiles_set = frozenset(profiles)
+        verified_sets[profiles] = profiles_set
+    if not profiles or not (
+        profiles_set <= known_profiles and profiles_set <= expected_cap_profiles
+    ):
+        raise CapabilityEvidenceError(
+            f"{test_id} cites unsupported profiles for {capability_id}"
+        )
+    note = str(row.get("applicability_note") or "").strip()
+    if not note:
+        raise CapabilityEvidenceError(
+            f"{test_id} requires an applicability_note"
+        )
+    if canonical_order:
+        canonical_order = (
+            (previous_identity is None or previous_identity < identity)
+            and len(row) == declaration_field_count
+            and row["capability_id"] == capability_id
+            and row["evidence_class"] == evidence_class
+            and row["test_id"] == test_id
+            and tuple(row["official_rule_ids"]) == rules
+            and tuple(row["supported_profiles"]) == profiles
+            and row["applicability_note"] == note
+        )
+    return capability_id, evidence_class, profiles, identity, canonical_order
+
+
+def _verify_trusted_capability_coverage(
+    capabilities: Mapping[str, Mapping[str, Any]],
+    evidence_by_capability: Mapping[str, set[str]],
+    profiles_by_capability_evidence: Mapping[tuple[str, str], set[str]],
+) -> None:
+    for capability in capabilities.values():
+        if capability["status"] != "trusted":
+            continue
+        capability_id = capability["id"]
+        supplied = evidence_by_capability.get(capability_id, set())
+        required = (
+            set(capability["required_evidence"])
+            | MINIMUM_TRUSTED_EVIDENCE
+        )
+        missing = required - supplied
+        if missing:
+            raise CapabilityEvidenceError(
+                f"Trusted {capability_id} lacks explicit evidence: "
+                + ", ".join(sorted(missing))
+            )
+        expected_profiles = set(capability["supported_profiles"])
+        for evidence_class in sorted(required):
+            covered_profiles = profiles_by_capability_evidence.get(
+                (capability_id, evidence_class), set()
+            )
+            missing_profiles = expected_profiles - covered_profiles
+            if missing_profiles:
+                raise CapabilityEvidenceError(
+                    f"Trusted {capability_id} {evidence_class} evidence "
+                    "does not cover supported profiles: "
+                    + ", ".join(sorted(missing_profiles))
+                )
+
+
 def validate_capability_evidence_index(
     value: Mapping[str, Any],
     *,
@@ -163,93 +303,28 @@ def validate_capability_evidence_index(
     previous_identity: tuple[str, str, str] | None = None
     canonical_order = True
     for index, row in enumerate(declarations):
-        if type(row) is dict:
-            if len(row) != declaration_field_count or row.keys() != declaration_fields:
-                _exact_fields(row, declaration_fields, field=f"declarations[{index}]")
-        else:
-            if not isinstance(row, Mapping):
-                raise CapabilityEvidenceError(
-                    f"declarations[{index}] must be an object"
-                )
-            _exact_fields(
-                row, declaration_fields, field=f"declarations[{index}]"
-            )
-        capability_id = str(row.get("capability_id") or "")
-        expected_meta = capability_rules_profiles.get(capability_id)
-        if expected_meta is None:
-            raise CapabilityEvidenceError(
-                f"Unknown capability evidence target: {capability_id}"
-            )
-        expected_rules, expected_cap_profiles = expected_meta
-        evidence_class = str(row.get("evidence_class") or "")
-        if evidence_class not in evidence_classes:
-            raise CapabilityEvidenceError(
-                f"Unknown evidence class: {evidence_class}"
-            )
-        test_id = str(row.get("test_id") or "")
-        if test_id not in valid_test_ids:
-            if test_id_pattern.fullmatch(test_id) is None:
-                raise CapabilityEvidenceError(
-                    f"Invalid fully qualified test_id: {test_id!r}"
-                )
-            valid_test_ids.add(test_id)
-        identity = (capability_id, evidence_class, test_id)
-        if identity in identities:
-            raise CapabilityEvidenceError(
-                "Duplicate capability evidence declaration: "
-                + ":".join(identity)
-            )
-        identities.add(identity)
-        rules = _verified_strings(
-            row.get("official_rule_ids"),
-            field=f"declarations[{index}].official_rule_ids",
-            verified=verified_strings,
+        (
+            capability_id,
+            evidence_class,
+            profiles,
+            previous_identity,
+            canonical_order,
+        ) = _validate_evidence_declaration_row(
+            index,
+            row,
+            declaration_fields=declaration_fields,
+            declaration_field_count=declaration_field_count,
+            capability_rules_profiles=capability_rules_profiles,
+            known_profiles=known_profiles,
+            evidence_classes=evidence_classes,
+            test_id_pattern=test_id_pattern,
+            valid_test_ids=valid_test_ids,
+            identities=identities,
+            verified_strings=verified_strings,
+            verified_sets=verified_sets,
+            previous_identity=previous_identity,
+            canonical_order=canonical_order,
         )
-        profiles = _verified_strings(
-            row.get("supported_profiles"),
-            field=f"declarations[{index}].supported_profiles",
-            verified=verified_strings,
-        )
-        if not rules:
-            raise CapabilityEvidenceError(
-                f"declarations[{index}] requires official_rule_ids"
-            )
-        rules_set = verified_sets.get(rules)
-        if rules_set is None:
-            rules_set = frozenset(rules)
-            verified_sets[rules] = rules_set
-        if rules_set != expected_rules:
-            raise CapabilityEvidenceError(
-                f"{test_id} must cite the current official rules for "
-                f"{capability_id}"
-            )
-        profiles_set = verified_sets.get(profiles)
-        if profiles_set is None:
-            profiles_set = frozenset(profiles)
-            verified_sets[profiles] = profiles_set
-        if not profiles or not (
-            profiles_set <= known_profiles and profiles_set <= expected_cap_profiles
-        ):
-            raise CapabilityEvidenceError(
-                f"{test_id} cites unsupported profiles for {capability_id}"
-            )
-        note = str(row.get("applicability_note") or "").strip()
-        if not note:
-            raise CapabilityEvidenceError(
-                f"{test_id} requires an applicability_note"
-            )
-        if canonical_order:
-            canonical_order = (
-                (previous_identity is None or previous_identity < identity)
-                and len(row) == declaration_field_count
-                and row["capability_id"] == capability_id
-                and row["evidence_class"] == evidence_class
-                and row["test_id"] == test_id
-                and tuple(row["official_rule_ids"]) == rules
-                and tuple(row["supported_profiles"]) == profiles
-                and row["applicability_note"] == note
-            )
-        previous_identity = identity
         evidence_by_capability.setdefault(capability_id, set()).add(
             evidence_class
         )
@@ -261,33 +336,11 @@ def validate_capability_evidence_index(
         raise CapabilityEvidenceError(
             "Capability evidence declarations are not canonically ordered"
         )
-    for capability in capabilities.values():
-        if capability["status"] != "trusted":
-            continue
-        capability_id = capability["id"]
-        supplied = evidence_by_capability.get(capability_id, set())
-        required = (
-            set(capability["required_evidence"])
-            | MINIMUM_TRUSTED_EVIDENCE
-        )
-        missing = required - supplied
-        if missing:
-            raise CapabilityEvidenceError(
-                f"Trusted {capability_id} lacks explicit evidence: "
-                + ", ".join(sorted(missing))
-            )
-        expected_profiles = set(capability["supported_profiles"])
-        for evidence_class in sorted(required):
-            covered_profiles = profiles_by_capability_evidence.get(
-                (capability_id, evidence_class), set()
-            )
-            missing_profiles = expected_profiles - covered_profiles
-            if missing_profiles:
-                raise CapabilityEvidenceError(
-                    f"Trusted {capability_id} {evidence_class} evidence "
-                    "does not cover supported profiles: "
-                    + ", ".join(sorted(missing_profiles))
-                )
+    _verify_trusted_capability_coverage(
+        capabilities,
+        evidence_by_capability,
+        profiles_by_capability_evidence,
+    )
     fingerprint = str(raw.pop("fingerprint") or "")
     if fingerprint != _hash(raw):
         raise CapabilityEvidenceError(

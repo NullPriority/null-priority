@@ -77,21 +77,16 @@ from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 
-from .card_type_queries import card_type_line_card_ann_rec_name as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_name as _card_type_line, card_type_parts_resolved
 
 
 from ..characteristic_evaluation import type_parts
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(sp.lower() for sp in supertypes),
+    return card_type_parts_resolved(
+        host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts,
+        type_line_fn=_card_type_line, container="frozenset", normalize="lower",
     )
 
 

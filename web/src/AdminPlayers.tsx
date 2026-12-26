@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PlayerStats } from "./AdminPlayerStats";
+import { mediumDateTimeFormat as time } from "./formatLabel";
 
 export type Player = {
   profile?: string; stats?: PlayerStats; discord_linked?: boolean; name: string; online: boolean;
@@ -13,7 +14,6 @@ type Column = keyof typeof columns;
 const keys = Object.keys(columns) as Column[];
 const initial = { query: "", online: false, activity: "", login: "", order: "last_seen" as Column, desc: true };
 export type PlayerView = typeof initial & { scroll?: [number,number]; focus?: string };
-const time = new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"short"});
 
 function value(row: Player, field: Column) {
   if (field === "online") return Number(row.online);

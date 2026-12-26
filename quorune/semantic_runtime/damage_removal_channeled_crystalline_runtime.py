@@ -30,6 +30,7 @@ from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatc
 from .card_type_queries import (
     card_has_type_via_parts as shared_card_has_type_via_parts,
     card_type_line_ordered as shared_card_type_line_ordered,
+    is_creature_card_checked,
 )
 
 # ---------------------------------------------------------------------------
@@ -174,11 +175,9 @@ def _card_data_snapshot(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:

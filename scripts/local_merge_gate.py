@@ -63,6 +63,84 @@ class StepResult:
     log: str
 
 
+def _preflight_steps(
+    python: str,
+    *,
+    output: Path,
+    card_database_arguments: tuple[str, ...],
+) -> tuple[GateStep, ...]:
+    return (
+        GateStep("python_runtime_policy", (python, "scripts/validate_python_runtime.py")),
+        GateStep(
+            "card_program_source_fingerprints",
+            (
+                python, "scripts/audit_card_program_fingerprints.py", *card_database_arguments,
+                "--output", str(output / "card-program-fingerprints.json"),
+            ),
+        ),
+    )
+
+
+def _generated_freshness_steps(python: str) -> tuple[GateStep, ...]:
+    return (
+        GateStep("generated_capability_evidence_freshness", (python, "scripts/update_capability_evidence.py", "--check")),
+        GateStep("generated_card_unlock_frontier_freshness", (python, "scripts/update_card_unlock_frontier.py", "--check")),
+        GateStep("generated_reusable_piece_freshness", (python, "scripts/update_reusable_piece_matrix.py", "--check")),
+        GateStep("generated_ci_escape_report_freshness", (python, "scripts/update_ci_escape_report.py", "--check")),
+        GateStep("generated_rules_scheduler_freshness", (python, "scripts/update_rules_scheduler.py", "--check")),
+        GateStep("module_classification_freshness", (python, "scripts/update_module_classifications.py", "--check")),
+        GateStep("continuous_effect_work_budget", (python, "scripts/benchmark_continuous_effects.py", "--check")),
+        GateStep("generated_platform_freshness", (python, "scripts/update_platform_status.py", "--check")),
+    )
+
+
+def _compile_and_database_steps(python: str, *, database: Path) -> tuple[GateStep, ...]:
+    return (
+        GateStep("compile", (python, "-m", "compileall", "-q", "quorune", "tests", "scripts", "simctl.py")),
+        GateStep("compact_ci_dependency_closure", (python, "scripts/build_test_database.py", "validate-ci-dependencies")),
+        GateStep("generated_compact_ci_dependency_freshness", (python, "scripts/update_compact_ci_dependencies.py", "--check")),
+        GateStep("build_test_database", (python, "scripts/build_test_database.py", "build-ci", "--output", str(database))),
+    )
+
+
+def _verification_suite_steps(
+    python: str,
+    *,
+    database: Path,
+    protocol_output: Path,
+    focused_tests: Sequence[str],
+) -> tuple[GateStep, ...]:
+    return (
+        GateStep("full_deterministic_suite", (python, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v")),
+        GateStep("rules_corpus_verify", (python, "simctl.py", "rules", "verify", "--root", ".")),
+        GateStep("architecture_policy", (python, "scripts/validate_architecture.py", "--check")),
+        GateStep("documentation_policy", (python, "scripts/validate_documentation.py", "--check")),
+        GateStep("focused_regressions", (python, "-m", "unittest", "-v", *focused_tests)),
+        GateStep("four_player_natural_winner", (python, "-m", "unittest", "-v", "tests.test_deterministic_full_game")),
+        GateStep("projection_and_privacy", (python, "-m", "unittest", "-v", *PRIVACY_TESTS)),
+        GateStep("protocol_demo", (python, "scripts/demo_four_player_protocol.py", "--db", str(database), "--out", str(protocol_output))),
+    )
+
+
+def _packaging_and_browser_steps(
+    python: str,
+    *,
+    wheel_output: Path,
+    npm: str,
+) -> tuple[GateStep, ...]:
+    return (
+        GateStep("dependency_check", (python, "-m", "pip", "check")),
+        GateStep("repository_security_validation", (python, "scripts/validate_repository.py")),
+        GateStep("wheel_build", (python, "-m", "build", "--wheel", "--outdir", str(wheel_output))),
+        GateStep("wheel_clean_install", (python, "scripts/verify_wheel.py", "--dist", str(wheel_output))),
+        GateStep("browser_dependencies", (npm, "ci", "--prefix", "web")),
+        GateStep("generated_protocol_types", (npm, "run", "generate:types", "--prefix", "web")),
+        GateStep("generated_protocol_freshness", ("git", "diff", "--exit-code", "--", "web/src/generated")),
+        GateStep("browser_production_build", (npm, "run", "build", "--prefix", "web")),
+        GateStep("browser_four_context_e2e", (npm, "run", "e2e", "--prefix", "web")),
+    )
+
+
 def build_steps(
     python: str,
     *,
@@ -76,258 +154,13 @@ def build_steps(
     wheel_output = output / "dist"
     card_database_arguments = tuple(arg for path in card_databases for arg in ("--db", str(path)))
     return [
-        GateStep(
-            "python_runtime_policy",
-            (python, "scripts/validate_python_runtime.py"),
+        *_preflight_steps(python, output=output, card_database_arguments=card_database_arguments),
+        *_generated_freshness_steps(python),
+        *_compile_and_database_steps(python, database=database),
+        *_verification_suite_steps(
+            python, database=database, protocol_output=protocol_output, focused_tests=focused_tests,
         ),
-        GateStep(
-            "card_program_source_fingerprints",
-            (
-                python, "scripts/audit_card_program_fingerprints.py", *card_database_arguments,
-                "--output", str(output / "card-program-fingerprints.json"),
-            ),
-        ),
-        GateStep(
-            "generated_capability_evidence_freshness",
-            (
-                python,
-                "scripts/update_capability_evidence.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "generated_card_unlock_frontier_freshness",
-            (
-                python,
-                "scripts/update_card_unlock_frontier.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "generated_reusable_piece_freshness",
-            (
-                python,
-                "scripts/update_reusable_piece_matrix.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "generated_ci_escape_report_freshness",
-            (
-                python,
-                "scripts/update_ci_escape_report.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "generated_rules_scheduler_freshness",
-            (
-                python,
-                "scripts/update_rules_scheduler.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "module_classification_freshness",
-            (
-                python,
-                "scripts/update_module_classifications.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "continuous_effect_work_budget",
-            (
-                python,
-                "scripts/benchmark_continuous_effects.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "generated_platform_freshness",
-            (
-                python,
-                "scripts/update_platform_status.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "compile",
-            (
-                python,
-                "-m",
-                "compileall",
-                "-q",
-                "quorune",
-                "tests",
-                "scripts",
-                "simctl.py",
-            ),
-        ),
-        GateStep(
-            "compact_ci_dependency_closure",
-            (
-                python,
-                "scripts/build_test_database.py",
-                "validate-ci-dependencies",
-            ),
-        ),
-        GateStep(
-            "generated_compact_ci_dependency_freshness",
-            (
-                python,
-                "scripts/update_compact_ci_dependencies.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "build_test_database",
-            (
-                python,
-                "scripts/build_test_database.py",
-                "build-ci",
-                "--output",
-                str(database),
-            ),
-        ),
-        GateStep(
-            "full_deterministic_suite",
-            (
-                python,
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                "tests",
-                "-p",
-                "test_*.py",
-                "-v",
-            ),
-        ),
-        GateStep(
-            "rules_corpus_verify",
-            (
-                python,
-                "simctl.py",
-                "rules",
-                "verify",
-                "--root",
-                ".",
-            ),
-        ),
-        GateStep(
-            "architecture_policy",
-            (
-                python,
-                "scripts/validate_architecture.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "documentation_policy",
-            (
-                python,
-                "scripts/validate_documentation.py",
-                "--check",
-            ),
-        ),
-        GateStep(
-            "focused_regressions",
-            (
-                python,
-                "-m",
-                "unittest",
-                "-v",
-                *focused_tests,
-            ),
-        ),
-        GateStep(
-            "four_player_natural_winner",
-            (
-                python,
-                "-m",
-                "unittest",
-                "-v",
-                "tests.test_deterministic_full_game",
-            ),
-        ),
-        GateStep(
-            "projection_and_privacy",
-            (
-                python,
-                "-m",
-                "unittest",
-                "-v",
-                *PRIVACY_TESTS,
-            ),
-        ),
-        GateStep(
-            "protocol_demo",
-            (
-                python,
-                "scripts/demo_four_player_protocol.py",
-                "--db",
-                str(database),
-                "--out",
-                str(protocol_output),
-            ),
-        ),
-        GateStep(
-            "dependency_check",
-            (
-                python,
-                "-m",
-                "pip",
-                "check",
-            ),
-        ),
-        GateStep(
-            "repository_security_validation",
-            (
-                python,
-                "scripts/validate_repository.py",
-            ),
-        ),
-        GateStep(
-            "wheel_build",
-            (
-                python,
-                "-m",
-                "build",
-                "--wheel",
-                "--outdir",
-                str(wheel_output),
-            ),
-        ),
-        GateStep(
-            "wheel_clean_install",
-            (
-                python,
-                "scripts/verify_wheel.py",
-                "--dist",
-                str(wheel_output),
-            ),
-        ),
-        GateStep(
-            "browser_dependencies",
-            (npm, "ci", "--prefix", "web"),
-        ),
-        GateStep(
-            "generated_protocol_types",
-            (npm, "run", "generate:types", "--prefix", "web"),
-        ),
-        GateStep(
-            "generated_protocol_freshness",
-            ("git", "diff", "--exit-code", "--", "web/src/generated"),
-        ),
-        GateStep(
-            "browser_production_build",
-            (npm, "run", "build", "--prefix", "web"),
-        ),
-        GateStep(
-            "browser_four_context_e2e",
-            (npm, "run", "e2e", "--prefix", "web"),
-        ),
+        *_packaging_and_browser_steps(python, wheel_output=wheel_output, npm=npm),
     ]
 
 
@@ -409,8 +242,7 @@ def _assert_clean(label: str) -> None:
         raise ValueError(f"Working tree is not clean {label}:\n{status}")
 
 
-def main() -> int:
-    require_supported_python()
+def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Run the complete reproducible merge gate against the exact "
@@ -432,7 +264,39 @@ def main() -> int:
             "May be supplied more than once."
         ),
     )
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def _initial_summary(
+    *,
+    branch: str,
+    sha: str,
+    python: str,
+    focused_tests: Sequence[str],
+) -> dict:
+    return {
+        "schema_version": 1,
+        "status": "running",
+        "repository": _git("remote", "get-url", "origin"),
+        "branch": branch,
+        "sha": sha,
+        "python": {
+            "executable": python,
+            "version": sys.version.split()[0],
+            "platform": sys.platform,
+        },
+        "started_at": _utc_now(),
+        "completed_at": None,
+        "focused_tests": list(focused_tests),
+        "steps": [],
+        "protocol_demo": None,
+        "final_worktree": None,
+    }
+
+
+def main() -> int:
+    require_supported_python()
+    args = _parse_args()
 
     branch = _git("branch", "--show-current")
     sha = _git("rev-parse", "HEAD")
@@ -473,24 +337,9 @@ def main() -> int:
         card_databases=card_databases,
     )
     summary_path = output / "summary.json"
-    summary: dict = {
-        "schema_version": 1,
-        "status": "running",
-        "repository": _git("remote", "get-url", "origin"),
-        "branch": branch,
-        "sha": sha,
-        "python": {
-            "executable": python,
-            "version": sys.version.split()[0],
-            "platform": sys.platform,
-        },
-        "started_at": _utc_now(),
-        "completed_at": None,
-        "focused_tests": list(focused_tests),
-        "steps": [],
-        "protocol_demo": None,
-        "final_worktree": None,
-    }
+    summary = _initial_summary(
+        branch=branch, sha=sha, python=python, focused_tests=focused_tests,
+    )
     _write_summary(summary_path, summary)
 
     current_step: GateStep | None = None

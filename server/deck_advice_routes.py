@@ -32,6 +32,7 @@ from .request_auth import (
     _request_tab_id,
     _runtime,
     _translate_store_error,
+    private_no_store,
 )
 from .review_brackets import review_target
 from .store import StoreConflict, StoreNotFound
@@ -111,7 +112,7 @@ def register_deck_advice_routes(
     def saved_deck_reviews(response: Response, deck_id: str = Path(pattern=HEX_ID_32_PATTERN),
                            offset: int = Query(0, ge=0, le=10000),
                            guest=Depends(_guest), runtime=Depends(_runtime)):
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             return runtime.store.saved_deck_reviews(guest["guest_id"], deck_id, offset)
         except StoreNotFound as exc:
@@ -217,7 +218,7 @@ def _register_deck_advice_job_routes(
         deck_id: str | None = Query(default=None, pattern=HEX_ID_32_PATTERN),
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         return runtime.codex_lobby.active_deck_advice((guest["guest_id"], instance or _request_tab_id(request), deck_id))
 
     @app.get("/api/v1/me/deck-editor/codex/models")
@@ -226,7 +227,7 @@ def _register_deck_advice_job_routes(
         if not any(has_permission(runtime.store, owner, permission)
                    for permission in ("deck.codex_review", "deck.codex_primer")):
             raise HTTPException(403, "Codex deck advice is unavailable for your account.")
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         return await runtime.codex_lobby.deck_advice_models()
 
     @app.get("/api/v1/me/deck-editor/codex/jobs/{job_id}")
@@ -236,7 +237,7 @@ def _register_deck_advice_job_routes(
         job = runtime.codex_lobby.deck_advice_job(owner, job_id)
         permission = "deck.codex_review" if job.purpose == "review" else "deck.codex_primer"
         await asyncio.to_thread(require_live_permission, runtime.store, owner, _bearer(request) or "", permission)
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         return runtime.codex_lobby.deck_advice_status(owner, job_id)
 
     @app.post("/api/v1/me/deck-editor/codex/{purpose}", dependencies=[Depends(_csrf)])

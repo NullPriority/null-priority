@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 
 from .permissions import require_live_permissions
-from .request_auth import HEX_ID_32_PATTERN, _bearer, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, _bearer, _guest, _runtime, _translate_store_error, private_no_store
 from .store import StoreNotFound
 
 
@@ -14,7 +14,7 @@ def register_game_performance_routes(app: FastAPI) -> None:
         require_live_permissions(
             runtime.store, guest["guest_id"], _bearer(request) or "", "admin.manage_roles", "match.performance",
         )
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         if runtime.game_performance.sampler is None:
             raise HTTPException(503, "Game performance storage is unavailable.")
         return runtime.game_performance

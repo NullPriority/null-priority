@@ -18,7 +18,7 @@ from pydantic import Field, field_validator
 from quorune.runtime import GameActorClosed, GameActorUnavailable, GameManager
 
 from .game_reconnect_presence import HumanGameSeat, current_human_game_seats
-from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
 
@@ -278,7 +278,7 @@ def register_table_emote_routes(
         game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),
         runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             talk_sender(runtime, game_id, guest["guest_id"])
             active = runtime.store.game_row(game_id)["status"] in {"active", "paused"}
@@ -292,7 +292,7 @@ def register_table_emote_routes(
         game_id: _GameID, body: _TalkPost, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
             sender = talk_sender(runtime, game_id, guest_id)
@@ -332,7 +332,7 @@ def register_table_emote_routes(
         game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),
         runtime: _EmoteRuntime = Depends(_runtime),
     ) -> _EmoteFeed:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         try:
             membership = runtime.store.game_membership(game_id, guest_id)
@@ -353,7 +353,7 @@ def register_table_emote_routes(
         game_id: _GameID, body: _EmotePost | _FigurePost, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         store = runtime.store
         try:

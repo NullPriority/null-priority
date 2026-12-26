@@ -17,3 +17,8 @@ export function readableLabel(
     ? text.replace(/\b\w/g, (letter) => letter.toUpperCase())
     : text.replace(/^./, (letter) => letter.toUpperCase());
 }
+
+export const mediumDateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});

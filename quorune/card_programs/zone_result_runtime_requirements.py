@@ -311,44 +311,13 @@ def _hand_inspection_resolvers():
     )
 
 
-def _zone_move_runtime_requirements(program, required, blockers):
-
-    _linked_zone_move_requirements(program, required, blockers)
-
+def _zone_move_counter_and_return_resolvers():
     from ..stack_counter import (
         announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
         creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
         no_mana_spent_counter_runtime_dependencies, other_controller_ability_counter_runtime_dependencies,
         shared_creature_color_counter_runtime_dependencies,
     )
-    from ..public_zone_moves import stack_spell_exile_runtime_dependencies
-    from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
-    from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
-    from ..rules.impulse_spawn_settlement import upkeep_exile_type_tokens_program_dependencies
-    from ..rules.milled_permanent_recovery import milled_permanent_recovery_runtime_dependencies
-    from ..rules.destruction_regeneration_capability_shapes import kicked_entry_destruction_runtime_dependencies
-    from ..rules.opponent_greatest_power_destruction import greatest_power_destruction_runtime_dependencies
-    from ..rules.opponent_greatest_power_exile import greatest_power_exile_runtime_dependencies
-    from ..rules.greatest_power_target_shapes import greatest_power_target_runtime_dependencies
-    from ..rules.chosen_color_target_shapes import chosen_color_target_runtime_dependencies
-    from ..rules.chosen_type_target_shapes import chosen_creature_type_target_runtime_dependencies
-    from ..rules.temporary_self_copy import temporary_creature_copy_set_runtime_dependencies, temporary_self_copy_runtime_dependencies
-    from ..rules.temporary_copy_subject import temporary_copy_subject_runtime_dependencies
-    from ..rules.persistent_public_copy import controlled_artifact_copy_runtime_dependencies, persistent_public_copy_runtime_dependencies
-    from ..rules.linked_exile_copy import linked_exile_copy_runtime_dependencies
-    from ..rules.announced_artifact_copy import announced_artifact_copy_runtime_dependencies
-    from ..rules.graveyard_exile_copy import graveyard_exile_copy_runtime_dependencies
-    from ..rules.land_self_copy import land_self_copy_runtime_dependencies
-    from ..rules.temporary_occurrence_copy import temporary_occurrence_copy_runtime_dependencies
-    from ..rules.token_creation_capability_shapes import graveyard_target_token_copy_runtime_dependencies
-    from ..rules.control_capability_shapes import (
-        permanent_control_exchange_runtime_dependencies, two_controller_creature_transfer_runtime_dependencies,
-    )
-    from ..rules.library_bottom_results import library_bottom_result_runtime_dependencies
-    from ..rules.reveal_until_reflexive import reveal_until_reflexive_runtime_dependencies
-    from ..rules.recipient_control_shapes import recipient_control_runtime_dependencies
-    from ..rules.owner_departure_tokens import owner_departure_token_runtime_dependencies
-    from ..rules.owner_control_shapes import owner_control_runtime_dependencies
     from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
     from ..counter_placement_sets import (
         source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
@@ -375,17 +344,9 @@ def _zone_move_runtime_requirements(program, required, blockers):
         targeted_same_turn_graveyard_return_runtime_dependencies,
         triggered_source_exile_runtime_dependencies,
     )
-    from ..rules.reanimation_capability_shapes import (
-        event_battlefield_return_runtime_dependencies,
-        source_power_reanimation_runtime_dependencies,
-    )
+    from ..rules.reanimation_capability_shapes import source_power_reanimation_runtime_dependencies
 
-    from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
-    from ..rules.targeted_exile_token_results import non_salamander_exile_token_runtime_dependencies
-    from ..rules.attached_death_reattachment import attached_death_runtime_dependencies
-
-
-    for resolver, label in (
+    return (
         *_source_bound_zone_move_resolvers(),
         (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
         (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
@@ -426,6 +387,44 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (commander_return_runtime_dependencies, 'commander_return'),
         (void_play_dependencies, 'void_counter_play'),
         (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
+    )
+
+
+def _zone_move_copy_and_control_resolvers():
+    from ..public_zone_moves import stack_spell_exile_runtime_dependencies
+    from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
+    from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
+    from ..rules.impulse_spawn_settlement import upkeep_exile_type_tokens_program_dependencies
+    from ..rules.milled_permanent_recovery import milled_permanent_recovery_runtime_dependencies
+    from ..rules.destruction_regeneration_capability_shapes import kicked_entry_destruction_runtime_dependencies
+    from ..rules.opponent_greatest_power_destruction import greatest_power_destruction_runtime_dependencies
+    from ..rules.opponent_greatest_power_exile import greatest_power_exile_runtime_dependencies
+    from ..rules.greatest_power_target_shapes import greatest_power_target_runtime_dependencies
+    from ..rules.chosen_color_target_shapes import chosen_color_target_runtime_dependencies
+    from ..rules.chosen_type_target_shapes import chosen_creature_type_target_runtime_dependencies
+    from ..rules.temporary_self_copy import temporary_creature_copy_set_runtime_dependencies, temporary_self_copy_runtime_dependencies
+    from ..rules.temporary_copy_subject import temporary_copy_subject_runtime_dependencies
+    from ..rules.persistent_public_copy import controlled_artifact_copy_runtime_dependencies, persistent_public_copy_runtime_dependencies
+    from ..rules.linked_exile_copy import linked_exile_copy_runtime_dependencies
+    from ..rules.announced_artifact_copy import announced_artifact_copy_runtime_dependencies
+    from ..rules.graveyard_exile_copy import graveyard_exile_copy_runtime_dependencies
+    from ..rules.land_self_copy import land_self_copy_runtime_dependencies
+    from ..rules.temporary_occurrence_copy import temporary_occurrence_copy_runtime_dependencies
+    from ..rules.token_creation_capability_shapes import graveyard_target_token_copy_runtime_dependencies
+    from ..rules.control_capability_shapes import (
+        permanent_control_exchange_runtime_dependencies, two_controller_creature_transfer_runtime_dependencies,
+    )
+    from ..rules.library_bottom_results import library_bottom_result_runtime_dependencies
+    from ..rules.reveal_until_reflexive import reveal_until_reflexive_runtime_dependencies
+    from ..rules.recipient_control_shapes import recipient_control_runtime_dependencies
+    from ..rules.owner_departure_tokens import owner_departure_token_runtime_dependencies
+    from ..rules.owner_control_shapes import owner_control_runtime_dependencies
+    from ..rules.reanimation_capability_shapes import event_battlefield_return_runtime_dependencies
+    from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
+    from ..rules.targeted_exile_token_results import non_salamander_exile_token_runtime_dependencies
+    from ..rules.attached_death_reattachment import attached_death_runtime_dependencies
+
+    return (
         (stack_spell_exile_runtime_dependencies, 'stack_spell_exile'),
         (opponent_spell_or_permanent_return_runtime_dependencies, 'opponent_spell_or_permanent_return'),
         (committed_mill_followup_program_dependencies, 'milled_creature_tokens'),
@@ -449,17 +448,27 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (controlled_artifact_copy_runtime_dependencies, 'controlled_artifact_copy'),
         (temporary_occurrence_copy_runtime_dependencies, 'temporary_occurrence_copy'),
         (graveyard_target_token_copy_runtime_dependencies, 'graveyard_target_token_copy'),
-        (recipient_control_runtime_dependencies,'recipient_control'),
+        (recipient_control_runtime_dependencies, 'recipient_control'),
         (owner_departure_token_runtime_dependencies, 'owner_departure_token'),
         (permanent_control_exchange_runtime_dependencies, 'permanent_control_exchange'),
         (two_controller_creature_transfer_runtime_dependencies, 'two_controller_creature_transfer'),
         (library_bottom_result_runtime_dependencies, 'library_bottom_creature_result'),
         (reveal_until_reflexive_runtime_dependencies, 'reveal_until_reflexive'),
-        (owner_control_runtime_dependencies,'owner_control'),
+        (owner_control_runtime_dependencies, 'owner_control'),
         (event_battlefield_return_runtime_dependencies, 'attached_event_battlefield_return'),
         (enchanted_departure_return_runtime_dependencies, 'enchanted_departure_return'),
         (non_salamander_exile_token_runtime_dependencies, 'non_salamander_exile_token'),
         (attached_death_runtime_dependencies, 'attached_death_reattachment'),
+    )
+
+
+def _zone_move_runtime_requirements(program, required, blockers):
+
+    _linked_zone_move_requirements(program, required, blockers)
+
+    for resolver, label in (
+        *_zone_move_counter_and_return_resolvers(),
+        *_zone_move_copy_and_control_resolvers(),
     ):
         try:
             required.update(resolver(program))

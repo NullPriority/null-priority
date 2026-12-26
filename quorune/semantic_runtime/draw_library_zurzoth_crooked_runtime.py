@@ -28,6 +28,7 @@ from .context import SemanticNodeError, shared_require_version_flag
 from .effect_source_binding import (
     bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
 )
+from .card_type_queries import is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,11 +117,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_devil_card(host: Any, card: Any) -> bool:

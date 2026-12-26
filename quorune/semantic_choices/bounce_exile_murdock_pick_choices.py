@@ -44,6 +44,7 @@ from ..semantic_runtime.bounce_exile_murdock_pick_runtime import (
     legal_legal_justice_targets,
     legal_street_justice_targets,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin, TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
@@ -64,7 +65,7 @@ from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwo
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class MurdocksCrusadeKeywordChoiceHandler:
+class MurdocksCrusadeKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = MURDOCKS_CRUSADE_KEYWORD_OP
     handler_id: str = MURDOCKS_CRUSADE_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -74,19 +75,7 @@ class MurdocksCrusadeKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "murdocks_crusade_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +270,7 @@ class MurdocksCrusadeChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class PickUpThePaceTriggerChoiceHandler:
+class PickUpThePaceTriggerChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = PICK_UP_THE_PACE_TRIGGER_OP
     handler_id: str = PICK_UP_THE_PACE_TRIGGER_HANDLER_ID
     schema_version: int = 1
@@ -314,17 +303,10 @@ class PickUpThePaceTriggerChoiceHandler:
             reason="pick_up_the_pace_exile_top_card",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True, slots=True)
-class PickUpThePacePlayChoiceHandler:
+class PickUpThePacePlayChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = PICK_UP_THE_PACE_PLAY_OP
     handler_id: str = PICK_UP_THE_PACE_PLAY_HANDLER_ID
     schema_version: int = 1
@@ -357,13 +339,6 @@ class PickUpThePacePlayChoiceHandler:
             reason="pick_up_the_pace_play_permission_check",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 P2_B5_30_CHOICE_HANDLERS = (

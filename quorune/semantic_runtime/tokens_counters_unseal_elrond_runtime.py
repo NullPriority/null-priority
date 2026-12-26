@@ -97,6 +97,7 @@ from .card_lookup import card_by_ref as _card_by_ref
 
 
 from .card_type_queries import card_record_for_oid_hasattr as shared_card_record_for_1d70c5ca
+from .card_type_queries import is_creature_card_checked
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -117,11 +118,7 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_phased_out(card: Any) -> bool:

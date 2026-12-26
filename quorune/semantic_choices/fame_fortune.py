@@ -85,8 +85,7 @@ def _creatures(query, votes, selections):
     return next_seat, pools.get(next_seat, ())
 
 
-def _offers(rows):
-    return tuple((row.controller, row.ref, row.logical_object_id) for row in rows)
+from .response_ref_lists import controller_ref_and_logical_identities as _offers
 
 
 def _progress(effect, order, votes, selections, *, actor):

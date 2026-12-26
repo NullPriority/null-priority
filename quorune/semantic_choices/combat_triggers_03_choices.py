@@ -14,6 +14,7 @@ from ..semantic_runtime.combat_triggers_02_runtime import (
     INNOCUOUS_END_STEP_RUNTIME_DEPS,
     InnocuousResearcherEndStepIntent,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -1082,7 +1083,7 @@ class StunningShotTapStunChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class TeamTacticsKeywordChoiceHandler:
+class TeamTacticsKeywordChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = TEAM_TACTICS_KEYWORD_OP
     handler_id: str = TEAM_TACTICS_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -1129,13 +1130,6 @@ class TeamTacticsKeywordChoiceHandler:
             reason="teamwork_keyword_registered",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

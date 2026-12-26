@@ -3,6 +3,7 @@ import { errorMessage, request } from "./api";
 import "./adminDashboard.css";
 import { useAdminSnapshot } from "./useAdminSnapshot";
 import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
+import { mediumDateTimeFormat as date } from "./formatLabel";
 
 type Usage = {
   estimated_tokens: number; tokens_per_turn: number; measured_tokens: number | null;
@@ -30,7 +31,6 @@ type Dashboard = {
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format;
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 function time(value: string | null) {
   return value ? <time dateTime={value} title={value}>{date.format(new Date(value))}</time> : "Unknown";
 }

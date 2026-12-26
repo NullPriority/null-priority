@@ -47,6 +47,7 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
             except Exception:
                 return None
     return None
+from .card_type_queries import is_creature_card_checked
 from .event_logging import log_sink_event as _emit_log
 
 
@@ -872,11 +873,9 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:

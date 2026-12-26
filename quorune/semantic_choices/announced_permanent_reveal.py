@@ -39,8 +39,7 @@ _BASE_FIELDS = {"op", "schema_version", "player", "amount"}
 _VISIBLE_ZONES = ("library", "battlefield", "graveyard", "exile", "command")
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import bottom_to_top_cards_ordering_choice, library_selection_identity as _identity
 
 
 def _snapshot(query, actor, count):
@@ -162,9 +161,6 @@ def _choose_entry_request(rows, eligible, context, operation=OPERATION):
     )
 
 
-def _order_choice(group):
-    return OrderingChoice("cards", group.refs, visibility="actor_private",
-                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
 
 
 def prepare_revealed_remainder_order(host, continuation, intent, required, *, index, count):
@@ -184,7 +180,7 @@ def prepare_revealed_remainder_order(host, continuation, intent, required, *, in
     }
     return group.owner, requested_preparation(
         prompt="Order the cards entering your graveyard from bottom to top.",
-        choice=_order_choice(group),
+        choice=bottom_to_top_cards_ordering_choice(group, visibility="actor_private"),
         public_context=FrozenMap({"operation": OPERATION, "stack": continuation.stack_ref, "objects": objects}),
         continuation_effect=FrozenMap({**continuation.effect, _ORDER: retained}),
     )

@@ -38,6 +38,7 @@
       "quorune/report_coverage.py",
       "quorune/report_events.py",
       "quorune/report_markdown.py",
+      "quorune/report_sections.py",
       "quorune/session.py"
     ],
     "display_metadata_prefixes": [

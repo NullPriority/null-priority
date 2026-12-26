@@ -693,16 +693,8 @@ def _compound_public_mass_damage_spec(
     return FixedDamageSetSpec((group, second)), False, False
 
 
-def _fixed_mass_damage_spec(
-    recipient_text: str,
-) -> tuple[FixedDamageSetSpec, bool, bool] | None:
-    normalized = " ".join(recipient_text.casefold().split())
-    normalized_quote = normalized.replace("’", "'")
-    if normalized_quote == "each creature and planeswalker you don't control":
-        normalized = "each creature and planeswalker your opponents control"
-    elif normalized_quote == "each opponent and each planeswalker you don't control":
-        normalized = "each opponent and each planeswalker they control"
-    exact: dict[str, tuple[object, ...]] = {
+def _exact_mass_damage_groups() -> dict[str, tuple[object, ...]]:
+    return {
         "each creature": (_permanent_group(types_all=("creature",)),),
         "each attacking creature and each blocking creature": (
             _permanent_group(types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True)),
@@ -736,122 +728,134 @@ def _fixed_mass_damage_spec(
         ),
         "each opponent and each creature they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each creature your opponents control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_all=("planeswalker",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("planeswalker",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each creature and planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_any=("creature", "planeswalker"),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_any=("creature", "planeswalker"),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each creature and each planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_any=("creature", "planeswalker"),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_any=("creature", "planeswalker"),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature opponents control": (
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature your opponents control": (
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature and planeswalker your opponents control": (
+            _permanent_group(types_any=("creature", "planeswalker"),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
+        ),
+        "each creature with flying": (_permanent_group(types_all=("creature",), keywords_all=("flying",)),),
+        "each nonartifact creature": (_permanent_group(types_all=("creature",), excluded_types=("artifact",)),),
+        "each nontoken creature": (_permanent_group(types_all=("creature",), token=False),),
+        "each creature with shadow": (_permanent_group(types_all=("creature",), keywords_all=("shadow",)),),
+    }
+
+
+def _target_player_and_controlled_mass_damage_spec(
+    normalized: str,
+) -> tuple[FixedDamageSetSpec, bool, bool] | None:
+    target_and_controlled = re.fullmatch(
+        r"target (?P<who>player|opponent) and each (?P<body>.+?) (?:they control|that player controls)",
+        normalized,
+    )
+    if target_and_controlled is None:
+        return None
+    is_opponent = target_and_controlled.group("who") == "opponent"
+    body = target_and_controlled.group("body")
+    player_group = TargetPlayerDamageGroup(
+        target="$target.0",
+        allow_controller=not is_opponent,
+    )
+    if body in {"creature and planeswalker", "creature and each planeswalker"}:
+        perm_groups = (
             _permanent_group(
                 types_any=("creature", "planeswalker"),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
+                controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                target_controller="$target.0",
             ),
-        ),
-        "each creature with flying": (
-            _permanent_group(
-                types_all=("creature",), keywords_all=("flying",)
-            ),
-        ),
-        "each nonartifact creature": (
-            _permanent_group(
-                types_all=("creature",), excluded_types=("artifact",)
-            ),
-        ),
-        "each nontoken creature": (
-            _permanent_group(types_all=("creature",), token=False),
-        ),
-        "each creature with shadow": (
-            _permanent_group(
-                types_all=("creature",), keywords_all=("shadow",)
-            ),
-        ),
-    }
+        )
+    else:
+        spec = direct_permanent_target_spec(f"target {body}")
+        perm_groups = (
+            _damage_groups_from_target_spec(
+                spec,
+                controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                target_controller="$target.0",
+            )
+            if spec is not None
+            else None
+        )
+    if perm_groups is None:
+        return None
+    return FixedDamageSetSpec((player_group, *perm_groups)), is_opponent, not is_opponent
+
+
+def _colored_creature_mass_damage_spec(
+    normalized: str,
+) -> tuple[FixedDamageSetSpec, bool, bool] | None:
+    color_match = re.fullmatch(
+        r"each (?P<colors>white|blue|black|red|green)"
+        r"(?: and/or (?P<second>white|blue|black|red|green))? creature",
+        normalized,
+    )
+    if color_match is None:
+        return None
+    colors = tuple(
+        _COLOR_WORDS[value]
+        for value in (
+            color_match.group("colors"),
+            color_match.group("second"),
+        )
+        if value is not None
+    )
+    if len(colors) != len(set(colors)):
+        return None
+    return (
+        FixedDamageSetSpec((_permanent_group(types_all=("creature",), colors_any=colors),)),
+        False,
+        False,
+    )
+
+
+def _fixed_mass_damage_spec(
+    recipient_text: str,
+) -> tuple[FixedDamageSetSpec, bool, bool] | None:
+    normalized = " ".join(recipient_text.casefold().split())
+    normalized_quote = normalized.replace("’", "'")
+    if normalized_quote == "each creature and planeswalker you don't control":
+        normalized = "each creature and planeswalker your opponents control"
+    elif normalized_quote == "each opponent and each planeswalker you don't control":
+        normalized = "each opponent and each planeswalker they control"
+    exact = _exact_mass_damage_groups()
     if normalized in exact:
         return FixedDamageSetSpec(exact[normalized]), False, False
     compound = _compound_public_mass_damage_spec(normalized)
     if compound is not None:
         return compound
-    target_and_controlled = re.fullmatch(
-        r"target (?P<who>player|opponent) and each (?P<body>.+?) (?:they control|that player controls)",
-        normalized,
-    )
+    target_and_controlled = _target_player_and_controlled_mass_damage_spec(normalized)
     if target_and_controlled is not None:
-        is_opponent = target_and_controlled.group("who") == "opponent"
-        body = target_and_controlled.group("body")
-        player_group = TargetPlayerDamageGroup(
-            target="$target.0",
-            allow_controller=not is_opponent,
-        )
-        if body in {"creature and planeswalker", "creature and each planeswalker"}:
-            perm_groups = (
-                _permanent_group(
-                    types_any=("creature", "planeswalker"),
-                    controller_relation=PermanentControllerRelation.TARGET_PLAYER,
-                    target_controller="$target.0",
-                ),
-            )
-        else:
-            spec = direct_permanent_target_spec(f"target {body}")
-            perm_groups = (
-                _damage_groups_from_target_spec(
-                    spec,
-                    controller_relation=PermanentControllerRelation.TARGET_PLAYER,
-                    target_controller="$target.0",
-                )
-                if spec is not None
-                else None
-            )
-        if perm_groups is not None:
-            return FixedDamageSetSpec((player_group, *perm_groups)), is_opponent, not is_opponent
+        return target_and_controlled
     if normalized == "each creature target opponent controls":
         return (
             FixedDamageSetSpec(
                 (
                     _permanent_group(
                         types_all=("creature",),
-                        controller_relation=(
-                            PermanentControllerRelation.TARGET_PLAYER
-                        ),
+                        controller_relation=PermanentControllerRelation.TARGET_PLAYER,
                         target_controller="$target.0",
                     ),
                 )
@@ -859,33 +863,9 @@ def _fixed_mass_damage_spec(
             True,
             False,
         )
-    color_match = re.fullmatch(
-        r"each (?P<colors>white|blue|black|red|green)"
-        r"(?: and/or (?P<second>white|blue|black|red|green))? creature",
-        normalized,
-    )
-    if color_match is not None:
-        colors = tuple(
-            _COLOR_WORDS[value]
-            for value in (
-                color_match.group("colors"),
-                color_match.group("second"),
-            )
-            if value is not None
-        )
-        if len(colors) != len(set(colors)):
-            return None
-        return (
-            FixedDamageSetSpec(
-                (
-                    _permanent_group(
-                        types_all=("creature",), colors_any=colors
-                    ),
-                )
-            ),
-            False,
-            False,
-        )
+    colored = _colored_creature_mass_damage_spec(normalized)
+    if colored is not None:
+        return colored
     return _public_fixed_mass_damage_spec(normalized)
 
 

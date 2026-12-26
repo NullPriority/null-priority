@@ -31,6 +31,7 @@ from ..semantic_runtime.static_control_mystic_order_runtime import (
     normalize_direction,
     seat_order_from,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -251,7 +252,7 @@ class MysticBarrierChooseChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class MysticBarrierRestrictionChoiceHandler:
+class MysticBarrierRestrictionChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = MYSTIC_BARRIER_RESTRICTION_OP
     handler_id: str = MYSTIC_BARRIER_RESTRICTION_HANDLER_ID
     schema_version: int = 1
@@ -283,13 +284,6 @@ class MysticBarrierRestrictionChoiceHandler:
             reason="static_attack_restriction",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

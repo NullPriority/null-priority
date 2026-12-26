@@ -223,6 +223,143 @@ def _contextual_payment_result(text, *, compile_atomic, compile_payment, source_
     )
 
 
+def _contextual_atomic_with_characteristics(
+    body: str,
+    *,
+    card_name: str,
+    compile_atomic: Callable[..., CompiledEffectTemplate],
+    compile_fixed: Callable[..., CompiledEffectTemplate],
+    cast_x_available: bool,
+    forbid_public_x: bool,
+    source_context: Mapping[str, Any],
+) -> CompiledEffectTemplate:
+    compile_self = partial(
+        _contextual_atomic_with_characteristics,
+        card_name=card_name,
+        compile_atomic=compile_atomic,
+        compile_fixed=compile_fixed,
+        cast_x_available=cast_x_available,
+        forbid_public_x=forbid_public_x,
+        source_context=source_context,
+    )
+    from .fight_excess_mana_templates import fight_excess_mana_template
+
+    if fight := fight_excess_mana_template(body):
+        return fight
+    from .experience_results import experience_pump_template
+
+    if source_context.get("source_is_permanent") and (experience := experience_pump_template(body, card_name)):
+        return experience
+    if dealt_life := _damage_life_result(body, card_name, source_context, compile_fixed):
+        return dealt_life
+    from .mana_value_destruction import mana_value_destruction_template
+    mana_value = mana_value_destruction_template(body, source_name=card_name, cast_x_available=cast_x_available)
+    if mana_value is not None:
+        return mana_value
+    if source_context.get("source_is_permanent") and "except for " in body.casefold():
+        from .destruction_templates import destruction_effect_template
+        excluded = destruction_effect_template(body, source_name=card_name)
+        if excluded is not None:
+            return excluded.compiled()
+    if controlled_restraint := controlled_source_untap_restraint_template(body, source_context=source_context, card_name=card_name):
+        return controlled_restraint
+    duration = match_tapped_source_duration(body, card_name=card_name, source_context=source_context)
+    if duration is not None:
+        tapped = tapped_source_untap_restraint_template(duration) or tapped_source_characteristics_template(
+            duration, compile_atomic=compile_self,
+        )
+        if tapped is not None:
+            return tapped
+    timed = _next_turn_effect_template(
+        body, compile_self, card_name=card_name,
+        allow_source=source_context.get("source_is_permanent") is True,
+    )
+    if timed is not None:
+        return timed
+    library = _contextual_library_result(
+        body, card_name=card_name, source_context=source_context,
+        cast_x_available=cast_x_available, forbid_public_x=forbid_public_x,
+    )
+    if library is not None:
+        return library
+    from .incubate_templates import incubate_effect_template
+    incubate = incubate_effect_template(body, source_name=card_name, cast_x_available=cast_x_available,
+        forbid_public_x=forbid_public_x, **source_context)
+    if incubate is not None:
+        return incubate
+    from .created_token_counters import created_token_counter_effect_template
+    created = created_token_counter_effect_template(body, source_name=card_name, cast_x_available=cast_x_available,
+        forbid_public_x=forbid_public_x, **source_context)
+    if created is not None:
+        return created
+    from .temporary_keyword_removal_templates import temporary_keyword_removal_template
+    removal = temporary_keyword_removal_template(body, source_name=card_name,
+        source_is_permanent=source_context.get('source_is_permanent'),
+        source_card_types=tuple(source_context.get('source_card_types', ())))
+    if removal is not None:
+        return removal
+    return _contextual_atomic_followup(
+        body,
+        card_name=card_name,
+        compile_atomic=compile_atomic,
+        compile_fixed=compile_fixed,
+        cast_x_available=cast_x_available,
+        source_context=source_context,
+    )
+
+
+def _contextual_atomic_followup(
+    body: str,
+    *,
+    card_name: str,
+    compile_atomic: Callable[..., CompiledEffectTemplate],
+    compile_fixed: Callable[..., CompiledEffectTemplate],
+    cast_x_available: bool,
+    source_context: Mapping[str, Any],
+) -> CompiledEffectTemplate:
+    controller_payment = targeted_controller_payment_template(
+        body, cast_x_available=cast_x_available, source_name=card_name,
+    )
+    if controller_payment is not None:
+        return controller_payment.compiled()
+    followup = targeted_controller_payment_followup_template(
+        body, source_name=card_name, cast_x_available=cast_x_available,
+        compile_component=lambda clause: compile_fixed(clause, card_name=card_name, **source_context),
+    )
+    if followup is not None:
+        return followup
+    from ..rules.owner_cast_exile import soul_partition_result
+    partition = soul_partition_result(body)
+    if partition is not None:
+        return partition
+    from .stack_counter_followup import stack_counter_followup_template
+    counter_followup = stack_counter_followup_template(
+        body, source_name=card_name, compile_component=lambda clause: reviewed_effect_template_composition(
+            clause, source_name=card_name,
+            compile_atomic=lambda value: compile_atomic(value, card_name=card_name, **source_context),
+            compile_fixed=lambda value: compile_fixed(value, card_name=card_name, **source_context),
+        ),
+    )
+    if counter_followup is not None:
+        return counter_followup
+    current = compile_atomic(body, card_name=card_name, **source_context)
+    if current[0] is not None:
+        return current
+    copy_recipe = token_copy_recipe_template(body, source_name=card_name,
+        source_is_permanent=source_context.get("source_is_permanent"),
+        source_attachment_relation=source_context.get("source_attachment_relation"))
+    if copy_recipe is not None:
+        return copy_recipe.compiled()
+    return fixed_resolution_characteristics_effect_template(
+        body,
+        source_name=card_name,
+        source_is_permanent=source_context.get("source_is_permanent"),
+        source_card_types=tuple(source_context.get("source_card_types", ())),
+        source_attachment_relation=source_context.get("source_attachment_relation"),
+        cast_x_available=cast_x_available,
+    ) or current
+
+
 def reviewed_contextual_effect_template(
     text: str, *, card_name: str,
     compile_atomic: Callable[..., CompiledEffectTemplate],
@@ -261,99 +398,15 @@ def reviewed_contextual_effect_template(
         if experience := experience_draw_damage_template(text, card_name):
             return experience
 
-    def atomic_with_characteristics(body: str) -> CompiledEffectTemplate:
-        from .fight_excess_mana_templates import fight_excess_mana_template
-
-        if fight := fight_excess_mana_template(body):
-            return fight
-        from .experience_results import experience_pump_template
-
-        if source_context.get("source_is_permanent") and (experience := experience_pump_template(body, card_name)):
-            return experience
-        if dealt_life := _damage_life_result(body, card_name, source_context, compile_fixed):
-            return dealt_life
-        from .mana_value_destruction import mana_value_destruction_template
-        mana_value=mana_value_destruction_template(body,source_name=card_name,cast_x_available=cast_x_available)
-        if mana_value is not None:return mana_value
-        if source_context.get("source_is_permanent") and "except for " in body.casefold():
-            from .destruction_templates import destruction_effect_template
-            excluded = destruction_effect_template(body, source_name=card_name)
-            if excluded is not None:
-                return excluded.compiled()
-        if controlled_restraint := controlled_source_untap_restraint_template(body, source_context=source_context, card_name=card_name):
-            return controlled_restraint
-        duration = match_tapped_source_duration(body, card_name=card_name, source_context=source_context)
-        if duration is not None:
-            tapped = tapped_source_untap_restraint_template(duration) or tapped_source_characteristics_template(
-                duration, compile_atomic=atomic_with_characteristics,
-            )
-            if tapped is not None:
-                return tapped
-        timed = _next_turn_effect_template(
-            body, atomic_with_characteristics, card_name=card_name,
-            allow_source=source_context.get("source_is_permanent") is True,
-        )
-        if timed is not None:
-            return timed
-        library = _contextual_library_result(
-            body, card_name=card_name, source_context=source_context,
-            cast_x_available=cast_x_available, forbid_public_x=forbid_public_x,
-        )
-        if library is not None:
-            return library
-        from .incubate_templates import incubate_effect_template
-        incubate=incubate_effect_template(body,source_name=card_name,cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x,**source_context)
-        if incubate is not None:return incubate
-        from .created_token_counters import created_token_counter_effect_template
-        created=created_token_counter_effect_template(body,source_name=card_name,cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x,**source_context)
-        if created is not None:return created
-        from .temporary_keyword_removal_templates import temporary_keyword_removal_template
-        removal=temporary_keyword_removal_template(body,source_name=card_name,
-            source_is_permanent=source_context.get('source_is_permanent'),source_card_types=tuple(source_context.get('source_card_types',())))
-        if removal is not None:return removal
-        controller_payment = targeted_controller_payment_template(
-            body, cast_x_available=cast_x_available, source_name=card_name,
-        )
-        if controller_payment is not None:
-            return controller_payment.compiled()
-        followup = targeted_controller_payment_followup_template(
-            body, source_name=card_name, cast_x_available=cast_x_available,
-            compile_component=lambda clause: compile_fixed(clause, card_name=card_name, **source_context),
-        )
-        if followup is not None:
-            return followup
-        from ..rules.owner_cast_exile import soul_partition_result
-        partition = soul_partition_result(body)
-        if partition is not None:
-            return partition
-        from .stack_counter_followup import stack_counter_followup_template
-        counter_followup = stack_counter_followup_template(
-            body, source_name=card_name, compile_component=lambda clause: reviewed_effect_template_composition(
-                clause, source_name=card_name,
-                compile_atomic=lambda value: compile_atomic(value, card_name=card_name, **source_context),
-                compile_fixed=lambda value: compile_fixed(value, card_name=card_name, **source_context),
-            ),
-        )
-        if counter_followup is not None:
-            return counter_followup
-        current = compile_atomic(body, card_name=card_name, **source_context)
-        if current[0] is not None:
-            return current
-        copy_recipe = token_copy_recipe_template(body, source_name=card_name,
-            source_is_permanent=source_context.get("source_is_permanent"),
-            source_attachment_relation=source_context.get("source_attachment_relation"))
-        if copy_recipe is not None:
-            return copy_recipe.compiled()
-        return fixed_resolution_characteristics_effect_template(
-            body,
-            source_name=card_name,
-            source_is_permanent=source_context.get("source_is_permanent"),
-            source_card_types=tuple(source_context.get("source_card_types", ())),
-            source_attachment_relation=source_context.get("source_attachment_relation"),
-            cast_x_available=cast_x_available,
-        ) or current
+    atomic_with_characteristics = partial(
+        _contextual_atomic_with_characteristics,
+        card_name=card_name,
+        compile_atomic=compile_atomic,
+        compile_fixed=compile_fixed,
+        cast_x_available=cast_x_available,
+        forbid_public_x=forbid_public_x,
+        source_context=source_context,
+    )
 
     if bargain_available is True:
         from .bargain_conditions import bargain_same_target_template
@@ -550,30 +603,18 @@ def _has_committed_followup(text):
     )
 
 
-def _reviewed_effect_template_composition(
+def _destruction_and_followup_composition(
     text: str,
     *,
+    folded: str,
     source_name: str,
     compile_atomic: EffectCompiler,
     compile_fixed: EffectCompiler,
-    cast_x_available: bool = False,
-    forbid_public_x: bool = False,
-    allow_declarations: bool = True,
-    allow_conditions: bool = True,
-) -> CompiledEffectTemplate:
-    """Compile one reviewed effect or a closed composition of those effects."""
-
-    from .face_up_effect_templates import targeted_face_up_template
-    face_up=targeted_face_up_template(text)
-    if face_up is not None:return face_up
-    from .fixed_stack_spell_copy import fixed_stack_spell_copy_template
-    spell_copy = fixed_stack_spell_copy_template(text)
-    if spell_copy is not None:
-        return spell_copy
-    atomic = compile_atomic(text)
-    if atomic[0] is not None:
-        return atomic
-    folded = text.casefold()
+    cast_x_available: bool,
+    forbid_public_x: bool,
+    allow_declarations: bool,
+    allow_conditions: bool,
+) -> CompiledEffectTemplate | None:
     if folded.startswith("return target nonland permanent"):
         from ..native_rules import native
 
@@ -584,15 +625,15 @@ def _reviewed_effect_template_composition(
                 "return-controlled-nonland-draw-v1", (return_controlled_draw_effect(),),
                 return_controlled_draw_schema(), ("return-to-owner-hand", "cr-115-targets", "cr-121-drawing-a-card"),
             )
+    compile_literal = partial(
+        reviewed_effect_template_composition, source_name=source_name,
+        compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+        forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+    )
     if 'would die this turn, exile it instead.' in folded:
         from .damage_death_exile_templates import damage_death_exile_template
 
-        death_exile = damage_death_exile_template(text, compile_body=partial(
-            reviewed_effect_template_composition, source_name=source_name,
-            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
-        ))
-        if death_exile is not None:
+        if death_exile := damage_death_exile_template(text, compile_body=compile_literal):
             return death_exile
     if "the top card" in folded:
         from .revealed_library_top_templates import public_top_reveal_template
@@ -602,41 +643,21 @@ def _reviewed_effect_template_composition(
     if "if that land was nonbasic," in folded and "damage to the land" in folded:
         from .destruction_followup_templates import _destroy_nonbasic_land_damage
 
-        compile_literal = partial(
-            reviewed_effect_template_composition, source_name=source_name,
-            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
-        )
         if land_dmg := _destroy_nonbasic_land_damage(text, compile_literal=compile_literal, source_name=source_name):
             return land_dmg
     if "if another creature died this turn, draw a card" in folded:
         from .destruction_followup_templates import _destroy_other_died_draw
 
-        compile_literal = partial(
-            reviewed_effect_template_composition, source_name=source_name,
-            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
-        )
         if other_died := _destroy_other_died_draw(text, compile_literal=compile_literal):
             return other_died
     if "if that creature was " in folded and "gain life equal to its toughness" in folded:
         from .destruction_followup_templates import _destroy_subtype_toughness_life
 
-        compile_literal = partial(
-            reviewed_effect_template_composition, source_name=source_name,
-            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
-        )
         if subtype_life := _destroy_subtype_toughness_life(text, compile_literal=compile_literal):
             return subtype_life
     if "destroy all equipment attached to that creature" in folded and "damage to target creature" in folded:
         from .destruction_followup_templates import _damage_target_creature_destroy_equipment
 
-        compile_literal = partial(
-            reviewed_effect_template_composition, source_name=source_name,
-            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
-        )
         if equip_destroy := _damage_target_creature_destroy_equipment(text, compile_literal=compile_literal, source_name=source_name):
             return equip_destroy
     if _has_committed_followup(folded):
@@ -644,11 +665,6 @@ def _reviewed_effect_template_composition(
         from .public_exile_followup_templates import public_exile_followup_template
         from .targeted_exile_token_templates import targeted_exile_token_template
 
-        compile_literal = partial(
-            reviewed_effect_template_composition, source_name=source_name,
-            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
-        )
         committed_followup = (
             destruction_followup_template(text, compile_literal=compile_literal, source_name=source_name)
             or public_exile_followup_template(text, compile_literal=compile_literal)
@@ -671,65 +687,99 @@ def _reviewed_effect_template_composition(
 
         if junk := _optional_legendary_junk_token(text):
             return junk
-    from .source_counter_quantity_sequences import source_counter_quantity_sequence
-    source_quantity=source_counter_quantity_sequence(text,card_name=source_name,compile_fixed=compile_fixed)
-    if source_quantity is not None:return source_quantity
-    from .target_player_sequences import fixed_target_player_sequence_template
-    player_sequence=fixed_target_player_sequence_template(text)
-    if player_sequence is not None:return player_sequence
-    from .target_set_result_sequences import target_set_result_sequence_template
-    shared_set=target_set_result_sequence_template(text,compile_independent=compile_atomic)
-    if shared_set is not None:return shared_set
-    from .prepared_creature_power_damage import prepared_creature_power_damage_template
-    prepared_damage = prepared_creature_power_damage_template(
-        text, source_name=source_name, compile_atomic=compile_atomic,
+    return None
+
+
+def _conditional_effect_composition(
+    text: str,
+    *,
+    source_name: str,
+    compile_atomic: EffectCompiler,
+    compile_fixed: EffectCompiler,
+    cast_x_available: bool,
+    forbid_public_x: bool,
+) -> CompiledEffectTemplate | None:
+    compile_component = lambda body: reviewed_effect_template_composition(
+        body, source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
+        cast_x_available=cast_x_available, forbid_public_x=forbid_public_x, allow_conditions=False,
     )
-    if prepared_damage is not None:
+    from .paid_mana_resolution_templates import paid_mana_resolution_template
+    if (paid := paid_mana_resolution_template(text, source_name=source_name, compile_component=compile_component)) is not None:
+        return paid
+    from .kicked_spell_conditions import kicked_spell_condition_template
+    if (kicked := kicked_spell_condition_template(text, source_name=source_name, compile_component=compile_component)) is not None:
+        return kicked
+    from ..rules.foretold_spell_conditions import foretold_spell_condition_template
+    if (foretold := foretold_spell_condition_template(text, compile_component=compile_component)) is not None:
+        return foretold
+    if (conditional := resolution_condition_template(text, source_name=source_name, compile_component=compile_component)) is not None:
+        return conditional
+    from .sequential_public_conditions import sequential_public_condition_template
+    return sequential_public_condition_template(text, source_name=source_name, compile_component=compile_component)
+
+
+def _reviewed_effect_template_composition(
+    text: str,
+    *,
+    source_name: str,
+    compile_atomic: EffectCompiler,
+    compile_fixed: EffectCompiler,
+    cast_x_available: bool = False,
+    forbid_public_x: bool = False,
+    allow_declarations: bool = True,
+    allow_conditions: bool = True,
+) -> CompiledEffectTemplate:
+    """Compile one reviewed effect or a closed composition of those effects."""
+
+    from .face_up_effect_templates import targeted_face_up_template
+    face_up = targeted_face_up_template(text)
+    if face_up is not None:
+        return face_up
+    from .fixed_stack_spell_copy import fixed_stack_spell_copy_template
+    spell_copy = fixed_stack_spell_copy_template(text)
+    if spell_copy is not None:
+        return spell_copy
+    atomic = compile_atomic(text)
+    if atomic[0] is not None:
+        return atomic
+    folded = text.casefold()
+    followup = _destruction_and_followup_composition(
+        text, folded=folded, source_name=source_name, compile_atomic=compile_atomic,
+        compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+        forbid_public_x=forbid_public_x, allow_declarations=allow_declarations,
+        allow_conditions=allow_conditions,
+    )
+    if followup is not None:
+        return followup
+    from .source_counter_quantity_sequences import source_counter_quantity_sequence
+    if (source_quantity := source_counter_quantity_sequence(text, card_name=source_name, compile_fixed=compile_fixed)) is not None:
+        return source_quantity
+    from .target_player_sequences import fixed_target_player_sequence_template
+    if (player_sequence := fixed_target_player_sequence_template(text)) is not None:
+        return player_sequence
+    from .target_set_result_sequences import target_set_result_sequence_template
+    if (shared_set := target_set_result_sequence_template(text, compile_independent=compile_atomic)) is not None:
+        return shared_set
+    from .prepared_creature_power_damage import prepared_creature_power_damage_template
+    if (prepared_damage := prepared_creature_power_damage_template(text, source_name=source_name, compile_atomic=compile_atomic)) is not None:
         return prepared_damage
     from .quantified_counter_targets import quantified_counter_target_template
-    counters=quantified_counter_target_template(text)
-    if counters is not None:return counters
+    if (counters := quantified_counter_target_template(text)) is not None:
+        return counters
     from .target_characteristic_sets import target_characteristic_set_template
-    targeted_set=target_characteristic_set_template(text)
-    if targeted_set is not None:return targeted_set
+    if (targeted_set := target_characteristic_set_template(text)) is not None:
+        return targeted_set
     from .any_number_target_sets import any_number_player_result_template, any_number_target_set_template
-    any_number = any_number_player_result_template(text, compile_independent=compile_atomic) or any_number_target_set_template(text)
-    if any_number is not None:return any_number
+    if (any_number := any_number_player_result_template(text, compile_independent=compile_atomic) or any_number_target_set_template(text)) is not None:
+        return any_number
     if allow_conditions:
-        from .paid_mana_resolution_templates import paid_mana_resolution_template
-        paid=paid_mana_resolution_template(text,source_name=source_name,compile_component=lambda body:reviewed_effect_template_composition(
-            body,source_name=source_name,compile_atomic=compile_atomic,compile_fixed=compile_fixed,
-            cast_x_available=cast_x_available,forbid_public_x=forbid_public_x,allow_conditions=False))
-        if paid is not None:return paid
-        from .kicked_spell_conditions import kicked_spell_condition_template
-        kicked = kicked_spell_condition_template(text,source_name=source_name, compile_component=lambda body: reviewed_effect_template_composition(
-            body, source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
-            cast_x_available=cast_x_available, forbid_public_x=forbid_public_x, allow_conditions=False,
-        ))
-        if kicked is not None:
-            return kicked
-        from ..rules.foretold_spell_conditions import foretold_spell_condition_template
-        foretold = foretold_spell_condition_template(text, compile_component=lambda body: reviewed_effect_template_composition(
-            body, source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
-            cast_x_available=cast_x_available, forbid_public_x=forbid_public_x, allow_conditions=False,
-        ))
-        if foretold is not None:
-            return foretold
-        conditional = resolution_condition_template(
-            text, source_name=source_name,
-            compile_component=lambda body: reviewed_effect_template_composition(
-                body, source_name=source_name, compile_atomic=compile_atomic,
-                compile_fixed=compile_fixed, cast_x_available=cast_x_available,
-                forbid_public_x=forbid_public_x, allow_conditions=False,
-            ),
+        conditional = _conditional_effect_composition(
+            text, source_name=source_name, compile_atomic=compile_atomic,
+            compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x,
         )
         if conditional is not None:
             return conditional
-        from .sequential_public_conditions import sequential_public_condition_template
-        sequential=sequential_public_condition_template(text,source_name=source_name,compile_component=lambda body:
-            reviewed_effect_template_composition(body,source_name=source_name,compile_atomic=compile_atomic,
-                compile_fixed=compile_fixed,cast_x_available=cast_x_available,forbid_public_x=forbid_public_x,allow_conditions=False))
-        if sequential is not None:return sequential
     query_amount = public_query_effect_amount_template(
         text, source_name=source_name, compile_fixed=compile_fixed,
     )

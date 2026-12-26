@@ -33,6 +33,7 @@ from ..semantic_runtime.damage_removal_ashes_magus_runtime import (
     legal_creatures_controlled_by,
     legal_opponents_for,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -98,7 +99,7 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class FromTheAshesChoiceHandler:
+class FromTheAshesChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = FROM_THE_ASHES_OP
     handler_id: str = FROM_THE_ASHES_HANDLER_ID
     schema_version: int = 1
@@ -184,13 +185,6 @@ class FromTheAshesChoiceHandler:
             prepend_effects=tuple(prepend),
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +370,7 @@ class FromTheAshesSearchChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class FromTheAshesShuffleChoiceHandler:
+class FromTheAshesShuffleChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = FROM_THE_ASHES_SHUFFLE_OP
     handler_id: str = FROM_THE_ASHES_SHUFFLE_HANDLER_ID
     schema_version: int = 1
@@ -425,13 +419,6 @@ class FromTheAshesShuffleChoiceHandler:
             reason="from_the_ashes_shuffle_searched_players",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

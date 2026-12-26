@@ -313,7 +313,7 @@ class MotivatedPonyCompilerTests(unittest.TestCase):
         for near in (_PONY_RULES.replace("a Food entered", "a Food left"),
                      _PONY_RULES.replace("under your control", "under an opponent's control")):
             self.assertNotEqual("exact", compile_text(near).status)
-        with patch("quorune.compiler.trigger_result_templates.attack_food_stats_trigger_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results.attack_food_stats_trigger_result", return_value=None):
             omitted = compile_text(_PONY_RULES)
             self.assertNotEqual("exact", omitted.status)
             self.assertTrue(any(member.exact for member in omitted.faces[0].nodes))

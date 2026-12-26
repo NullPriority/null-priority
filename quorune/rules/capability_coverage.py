@@ -1,0 +1,242 @@
+"""Covered-mechanic projection from fine-grained capability dependencies."""
+
+from __future__ import annotations
+
+from typing import Iterable
+
+from .affected_player_choice_coverage import (
+    affected_player_choice_covered_mechanics as _affected_player_choice_covered_mechanics,
+)
+from .attachment_action_capability_shapes import attachment_action_covered_mechanics
+from .capability_mechanic_gates import (
+    _ECHO_MECHANIC,
+    _EXILE_MECHANIC,
+    _fixed_modal_covered_mechanics,
+    _return_to_hand_covered_mechanics,
+    _shape_gated_covered_mechanics,
+    additional_cost_covered_mechanics,
+)
+from .counter_placement_capability_shapes import counter_placement_covered_mechanics
+from .creature_power_damage_capability_shapes import (
+    fixed_creature_power_damage_covered_mechanics,
+)
+from .destruction_regeneration_capability_shapes import (
+    regeneration_covered_mechanics as _regeneration_covered_mechanics,
+)
+from .mechanic_capability_dependencies import MECHANIC_CAPABILITY_DEPENDENCIES
+from .node_capability_shapes import stack_counter_covered_mechanics
+from .public_zone_move_capability_shapes import (
+    TRIGGERED_SOURCE_EXILE_MECHANIC,
+    fixed_owner_zone_move_covered_mechanics,
+)
+from .reanimation_capability_shapes import fixed_target_reanimation_covered_mechanics
+from .token_creation_capability_shapes import fixed_token_creation_covered_mechanics
+from .transform_capability_shapes import TRIGGERED_SOURCE_TRANSFORM_MECHANIC
+
+
+def _lazy_family_covered_mechanics(supplied: set[str]) -> set[str]:
+    from .tempt_draw_token import CAPABILITY as tempt_capability, MECHANIC as tempt_mechanic
+    from .artifact_search_exchange import (
+        ARTIFACT_SEARCH_EXCHANGE_CAPABILITY,
+        ARTIFACT_SEARCH_EXCHANGE_MECHANIC,
+    )
+    from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
+    from .foretold_spell_conditions import FORETOLD_CAST_CAPABILITY, FORETOLD_CAST_MECHANIC
+    from ..semantic_choices.energy_source_maintenance import (
+        ENERGY_SOURCE_MAINTENANCE_CAPABILITY,
+        ENERGY_SOURCE_MAINTENANCE_MECHANIC,
+    )
+    from .airbend_target_announcement import (
+        TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY,
+        TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC,
+    )
+    from .announced_x_decayed_counters import (
+        ANNOUNCED_X_DECAYED_CAPABILITY,
+        ANNOUNCED_X_DECAYED_MECHANIC,
+    )
+    from .legend_of_yangchen import (
+        AIRBEND_OTHER_NONLAND_CAPABILITY,
+        AIRBEND_OTHER_NONLAND_MECHANIC,
+        YANGCHEN_CH1_CAPABILITY,
+        YANGCHEN_CH1_MECHANIC,
+        YANGCHEN_CH2_CAPABILITY,
+        YANGCHEN_CH2_MECHANIC,
+    )
+    from .summon_brynhildr import (
+        BRYNHILDR_CH1_CAPABILITY,
+        BRYNHILDR_CH1_MECHANIC,
+        BRYNHILDR_CH23_CAPABILITY,
+        BRYNHILDR_CH23_MECHANIC,
+    )
+    from .liliana_heretical_healer import (
+        LILIANA_EMBLEM_CAPABILITY,
+        LILIANA_EMBLEM_MECHANIC,
+        LILIANA_FRONT_CAPABILITY,
+        LILIANA_FRONT_MECHANIC,
+        LILIANA_MINUS_X_CAPABILITY,
+        LILIANA_MINUS_X_MECHANIC,
+    )
+
+    pairs = (
+        (tempt_capability, tempt_mechanic),
+        (ARTIFACT_SEARCH_EXCHANGE_CAPABILITY, ARTIFACT_SEARCH_EXCHANGE_MECHANIC),
+        (RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC),
+        (FORETOLD_CAST_CAPABILITY, FORETOLD_CAST_MECHANIC),
+        (ENERGY_SOURCE_MAINTENANCE_CAPABILITY, ENERGY_SOURCE_MAINTENANCE_MECHANIC),
+        (TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY, TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC),
+        (ANNOUNCED_X_DECAYED_CAPABILITY, ANNOUNCED_X_DECAYED_MECHANIC),
+        (YANGCHEN_CH1_CAPABILITY, YANGCHEN_CH1_MECHANIC),
+        (YANGCHEN_CH2_CAPABILITY, YANGCHEN_CH2_MECHANIC),
+        (AIRBEND_OTHER_NONLAND_CAPABILITY, AIRBEND_OTHER_NONLAND_MECHANIC),
+        (BRYNHILDR_CH1_CAPABILITY, BRYNHILDR_CH1_MECHANIC),
+        (BRYNHILDR_CH23_CAPABILITY, BRYNHILDR_CH23_MECHANIC),
+        (LILIANA_FRONT_CAPABILITY, LILIANA_FRONT_MECHANIC),
+        (LILIANA_MINUS_X_CAPABILITY, LILIANA_MINUS_X_MECHANIC),
+        (LILIANA_EMBLEM_CAPABILITY, LILIANA_EMBLEM_MECHANIC),
+    )
+    return {mech for cap, mech in pairs if cap in supplied}
+
+
+def _zone_and_target_covered_mechanics(supplied: set[str]) -> set[str]:
+    covered: set[str] = set()
+    if "continuous.characteristics.changeling" in supplied:
+        covered.add("changeling")
+    if "permanent.transform.face_change" in supplied:
+        covered.update(
+            {"fixed-activated-source-transform", TRIGGERED_SOURCE_TRANSFORM_MECHANIC, "cr-701-transform"}
+        )
+    if supplied.intersection({"target.public.player_or_damageable_permanent", "target.revalidate_resolution"}):
+        covered.add("cr-115-targets")
+    if "permanent.sacrifice.fixed_source" in supplied:
+        covered.update({"fixed-source-sacrifice", "sacrifice"})
+    if "resolution.effect.fixed_homogeneous_target_set" in supplied:
+        covered.add("fixed-homogeneous-target-set")
+    if supplied.intersection(
+        {"permanent.tap.effect", "permanent.untap.effect", "untap.step.prohibit_next_controller"}
+    ):
+        covered.add("tap-and-untap")
+    if supplied.intersection({"permanent.destroy.effect", "permanent.destroy.fixed_set"}):
+        covered.add("destroy")
+    covered.update(_regeneration_covered_mechanics(supplied))
+    if "permanent.destroy.fixed_set" in supplied:
+        covered.add("destroy-fixed-set")
+    if "permanent.exile.effect" in supplied:
+        covered.update({_EXILE_MECHANIC, TRIGGERED_SOURCE_EXILE_MECHANIC})
+    if "card.exile.public_graveyard" in supplied:
+        covered.update({_EXILE_MECHANIC, "fixed-public-zone-move", TRIGGERED_SOURCE_EXILE_MECHANIC})
+    if "zone.move.fixed_public_set" in supplied:
+        covered.update(
+            {
+                _EXILE_MECHANIC,
+                "return-to-owner-hand",
+                "fixed-public-zone-move",
+                "fixed-public-zone-move-set",
+            }
+        )
+    covered.update(fixed_owner_zone_move_covered_mechanics(supplied))
+    covered.update(fixed_target_reanimation_covered_mechanics(supplied))
+    covered.update(_return_to_hand_covered_mechanics(supplied))
+    covered.update(stack_counter_covered_mechanics(supplied))
+    from .next_spell_payment import temporary_player_rule_covered_mechanics
+
+    covered.update(_shape_gated_covered_mechanics(supplied) | temporary_player_rule_covered_mechanics(supplied))
+    if supplied.intersection(
+        {
+            "zone.draw.result_generated_ordering",
+            "zone.draw.specifically_drawn_card_actions",
+        }
+    ):
+        covered.add("cr-121-drawing-a-card")
+    covered.update(fixed_token_creation_covered_mechanics(supplied))
+    covered.update(_fixed_modal_covered_mechanics(supplied))
+    covered.update(_affected_player_choice_covered_mechanics(supplied))
+    covered.update(attachment_action_covered_mechanics(supplied))
+    covered.update(fixed_creature_power_damage_covered_mechanics(supplied))
+    return covered
+
+
+def _combat_prevention_and_counter_covered_mechanics(supplied: set[str]) -> set[str]:
+    covered: set[str] = set()
+    if "protection.typed.debt" in supplied:
+        covered.add("protection")
+    if "damage.prevention.persistent_amount" in supplied:
+        covered.add("cr-615-prevention-effects")
+        # Capability v4 owns the ordered fixed life sibling emitted by the
+        # reviewed prevention sequence, including its typed life-change
+        # precommit boundary. This is deliberately narrower than claiming the
+        # complete CR 119 family or life-gain-prevention grammar.
+        covered.add("cr-119-life")
+    if "damage.prevention.target_player_sources" in supplied:
+        covered.add("target-player-source-controller-prevention")
+    if "trigger.placement.apnap" in supplied:
+        covered.add("cr-603-handling-triggered-abilities")
+    from .resolution_characteristic_shapes import continuous_resolution_covered_mechanics
+
+    covered.update(continuous_resolution_covered_mechanics(supplied))
+    from .event_player_modifiers import event_player_modifier_covered_mechanics
+
+    covered.update(event_player_modifier_covered_mechanics(supplied))
+    if "combat.declaration.typed_components" in supplied:
+        covered.update(
+            {
+                "cr-508-declare-attackers-step",
+                "cr-509-declare-blockers-step",
+            }
+        )
+    if "damage.prevention.triggered_results" in supplied:
+        covered.add("cr-615-prevention-effects")
+    if "counter.placement.quantity_replacement" in supplied:
+        covered.add("cr-122-counters")
+    if supplied.intersection({"counter.removal.fixed_effect", "counter.removal.fixed_source_effect"}):
+        covered.add("cr-122-counters")
+    if supplied.intersection({"counter.removal.all_effect", "counter.removal.all_named_source_effect"}):
+        covered.add("cr-122-counters")
+    covered.update(counter_placement_covered_mechanics(supplied))
+    if "counter.producer.support" in supplied:
+        covered.update({"cr-115-targets", "cr-122-counters", "support"})
+    if "counter.producer.bolster" in supplied:
+        covered.update({"cr-122-counters", "bolster"})
+    if "keyword_action.amass.fixed" in supplied:
+        covered.update({"amass", "cr-111-tokens", "cr-122-counters"})
+    if "hand.connive.fixed_count" in supplied:
+        covered.add("fixed-connive")
+    if "combat.goad.fixed_instruction" in supplied:
+        covered.update({"fixed-goad", "goad"})
+    if "trigger.keyword.exploit.creature_sacrifice" in supplied:
+        covered.update({"exploit", "fixed-exploit-result"})
+    if "counter.producer.fixed_player_effect" in supplied:
+        covered.add("cr-122-counters")
+    covered.update(additional_cost_covered_mechanics(supplied))
+    from .cumulative_upkeep_capability_shapes import cumulative_upkeep_covered_mechanics
+
+    covered.update(cumulative_upkeep_covered_mechanics(supplied))
+    if supplied.intersection({"trigger.keyword.echo.fixed_mana", "trigger.keyword.echo.discard_one"}):
+        covered.add(_ECHO_MECHANIC)
+    if "keyword_action.explore.single" in supplied:
+        covered.add("explore")
+    if "counter.producer.proliferate" in supplied:
+        covered.add("proliferate")
+    if "keyword_action.adapt.fixed" in supplied:
+        covered.update({"adapt", "cr-122-counters"})
+    if "keyword_action.monstrosity.fixed" in supplied:
+        covered.update({"monstrosity", "cr-122-counters"})
+    if "damage.amount.positive" in supplied and supplied.intersection(
+        {"damage.result.player_life", "damage.result.multitype_permanent"}
+    ):
+        covered.add("cr-120-damage")
+    return covered
+
+
+def capability_covered_mechanics(
+    dependencies: Iterable[str],
+) -> tuple[str, ...]:
+    supplied = set(str(value) for value in dependencies)
+    covered = {
+        mechanic
+        for mechanic, required in MECHANIC_CAPABILITY_DEPENDENCIES.items()
+        if set(required).issubset(supplied)
+    }
+    covered.update(_lazy_family_covered_mechanics(supplied))
+    covered.update(_zone_and_target_covered_mechanics(supplied))
+    covered.update(_combat_prevention_and_counter_covered_mechanics(supplied))
+    return tuple(sorted(covered))

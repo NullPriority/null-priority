@@ -21,8 +21,7 @@ _BASE = {'op', 'schema_version', 'player', 'stop_count'}
 _QUERY = ObjectQuerySpec(zones=('library',), types_any=('creature',))
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import library_selection_identity as _identity
 
 
 def _snapshot(query, actor):

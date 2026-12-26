@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { copyTextToClipboard } from "../../clipboard";
 import { api, errorMessage, type CodexDeckReview, type EditableDeckEntry, type WorkspaceDeckCheck } from "../../api";
 import { CodexDeckReviewView } from "../../CodexDeckReview";
 import { deckEditorText } from "../../DeckEditor";
@@ -90,8 +91,7 @@ export function PracticeReview({ entries }: { entries: EditableDeckEntry[] }) {
       <h3>Keep your deck</h3>
       <p>Copy the list. In Decks, start a new draft and choose Text and import → Deck text or JSON. Paste, review the import, then save the draft.</p>
       <button type="button" className="secondary-button" onClick={async () => {
-        try { await navigator.clipboard.writeText(list); setCopied("Copied all 100 cards."); }
-        catch { setCopied("Open the list and copy the text manually."); }
+        setCopied(await copyTextToClipboard(list) ? "Copied all 100 cards." : "Open the list and copy the text manually.");
       }}>Copy deck list</button>
       <span role="status">{copied}</span>
       <details><summary>View tagged list</summary>
