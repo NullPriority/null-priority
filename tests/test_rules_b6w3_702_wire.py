@@ -588,7 +588,17 @@ class HauntTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual((2, 2), self._stats(game, late))
                 turn = game.state.turn_sequence
+                # The bounced source is back in hand. Discard before the
+                # control and stat effects expire during the cleanup step.
+                self.until(game, lambda current: current.state.pending_decision.kind == "cleanup.discard")
+                principal, = game.pending_principals()
+                self.assertEqual("pilot:A", principal)
+                cleanup = game.packet(principal, full=True)["decision"]["ctx"]
+                selected = [row["id"] for row in cleanup["hand"][:cleanup["count"]]]
+                result = game.act(principal, {"action_id": "discard", "cards": selected})
+                self.assertTrue(result.ok, result.summary)
                 self.until(game, lambda current: current.state.turn_sequence > turn)
+                self.assertEqual("B", game.state.cards[foreign.object_id].controller)
                 for body in (own, foreign, returning, late):
                     self.assertEqual((2, 2), self._stats(game, body))
                 self.replay(game, load=True)
