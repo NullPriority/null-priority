@@ -1412,11 +1412,6 @@ def register_generated_programs(
         if not named_records and any(is_closed_named_copy_program(program) for program in provisional_programs):
             named_records.extend(named_copy_records(db))
         existing_programs = registry.programs_for_oracle(record.oracle_id)
-        if (not provisional_programs and not existing_programs and ir is not None
-                and capability_registry is not None and promote_exact_capability_declarations):
-            from ..card_programs.adapters import retain_rules_only_card_program
-
-            retain_rules_only_card_program(db, record, ir, registry, **generation_parameters)
         _augment_existing_activation_catalog(registry, record, existing_programs, provisional_programs)
         program_key_counts = Counter(
             program.key for program in provisional_programs
@@ -1490,6 +1485,11 @@ def register_generated_programs(
                         promoted_exact_fixed_draw_programs += 1
             registry.put(program)
             generated += 1
+        if (ir is not None and capability_registry is not None and promote_exact_capability_declarations
+                and (runtime_programs or not existing_programs)):
+            from ..card_programs.adapters import retain_card_form_programs
+
+            retain_card_form_programs(db, record, ir, registry, runtime_programs, **generation_parameters)
     return {
         "cards_considered": len(cards_seen),
         "programs_generated": generated,

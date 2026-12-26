@@ -489,8 +489,26 @@ def _compile_card_program_from_ir(
     )
 
 
-def retain_rules_only_card_program(db, record, ir, registry, *, capability_registry, capability_profile):
-    """Retain a complete rules-only card in the normal runtime view."""
+def retain_card_form_programs(
+    db, record, ir, registry, runtime_programs: tuple[SemanticProgram, ...], *,
+    capability_registry, capability_profile,
+):
+    """Retain rules-only cards and the type-line declarations of typed taplands."""
+    if runtime_programs:
+        if len(runtime_programs) != 1 or len(ir.faces) != 1:
+            return
+        entry = runtime_programs[0]
+        if (entry.trust_level != "trusted"
+                or entry.provenance.get("template_id") != "zone-entry-state-self-tapped-v1"
+                or tuple(node.template_id for node in ir.faces[0].nodes) != (
+                    "intrinsic-basic-land-mana-reminder-v1", "zone-entry-state-self-tapped-v1",
+                )):
+            return
+        # Only complete the current entry program. A reviewed override, a stale
+        # declaration or an already complete registry must remain untouched.
+        registered = registry.programs_for_oracle(record.oracle_id)
+        if len(registered) != 1 or registered[0] != entry:
+            return
     if ir.status != "exact" or ir.material_residuals:
         return
     compiled = _compile_best_available_card_program_from_ir(
@@ -499,10 +517,14 @@ def retain_rules_only_card_program(db, record, ir, registry, *, capability_regis
     )
     if compiled.residuals or compiled.trust_closure["trust_basis"] != "capability_closed":
         return
-    if not compiled.abilities:
+    if not compiled.abilities and not runtime_programs:
         registry.retain_empty_card_program(compiled)
-    elif all("generated_card_form_rule" in ability.coverage for ability in compiled.abilities):
-        for ability in compiled.abilities:
+        return
+    ordinary = tuple(a for a in compiled.abilities if "generated_card_form_rule" not in a.coverage)
+    if ordinary != runtime_programs:
+        return
+    for ability in compiled.abilities:
+        if "generated_card_form_rule" in ability.coverage:
             registry.put(ability)
 
 

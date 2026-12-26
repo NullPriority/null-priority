@@ -737,6 +737,79 @@ class CardProgramTrustTests(unittest.TestCase):
                     self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
                     self.assertEqual(["intrinsic_ability"], [ability.event for ability in program.abilities])
 
+    def test_mixed_land_registration_retains_intrinsic_mana_with_entry(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from capability_registry_support import registry_without_cap_transitive
+        from common import register_current_fixture_programs
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY
+
+        cases = (
+            (self.db.lookup("Contaminated Aquifer", fuzzy=False), {"island": "U", "swamp": "B"}),
+            (self.db.lookup("Idyllic Beachfront", fuzzy=False), {"plains": "W", "island": "U"}),
+        )
+        deck = DeckDefinition("Intrinsic mana and tapped entry",
+                              [DeckEntry("Contaminated Aquifer"), DeckEntry("Idyllic Beachfront")], [])
+        without_mana = registry_without_cap_transitive(
+            DEFAULT_CAPABILITY_REGISTRY, "mana.intrinsic.basic_land_type",
+        )
+        exercised = set()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.json"
+            registry = SemanticRegistry(path)
+            report = semantic_preflight(self.db, deck, registry=registry)
+            before = path.read_bytes()
+            reopened = SemanticRegistry(path)
+            repeated = semantic_preflight(self.db, deck, registry=reopened)
+            self.assertEqual(before, path.read_bytes())
+            rows = {row["name"]: row for row in report["cards"]}
+            repeated_rows = {row["name"]: row for row in repeated["cards"]}
+            for record, expected in cases:
+                with self.subTest(card=record.name):
+                    row = rows[record.name]
+                    self.assertEqual("fully_playable", row["status"], row["unresolved"])
+                    self.assertTrue(row["source_hash_match"])
+                    self.assertEqual("capability_closed", row["card_program_trust_basis"])
+                    program = reopened.card_program_for_oracle(record.oracle_id)
+                    self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
+                    self.assertEqual(repeated_rows[record.name]["card_program_fingerprint"], program.fingerprint)
+                    binding = row["card_program_runtime_binding"]
+                    self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                    self.assertCountEqual(
+                        ["static:front:n2", *(f"static:front:intrinsic-mana-{t}" for t in expected)],
+                        [item["ability_id"] for item in binding["ability_bindings"]],
+                    )
+                    entry, = (p for p in program.abilities if p.event == "zone.change")
+                    self.assertEqual("zone-entry-state-self-tapped-v1", entry.provenance["template_id"])
+                    self.assertEqual("replacement.zone.entry-state.v1", entry.handlers[0]["handler_id"])
+                    self.assertTrue(entry.handlers[0]["instruction"]["tapped"])
+                    forms = [p.provenance for p in program.abilities if p.event == "intrinsic_ability"]
+                    self.assertCountEqual(
+                        [("front", "type_line", subtype, symbol) for subtype, symbol in expected.items()],
+                        [(p["face_id"], p["source_kind"], p["card_form_descriptor"]["basic_land_type"],
+                          p["card_form_descriptor"]["mana_symbol"]) for p in forms],
+                    )
+                    # Upgrade a previously saved entry-only registry, but never
+                    # use an override or stale source as the missing sibling's proof.
+                    stale = replace(entry, provenance={**entry.provenance, "source_oracle_hash": "0" * 64})
+                    overlay = replace(entry, provenance={**entry.provenance, "authored_by": "reviewed-entry-fixture"})
+                    for stored, count in ((entry, 3), (stale, 1), (overlay, 1)):
+                        prior = SemanticRegistry()
+                        prior.put(stored)
+                        register_current_fixture_programs(self.db, prior, (record,))
+                        self.assertEqual(stored.to_dict(), prior.get(entry.key).to_dict())
+                        self.assertEqual(count, len(prior.programs_for_oracle(record.oracle_id)))
+                    blocked = SemanticRegistry()
+                    register_current_fixture_programs(self.db, blocked, (record,), capability_registry=without_mana)
+                    self.assertFalse(any(p.event == "intrinsic_ability"
+                                         for p in blocked.programs_for_oracle(record.oracle_id)))
+                    exercised.add(record.oracle_id)
+        self.assertEqual({"c27b771d-b5ec-459a-a101-f078cb8d0184", "0aea7e5d-40d7-46c7-a8a6-479cb8061e49"}, exercised)
+
     def test_retained_dryad_form_recompiles_identically_after_preflight_and_reload(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
