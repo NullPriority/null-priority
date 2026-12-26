@@ -917,10 +917,17 @@ class PlayerAttackModeTests(actions.InheritedNativeFixture, unittest.TestCase):
         first, second = card.oracle_text.split("\n", 1)
         self.assertEqual((first, second), (draw.text, attack.text))
         self.assertEqual((len(first) + 1, len(card.oracle_text)), (attack.span.start, attack.span.end))
-        self.assertEqual(("damage.dealt", "creature.attacks"), (draw.event, attack.event))
+        # The source-scoped subscription receives the normalized damage.dealt occurrence.
+        self.assertEqual(("damage.dealt.self", "creature.attacks"), (draw.event, attack.event))
+        self.assertEqual({"all": [
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "combat", "op": "truthy", "value": True},
+            {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+        ]}, draw.event_condition)
         self.assertEqual([{"op": "draw", "count": 1, "player": "$controller", "private": True}], list(draw.effects))
         programs = {p.event: p for p in game.engine.semantics.programs_for_oracle(jin.oracle_id)}
-        self.assertEqual({"damage.dealt", "creature.attacks"}, set(programs))
+        self.assertEqual({"damage.dealt.self", "creature.attacks"}, set(programs))
+        self.assertEqual(draw.event_condition, programs["damage.dealt.self"].event_condition)
         trigger = programs["creature.attacks"]
         self.assertTrue(is_closed_fixed_modal_program(trigger))
         self.assertIn("intervening_condition", trigger.coverage)
