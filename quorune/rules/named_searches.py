@@ -19,7 +19,7 @@ def named_zone_search_instruction_capabilities(effect):
         return required
     return (*required, BASIC_OR_NAMED_CAPABILITY, "trigger.subscription.fixed_multi_event",
             "trigger.event.normalized_public_action", "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap", "library.search.basic_land_after_shuffle_untap")
+            "trigger.placement.apnap")
 
 
 def named_zone_search_minimum(host, seat, effect, options):
