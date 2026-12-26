@@ -424,6 +424,24 @@ def _bound_control_and_counter_result(binding, body, *, card_name, effect_templa
         from ..ability_resolution_ordinal import is_second_ability_counter_replacement
 
         return ordinal, is_second_ability_counter_replacement(ordinal[1][0])
+    if result := _bound_end_step_monarch_and_mana_result(binding, body, card_name=card_name):
+        return result
+    if attached_control := attached_temporary_control_trigger_result(binding, body):
+        return attached_control
+    if colored_counter := _equipped_color_upkeep_counter(
+        binding, body, compile_effect=lambda text: effect_template(text, card_name=card_name),
+    ):
+        return colored_counter
+    from .source_block_defender import source_block_defender_result
+
+    if block_change := source_block_defender_result(binding, body):
+        return block_change
+    return _bound_damage_event_and_sacrifice_result(
+        binding, body, card_name=card_name, effect_template=effect_template,
+    )
+
+
+def _bound_end_step_monarch_and_mana_result(binding, body, *, card_name):
     if reward := _end_step_counter_reward_result(binding, body):
         return reward, False
     if (
@@ -469,16 +487,10 @@ def _bound_control_and_counter_result(binding, body, *, card_name, effect_templa
     if payment := (opponent_source_power_mana_result(binding, body, card_name=card_name)
                    or opponent_event_mana_result(binding, body)):
         return payment, False
-    if attached_control := attached_temporary_control_trigger_result(binding, body):
-        return attached_control
-    if colored_counter := _equipped_color_upkeep_counter(
-        binding, body, compile_effect=lambda text: effect_template(text, card_name=card_name),
-    ):
-        return colored_counter
-    from .source_block_defender import source_block_defender_result
+    return None
 
-    if block_change := source_block_defender_result(binding, body):
-        return block_change
+
+def _bound_damage_event_and_sacrifice_result(binding, body, *, card_name, effect_template):
     from .attack_counter_unblockable import attack_counter_unblockable_result
     from .source_optional_creature_unblockable import clue_sacrifice_source_optional_unblockable
     from .source_counter_reflexive import source_counter_reflexive_result

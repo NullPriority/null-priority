@@ -459,106 +459,84 @@ class MagusOfTheArenaChoiceHandler:
     replay_fixture: str = "magus_of_the_arena_fight"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_171",)
 
-    def prepare(
-        self,
-        effect: Mapping[str, Any],
+    @staticmethod
+    def _resolve_target_oid(context: Any, target_ref: str, target_oid: str) -> str:
+        if target_ref and not target_oid:
+            card = _card_by_object_id_or_ref(context, target_ref)
+            if card is not None:
+                return str(getattr(card, "object_id", "") or "")
+        return target_oid
+
+    @staticmethod
+    def _prepare_own_target(
         context: Any,
+        actor: str,
+        source_oid: str,
+        source_ref: str,
+        opponent_seat: str,
+        turn_seq: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_51_version") != 1:
-            raise SemanticChoiceError("Unsupported p2_b4_51_version for Magus of the Arena")
-        actor = _resolve_actor(effect, context)
-        source_oid, source_ref = _resolve_source_ids(effect, context)
-        turn_seq = _current_turn_sequence(context)
-
-        own_target_ref = str(effect.get("own_target_ref") or "")
-        own_target_oid = str(effect.get("own_target_object_id") or "")
-        opponent_seat = str(effect.get("opponent_seat") or "")
-        opp_target_ref = str(effect.get("opponent_target_ref") or "")
-        opp_target_oid = str(effect.get("opponent_target_object_id") or "")
-
-        if own_target_ref and not own_target_oid:
-            card = _card_by_object_id_or_ref(context, own_target_ref)
-            if card is not None:
-                own_target_oid = str(getattr(card, "object_id", "") or "")
-        if opp_target_ref and not opp_target_oid:
-            card = _card_by_object_id_or_ref(context, opp_target_ref)
-            if card is not None:
-                opp_target_oid = str(getattr(card, "object_id", "") or "")
-
-        # Pre-supplied resolution path (supports fizzle / one-target-left tests).
-        if ("own_target_ref" in effect and "opponent_target_ref" in effect) or (
-            own_target_ref and opp_target_ref
-        ):
+        own_legal = legal_creatures_controlled_by(context, actor)
+        if not own_legal:
             intent = MagusOfTheArenaFightIntent(
                 controller=actor,
                 source_ref=source_ref,
                 source_object_id=source_oid,
-                own_target_ref=own_target_ref,
-                own_target_object_id=own_target_oid,
+                own_target_ref="",
                 opponent_seat=opponent_seat,
-                opponent_target_ref=opp_target_ref,
-                opponent_target_object_id=opp_target_oid,
+                opponent_target_ref="",
                 turn_sequence=turn_seq,
             )
             return automatic_preparation(
                 continuation_effect=None,
                 intent=intent,
-                reason="presupplied_magus_of_the_arena_targets",
+                reason="no_legal_own_creatures",
             )
+        choice = ObjectChoice(
+            field_name="own_target_ref",
+            legal_refs=own_legal,
+            zones=("battlefield",),
+            controller_relation="self",
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"{MAGUS_OF_THE_ARENA_NAME}: Choose target creature you control.",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": MAGUS_OF_THE_ARENA_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "own_target_ref": "",
+                    "opponent_seat": opponent_seat,
+                    "legal_refs": own_legal,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": MAGUS_OF_THE_ARENA_OP,
+                    "p2_b4_51_version": 1,
+                    "_actor": actor,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "opponent_seat": opponent_seat,
+                }
+            ),
+        )
 
-        # Step 1: Controller chooses a target creature they control first (ruling 2007-02-01).
-        if not own_target_ref:
-            own_legal = legal_creatures_controlled_by(context, actor)
-            if not own_legal:
-                intent = MagusOfTheArenaFightIntent(
-                    controller=actor,
-                    source_ref=source_ref,
-                    source_object_id=source_oid,
-                    own_target_ref="",
-                    opponent_seat=opponent_seat,
-                    opponent_target_ref="",
-                    turn_sequence=turn_seq,
-                )
-                return automatic_preparation(
-                    continuation_effect=None,
-                    intent=intent,
-                    reason="no_legal_own_creatures",
-                )
-            choice = ObjectChoice(
-                field_name="own_target_ref",
-                legal_refs=own_legal,
-                zones=("battlefield",),
-                controller_relation="self",
-            )
-            request = SemanticChoiceRequest(
-                prompt=f"{MAGUS_OF_THE_ARENA_NAME}: Choose target creature you control.",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": MAGUS_OF_THE_ARENA_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "own_target_ref": "",
-                        "opponent_seat": opponent_seat,
-                        "legal_refs": own_legal,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": MAGUS_OF_THE_ARENA_OP,
-                        "p2_b4_51_version": 1,
-                        "_actor": actor,
-                        "_source_object_id": source_oid,
-                        "_source_ref": source_ref,
-                        "opponent_seat": opponent_seat,
-                    }
-                ),
-            )
-
-        # Step 2: Chosen opponent chooses a target creature they control.
+    @staticmethod
+    def _prepare_opponent_target(
+        context: Any,
+        actor: str,
+        source_oid: str,
+        source_ref: str,
+        own_target_ref: str,
+        own_target_oid: str,
+        opponent_seat: str,
+        turn_seq: Any,
+    ) -> SemanticChoicePreparation:
         if not opponent_seat:
             opponents = legal_opponents_for(context, actor)
             opponent_seat = next(
@@ -582,7 +560,6 @@ class MagusOfTheArenaChoiceHandler:
                 intent=intent,
                 reason="no_legal_opponent_creatures",
             )
-
         choice = ObjectChoice(
             field_name="opponent_target_ref",
             legal_refs=opp_legal,
@@ -617,6 +594,66 @@ class MagusOfTheArenaChoiceHandler:
                     "opponent_seat": opponent_seat,
                 }
             ),
+        )
+
+    def prepare(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+    ) -> SemanticChoicePreparation:
+        if effect.get("p2_b4_51_version") != 1:
+            raise SemanticChoiceError("Unsupported p2_b4_51_version for Magus of the Arena")
+        actor = _resolve_actor(effect, context)
+        source_oid, source_ref = _resolve_source_ids(effect, context)
+        turn_seq = _current_turn_sequence(context)
+
+        own_target_ref = str(effect.get("own_target_ref") or "")
+        own_target_oid = self._resolve_target_oid(
+            context, own_target_ref, str(effect.get("own_target_object_id") or "")
+        )
+        opponent_seat = str(effect.get("opponent_seat") or "")
+        opp_target_ref = str(effect.get("opponent_target_ref") or "")
+        opp_target_oid = self._resolve_target_oid(
+            context, opp_target_ref, str(effect.get("opponent_target_object_id") or "")
+        )
+
+        # Pre-supplied resolution path (supports fizzle / one-target-left tests).
+        if ("own_target_ref" in effect and "opponent_target_ref" in effect) or (
+            own_target_ref and opp_target_ref
+        ):
+            intent = MagusOfTheArenaFightIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                own_target_ref=own_target_ref,
+                own_target_object_id=own_target_oid,
+                opponent_seat=opponent_seat,
+                opponent_target_ref=opp_target_ref,
+                opponent_target_object_id=opp_target_oid,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="presupplied_magus_of_the_arena_targets",
+            )
+
+        # Step 1: Controller chooses a target creature they control first (ruling 2007-02-01).
+        if not own_target_ref:
+            return self._prepare_own_target(
+                context, actor, source_oid, source_ref, opponent_seat, turn_seq
+            )
+
+        # Step 2: Chosen opponent chooses a target creature they control.
+        return self._prepare_opponent_target(
+            context,
+            actor,
+            source_oid,
+            source_ref,
+            own_target_ref,
+            own_target_oid,
+            opponent_seat,
+            turn_seq,
         )
 
     def complete(

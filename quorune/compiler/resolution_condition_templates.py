@@ -443,6 +443,112 @@ def _conditional_optional_draw_discard_template(text: str, *, source_name: str, 
     )
 
 
+def _compile_resolution_condition_candidate(
+    prefix: str,
+    condition_text: str,
+    body: str,
+    *,
+    normalized: str,
+    otherwise: str | None,
+    suffix_form: bool,
+    standalone_suffix: bool,
+    mastery: bool,
+    source_name: str,
+    compile_component: Callable[[str], CompiledEffectTemplate],
+) -> CompiledEffectTemplate | None:
+    if _LINKED_BRANCH_WORDS.search(body):
+        return None
+    if standalone_suffix and _COMPOUND_SUFFIX_RESULT.search(body):
+        return None
+    if standalone_suffix and body.casefold() in {"draw a card.", "you draw a card."}:
+        condition_text = re.sub(
+            r"^you(?:['’]ve| have)(?= gained .+ or more life this turn$)",
+            "you", condition_text, flags=re.IGNORECASE,
+        )
+    greatest_power = greatest_creature_power_control_condition(condition_text)
+    greatest_power_discard = False
+    if greatest_power is not None:
+        result = body.casefold()
+        greatest_power_discard = result == "target opponent discards a card."
+        if (
+            greatest_power.fact is not FixedPublicStateFact.CONTROLS_A_GREATEST_POWER_CREATURE
+            or not suffix_form or prefix
+            or result not in {"draw a card.", "draw two cards.", "target opponent discards a card."}
+            or otherwise is not None and (
+                result != "draw a card."
+                or otherwise.casefold() != "put a +1/+1 counter on a creature you control."
+            )
+        ):
+            return None
+    condition = greatest_power or fixed_public_state_condition(condition_text, source_name=source_name)
+    if condition is None or not resolution_condition_is_closed(condition):
+        return None
+    mandatory = compile_component(prefix) if prefix else (None, (), None, ())
+    # This relative instruction repeats only the two resolution effects. Keeping
+    # the condition after them observes the land after its entry has settled.
+    repeat_draw_and_entry = (
+        body.casefold() == "repeat this process once."
+        and _DRAW_TAPPED_LAND_REPEAT.fullmatch(normalized) is not None
+        and mandatory[0] == "fixed-draw-then-private-hand-entry-v1"
+    )
+    conditional = mandatory if repeat_draw_and_entry else compile_component(body)
+    if conditional[0] is None or not conditional[1] or (prefix and mandatory[0] is None):
+        return None
+    if (conditional[2] is not None) != greatest_power_discard:
+        return None
+    if standalone_suffix and len(conditional[1]) != 1:
+        return None
+    if not resolution_result_is_fixed(conditional[1], conditional[3]) and not (
+        mastery and not otherwise and spell_mastery_mana_result_is_fixed(condition, conditional[1], conditional[3])
+        or not otherwise and controller_damage_result_is_fixed(conditional[1], conditional[3])
+    ):
+        return None
+    if "fixed-next-turn-upkeep-draw" in (*mandatory[3], *conditional[3]):
+        return None
+    schemas = [schema for _, _, schema, _ in (mandatory, conditional) if schema is not None]
+    # Independent targets in both branches need a different binding owner.
+    if len(schemas) > 1 or len(mandatory[1]) + len(conditional[1]) > 8:
+        return None
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION,
+        "player": "$controller",
+        "condition": condition.to_dict(),
+        "effects": deepcopy(list(conditional[1])),
+        "mechanic_ids": list(conditional[3]),
+        "prefix_mechanic_ids": list(mandatory[3]),
+    }
+    template_id = "fixed-resolution-public-condition-v1"
+    mechanics = (*mandatory[3], *conditional[3])
+    if greatest_power_discard:
+        wrapper["schema_version"] = GREATEST_POWER_TARGET_DISCARD_VERSION
+        try:
+            validate_resolution_condition_instruction(wrapper)
+        except ValueError:
+            return None
+    if otherwise is not None:
+        alternate = ("one-controlled-creature-counter-choice-v1", (controlled_creature_counter_choice_effect(),),
+                     None, ("cr-122-counters",)) if greatest_power is not None else compile_component(otherwise)
+        if (alternate[0] is None or alternate[2] is not None or len(mandatory[1]) > 1):
+            return None
+        wrapper.update(
+            schema_version=RESOLUTION_ALTERNATIVE_SCHEMA_VERSION,
+            otherwise_effects=deepcopy(list(alternate[1])),
+            otherwise_mechanic_ids=list(alternate[3]),
+        )
+        try:
+            validate_resolution_condition_instruction(wrapper)
+        except ValueError:
+            return None
+        mechanics += alternate[3]
+        template_id = "fixed-resolution-public-alternative-v1"
+    return (
+        template_id,
+        (*deepcopy(mandatory[1]), wrapper),
+        deepcopy(schemas[0]) if schemas else None,
+        tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *mechanics))),
+    )
+
+
 def resolution_condition_template(
     text: str,
     *,
@@ -513,95 +619,18 @@ def resolution_condition_template(
         parts = _suffix_condition_parts(normalized)
     candidates = []
     for prefix, condition_text, body in parts:
-        if _LINKED_BRANCH_WORDS.search(body):
-            continue
-        if standalone_suffix and _COMPOUND_SUFFIX_RESULT.search(body):
-            continue
-        if standalone_suffix and body.casefold() in {"draw a card.", "you draw a card."}:
-            condition_text = re.sub(
-                r"^you(?:['’]ve| have)(?= gained .+ or more life this turn$)",
-                "you", condition_text, flags=re.IGNORECASE,
-            )
-        greatest_power = greatest_creature_power_control_condition(condition_text)
-        greatest_power_discard = False
-        if greatest_power is not None:
-            result = body.casefold()
-            greatest_power_discard = result == "target opponent discards a card."
-            if (
-                greatest_power.fact is not FixedPublicStateFact.CONTROLS_A_GREATEST_POWER_CREATURE
-                or not suffix_form or prefix
-                or result not in {"draw a card.", "draw two cards.", "target opponent discards a card."}
-                or otherwise is not None and (
-                    result != "draw a card."
-                    or otherwise.casefold() != "put a +1/+1 counter on a creature you control."
-                )
-            ):
-                continue
-        condition = greatest_power or fixed_public_state_condition(condition_text, source_name=source_name)
-        if condition is None or not resolution_condition_is_closed(condition):
-            continue
-        mandatory = compile_component(prefix) if prefix else (None, (), None, ())
-        # This relative instruction repeats only the two resolution effects. Keeping
-        # the condition after them observes the land after its entry has settled.
-        repeat_draw_and_entry = (
-            body.casefold() == "repeat this process once."
-            and _DRAW_TAPPED_LAND_REPEAT.fullmatch(normalized) is not None
-            and mandatory[0] == "fixed-draw-then-private-hand-entry-v1"
+        candidate = _compile_resolution_condition_candidate(
+            prefix,
+            condition_text,
+            body,
+            normalized=normalized,
+            otherwise=otherwise,
+            suffix_form=suffix_form,
+            standalone_suffix=standalone_suffix,
+            mastery=mastery,
+            source_name=source_name,
+            compile_component=compile_component,
         )
-        conditional = mandatory if repeat_draw_and_entry else compile_component(body)
-        if conditional[0] is None or not conditional[1] or (prefix and mandatory[0] is None):
-            continue
-        if (conditional[2] is not None) != greatest_power_discard:
-            continue
-        if standalone_suffix and len(conditional[1]) != 1:
-            continue
-        if not resolution_result_is_fixed(conditional[1], conditional[3]) and not (
-            mastery and not otherwise and spell_mastery_mana_result_is_fixed(condition, conditional[1], conditional[3])
-            or not otherwise and controller_damage_result_is_fixed(conditional[1], conditional[3])
-        ):
-            continue
-        if "fixed-next-turn-upkeep-draw" in (*mandatory[3], *conditional[3]):
-            continue
-        schemas = [schema for _, _, schema, _ in (mandatory, conditional) if schema is not None]
-        # Independent targets in both branches need a different binding owner.
-        if len(schemas) > 1 or len(mandatory[1]) + len(conditional[1]) > 8:
-            continue
-        wrapper = {
-            "op": RESOLUTION_CONDITION_OPERATION,
-            "player": "$controller",
-            "condition": condition.to_dict(),
-            "effects": deepcopy(list(conditional[1])),
-            "mechanic_ids": list(conditional[3]),
-            "prefix_mechanic_ids": list(mandatory[3]),
-        }
-        template_id = "fixed-resolution-public-condition-v1"
-        mechanics = (*mandatory[3], *conditional[3])
-        if greatest_power_discard:
-            wrapper["schema_version"] = GREATEST_POWER_TARGET_DISCARD_VERSION
-            try:
-                validate_resolution_condition_instruction(wrapper)
-            except ValueError:
-                continue
-        if otherwise is not None:
-            alternate = ("one-controlled-creature-counter-choice-v1", (controlled_creature_counter_choice_effect(),),
-                         None, ("cr-122-counters",)) if greatest_power is not None else compile_component(otherwise)
-            if (alternate[0] is None or alternate[2] is not None or len(mandatory[1]) > 1):
-                continue
-            wrapper.update(
-                schema_version=RESOLUTION_ALTERNATIVE_SCHEMA_VERSION,
-                otherwise_effects=deepcopy(list(alternate[1])),
-                otherwise_mechanic_ids=list(alternate[3]),
-            )
-            try:
-                validate_resolution_condition_instruction(wrapper)
-            except ValueError:
-                continue
-            mechanics += alternate[3]
-            template_id = "fixed-resolution-public-alternative-v1"
-        candidates.append((
-            template_id,
-            (*deepcopy(mandatory[1]), wrapper),
-            deepcopy(schemas[0]) if schemas else None,
-            tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *mechanics))),
-        ))
+        if candidate is not None:
+            candidates.append(candidate)
     return candidates[0] if len(candidates) == 1 else None

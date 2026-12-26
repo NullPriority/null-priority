@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Creation-family intent delegation without growing the generic executor."""
 
+from typing import Any
+
 from ..incubate_model import IncubateIntent
 from ..rules.exile_distributed_copy import DistributedExileCopiesIntent
 from ..replacement.immutable import thaw_value
@@ -45,7 +47,6 @@ from .damage_removal_01_runtime import P2_B2_13_INTENT_TYPES, execute_p2_b2_13_i
 from .combat_triggers_wayta_sergeant_runtime import P2_B2_25_INTENT_TYPES, execute_p2_b2_25_intent
 from .combat_triggers_03_runtime import P2_B2_27_INTENT_TYPES, execute_p2_b2_27_intent
 from .mana_casting_04_runtime import P2_B2_45_INTENT_TYPES, execute_p2_b2_45_intent
-from .mana_casting_05_runtime import P2_B2_24_INTENT_TYPES, execute_p2_b2_24_intent
 from .draw_library_03_runtime import P2_B2_21_INTENT_TYPES, execute_p2_b2_21_intent
 from .tokens_counters_06_runtime import P2_B2_28_INTENT_TYPES, execute_p2_b2_28_intent
 from .tokens_counters_13_runtime import P2_B2_30_INTENT_TYPES, execute_p2_b2_30_intent
@@ -416,850 +417,534 @@ CLUE_END_STEP_AND_EXILE_BURN_INTENT_TYPES = (
 BLOCK_BURN_AND_ESCALATE_INTENT_TYPES = (BlockBurnIntent, BlessedAllianceIntent)
 CREATION_INTENT_TYPES = (DistributedTokenCreationIntent, IncubateIntent, DistributedExileCopiesIntent, *COMMAND_OBJECT_INTENT_TYPES, *P2_B1_W06_INTENT_TYPES, *P2_B1_W02_INTENT_TYPES, *P2_B1_18_INTENT_TYPES, *P2_B1_W05_INTENT_TYPES, *P2_B1_13_INTENT_TYPES, *P2_B1_15_INTENT_TYPES, *P2_B1_14_INTENT_TYPES, *P2_B1_25_INTENT_TYPES, *P2_B2_03_INTENT_TYPES, *P2_B2_06_INTENT_TYPES, *P2_B2_04_INTENT_TYPES, *P2_B2_11_INTENT_TYPES, *P2_B2_15_INTENT_TYPES, *P2_B1_24_INTENT_TYPES, *P2_B2_19_INTENT_TYPES, *P2_B1_16_INTENT_TYPES, *P2_B1_17_INTENT_TYPES, *P2_B2_02_INTENT_TYPES, *P2_B2_16_INTENT_TYPES, *P2_B1_19_INTENT_TYPES, *P2_B2_01_INTENT_TYPES, *P2_B2_05_INTENT_TYPES, *P2_B2_08_INTENT_TYPES, *P2_B2_09_INTENT_TYPES, *P2_B2_17_INTENT_TYPES, *P2_B2_20_INTENT_TYPES, *P2_B2_23_INTENT_TYPES, *P2_B2_10_INTENT_TYPES, *P2_B2_12_INTENT_TYPES, *P2_B2_07_INTENT_TYPES, *P2_B2_14_INTENT_TYPES, *P2_B2_18_INTENT_TYPES, *P2_B2_13_INTENT_TYPES, *P2_B2_25_INTENT_TYPES, *P2_B2_27_INTENT_TYPES, *P2_B2_24_INTENT_TYPES, *P2_B2_21_INTENT_TYPES, *P2_B2_28_INTENT_TYPES, *P2_B2_30_INTENT_TYPES, *P2_B2_34_INTENT_TYPES, *P2_B2_26_INTENT_TYPES, *P2_B2_31_INTENT_TYPES, *P2_B2_32_INTENT_TYPES, *P2_B2_35_INTENT_TYPES, *P2_B2_29_INTENT_TYPES, *P2_B2_37_INTENT_TYPES, *P2_B2_43_INTENT_TYPES, *P2_B2_22_INTENT_TYPES, *P2_B2_49_INTENT_TYPES, *P2_B2_47_INTENT_TYPES, *P2_B2_36_INTENT_TYPES, *P2_B2_41_INTENT_TYPES, *P2_B2_45_INTENT_TYPES, *P2_B2_39_INTENT_TYPES, *P2_B2_53_INTENT_TYPES, *P2_B2_51_INTENT_TYPES, *P2_B2_33_INTENT_TYPES, *P2_B3_07_INTENT_TYPES, *P2_B3_03_INTENT_TYPES, *P2_B3_15_INTENT_TYPES, *P2_B3_10_INTENT_TYPES, *P2_B3_14_INTENT_TYPES, *P2_B3_12_INTENT_TYPES, *P2_B3_02_INTENT_TYPES, *P2_B3_11_INTENT_TYPES, *P2_B3_08_INTENT_TYPES, *P2_B3_09_INTENT_TYPES, *P2_B3_04_INTENT_TYPES, *P2_B3_06_INTENT_TYPES, *P2_B3_01_INTENT_TYPES, *P2_B3_13_INTENT_TYPES, *P2_B3_16_INTENT_TYPES, *P2_B3_29_INTENT_TYPES, *P2_B3_19_INTENT_TYPES, *P2_B3_23_INTENT_TYPES, *P2_B3_27_INTENT_TYPES, *P2_B3_28_INTENT_TYPES, *P2_B3_30_INTENT_TYPES, *P2_B3_17_INTENT_TYPES, *P2_B3_18_INTENT_TYPES, *P2_B3_24_INTENT_TYPES, *P2_B3_25_INTENT_TYPES, *P2_B3_21_INTENT_TYPES, *P2_B3_26_INTENT_TYPES, *P2_B3_20_INTENT_TYPES, *P2_B3_22_INTENT_TYPES, *P2_B3_39_INTENT_TYPES, *P2_B3_41_INTENT_TYPES, *P2_B3_38_INTENT_TYPES, *P2_B3_32_INTENT_TYPES, *P2_B3_31_INTENT_TYPES, *P2_B3_44_INTENT_TYPES, *P2_B3_33_INTENT_TYPES, *P2_B3_35_INTENT_TYPES, *P2_B3_45_INTENT_TYPES, *P2_B3_40_INTENT_TYPES, *P2_B3_42_INTENT_TYPES, *P2_B3_43_INTENT_TYPES, *P2_B3_34_INTENT_TYPES, *P2_B3_37_INTENT_TYPES, *P2_B3_36_INTENT_TYPES, *P2_B3_59_INTENT_TYPES, *P2_B3_53_INTENT_TYPES, *P2_B3_56_INTENT_TYPES, *P2_B3_47_INTENT_TYPES, *P2_B3_52_INTENT_TYPES, *P2_B3_48_INTENT_TYPES, *P2_B3_46_INTENT_TYPES, *P2_B3_49_INTENT_TYPES, *P2_B3_54_INTENT_TYPES, *P2_B3_55_INTENT_TYPES, *P2_B3_58_INTENT_TYPES, *P2_B3_50_INTENT_TYPES, *P2_B3_57_INTENT_TYPES, *P2_B3_60_INTENT_TYPES, *P2_B3_51_INTENT_TYPES, *P2_B4_02_INTENT_TYPES, *P2_B4_07_INTENT_TYPES, *P2_B4_11_INTENT_TYPES, *P2_B4_04_INTENT_TYPES, *P2_B4_05_INTENT_TYPES, *P2_B4_01_INTENT_TYPES, *P2_B4_14_INTENT_TYPES, *P2_B4_06_INTENT_TYPES, *P2_B4_08_INTENT_TYPES, *P2_B4_15_INTENT_TYPES, *P2_B4_03_INTENT_TYPES, *P2_B4_09_INTENT_TYPES, *P2_B4_13_INTENT_TYPES, *P2_B4_17_INTENT_TYPES, *P2_B4_18_INTENT_TYPES, *P2_B4_23_INTENT_TYPES, *P2_B4_19_INTENT_TYPES, *P2_B4_12_INTENT_TYPES, *P2_B4_16_INTENT_TYPES, *P2_B4_20_INTENT_TYPES, *P2_B4_25_INTENT_TYPES, *P2_B4_30_INTENT_TYPES, *P2_B4_26_INTENT_TYPES, *P2_B4_33_INTENT_TYPES, *P2_B4_27_INTENT_TYPES, *P2_B4_28_INTENT_TYPES, *P2_B4_32_INTENT_TYPES, *P2_B4_34_INTENT_TYPES, *P2_B4_35_INTENT_TYPES, *P2_B4_37_INTENT_TYPES, *P2_B4_24_INTENT_TYPES, *P2_B4_21_INTENT_TYPES, *P2_B4_29_INTENT_TYPES, *P2_B4_31_INTENT_TYPES, *P2_B4_22_INTENT_TYPES, *P2_B4_46_INTENT_TYPES, *P2_B4_49_INTENT_TYPES, *P2_B4_45_INTENT_TYPES, *P2_B4_43_INTENT_TYPES, *P2_B4_44_INTENT_TYPES, *P2_B4_42_INTENT_TYPES, *P2_B4_48_INTENT_TYPES, *P2_B4_41_INTENT_TYPES, *P2_B4_38_INTENT_TYPES, *P2_B4_36_INTENT_TYPES, *P2_B4_50_INTENT_TYPES, *P2_B4_47_INTENT_TYPES, *P2_B4_39_INTENT_TYPES, *P2_B4_53_INTENT_TYPES, *P2_B4_54_INTENT_TYPES, *P2_B4_40_INTENT_TYPES, *P2_B4_51_INTENT_TYPES, *P2_B4_52_INTENT_TYPES, *P2_B4_56_INTENT_TYPES, *P2_B4_58_INTENT_TYPES, *P2_B4_59_INTENT_TYPES, *P2_B4_60_INTENT_TYPES, *P2_B4_55_INTENT_TYPES, *P2_B4_57_INTENT_TYPES, *P2_B5_03_INTENT_TYPES, *P2_B5_02_INTENT_TYPES, *P2_B5_05_INTENT_TYPES, *P2_B5_01_INTENT_TYPES, *P2_B5_08_INTENT_TYPES, *P2_B5_09_INTENT_TYPES, *P2_B5_04_INTENT_TYPES, *P2_B5_12_INTENT_TYPES, *P2_B5_07_INTENT_TYPES, *P2_B5_11_INTENT_TYPES, *P2_B5_17_INTENT_TYPES, *P2_B5_10_INTENT_TYPES, *P2_B5_15_INTENT_TYPES, *P2_B5_18_INTENT_TYPES, *P2_B5_16_INTENT_TYPES, *P2_B5_13_INTENT_TYPES, *P2_B5_14_INTENT_TYPES, *P2_B5_19_INTENT_TYPES, *P2_B5_23_INTENT_TYPES, *P2_B5_22_INTENT_TYPES, *P2_B5_30_INTENT_TYPES, *P2_B5_27_INTENT_TYPES, *P2_B5_24_INTENT_TYPES, *P2_B5_29_INTENT_TYPES, *P2_B5_25_INTENT_TYPES, *P2_B5_26_INTENT_TYPES, *P2_B5_36_INTENT_TYPES, *P2_B5_33_INTENT_TYPES, *P2_B5_35_INTENT_TYPES, *P2_B5_31_INTENT_TYPES, *P2_B5_39_INTENT_TYPES, *P2_B5_41_INTENT_TYPES, *P2_B5_40_INTENT_TYPES, *P2_B5_42_INTENT_TYPES, *P2_B5_37_INTENT_TYPES, *P2_B5_38_INTENT_TYPES, *P2_B5_44_INTENT_TYPES, *P2_B5_50_INTENT_TYPES, *P2_B5_49_INTENT_TYPES, *P2_B5_52_INTENT_TYPES, *P2_B5_43_INTENT_TYPES, *P2_B5_51_INTENT_TYPES, *P2_B5_53_INTENT_TYPES, *P2_B5_54_INTENT_TYPES, *P2_B5_55_INTENT_TYPES, *P2_B5_56_INTENT_TYPES, *P2_B5_60_INTENT_TYPES, *P2_B5_59_INTENT_TYPES, *P2_B6_01_INTENT_TYPES, *P2_B6_02_INTENT_TYPES, *P2_B6_03_INTENT_TYPES, *P2_B6_04_INTENT_TYPES, *P2_B6_05_INTENT_TYPES, *P2_B6_08_INTENT_TYPES, *P2_B6_09_INTENT_TYPES, *P2_B6_10_INTENT_TYPES, *P2_B6_07_INTENT_TYPES, *P2_B6_11_INTENT_TYPES, *P2_B6_12_INTENT_TYPES, *P2_B6_13_INTENT_TYPES, *P2_B6_14_INTENT_TYPES, *P2_B6_15_INTENT_TYPES, *P2_B6_16_INTENT_TYPES, *P2_B6_17_INTENT_TYPES, *P2_B6_18_INTENT_TYPES, *P2_B6_19_INTENT_TYPES, *P2_B6_21_INTENT_TYPES, *P2_B6_22_INTENT_TYPES, *P2_B6_23_INTENT_TYPES, *P2_B6_24_INTENT_TYPES, *P2_B6_25_INTENT_TYPES, *P2_B6_26_INTENT_TYPES, *P2_B6_27_INTENT_TYPES, *P2_B6_30_INTENT_TYPES, *P2_B6_20_INTENT_TYPES, *P2_B6_28_INTENT_TYPES, *P2_B6_29_INTENT_TYPES, *P2_B6_31_INTENT_TYPES, *P2_B6_32_INTENT_TYPES, *P2_B6_33_INTENT_TYPES, *P2_B6_34_INTENT_TYPES, *P2_B6_35_INTENT_TYPES, *P2_B6_36_INTENT_TYPES, *P2_B6_37_INTENT_TYPES, *P2_B6_39_INTENT_TYPES, *P2_B6_40_INTENT_TYPES, *P2_B6_41_INTENT_TYPES, *P2_B6_38_INTENT_TYPES, *P2_B6_42_INTENT_TYPES, *P2_B6_43_INTENT_TYPES, *P2_B6_44_INTENT_TYPES, *P2_B6_45_INTENT_TYPES, *P2_B6_46_INTENT_TYPES, *P2_B6_47_INTENT_TYPES, *P2_B6_48_INTENT_TYPES, *P2_B6_49_INTENT_TYPES, *P2_B6_50_INTENT_TYPES, *P2_B6_51_INTENT_TYPES, *P2_B6_52_INTENT_TYPES, *P2_B6_53_INTENT_TYPES, *P2_B6_54_INTENT_TYPES, *P2_B6_55_INTENT_TYPES, *P2_B6_57_INTENT_TYPES, *P2_B6_58_INTENT_TYPES, *P2_B6_60_INTENT_TYPES, *P2_B6_56_INTENT_TYPES, *P2_B6_59_INTENT_TYPES, *P2_B7_01_INTENT_TYPES, *P2_B7_02_INTENT_TYPES, *P2_B7_03_INTENT_TYPES, *P2_B7_04_INTENT_TYPES, *P2_B7_05_INTENT_TYPES, *P2_B7_06_INTENT_TYPES, *P2_B7_07_INTENT_TYPES, *P2_B7_08_INTENT_TYPES, *P2_B7_09_INTENT_TYPES, *P2_B7_10_INTENT_TYPES, *P2_B7_11_INTENT_TYPES, *P2_B7_12_INTENT_TYPES, *P2_B7_13_INTENT_TYPES, *P2_B7_14_INTENT_TYPES, *P2_B7_17_INTENT_TYPES, *P2_B7_18_INTENT_TYPES, *P2_B7_24_INTENT_TYPES, *P2_B7_15_INTENT_TYPES, *P2_B7_16_INTENT_TYPES, *P2_B7_19_INTENT_TYPES, *P2_B7_20_INTENT_TYPES, *P2_B7_21_INTENT_TYPES, *P2_B7_22_INTENT_TYPES, *P2_B7_23_INTENT_TYPES, *P2_B7_25_INTENT_TYPES, *P2_B7_26_INTENT_TYPES, *P2_B7_29_INTENT_TYPES, *P2_B7_27_INTENT_TYPES, *P2_B7_28_INTENT_TYPES, *P2_B7_31_INTENT_TYPES, *P2_B7_32_INTENT_TYPES, *P2_B7_33_INTENT_TYPES, *P2_B7_34_INTENT_TYPES, *P2_B7_35_INTENT_TYPES, *P2_B7_36_INTENT_TYPES, *P2_B7_30_INTENT_TYPES, *P2_B7_39_INTENT_TYPES, *P2_B7_40_INTENT_TYPES, *P2_B7_41_INTENT_TYPES, *P2_B7_42_INTENT_TYPES, *P2_B7_37_INTENT_TYPES, *SCALED_COUNTERS_AND_MULTI_BOUNCE_INTENT_TYPES, *CLUE_END_STEP_AND_EXILE_BURN_INTENT_TYPES, *MASS_SACRIFICE_AND_SPELL_REGROWTH_INTENT_TYPES, *BLOCK_BURN_AND_ESCALATE_INTENT_TYPES, *BOUNCE_DISCARD_MILL_DRAIN_INTENT_TYPES, *ESCALATE_STAT_MODIFIER_INTENT_TYPES, *ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_INTENT_TYPES, *DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_INTENT_TYPES, *GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_INTENT_TYPES, *UPKEEP_DISCARD_AND_CANT_BLOCK_PING_INTENT_TYPES, *DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_INTENT_TYPES, *GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_INTENT_TYPES, *DRAGON_REVEAL_COUNTER_AND_SCORN_INTENT_TYPES, *CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_INTENT_TYPES, *END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_INTENT_TYPES, *WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES, *NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES, *MILL_REGROW_AND_MANIFEST_INTENT_TYPES, *NO_REGEN_BURN_AND_UNBLOCKED_DRAW_INTENT_TYPES, *FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_INTENT_TYPES, *MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_INTENT_TYPES, *ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_INTENT_TYPES, *NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_INTENT_TYPES, *UPKEEP_LIFE_LOSS_TOKEN_AND_COLOR_ANTHEM_INTENT_TYPES, *NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_INTENT_TYPES, *SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_INTENT_TYPES, *EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_INTENT_TYPES, *ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_INTENT_TYPES, *COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_INTENT_TYPES, *POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_INTENT_TYPES, *GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_INTENT_TYPES, *PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_INTENT_TYPES, *UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES, *PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_INTENT_TYPES, *OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_INTENT_TYPES, *SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_INTENT_TYPES, *CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_INTENT_TYPES, *UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES, *CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_INTENT_TYPES, *TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_INTENT_TYPES, *DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_INTENT_TYPES, *GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_INTENT_TYPES, *REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_INTENT_TYPES, *LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_INTENT_TYPES, *UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES, *EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_INTENT_TYPES, *NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_INTENT_TYPES, *NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_INTENT_TYPES, *SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_INTENT_TYPES, *COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_INTENT_TYPES, *EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_INTENT_TYPES, *EXTENSION_INTENT_TYPES)
 
+_CREATION_INTENT_DISPATCH: tuple[tuple[Any, Any], ...] = (
+    (P2_B1_16_INTENT_TYPES, execute_p2_b1_16_intent),
+    (P2_B2_16_INTENT_TYPES, execute_p2_b2_16_intent),
+    (P2_B1_W06_INTENT_TYPES, execute_p2_b1_w06_intent),
+    (P2_B1_W02_INTENT_TYPES, execute_p2_b1_w02_intent),
+    (P2_B1_18_INTENT_TYPES, execute_p2_b1_18_intent),
+    (P2_B1_W05_INTENT_TYPES, execute_p2_b1_w05_intent),
+    (P2_B1_13_INTENT_TYPES, execute_p2_b1_13_intent),
+    (P2_B1_15_INTENT_TYPES, execute_p2_b1_15_intent),
+    (P2_B1_14_INTENT_TYPES, execute_p2_b1_14_intent),
+    (P2_B1_25_INTENT_TYPES, execute_p2_b1_25_intent),
+    (P2_B2_03_INTENT_TYPES, execute_p2_b2_03_intent),
+    (P2_B2_06_INTENT_TYPES, execute_p2_b2_06_intent),
+    (P2_B2_04_INTENT_TYPES, execute_p2_b2_04_intent),
+    (P2_B2_11_INTENT_TYPES, execute_p2_b2_11_intent),
+    (P2_B2_15_INTENT_TYPES, execute_p2_b2_15_intent),
+    (P2_B1_24_INTENT_TYPES, execute_p2_b1_24_intent),
+    (P2_B2_19_INTENT_TYPES, execute_p2_b2_19_intent),
+    (P2_B1_17_INTENT_TYPES, execute_p2_b1_17_intent),
+    (P2_B2_02_INTENT_TYPES, execute_p2_b2_02_intent),
+    (P2_B1_19_INTENT_TYPES, execute_p2_b1_19_intent),
+    (P2_B2_01_INTENT_TYPES, execute_p2_b2_01_intent),
+    (P2_B2_05_INTENT_TYPES, execute_p2_b2_05_intent),
+    (P2_B2_08_INTENT_TYPES, execute_p2_b2_08_intent),
+    (P2_B2_09_INTENT_TYPES, execute_p2_b2_09_intent),
+    (P2_B2_17_INTENT_TYPES, execute_p2_b2_17_intent),
+    (P2_B2_20_INTENT_TYPES, execute_p2_b2_20_intent),
+    (P2_B2_23_INTENT_TYPES, execute_p2_b2_23_intent),
+    (P2_B2_24_INTENT_TYPES, execute_p2_b2_24_intent),
+    (P2_B2_47_INTENT_TYPES, execute_p2_b2_47_intent),
+    (P2_B2_10_INTENT_TYPES, execute_p2_b2_10_intent),
+    (P2_B2_12_INTENT_TYPES, execute_p2_b2_12_intent),
+    (P2_B2_07_INTENT_TYPES, execute_p2_b2_07_intent),
+    (P2_B2_14_INTENT_TYPES, execute_p2_b2_14_intent),
+    (P2_B2_18_INTENT_TYPES, execute_p2_b2_18_intent),
+    (P2_B2_13_INTENT_TYPES, execute_p2_b2_13_intent),
+    (P2_B2_25_INTENT_TYPES, execute_p2_b2_25_intent),
+    (P2_B2_27_INTENT_TYPES, execute_p2_b2_27_intent),
+    (P2_B2_45_INTENT_TYPES, execute_p2_b2_45_intent),
+    (P2_B3_01_INTENT_TYPES, execute_p2_b3_01_intent),
+    (P2_B3_13_INTENT_TYPES, execute_p2_b3_13_intent),
+    (P2_B2_21_INTENT_TYPES, execute_p2_b2_21_intent),
+    (P2_B2_28_INTENT_TYPES, execute_p2_b2_28_intent),
+    (P2_B2_30_INTENT_TYPES, execute_p2_b2_30_intent),
+    (P2_B2_34_INTENT_TYPES, execute_p2_b2_34_intent),
+    (P2_B2_26_INTENT_TYPES, execute_p2_b2_26_intent),
+    (P2_B2_31_INTENT_TYPES, execute_p2_b2_31_intent),
+    (P2_B2_32_INTENT_TYPES, execute_p2_b2_32_intent),
+    (P2_B2_35_INTENT_TYPES, execute_p2_b2_35_intent),
+    (P2_B2_29_INTENT_TYPES, execute_p2_b2_29_intent),
+    (P2_B2_37_INTENT_TYPES, execute_p2_b2_37_intent),
+    (P2_B2_43_INTENT_TYPES, execute_p2_b2_43_intent),
+    (P2_B2_22_INTENT_TYPES, execute_p2_b2_22_intent),
+    (P2_B2_49_INTENT_TYPES, execute_p2_b2_49_intent),
+    (P2_B2_36_INTENT_TYPES, execute_p2_b2_36_intent),
+    (P2_B2_41_INTENT_TYPES, execute_p2_b2_41_intent),
+    (P2_B2_39_INTENT_TYPES, execute_p2_b2_39_intent),
+    (P2_B2_53_INTENT_TYPES, execute_p2_b2_53_intent),
+    (P2_B2_51_INTENT_TYPES, execute_p2_b2_51_intent),
+    (P2_B2_33_INTENT_TYPES, execute_p2_b2_33_intent),
+    (P2_B3_07_INTENT_TYPES, execute_p2_b3_07_intent),
+    (P2_B3_03_INTENT_TYPES, execute_p2_b3_03_intent),
+    (P2_B3_15_INTENT_TYPES, execute_p2_b3_15_intent),
+    (P2_B3_16_INTENT_TYPES, execute_p2_b3_16_intent),
+    (P2_B3_10_INTENT_TYPES, execute_p2_b3_10_intent),
+    (P2_B3_14_INTENT_TYPES, execute_p2_b3_14_intent),
+    (P2_B3_12_INTENT_TYPES, execute_p2_b3_12_intent),
+    (P2_B3_02_INTENT_TYPES, execute_p2_b3_02_intent),
+    (P2_B3_11_INTENT_TYPES, execute_p2_b3_11_intent),
+    (P2_B3_08_INTENT_TYPES, execute_p2_b3_08_intent),
+    (P2_B3_09_INTENT_TYPES, execute_p2_b3_09_intent),
+    (P2_B3_04_INTENT_TYPES, execute_p2_b3_04_intent),
+    (P2_B3_06_INTENT_TYPES, execute_p2_b3_06_intent),
+    (P2_B3_29_INTENT_TYPES, execute_p2_b3_29_intent),
+    (P2_B3_19_INTENT_TYPES, execute_p2_b3_19_intent),
+    (P2_B3_23_INTENT_TYPES, execute_p2_b3_23_intent),
+    (P2_B3_27_INTENT_TYPES, execute_p2_b3_27_intent),
+    (P2_B3_28_INTENT_TYPES, execute_p2_b3_28_intent),
+    (P2_B3_30_INTENT_TYPES, execute_p2_b3_30_intent),
+    (P2_B3_17_INTENT_TYPES, execute_p2_b3_17_intent),
+    (P2_B3_18_INTENT_TYPES, execute_p2_b3_18_intent),
+    (P2_B3_24_INTENT_TYPES, execute_p2_b3_24_intent),
+    (P2_B3_25_INTENT_TYPES, execute_p2_b3_25_intent),
+    (P2_B3_21_INTENT_TYPES, execute_p2_b3_21_intent),
+    (P2_B3_26_INTENT_TYPES, execute_p2_b3_26_intent),
+    (P2_B3_20_INTENT_TYPES, execute_p2_b3_20_intent),
+    (P2_B3_22_INTENT_TYPES, execute_p2_b3_22_intent),
+    (P2_B3_39_INTENT_TYPES, execute_p2_b3_39_intent),
+    (P2_B3_41_INTENT_TYPES, execute_p2_b3_41_intent),
+    (P2_B3_38_INTENT_TYPES, execute_p2_b3_38_intent),
+    (P2_B3_32_INTENT_TYPES, execute_p2_b3_32_intent),
+    (P2_B3_31_INTENT_TYPES, execute_p2_b3_31_intent),
+    (P2_B3_44_INTENT_TYPES, execute_p2_b3_44_intent),
+    (P2_B3_33_INTENT_TYPES, execute_p2_b3_33_intent),
+    (P2_B3_35_INTENT_TYPES, execute_p2_b3_35_intent),
+    (P2_B3_45_INTENT_TYPES, execute_p2_b3_45_intent),
+    (P2_B3_54_INTENT_TYPES, execute_p2_b3_54_intent),
+    (P2_B3_40_INTENT_TYPES, execute_p2_b3_40_intent),
+    (P2_B3_42_INTENT_TYPES, execute_p2_b3_42_intent),
+    (P2_B3_43_INTENT_TYPES, execute_p2_b3_43_intent),
+    (P2_B3_34_INTENT_TYPES, execute_p2_b3_34_intent),
+    (P2_B3_37_INTENT_TYPES, execute_p2_b3_37_intent),
+    (P2_B3_36_INTENT_TYPES, execute_p2_b3_36_intent),
+    (P2_B3_59_INTENT_TYPES, execute_p2_b3_59_intent),
+    (P2_B4_10_INTENT_TYPES, execute_p2_b4_10_intent),
+    (P2_B4_01_INTENT_TYPES, execute_p2_b4_01_intent),
+    (P2_B4_14_INTENT_TYPES, execute_p2_b4_14_intent),
+    (P2_B3_53_INTENT_TYPES, execute_p2_b3_53_intent),
+    (P2_B3_56_INTENT_TYPES, execute_p2_b3_56_intent),
+    (P2_B3_47_INTENT_TYPES, execute_p2_b3_47_intent),
+    (P2_B3_52_INTENT_TYPES, execute_p2_b3_52_intent),
+    (P2_B3_48_INTENT_TYPES, execute_p2_b3_48_intent),
+    (P2_B3_46_INTENT_TYPES, execute_p2_b3_46_intent),
+    (P2_B3_49_INTENT_TYPES, execute_p2_b3_49_intent),
+    (P2_B3_55_INTENT_TYPES, execute_p2_b3_55_intent),
+    (P2_B3_58_INTENT_TYPES, execute_p2_b3_58_intent),
+    (P2_B3_50_INTENT_TYPES, execute_p2_b3_50_intent),
+    (P2_B3_57_INTENT_TYPES, execute_p2_b3_57_intent),
+    (P2_B3_60_INTENT_TYPES, execute_p2_b3_60_intent),
+    (P2_B3_51_INTENT_TYPES, execute_p2_b3_51_intent),
+    (P2_B4_02_INTENT_TYPES, execute_p2_b4_02_intent),
+    (P2_B4_07_INTENT_TYPES, execute_p2_b4_07_intent),
+    (P2_B4_11_INTENT_TYPES, execute_p2_b4_11_intent),
+    (P2_B4_04_INTENT_TYPES, execute_p2_b4_04_intent),
+    (P2_B4_05_INTENT_TYPES, execute_p2_b4_05_intent),
+    (P2_B4_06_INTENT_TYPES, execute_p2_b4_06_intent),
+    (P2_B4_08_INTENT_TYPES, execute_p2_b4_08_intent),
+    (P2_B4_15_INTENT_TYPES, execute_p2_b4_15_intent),
+    (P2_B4_03_INTENT_TYPES, execute_p2_b4_03_intent),
+    (P2_B4_09_INTENT_TYPES, execute_p2_b4_09_intent),
+    (P2_B4_13_INTENT_TYPES, execute_p2_b4_13_intent),
+    (P2_B4_17_INTENT_TYPES, execute_p2_b4_17_intent),
+    (P2_B4_18_INTENT_TYPES, execute_p2_b4_18_intent),
+    (P2_B4_23_INTENT_TYPES, execute_p2_b4_23_intent),
+    (P2_B4_19_INTENT_TYPES, execute_p2_b4_19_intent),
+    (P2_B4_12_INTENT_TYPES, execute_p2_b4_12_intent),
+    (P2_B4_16_INTENT_TYPES, execute_p2_b4_16_intent),
+    (P2_B4_20_INTENT_TYPES, execute_p2_b4_20_intent),
+    (P2_B4_25_INTENT_TYPES, execute_p2_b4_25_intent),
+    (P2_B4_30_INTENT_TYPES, execute_p2_b4_30_intent),
+    (P2_B4_26_INTENT_TYPES, execute_p2_b4_26_intent),
+    (P2_B4_33_INTENT_TYPES, execute_p2_b4_33_intent),
+    (P2_B4_27_INTENT_TYPES, execute_p2_b4_27_intent),
+    (P2_B4_28_INTENT_TYPES, execute_p2_b4_28_intent),
+    (P2_B4_32_INTENT_TYPES, execute_p2_b4_32_intent),
+    (P2_B4_34_INTENT_TYPES, execute_p2_b4_34_intent),
+    (P2_B4_35_INTENT_TYPES, execute_p2_b4_35_intent),
+    (P2_B4_37_INTENT_TYPES, execute_p2_b4_37_intent),
+    (P2_B4_46_INTENT_TYPES, execute_p2_b4_46_intent),
+    (P2_B4_59_INTENT_TYPES, execute_p2_b4_59_intent),
+    (P2_B4_49_INTENT_TYPES, execute_p2_b4_49_intent),
+    (P2_B4_56_INTENT_TYPES, execute_p2_b4_56_intent),
+    (P2_B4_58_INTENT_TYPES, execute_p2_b4_58_intent),
+    (P2_B4_45_INTENT_TYPES, execute_p2_b4_45_intent),
+    (P2_B4_42_INTENT_TYPES, execute_p2_b4_42_intent),
+    (P2_B4_53_INTENT_TYPES, execute_p2_b4_53_intent),
+    (P2_B4_54_INTENT_TYPES, execute_p2_b4_54_intent),
+    (P2_B4_52_INTENT_TYPES, execute_p2_b4_52_intent),
+    (P2_B4_60_INTENT_TYPES, execute_p2_b4_60_intent),
+    (P2_B4_55_INTENT_TYPES, execute_p2_b4_55_intent),
+    (P2_B4_57_INTENT_TYPES, execute_p2_b4_57_intent),
+    (P2_B5_15_INTENT_TYPES, execute_p2_b5_15_intent),
+    (P2_B5_26_INTENT_TYPES, execute_p2_b5_26_intent),
+    (P2_B5_36_INTENT_TYPES, execute_p2_b5_36_intent),
+    (P2_B5_46_INTENT_TYPES, execute_p2_b5_46_intent),
+    (P2_B6_02_INTENT_TYPES, execute_p2_b6_02_intent),
+    (P2_B6_06_INTENT_TYPES, execute_p2_b6_06_intent),
+    (P2_B5_52_INTENT_TYPES, execute_p2_b5_52_intent),
+    (P2_B5_51_INTENT_TYPES, execute_p2_b5_51_intent),
+    (P2_B5_53_INTENT_TYPES, execute_p2_b5_53_intent),
+    (P2_B5_54_INTENT_TYPES, execute_p2_b5_54_intent),
+    (P2_B6_01_INTENT_TYPES, execute_p2_b6_01_intent),
+    (P2_B5_33_INTENT_TYPES, execute_p2_b5_33_intent),
+    (P2_B5_39_INTENT_TYPES, execute_p2_b5_39_intent),
+    (P2_B5_38_INTENT_TYPES, execute_p2_b5_38_intent),
+    (P2_B5_06_INTENT_TYPES, execute_p2_b5_06_intent),
+    (P2_B5_18_INTENT_TYPES, execute_p2_b5_18_intent),
+    (P2_B5_03_INTENT_TYPES, execute_p2_b5_03_intent),
+    (P2_B5_02_INTENT_TYPES, execute_p2_b5_02_intent),
+    (P2_B5_19_INTENT_TYPES, execute_p2_b5_19_intent),
+    (P2_B5_05_INTENT_TYPES, execute_p2_b5_05_intent),
+    (P2_B5_01_INTENT_TYPES, execute_p2_b5_01_intent),
+    (P2_B5_08_INTENT_TYPES, execute_p2_b5_08_intent),
+    (P2_B5_09_INTENT_TYPES, execute_p2_b5_09_intent),
+    (P2_B5_04_INTENT_TYPES, execute_p2_b5_04_intent),
+    (P2_B5_12_INTENT_TYPES, execute_p2_b5_12_intent),
+    (P2_B5_07_INTENT_TYPES, execute_p2_b5_07_intent),
+    (P2_B5_11_INTENT_TYPES, execute_p2_b5_11_intent),
+    (P2_B5_17_INTENT_TYPES, execute_p2_b5_17_intent),
+    (P2_B5_10_INTENT_TYPES, execute_p2_b5_10_intent),
+    (P2_B5_16_INTENT_TYPES, execute_p2_b5_16_intent),
+    (P2_B5_13_INTENT_TYPES, execute_p2_b5_13_intent),
+    (P2_B5_14_INTENT_TYPES, execute_p2_b5_14_intent),
+    (P2_B5_23_INTENT_TYPES, execute_p2_b5_23_intent),
+    (P2_B5_22_INTENT_TYPES, execute_p2_b5_22_intent),
+    (P2_B5_20_INTENT_TYPES, execute_p2_b5_20_intent),
+    (P2_B5_30_INTENT_TYPES, execute_p2_b5_30_intent),
+    (P2_B5_34_INTENT_TYPES, execute_p2_b5_34_intent),
+    (P2_B5_44_INTENT_TYPES, execute_p2_b5_44_intent),
+    (P2_B5_45_INTENT_TYPES, execute_p2_b5_45_intent),
+    (P2_B5_47_INTENT_TYPES, execute_p2_b5_47_intent),
+    (P2_B5_43_INTENT_TYPES, execute_p2_b5_43_intent),
+    (P2_B5_48_INTENT_TYPES, execute_p2_b5_48_intent),
+    (P2_B5_27_INTENT_TYPES, execute_p2_b5_27_intent),
+    (P2_B5_24_INTENT_TYPES, execute_p2_b5_24_intent),
+    (P2_B5_29_INTENT_TYPES, execute_p2_b5_29_intent),
+    (P2_B5_25_INTENT_TYPES, execute_p2_b5_25_intent),
+    (P2_B5_32_INTENT_TYPES, execute_p2_b5_32_intent),
+    (P2_B5_35_INTENT_TYPES, execute_p2_b5_35_intent),
+    (P2_B5_31_INTENT_TYPES, execute_p2_b5_31_intent),
+    (P2_B6_10_INTENT_TYPES, execute_p2_b6_10_intent),
+    (P2_B6_11_INTENT_TYPES, execute_p2_b6_11_intent),
+    (P2_B6_13_INTENT_TYPES, execute_p2_b6_13_intent),
+    (P2_B6_14_INTENT_TYPES, execute_p2_b6_14_intent),
+    (P2_B6_15_INTENT_TYPES, execute_p2_b6_15_intent),
+    (P2_B6_16_INTENT_TYPES, execute_p2_b6_16_intent),
+    (P2_B6_17_INTENT_TYPES, execute_p2_b6_17_intent),
+    (P2_B6_18_INTENT_TYPES, execute_p2_b6_18_intent),
+    (P2_B6_31_INTENT_TYPES, execute_p2_b6_31_intent),
+    (P2_B6_32_INTENT_TYPES, execute_p2_b6_32_intent),
+    (P2_B6_33_INTENT_TYPES, execute_p2_b6_33_intent),
+    (P2_B6_34_INTENT_TYPES, execute_p2_b6_34_intent),
+    (P2_B6_35_INTENT_TYPES, execute_p2_b6_35_intent),
+    (P2_B6_36_INTENT_TYPES, execute_p2_b6_36_intent),
+    (P2_B6_37_INTENT_TYPES, execute_p2_b6_37_intent),
+    (P2_B6_39_INTENT_TYPES, execute_p2_b6_39_intent),
+    (P2_B6_40_INTENT_TYPES, execute_p2_b6_40_intent),
+    (P2_B6_41_INTENT_TYPES, execute_p2_b6_41_intent),
+    (P2_B6_38_INTENT_TYPES, execute_p2_b6_38_intent),
+    (P2_B6_42_INTENT_TYPES, execute_p2_b6_42_intent),
+    (P2_B6_43_INTENT_TYPES, execute_p2_b6_43_intent),
+    (P2_B6_44_INTENT_TYPES, execute_p2_b6_44_intent),
+    (P2_B6_45_INTENT_TYPES, execute_p2_b6_45_intent),
+    (P2_B6_46_INTENT_TYPES, execute_p2_b6_46_intent),
+    (P2_B6_47_INTENT_TYPES, execute_p2_b6_47_intent),
+    (P2_B6_48_INTENT_TYPES, execute_p2_b6_48_intent),
+    (P2_B6_49_INTENT_TYPES, execute_p2_b6_49_intent),
+    (P2_B6_50_INTENT_TYPES, execute_p2_b6_50_intent),
+    (P2_B6_51_INTENT_TYPES, execute_p2_b6_51_intent),
+    (P2_B6_52_INTENT_TYPES, execute_p2_b6_52_intent),
+    (P2_B6_53_INTENT_TYPES, execute_p2_b6_53_intent),
+    (P2_B6_54_INTENT_TYPES, execute_p2_b6_54_intent),
+    (P2_B6_55_INTENT_TYPES, execute_p2_b6_55_intent),
+    (P2_B6_57_INTENT_TYPES, execute_p2_b6_57_intent),
+    (P2_B6_58_INTENT_TYPES, execute_p2_b6_58_intent),
+    (P2_B6_60_INTENT_TYPES, execute_p2_b6_60_intent),
+    (P2_B6_56_INTENT_TYPES, execute_p2_b6_56_intent),
+    (P2_B6_59_INTENT_TYPES, execute_p2_b6_59_intent),
+    (P2_B7_01_INTENT_TYPES, execute_p2_b7_01_intent),
+    (P2_B7_02_INTENT_TYPES, execute_p2_b7_02_intent),
+    (P2_B7_03_INTENT_TYPES, execute_p2_b7_03_intent),
+    (P2_B7_04_INTENT_TYPES, execute_p2_b7_04_intent),
+    (P2_B7_05_INTENT_TYPES, execute_p2_b7_05_intent),
+    (P2_B7_06_INTENT_TYPES, execute_p2_b7_06_intent),
+    (P2_B7_07_INTENT_TYPES, execute_p2_b7_07_intent),
+    (P2_B7_08_INTENT_TYPES, execute_p2_b7_08_intent),
+    (P2_B7_09_INTENT_TYPES, execute_p2_b7_09_intent),
+    (P2_B7_10_INTENT_TYPES, execute_p2_b7_10_intent),
+    (P2_B7_11_INTENT_TYPES, execute_p2_b7_11_intent),
+    (P2_B7_12_INTENT_TYPES, execute_p2_b7_12_intent),
+    (P2_B7_13_INTENT_TYPES, execute_p2_b7_13_intent),
+    (P2_B7_14_INTENT_TYPES, execute_p2_b7_14_intent),
+    (P2_B7_17_INTENT_TYPES, execute_p2_b7_17_intent),
+    (P2_B7_18_INTENT_TYPES, execute_p2_b7_18_intent),
+    (P2_B7_24_INTENT_TYPES, execute_p2_b7_24_intent),
+    (P2_B7_15_INTENT_TYPES, execute_p2_b7_15_intent),
+    (P2_B7_16_INTENT_TYPES, execute_p2_b7_16_intent),
+    (P2_B7_19_INTENT_TYPES, execute_p2_b7_19_intent),
+    (P2_B7_20_INTENT_TYPES, execute_p2_b7_20_intent),
+    (P2_B7_21_INTENT_TYPES, execute_p2_b7_21_intent),
+    (P2_B7_22_INTENT_TYPES, execute_p2_b7_22_intent),
+    (P2_B7_23_INTENT_TYPES, execute_p2_b7_23_intent),
+    (P2_B7_25_INTENT_TYPES, execute_p2_b7_25_intent),
+    (P2_B7_26_INTENT_TYPES, execute_p2_b7_26_intent),
+    (P2_B7_29_INTENT_TYPES, execute_p2_b7_29_intent),
+    (SCALED_COUNTERS_AND_MULTI_BOUNCE_INTENT_TYPES, execute_scaled_counters_and_multi_bounce_intent),
+    (CLUE_END_STEP_AND_EXILE_BURN_INTENT_TYPES, execute_clue_end_step_and_exile_burn_intent),
+    (MASS_SACRIFICE_AND_SPELL_REGROWTH_INTENT_TYPES, execute_mass_sacrifice_and_spell_regrowth_intent),
+    (BLOCK_BURN_AND_ESCALATE_INTENT_TYPES, execute_block_burn_or_escalate_intent),
+    (BOUNCE_DISCARD_MILL_DRAIN_INTENT_TYPES, execute_bounce_discard_mill_drain_intent),
+    (ESCALATE_STAT_MODIFIER_INTENT_TYPES, execute_escalate_stat_modifier_intent),
+    (ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_INTENT_TYPES, execute_ally_forced_attack_and_player_board_ping_intent),
+    (DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_INTENT_TYPES, execute_damage_shield_renown_and_hand_discard_intent),
+    (GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_INTENT_TYPES, execute_greatest_toughness_draw_and_regrow_shrink_intent),
+    (UPKEEP_DISCARD_AND_CANT_BLOCK_PING_INTENT_TYPES, execute_upkeep_discard_and_cant_block_ping_intent),
+    (DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_INTENT_TYPES, execute_dragon_reveal_edict_and_attack_drain_intent),
+    (GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_INTENT_TYPES, execute_graveyard_exile_token_and_colorless_shield_intent),
+    (DRAGON_REVEAL_COUNTER_AND_SCORN_INTENT_TYPES, execute_dragon_reveal_counter_and_scorn_intent),
+    (CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_INTENT_TYPES, execute_creature_damage_parry_and_combat_manifest_intent),
+    (END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_INTENT_TYPES, execute_end_step_bolster_and_toughness_fight_intent),
+    (WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES, execute_warrior_hand_discard_and_attack_firebreathing_intent),
+    (NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES, execute_noncreature_tap_freeze_and_blocker_trample_intent),
+    (MILL_REGROW_AND_MANIFEST_INTENT_TYPES, execute_mill_regrow_or_manifest_intent),
+    (NO_REGEN_BURN_AND_UNBLOCKED_DRAW_INTENT_TYPES, execute_no_regen_burn_and_unblocked_draw_intent),
+    (FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_INTENT_TYPES, execute_forced_block_lure_and_counter_scaled_burn_intent),
+    (MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_INTENT_TYPES, execute_modal_charm_and_graveyard_exile_growth_intent),
+    (ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_INTENT_TYPES, execute_entwine_land_animation_and_goblin_death_flip_intent),
+    (NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_INTENT_TYPES, execute_nonartifact_destroy_mill_and_combat_bounce_intent),
+    (FirstResponseUpkeepTokenIntent, execute_first_response_upkeep_token),
+    (SanctifiedChargeIntent, execute_sanctified_charge_color_anthem),
+    (NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_INTENT_TYPES, execute_no_regen_scry_burn_and_aura_bounce_intent),
+    (SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_INTENT_TYPES, execute_spell_regrow_exile_and_enchantment_burn_intent),
+    (EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_INTENT_TYPES, execute_empty_hand_draw_replace_and_delayed_reanimate_intent),
+    (ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_INTENT_TYPES, execute_attack_bounce_cost_and_heroic_land_animation_intent),
+    (COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_INTENT_TYPES, execute_combat_damage_draw_and_upkeep_top_land_intent),
+    (POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_INTENT_TYPES, execute_power_toughness_lifegain_and_monocolor_block_lock_intent),
+    (GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_INTENT_TYPES, execute_graveyard_regrow_power_burn_and_combat_mass_bounce_intent),
+    (PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_INTENT_TYPES, execute_player_burn_discard_and_reanimate_mana_anthem_intent),
+    (UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES, execute_upkeep_life_threshold_loss_and_etb_creature_fight_intent),
+    (PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_INTENT_TYPES, execute_plus_counter_transfer_and_mill_creature_draw_intent),
+    (OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_INTENT_TYPES, execute_opponent_cant_block_and_artifact_land_sacrifice_burn_intent),
+    (SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_INTENT_TYPES, execute_shuffle_top_free_cast_and_land_destroy_mill_intent),
+    (CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_INTENT_TYPES, execute_creature_counter_power_burn_and_color_pair_lifegain_intent),
+    (UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES, execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent),
+    (CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_INTENT_TYPES, execute_charge_counter_spell_burn_and_zenith_exile_shuffle_intent),
+    (TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_INTENT_TYPES, execute_team_pump_must_block_and_destroy_shrink_others_intent),
+    (DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_INTENT_TYPES, execute_damage_redirect_shield_and_combat_damage_exile_mill_intent),
+    (GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_INTENT_TYPES, execute_graveyard_named_copy_exile_and_soulbond_attack_block_gate_intent),
+    (REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_INTENT_TYPES, execute_regrow_creature_edict_and_paired_pump_eot_intent),
+    (LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_INTENT_TYPES, execute_landfall_player_creature_burn_and_fling_smaller_ally_intent),
+    (UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES, execute_unblocked_top_library_peek_and_counter_strip_pump_intent),
+    (EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_INTENT_TYPES, execute_exile_gy_power_burn_and_death_slime_token_intent),
+    (NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_INTENT_TYPES, execute_named_card_hand_discard_and_self_discard_strip_intent),
+    (NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_INTENT_TYPES, execute_nonhuman_protection_and_split_bounce_regrow_discard_intent),
+    (SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_INTENT_TYPES, execute_swamp_combat_discard_and_attacker_blocker_burn_freeze_intent),
+    (COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_INTENT_TYPES, execute_coin_flip_burn_and_empires_tap_steal_intent),
+    (EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_INTENT_TYPES, execute_empires_scaled_burn_and_soldier_token_swarm_intent),
+    (EXTENSION_INTENT_TYPES, execute_extension_intent),
+    (P2_B7_30_INTENT_TYPES, execute_p2_b7_30_intent),
+    (P2_B7_27_INTENT_TYPES, execute_p2_b7_27_intent),
+    (P2_B7_28_INTENT_TYPES, execute_p2_b7_28_intent),
+    (P2_B7_31_INTENT_TYPES, execute_p2_b7_31_intent),
+    (P2_B7_32_INTENT_TYPES, execute_p2_b7_32_intent),
+    (P2_B7_33_INTENT_TYPES, execute_p2_b7_33_intent),
+    (P2_B7_34_INTENT_TYPES, execute_p2_b7_34_intent),
+    (P2_B7_35_INTENT_TYPES, execute_p2_b7_35_intent),
+    (P2_B7_36_INTENT_TYPES, execute_p2_b7_36_intent),
+    (P2_B7_38_INTENT_TYPES, execute_p2_b7_38_intent),
+    (P2_B7_39_INTENT_TYPES, execute_p2_b7_39_intent),
+    (P2_B7_40_INTENT_TYPES, execute_p2_b7_40_intent),
+    (P2_B7_41_INTENT_TYPES, execute_p2_b7_41_intent),
+    (P2_B7_42_INTENT_TYPES, execute_p2_b7_42_intent),
+    (P2_B7_37_INTENT_TYPES, execute_p2_b7_37_intent),
+    (P2_B5_58_INTENT_TYPES, execute_p2_b5_58_intent),
+    (P2_B5_57_INTENT_TYPES, execute_p2_b5_57_intent),
+    (P2_B6_04_INTENT_TYPES, execute_p2_b6_04_intent),
+    (P2_B6_05_INTENT_TYPES, execute_p2_b6_05_intent),
+    (P2_B5_41_INTENT_TYPES, execute_p2_b5_41_intent),
+    (P2_B5_40_INTENT_TYPES, execute_p2_b5_40_intent),
+    (P2_B5_42_INTENT_TYPES, execute_p2_b5_42_intent),
+    (P2_B5_50_INTENT_TYPES, execute_p2_b5_50_intent),
+    (P2_B5_49_INTENT_TYPES, execute_p2_b5_49_intent),
+    (P2_B5_21_INTENT_TYPES, execute_p2_b5_21_intent),
+    (P2_B5_28_INTENT_TYPES, execute_p2_b5_28_intent),
+    (P2_B5_37_INTENT_TYPES, execute_p2_b5_37_intent),
+    (P2_B5_55_INTENT_TYPES, execute_p2_b5_55_intent),
+    (P2_B5_56_INTENT_TYPES, execute_p2_b5_56_intent),
+    (P2_B5_60_INTENT_TYPES, execute_p2_b5_60_intent),
+    (P2_B5_59_INTENT_TYPES, execute_p2_b5_59_intent),
+    (P2_B6_03_INTENT_TYPES, execute_p2_b6_03_intent),
+    (P2_B6_08_INTENT_TYPES, execute_p2_b6_08_intent),
+    (P2_B6_09_INTENT_TYPES, execute_p2_b6_09_intent),
+    (P2_B6_07_INTENT_TYPES, execute_p2_b6_07_intent),
+    (P2_B6_12_INTENT_TYPES, execute_p2_b6_12_intent),
+    (P2_B6_19_INTENT_TYPES, execute_p2_b6_19_intent),
+    (P2_B6_21_INTENT_TYPES, execute_p2_b6_21_intent),
+    (P2_B6_22_INTENT_TYPES, execute_p2_b6_22_intent),
+    (P2_B6_23_INTENT_TYPES, execute_p2_b6_23_intent),
+    (P2_B6_24_INTENT_TYPES, execute_p2_b6_24_intent),
+    (P2_B6_25_INTENT_TYPES, execute_p2_b6_25_intent),
+    (P2_B6_26_INTENT_TYPES, execute_p2_b6_26_intent),
+    (P2_B6_27_INTENT_TYPES, execute_p2_b6_27_intent),
+    (P2_B6_30_INTENT_TYPES, execute_p2_b6_30_intent),
+    (P2_B6_20_INTENT_TYPES, execute_p2_b6_20_intent),
+    (P2_B6_28_INTENT_TYPES, execute_p2_b6_28_intent),
+    (P2_B6_29_INTENT_TYPES, execute_p2_b6_29_intent),
+    (P2_B4_24_INTENT_TYPES, execute_p2_b4_24_intent),
+    (P2_B4_21_INTENT_TYPES, execute_p2_b4_21_intent),
+    (P2_B4_29_INTENT_TYPES, execute_p2_b4_29_intent),
+    (P2_B4_31_INTENT_TYPES, execute_p2_b4_31_intent),
+    (P2_B4_22_INTENT_TYPES, execute_p2_b4_22_intent),
+    (P2_B4_43_INTENT_TYPES, execute_p2_b4_43_intent),
+    (P2_B4_44_INTENT_TYPES, execute_p2_b4_44_intent),
+    (P2_B4_48_INTENT_TYPES, execute_p2_b4_48_intent),
+    (P2_B4_41_INTENT_TYPES, execute_p2_b4_41_intent),
+    (P2_B4_38_INTENT_TYPES, execute_p2_b4_38_intent),
+    (P2_B4_36_INTENT_TYPES, execute_p2_b4_36_intent),
+    (P2_B4_50_INTENT_TYPES, execute_p2_b4_50_intent),
+    (P2_B4_47_INTENT_TYPES, execute_p2_b4_47_intent),
+    (P2_B4_39_INTENT_TYPES, execute_p2_b4_39_intent),
+    (P2_B4_40_INTENT_TYPES, execute_p2_b4_40_intent),
+    (P2_B4_51_INTENT_TYPES, execute_p2_b4_51_intent),
+)
 
-def execute_creation_intent(sink,intent):
-    if isinstance(intent, P2_B1_16_INTENT_TYPES):
-        return execute_p2_b1_16_intent(sink, intent)
-    if isinstance(intent, P2_B2_16_INTENT_TYPES):
-        return execute_p2_b2_16_intent(sink, intent)
-    if isinstance(intent, P2_B1_W06_INTENT_TYPES):
-        return execute_p2_b1_w06_intent(sink, intent)
-    if isinstance(intent, P2_B1_W02_INTENT_TYPES):
-        return execute_p2_b1_w02_intent(sink, intent)
-    if isinstance(intent, P2_B1_18_INTENT_TYPES):
-        return execute_p2_b1_18_intent(sink, intent)
-    if isinstance(intent, P2_B1_W05_INTENT_TYPES):
-        return execute_p2_b1_w05_intent(sink, intent)
-    if isinstance(intent, P2_B1_13_INTENT_TYPES):
-        return execute_p2_b1_13_intent(sink, intent)
-    if isinstance(intent, P2_B1_15_INTENT_TYPES):
-        return execute_p2_b1_15_intent(sink, intent)
-    if isinstance(intent, P2_B1_14_INTENT_TYPES):
-        return execute_p2_b1_14_intent(sink, intent)
-    if isinstance(intent, P2_B1_25_INTENT_TYPES):
-        return execute_p2_b1_25_intent(sink, intent)
-    if isinstance(intent, P2_B2_03_INTENT_TYPES):
-        return execute_p2_b2_03_intent(sink, intent)
-    if isinstance(intent, P2_B2_06_INTENT_TYPES):
-        return execute_p2_b2_06_intent(sink, intent)
-    if isinstance(intent, P2_B2_04_INTENT_TYPES):
-        return execute_p2_b2_04_intent(sink, intent)
-    if isinstance(intent, P2_B2_11_INTENT_TYPES):
-        return execute_p2_b2_11_intent(sink, intent)
-    if isinstance(intent, P2_B2_15_INTENT_TYPES):
-        return execute_p2_b2_15_intent(sink, intent)
-    if isinstance(intent, P2_B1_24_INTENT_TYPES):
-        return execute_p2_b1_24_intent(sink, intent)
-    if isinstance(intent, P2_B2_19_INTENT_TYPES):
-        return execute_p2_b2_19_intent(sink, intent)
-    if isinstance(intent, P2_B1_17_INTENT_TYPES):
-        return execute_p2_b1_17_intent(sink, intent)
-    if isinstance(intent, P2_B2_02_INTENT_TYPES):
-        return execute_p2_b2_02_intent(sink, intent)
-    if isinstance(intent, P2_B1_19_INTENT_TYPES):
-        return execute_p2_b1_19_intent(sink, intent)
-    if isinstance(intent, P2_B2_01_INTENT_TYPES):
-        return execute_p2_b2_01_intent(sink, intent)
-    if isinstance(intent, P2_B2_05_INTENT_TYPES):
-        return execute_p2_b2_05_intent(sink, intent)
-    if isinstance(intent, P2_B2_08_INTENT_TYPES):
-        return execute_p2_b2_08_intent(sink, intent)
-    if isinstance(intent, P2_B2_09_INTENT_TYPES):
-        return execute_p2_b2_09_intent(sink, intent)
-    if isinstance(intent, P2_B2_17_INTENT_TYPES):
-        return execute_p2_b2_17_intent(sink, intent)
-    if isinstance(intent, P2_B2_20_INTENT_TYPES):
-        return execute_p2_b2_20_intent(sink, intent)
-    if isinstance(intent, P2_B2_23_INTENT_TYPES):
-        return execute_p2_b2_23_intent(sink, intent)
-    if isinstance(intent, P2_B2_24_INTENT_TYPES):
-        return execute_p2_b2_24_intent(sink, intent)
-    if isinstance(intent, P2_B2_47_INTENT_TYPES):
-        return execute_p2_b2_47_intent(sink, intent)
-    if isinstance(intent, P2_B2_10_INTENT_TYPES):
-        return execute_p2_b2_10_intent(sink, intent)
-    if isinstance(intent, P2_B2_12_INTENT_TYPES):
-        return execute_p2_b2_12_intent(sink, intent)
-    if isinstance(intent, P2_B2_07_INTENT_TYPES):
-        return execute_p2_b2_07_intent(sink, intent)
-    if isinstance(intent, P2_B2_14_INTENT_TYPES):
-        return execute_p2_b2_14_intent(sink, intent)
-    if isinstance(intent, P2_B2_18_INTENT_TYPES):
-        return execute_p2_b2_18_intent(sink, intent)
-    if isinstance(intent, P2_B2_13_INTENT_TYPES):
-        return execute_p2_b2_13_intent(sink, intent)
-    if isinstance(intent, P2_B2_25_INTENT_TYPES):
-        return execute_p2_b2_25_intent(sink, intent)
-    if isinstance(intent, P2_B2_27_INTENT_TYPES):
-        return execute_p2_b2_27_intent(sink, intent)
-    if isinstance(intent, P2_B2_45_INTENT_TYPES):
-        return execute_p2_b2_45_intent(sink, intent)
-    if isinstance(intent, P2_B3_01_INTENT_TYPES):
-        return execute_p2_b3_01_intent(sink, intent)
-    if isinstance(intent, P2_B3_13_INTENT_TYPES):
-        return execute_p2_b3_13_intent(sink, intent)
-    if isinstance(intent, P2_B2_24_INTENT_TYPES):
-        return execute_p2_b2_24_intent(sink, intent)
-    if isinstance(intent, P2_B2_21_INTENT_TYPES):
-        return execute_p2_b2_21_intent(sink, intent)
-    if isinstance(intent, P2_B2_28_INTENT_TYPES):
-        return execute_p2_b2_28_intent(sink, intent)
-    if isinstance(intent, P2_B2_30_INTENT_TYPES):
-        return execute_p2_b2_30_intent(sink, intent)
-    if isinstance(intent, P2_B2_34_INTENT_TYPES):
-        return execute_p2_b2_34_intent(sink, intent)
-    if isinstance(intent, P2_B2_26_INTENT_TYPES):
-        return execute_p2_b2_26_intent(sink, intent)
-    if isinstance(intent, P2_B2_31_INTENT_TYPES):
-        return execute_p2_b2_31_intent(sink, intent)
-    if isinstance(intent, P2_B2_32_INTENT_TYPES):
-        return execute_p2_b2_32_intent(sink, intent)
-    if isinstance(intent, P2_B2_35_INTENT_TYPES):
-        return execute_p2_b2_35_intent(sink, intent)
-    if isinstance(intent, P2_B2_29_INTENT_TYPES):
-        return execute_p2_b2_29_intent(sink, intent)
-    if isinstance(intent, P2_B2_37_INTENT_TYPES):
-        return execute_p2_b2_37_intent(sink, intent)
-    if isinstance(intent, P2_B2_43_INTENT_TYPES):
-        return execute_p2_b2_43_intent(sink, intent)
-    if isinstance(intent, P2_B2_22_INTENT_TYPES):
-        return execute_p2_b2_22_intent(sink, intent)
-    if isinstance(intent, P2_B2_49_INTENT_TYPES):
-        return execute_p2_b2_49_intent(sink, intent)
-    if isinstance(intent, P2_B2_47_INTENT_TYPES):
-        return execute_p2_b2_47_intent(sink, intent)
-    if isinstance(intent, P2_B2_36_INTENT_TYPES):
-        return execute_p2_b2_36_intent(sink, intent)
-    if isinstance(intent, P2_B2_41_INTENT_TYPES):
-        return execute_p2_b2_41_intent(sink, intent)
-    if isinstance(intent, P2_B2_39_INTENT_TYPES):
-        return execute_p2_b2_39_intent(sink, intent)
-    if isinstance(intent, P2_B2_53_INTENT_TYPES):
-        return execute_p2_b2_53_intent(sink, intent)
-    if isinstance(intent, P2_B2_51_INTENT_TYPES):
-        return execute_p2_b2_51_intent(sink, intent)
-    if isinstance(intent, P2_B2_33_INTENT_TYPES):
-        return execute_p2_b2_33_intent(sink, intent)
-    if isinstance(intent, P2_B3_07_INTENT_TYPES):
-        return execute_p2_b3_07_intent(sink, intent)
-    if isinstance(intent, P2_B3_03_INTENT_TYPES):
-        return execute_p2_b3_03_intent(sink, intent)
-    if isinstance(intent, P2_B3_15_INTENT_TYPES):
-        return execute_p2_b3_15_intent(sink, intent)
-    if isinstance(intent, P2_B3_16_INTENT_TYPES):
-        return execute_p2_b3_16_intent(sink, intent)
-    if isinstance(intent, P2_B3_10_INTENT_TYPES):
-        return execute_p2_b3_10_intent(sink, intent)
-    if isinstance(intent, P2_B3_14_INTENT_TYPES):
-        return execute_p2_b3_14_intent(sink, intent)
-    if isinstance(intent, P2_B3_12_INTENT_TYPES):
-        return execute_p2_b3_12_intent(sink, intent)
-    if isinstance(intent, P2_B3_02_INTENT_TYPES):
-        return execute_p2_b3_02_intent(sink, intent)
-    if isinstance(intent, P2_B3_11_INTENT_TYPES):
-        return execute_p2_b3_11_intent(sink, intent)
-    if isinstance(intent, P2_B3_08_INTENT_TYPES):
-        return execute_p2_b3_08_intent(sink, intent)
-    if isinstance(intent, P2_B3_09_INTENT_TYPES):
-        return execute_p2_b3_09_intent(sink, intent)
-    if isinstance(intent, P2_B3_04_INTENT_TYPES):
-        return execute_p2_b3_04_intent(sink, intent)
-    if isinstance(intent, P2_B3_06_INTENT_TYPES):
-        return execute_p2_b3_06_intent(sink, intent)
-    if isinstance(intent, P2_B3_29_INTENT_TYPES):
-        return execute_p2_b3_29_intent(sink, intent)
-    if isinstance(intent, P2_B3_19_INTENT_TYPES):
-        return execute_p2_b3_19_intent(sink, intent)
-    if isinstance(intent, P2_B3_23_INTENT_TYPES):
-        return execute_p2_b3_23_intent(sink, intent)
-    if isinstance(intent, P2_B3_27_INTENT_TYPES):
-        return execute_p2_b3_27_intent(sink, intent)
-    if isinstance(intent, P2_B3_28_INTENT_TYPES):
-        return execute_p2_b3_28_intent(sink, intent)
-    if isinstance(intent, P2_B3_30_INTENT_TYPES):
-        return execute_p2_b3_30_intent(sink, intent)
-    if isinstance(intent, P2_B3_17_INTENT_TYPES):
-        return execute_p2_b3_17_intent(sink, intent)
-    if isinstance(intent, P2_B3_18_INTENT_TYPES):
-        return execute_p2_b3_18_intent(sink, intent)
-    if isinstance(intent, P2_B3_24_INTENT_TYPES):
-        return execute_p2_b3_24_intent(sink, intent)
-    if isinstance(intent, P2_B3_25_INTENT_TYPES):
-        return execute_p2_b3_25_intent(sink, intent)
-    if isinstance(intent, P2_B3_21_INTENT_TYPES):
-        return execute_p2_b3_21_intent(sink, intent)
-    if isinstance(intent, P2_B3_26_INTENT_TYPES):
-        return execute_p2_b3_26_intent(sink, intent)
-    if isinstance(intent, P2_B3_20_INTENT_TYPES):
-        return execute_p2_b3_20_intent(sink, intent)
-    if isinstance(intent, P2_B3_22_INTENT_TYPES):
-        return execute_p2_b3_22_intent(sink, intent)
-    if isinstance(intent, P2_B3_39_INTENT_TYPES):
-        return execute_p2_b3_39_intent(sink, intent)
-    if isinstance(intent, P2_B3_41_INTENT_TYPES):
-        return execute_p2_b3_41_intent(sink, intent)
-    if isinstance(intent, P2_B3_38_INTENT_TYPES):
-        return execute_p2_b3_38_intent(sink, intent)
-    if isinstance(intent, P2_B3_32_INTENT_TYPES):
-        return execute_p2_b3_32_intent(sink, intent)
-    if isinstance(intent, P2_B3_31_INTENT_TYPES):
-        return execute_p2_b3_31_intent(sink, intent)
-    if isinstance(intent, P2_B3_44_INTENT_TYPES):
-        return execute_p2_b3_44_intent(sink, intent)
-    if isinstance(intent, P2_B3_33_INTENT_TYPES):
-        return execute_p2_b3_33_intent(sink, intent)
-    if isinstance(intent, P2_B3_35_INTENT_TYPES):
-        return execute_p2_b3_35_intent(sink, intent)
-    if isinstance(intent, P2_B3_45_INTENT_TYPES):
-        return execute_p2_b3_45_intent(sink, intent)
-    if isinstance(intent, P2_B3_54_INTENT_TYPES):
-        return execute_p2_b3_54_intent(sink, intent)
-    if isinstance(intent, P2_B3_40_INTENT_TYPES):
-        return execute_p2_b3_40_intent(sink, intent)
-    if isinstance(intent, P2_B3_42_INTENT_TYPES):
-        return execute_p2_b3_42_intent(sink, intent)
-    if isinstance(intent, P2_B3_43_INTENT_TYPES):
-        return execute_p2_b3_43_intent(sink, intent)
-    if isinstance(intent, P2_B3_34_INTENT_TYPES):
-        return execute_p2_b3_34_intent(sink, intent)
-    if isinstance(intent, P2_B3_37_INTENT_TYPES):
-        return execute_p2_b3_37_intent(sink, intent)
-    if isinstance(intent, P2_B3_36_INTENT_TYPES):
-        return execute_p2_b3_36_intent(sink, intent)
-    if isinstance(intent, P2_B3_59_INTENT_TYPES):
-        return execute_p2_b3_59_intent(sink, intent)
-    if isinstance(intent, P2_B4_10_INTENT_TYPES):
-        return execute_p2_b4_10_intent(sink, intent)
-    if isinstance(intent, P2_B4_01_INTENT_TYPES):
-        return execute_p2_b4_01_intent(sink, intent)
-    if isinstance(intent, P2_B4_14_INTENT_TYPES):
-        return execute_p2_b4_14_intent(sink, intent)
-    if isinstance(intent, P2_B3_53_INTENT_TYPES):
-        return execute_p2_b3_53_intent(sink, intent)
-    if isinstance(intent, P2_B3_56_INTENT_TYPES):
-        return execute_p2_b3_56_intent(sink, intent)
-    if isinstance(intent, P2_B3_47_INTENT_TYPES):
-        return execute_p2_b3_47_intent(sink, intent)
-    if isinstance(intent, P2_B3_52_INTENT_TYPES):
-        return execute_p2_b3_52_intent(sink, intent)
-    if isinstance(intent, P2_B3_48_INTENT_TYPES):
-        return execute_p2_b3_48_intent(sink, intent)
-    if isinstance(intent, P2_B3_46_INTENT_TYPES):
-        return execute_p2_b3_46_intent(sink, intent)
-    if isinstance(intent, P2_B3_49_INTENT_TYPES):
-        return execute_p2_b3_49_intent(sink, intent)
-    if isinstance(intent, P2_B3_55_INTENT_TYPES):
-        return execute_p2_b3_55_intent(sink, intent)
-    if isinstance(intent, P2_B3_58_INTENT_TYPES):
-        return execute_p2_b3_58_intent(sink, intent)
-    if isinstance(intent, P2_B3_50_INTENT_TYPES):
-        return execute_p2_b3_50_intent(sink, intent)
-    if isinstance(intent, P2_B3_57_INTENT_TYPES):
-        return execute_p2_b3_57_intent(sink, intent)
-    if isinstance(intent, P2_B3_60_INTENT_TYPES):
-        return execute_p2_b3_60_intent(sink, intent)
-    if isinstance(intent, P2_B3_51_INTENT_TYPES):
-        return execute_p2_b3_51_intent(sink, intent)
-    if isinstance(intent, P2_B4_02_INTENT_TYPES):
-        return execute_p2_b4_02_intent(sink, intent)
-    if isinstance(intent, P2_B4_07_INTENT_TYPES):
-        return execute_p2_b4_07_intent(sink, intent)
-    if isinstance(intent, P2_B4_11_INTENT_TYPES):
-        return execute_p2_b4_11_intent(sink, intent)
-    if isinstance(intent, P2_B4_04_INTENT_TYPES):
-        return execute_p2_b4_04_intent(sink, intent)
-    if isinstance(intent, P2_B4_05_INTENT_TYPES):
-        return execute_p2_b4_05_intent(sink, intent)
-    if isinstance(intent, P2_B4_06_INTENT_TYPES):
-        return execute_p2_b4_06_intent(sink, intent)
-    if isinstance(intent, P2_B4_08_INTENT_TYPES):
-        return execute_p2_b4_08_intent(sink, intent)
-    if isinstance(intent, P2_B4_15_INTENT_TYPES):
-        return execute_p2_b4_15_intent(sink, intent)
-    if isinstance(intent, P2_B4_03_INTENT_TYPES):
-        return execute_p2_b4_03_intent(sink, intent)
-    if isinstance(intent, P2_B4_09_INTENT_TYPES):
-        return execute_p2_b4_09_intent(sink, intent)
-    if isinstance(intent, P2_B4_13_INTENT_TYPES):
-        return execute_p2_b4_13_intent(sink, intent)
-    if isinstance(intent, P2_B4_17_INTENT_TYPES):
-        return execute_p2_b4_17_intent(sink, intent)
-    if isinstance(intent, P2_B4_18_INTENT_TYPES):
-        return execute_p2_b4_18_intent(sink, intent)
-    if isinstance(intent, P2_B4_23_INTENT_TYPES):
-        return execute_p2_b4_23_intent(sink, intent)
-    if isinstance(intent, P2_B4_19_INTENT_TYPES):
-        return execute_p2_b4_19_intent(sink, intent)
-    if isinstance(intent, P2_B4_12_INTENT_TYPES):
-        return execute_p2_b4_12_intent(sink, intent)
-    if isinstance(intent, P2_B4_16_INTENT_TYPES):
-        return execute_p2_b4_16_intent(sink, intent)
-    if isinstance(intent, P2_B4_20_INTENT_TYPES):
-        return execute_p2_b4_20_intent(sink, intent)
-    if isinstance(intent, P2_B4_25_INTENT_TYPES):
-        return execute_p2_b4_25_intent(sink, intent)
-    if isinstance(intent, P2_B4_30_INTENT_TYPES):
-        return execute_p2_b4_30_intent(sink, intent)
-    if isinstance(intent, P2_B4_26_INTENT_TYPES):
-        return execute_p2_b4_26_intent(sink, intent)
-    if isinstance(intent, P2_B4_33_INTENT_TYPES):
-        return execute_p2_b4_33_intent(sink, intent)
-    if isinstance(intent, P2_B4_27_INTENT_TYPES):
-        return execute_p2_b4_27_intent(sink, intent)
-    if isinstance(intent, P2_B4_28_INTENT_TYPES):
-        return execute_p2_b4_28_intent(sink, intent)
-    if isinstance(intent, P2_B4_32_INTENT_TYPES):
-        return execute_p2_b4_32_intent(sink, intent)
-    if isinstance(intent, P2_B4_34_INTENT_TYPES):
-        return execute_p2_b4_34_intent(sink, intent)
-    if isinstance(intent, P2_B4_35_INTENT_TYPES):
-        return execute_p2_b4_35_intent(sink, intent)
-    if isinstance(intent, P2_B4_37_INTENT_TYPES):
-        return execute_p2_b4_37_intent(sink, intent)
-    if isinstance(intent, P2_B4_46_INTENT_TYPES):
-        return execute_p2_b4_46_intent(sink, intent)
-    if isinstance(intent, P2_B4_59_INTENT_TYPES):
-        return execute_p2_b4_59_intent(sink, intent)
-    if isinstance(intent, P2_B4_49_INTENT_TYPES):
-        return execute_p2_b4_49_intent(sink, intent)
-    if isinstance(intent, P2_B4_56_INTENT_TYPES):
-        return execute_p2_b4_56_intent(sink, intent)
-    if isinstance(intent, P2_B4_58_INTENT_TYPES):
-        return execute_p2_b4_58_intent(sink, intent)
-    if isinstance(intent, P2_B4_45_INTENT_TYPES):
-        return execute_p2_b4_45_intent(sink, intent)
-    if isinstance(intent, P2_B4_42_INTENT_TYPES):
-        return execute_p2_b4_42_intent(sink, intent)
-    if isinstance(intent, P2_B4_53_INTENT_TYPES):
-        return execute_p2_b4_53_intent(sink, intent)
-    if isinstance(intent, P2_B4_54_INTENT_TYPES):
-        return execute_p2_b4_54_intent(sink, intent)
-    if isinstance(intent, P2_B4_52_INTENT_TYPES):
-        return execute_p2_b4_52_intent(sink, intent)
-    if isinstance(intent, P2_B4_60_INTENT_TYPES):
-        return execute_p2_b4_60_intent(sink, intent)
-    if isinstance(intent, P2_B4_55_INTENT_TYPES):
-        return execute_p2_b4_55_intent(sink, intent)
-    if isinstance(intent, P2_B4_57_INTENT_TYPES):
-        return execute_p2_b4_57_intent(sink, intent)
-    if isinstance(intent, P2_B5_15_INTENT_TYPES):
-        return execute_p2_b5_15_intent(sink, intent)
-    if isinstance(intent, P2_B5_26_INTENT_TYPES):
-        return execute_p2_b5_26_intent(sink, intent)
-    if isinstance(intent, P2_B5_36_INTENT_TYPES):
-        return execute_p2_b5_36_intent(sink, intent)
-    if isinstance(intent, P2_B5_46_INTENT_TYPES):
-        return execute_p2_b5_46_intent(sink, intent)
-    if isinstance(intent, P2_B6_02_INTENT_TYPES):
-        return execute_p2_b6_02_intent(sink, intent)
-    if isinstance(intent, P2_B6_06_INTENT_TYPES):
-        return execute_p2_b6_06_intent(sink, intent)
-    if isinstance(intent, P2_B5_52_INTENT_TYPES):
-        return execute_p2_b5_52_intent(sink, intent)
-    if isinstance(intent, P2_B5_51_INTENT_TYPES):
-        return execute_p2_b5_51_intent(sink, intent)
-    if isinstance(intent, P2_B5_53_INTENT_TYPES):
-        return execute_p2_b5_53_intent(sink, intent)
-    if isinstance(intent, P2_B5_54_INTENT_TYPES):
-        return execute_p2_b5_54_intent(sink, intent)
-    if isinstance(intent, P2_B6_01_INTENT_TYPES):
-        return execute_p2_b6_01_intent(sink, intent)
-    if isinstance(intent, P2_B5_33_INTENT_TYPES):
-        return execute_p2_b5_33_intent(sink, intent)
-    if isinstance(intent, P2_B5_39_INTENT_TYPES):
-        return execute_p2_b5_39_intent(sink, intent)
-    if isinstance(intent, P2_B5_38_INTENT_TYPES):
-        return execute_p2_b5_38_intent(sink, intent)
-    if isinstance(intent, P2_B5_06_INTENT_TYPES):
-        return execute_p2_b5_06_intent(sink, intent)
-    if isinstance(intent, P2_B5_18_INTENT_TYPES):
-        return execute_p2_b5_18_intent(sink, intent)
-    if isinstance(intent, P2_B5_03_INTENT_TYPES):
-        return execute_p2_b5_03_intent(sink, intent)
-    if isinstance(intent, P2_B5_02_INTENT_TYPES):
-        return execute_p2_b5_02_intent(sink, intent)
-    if isinstance(intent, P2_B5_19_INTENT_TYPES):
-        return execute_p2_b5_19_intent(sink, intent)
-    if isinstance(intent, P2_B5_05_INTENT_TYPES):
-        return execute_p2_b5_05_intent(sink, intent)
-    if isinstance(intent, P2_B5_01_INTENT_TYPES):
-        return execute_p2_b5_01_intent(sink, intent)
-    if isinstance(intent, P2_B5_08_INTENT_TYPES):
-        return execute_p2_b5_08_intent(sink, intent)
-    if isinstance(intent, P2_B5_09_INTENT_TYPES):
-        return execute_p2_b5_09_intent(sink, intent)
-    if isinstance(intent, P2_B5_04_INTENT_TYPES):
-        return execute_p2_b5_04_intent(sink, intent)
-    if isinstance(intent, P2_B5_12_INTENT_TYPES):
-        return execute_p2_b5_12_intent(sink, intent)
-    if isinstance(intent, P2_B5_07_INTENT_TYPES):
-        return execute_p2_b5_07_intent(sink, intent)
-    if isinstance(intent, P2_B5_11_INTENT_TYPES):
-        return execute_p2_b5_11_intent(sink, intent)
-    if isinstance(intent, P2_B5_17_INTENT_TYPES):
-        return execute_p2_b5_17_intent(sink, intent)
-    if isinstance(intent, P2_B5_10_INTENT_TYPES):
-        return execute_p2_b5_10_intent(sink, intent)
-    if isinstance(intent, P2_B5_16_INTENT_TYPES):
-        return execute_p2_b5_16_intent(sink, intent)
-    if isinstance(intent, P2_B5_13_INTENT_TYPES):
-        return execute_p2_b5_13_intent(sink, intent)
-    if isinstance(intent, P2_B5_14_INTENT_TYPES):
-        return execute_p2_b5_14_intent(sink, intent)
-    if isinstance(intent, P2_B5_23_INTENT_TYPES):
-        return execute_p2_b5_23_intent(sink, intent)
-    if isinstance(intent, P2_B5_22_INTENT_TYPES):
-        return execute_p2_b5_22_intent(sink, intent)
-    if isinstance(intent, P2_B5_20_INTENT_TYPES):
-        return execute_p2_b5_20_intent(sink, intent)
-    if isinstance(intent, P2_B5_30_INTENT_TYPES):
-        return execute_p2_b5_30_intent(sink, intent)
-    if isinstance(intent, P2_B5_34_INTENT_TYPES):
-        return execute_p2_b5_34_intent(sink, intent)
-    if isinstance(intent, P2_B5_44_INTENT_TYPES):
-        return execute_p2_b5_44_intent(sink, intent)
-    if isinstance(intent, P2_B5_45_INTENT_TYPES):
-        return execute_p2_b5_45_intent(sink, intent)
-    if isinstance(intent, P2_B5_47_INTENT_TYPES):
-        return execute_p2_b5_47_intent(sink, intent)
-    if isinstance(intent, P2_B5_43_INTENT_TYPES):
-        return execute_p2_b5_43_intent(sink, intent)
-    if isinstance(intent, P2_B5_48_INTENT_TYPES):
-        return execute_p2_b5_48_intent(sink, intent)
-    if isinstance(intent, P2_B5_27_INTENT_TYPES):
-        return execute_p2_b5_27_intent(sink, intent)
-    if isinstance(intent, P2_B5_24_INTENT_TYPES):
-        return execute_p2_b5_24_intent(sink, intent)
-    if isinstance(intent, P2_B5_29_INTENT_TYPES):
-        return execute_p2_b5_29_intent(sink, intent)
-    if isinstance(intent, P2_B5_25_INTENT_TYPES):
-        return execute_p2_b5_25_intent(sink, intent)
-    if isinstance(intent, P2_B5_32_INTENT_TYPES):
-        return execute_p2_b5_32_intent(sink, intent)
-    if isinstance(intent, P2_B5_35_INTENT_TYPES):
-        return execute_p2_b5_35_intent(sink, intent)
-    if isinstance(intent, P2_B5_31_INTENT_TYPES):
-        return execute_p2_b5_31_intent(sink, intent)
-    if isinstance(intent, P2_B6_10_INTENT_TYPES):
-        return execute_p2_b6_10_intent(sink, intent)
-    if isinstance(intent, P2_B6_11_INTENT_TYPES):
-        return execute_p2_b6_11_intent(sink, intent)
-    if isinstance(intent, P2_B6_13_INTENT_TYPES):
-        return execute_p2_b6_13_intent(sink, intent)
-    if isinstance(intent, P2_B6_14_INTENT_TYPES):
-        return execute_p2_b6_14_intent(sink, intent)
-    if isinstance(intent, P2_B6_15_INTENT_TYPES):
-        return execute_p2_b6_15_intent(sink, intent)
-    if isinstance(intent, P2_B6_16_INTENT_TYPES):
-        return execute_p2_b6_16_intent(sink, intent)
-    if isinstance(intent, P2_B6_17_INTENT_TYPES):
-        return execute_p2_b6_17_intent(sink, intent)
-    if isinstance(intent, P2_B6_18_INTENT_TYPES):
-        return execute_p2_b6_18_intent(sink, intent)
-    if isinstance(intent, P2_B6_31_INTENT_TYPES):
-        return execute_p2_b6_31_intent(sink, intent)
-    if isinstance(intent, P2_B6_32_INTENT_TYPES):
-        return execute_p2_b6_32_intent(sink, intent)
-    if isinstance(intent, P2_B6_33_INTENT_TYPES):
-        return execute_p2_b6_33_intent(sink, intent)
-    if isinstance(intent, P2_B6_34_INTENT_TYPES):
-        return execute_p2_b6_34_intent(sink, intent)
-    if isinstance(intent, P2_B6_35_INTENT_TYPES):
-        return execute_p2_b6_35_intent(sink, intent)
-    if isinstance(intent, P2_B6_36_INTENT_TYPES):
-        return execute_p2_b6_36_intent(sink, intent)
-    if isinstance(intent, P2_B6_37_INTENT_TYPES):
-        return execute_p2_b6_37_intent(sink, intent)
-    if isinstance(intent, P2_B6_39_INTENT_TYPES):
-        return execute_p2_b6_39_intent(sink, intent)
-    if isinstance(intent, P2_B6_40_INTENT_TYPES):
-        return execute_p2_b6_40_intent(sink, intent)
-    if isinstance(intent, P2_B6_41_INTENT_TYPES):
-        return execute_p2_b6_41_intent(sink, intent)
-    if isinstance(intent, P2_B6_38_INTENT_TYPES):
-        return execute_p2_b6_38_intent(sink, intent)
-    if isinstance(intent, P2_B6_42_INTENT_TYPES):
-        return execute_p2_b6_42_intent(sink, intent)
-    if isinstance(intent, P2_B6_43_INTENT_TYPES):
-        return execute_p2_b6_43_intent(sink, intent)
-    if isinstance(intent, P2_B6_44_INTENT_TYPES):
-        return execute_p2_b6_44_intent(sink, intent)
-    if isinstance(intent, P2_B6_45_INTENT_TYPES):
-        return execute_p2_b6_45_intent(sink, intent)
-    if isinstance(intent, P2_B6_46_INTENT_TYPES):
-        return execute_p2_b6_46_intent(sink, intent)
-    if isinstance(intent, P2_B6_47_INTENT_TYPES):
-        return execute_p2_b6_47_intent(sink, intent)
-    if isinstance(intent, P2_B6_48_INTENT_TYPES):
-        return execute_p2_b6_48_intent(sink, intent)
-    if isinstance(intent, P2_B6_49_INTENT_TYPES):
-        return execute_p2_b6_49_intent(sink, intent)
-    if isinstance(intent, P2_B6_50_INTENT_TYPES):
-        return execute_p2_b6_50_intent(sink, intent)
-    if isinstance(intent, P2_B6_51_INTENT_TYPES):
-        return execute_p2_b6_51_intent(sink, intent)
-    if isinstance(intent, P2_B6_52_INTENT_TYPES):
-        return execute_p2_b6_52_intent(sink, intent)
-    if isinstance(intent, P2_B6_53_INTENT_TYPES):
-        return execute_p2_b6_53_intent(sink, intent)
-    if isinstance(intent, P2_B6_54_INTENT_TYPES):
-        return execute_p2_b6_54_intent(sink, intent)
-    if isinstance(intent, P2_B6_55_INTENT_TYPES):
-        return execute_p2_b6_55_intent(sink, intent)
-    if isinstance(intent, P2_B6_57_INTENT_TYPES):
-        return execute_p2_b6_57_intent(sink, intent)
-    if isinstance(intent, P2_B6_58_INTENT_TYPES):
-        return execute_p2_b6_58_intent(sink, intent)
-    if isinstance(intent, P2_B6_60_INTENT_TYPES):
-        return execute_p2_b6_60_intent(sink, intent)
-    if isinstance(intent, P2_B6_56_INTENT_TYPES):
-        return execute_p2_b6_56_intent(sink, intent)
-    if isinstance(intent, P2_B6_59_INTENT_TYPES):
-        return execute_p2_b6_59_intent(sink, intent)
-    if isinstance(intent, P2_B7_01_INTENT_TYPES):
-        return execute_p2_b7_01_intent(sink, intent)
-    if isinstance(intent, P2_B7_02_INTENT_TYPES):
-        return execute_p2_b7_02_intent(sink, intent)
-    if isinstance(intent, P2_B7_03_INTENT_TYPES):
-        return execute_p2_b7_03_intent(sink, intent)
-    if isinstance(intent, P2_B7_04_INTENT_TYPES):
-        return execute_p2_b7_04_intent(sink, intent)
-    if isinstance(intent, P2_B7_05_INTENT_TYPES):
-        return execute_p2_b7_05_intent(sink, intent)
-    if isinstance(intent, P2_B7_06_INTENT_TYPES):
-        return execute_p2_b7_06_intent(sink, intent)
-    if isinstance(intent, P2_B7_07_INTENT_TYPES):
-        return execute_p2_b7_07_intent(sink, intent)
-    if isinstance(intent, P2_B7_08_INTENT_TYPES):
-        return execute_p2_b7_08_intent(sink, intent)
-    if isinstance(intent, P2_B7_09_INTENT_TYPES):
-        return execute_p2_b7_09_intent(sink, intent)
-    if isinstance(intent, P2_B7_10_INTENT_TYPES):
-        return execute_p2_b7_10_intent(sink, intent)
-    if isinstance(intent, P2_B7_11_INTENT_TYPES):
-        return execute_p2_b7_11_intent(sink, intent)
-    if isinstance(intent, P2_B7_12_INTENT_TYPES):
-        return execute_p2_b7_12_intent(sink, intent)
-    if isinstance(intent, P2_B7_13_INTENT_TYPES):
-        return execute_p2_b7_13_intent(sink, intent)
-    if isinstance(intent, P2_B7_14_INTENT_TYPES):
-        return execute_p2_b7_14_intent(sink, intent)
-    if isinstance(intent, P2_B7_17_INTENT_TYPES):
-        return execute_p2_b7_17_intent(sink, intent)
-    if isinstance(intent, P2_B7_18_INTENT_TYPES):
-        return execute_p2_b7_18_intent(sink, intent)
-    if isinstance(intent, P2_B7_24_INTENT_TYPES):
-        return execute_p2_b7_24_intent(sink, intent)
-    if isinstance(intent, P2_B7_15_INTENT_TYPES):
-        return execute_p2_b7_15_intent(sink, intent)
-    if isinstance(intent, P2_B7_16_INTENT_TYPES):
-        return execute_p2_b7_16_intent(sink, intent)
-    if isinstance(intent, P2_B7_19_INTENT_TYPES):
-        return execute_p2_b7_19_intent(sink, intent)
-    if isinstance(intent, P2_B7_20_INTENT_TYPES):
-        return execute_p2_b7_20_intent(sink, intent)
-    if isinstance(intent, P2_B7_21_INTENT_TYPES):
-        return execute_p2_b7_21_intent(sink, intent)
-    if isinstance(intent, P2_B7_22_INTENT_TYPES):
-        return execute_p2_b7_22_intent(sink, intent)
-    if isinstance(intent, P2_B7_23_INTENT_TYPES):
-        return execute_p2_b7_23_intent(sink, intent)
-    if isinstance(intent, P2_B7_25_INTENT_TYPES):
-        return execute_p2_b7_25_intent(sink, intent)
-    if isinstance(intent, P2_B7_26_INTENT_TYPES):
-        return execute_p2_b7_26_intent(sink, intent)
-    if isinstance(intent, P2_B7_29_INTENT_TYPES):
-        return execute_p2_b7_29_intent(sink, intent)
-    if isinstance(intent, SCALED_COUNTERS_AND_MULTI_BOUNCE_INTENT_TYPES):
-        return execute_scaled_counters_and_multi_bounce_intent(sink, intent)
-    if isinstance(intent, CLUE_END_STEP_AND_EXILE_BURN_INTENT_TYPES):
-        return execute_clue_end_step_and_exile_burn_intent(sink, intent)
-    if isinstance(intent, MASS_SACRIFICE_AND_SPELL_REGROWTH_INTENT_TYPES):
-        return execute_mass_sacrifice_and_spell_regrowth_intent(sink, intent)
-    if isinstance(intent, BLOCK_BURN_AND_ESCALATE_INTENT_TYPES):
-        return execute_block_burn_or_escalate_intent(sink, intent)
-    if isinstance(intent, BOUNCE_DISCARD_MILL_DRAIN_INTENT_TYPES):
-        return execute_bounce_discard_mill_drain_intent(sink, intent)
-    if isinstance(intent, ESCALATE_STAT_MODIFIER_INTENT_TYPES):
-        return execute_escalate_stat_modifier_intent(sink, intent)
-    if isinstance(intent, ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_INTENT_TYPES):
-        return execute_ally_forced_attack_and_player_board_ping_intent(sink, intent)
-    if isinstance(intent, DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_INTENT_TYPES):
-        return execute_damage_shield_renown_and_hand_discard_intent(sink, intent)
-    if isinstance(intent, GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_INTENT_TYPES):
-        return execute_greatest_toughness_draw_and_regrow_shrink_intent(sink, intent)
-    if isinstance(intent, UPKEEP_DISCARD_AND_CANT_BLOCK_PING_INTENT_TYPES):
-        return execute_upkeep_discard_and_cant_block_ping_intent(sink, intent)
-    if isinstance(intent, DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_INTENT_TYPES):
-        return execute_dragon_reveal_edict_and_attack_drain_intent(sink, intent)
-    if isinstance(intent, GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_INTENT_TYPES):
-        return execute_graveyard_exile_token_and_colorless_shield_intent(sink, intent)
-    if isinstance(intent, DRAGON_REVEAL_COUNTER_AND_SCORN_INTENT_TYPES):
-        return execute_dragon_reveal_counter_and_scorn_intent(sink, intent)
-    if isinstance(intent, CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_INTENT_TYPES):
-        return execute_creature_damage_parry_and_combat_manifest_intent(sink, intent)
-    if isinstance(intent, END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_INTENT_TYPES):
-        return execute_end_step_bolster_and_toughness_fight_intent(sink, intent)
-    if isinstance(intent, WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES):
-        return execute_warrior_hand_discard_and_attack_firebreathing_intent(sink, intent)
-    if isinstance(intent, NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES):
-        return execute_noncreature_tap_freeze_and_blocker_trample_intent(sink, intent)
-    if isinstance(intent, MILL_REGROW_AND_MANIFEST_INTENT_TYPES):
-        return execute_mill_regrow_or_manifest_intent(sink, intent)
-    if isinstance(intent, NO_REGEN_BURN_AND_UNBLOCKED_DRAW_INTENT_TYPES):
-        return execute_no_regen_burn_and_unblocked_draw_intent(sink, intent)
-    if isinstance(intent, FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_INTENT_TYPES):
-        return execute_forced_block_lure_and_counter_scaled_burn_intent(sink, intent)
-    if isinstance(intent, MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_INTENT_TYPES):
-        return execute_modal_charm_and_graveyard_exile_growth_intent(sink, intent)
-    if isinstance(intent, ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_INTENT_TYPES):
-        return execute_entwine_land_animation_and_goblin_death_flip_intent(sink, intent)
-    if isinstance(intent, NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_INTENT_TYPES):
-        return execute_nonartifact_destroy_mill_and_combat_bounce_intent(sink, intent)
-    if isinstance(intent, FirstResponseUpkeepTokenIntent):
-        return execute_first_response_upkeep_token(sink, intent)
-    if isinstance(intent, SanctifiedChargeIntent):
-        return execute_sanctified_charge_color_anthem(sink, intent)
-    if isinstance(intent, NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_INTENT_TYPES):
-        return execute_no_regen_scry_burn_and_aura_bounce_intent(sink, intent)
-    if isinstance(intent, SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_INTENT_TYPES):
-        return execute_spell_regrow_exile_and_enchantment_burn_intent(sink, intent)
-    if isinstance(intent, EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_INTENT_TYPES):
-        return execute_empty_hand_draw_replace_and_delayed_reanimate_intent(sink, intent)
-    if isinstance(intent, ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_INTENT_TYPES):
-        return execute_attack_bounce_cost_and_heroic_land_animation_intent(sink, intent)
-    if isinstance(intent, COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_INTENT_TYPES):
-        return execute_combat_damage_draw_and_upkeep_top_land_intent(sink, intent)
-    if isinstance(intent, POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_INTENT_TYPES):
-        return execute_power_toughness_lifegain_and_monocolor_block_lock_intent(sink, intent)
-    if isinstance(intent, GRAVEYARD_REGROW_POWER_BURN_AND_COMBAT_MASS_BOUNCE_INTENT_TYPES):
-        return execute_graveyard_regrow_power_burn_and_combat_mass_bounce_intent(sink, intent)
-    if isinstance(intent, PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_INTENT_TYPES):
-        return execute_player_burn_discard_and_reanimate_mana_anthem_intent(sink, intent)
-    if isinstance(intent, UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES):
-        return execute_upkeep_life_threshold_loss_and_etb_creature_fight_intent(sink, intent)
-    if isinstance(intent, PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_INTENT_TYPES):
-        return execute_plus_counter_transfer_and_mill_creature_draw_intent(sink, intent)
-    if isinstance(intent, OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_INTENT_TYPES):
-        return execute_opponent_cant_block_and_artifact_land_sacrifice_burn_intent(sink, intent)
-    if isinstance(intent, SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_INTENT_TYPES):
-        return execute_shuffle_top_free_cast_and_land_destroy_mill_intent(sink, intent)
-    if isinstance(intent, CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_INTENT_TYPES):
-        return execute_creature_counter_power_burn_and_color_pair_lifegain_intent(sink, intent)
-    if isinstance(intent, UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES):
-        return execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent(sink, intent)
-    if isinstance(intent, CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_INTENT_TYPES):
-        return execute_charge_counter_spell_burn_and_zenith_exile_shuffle_intent(sink, intent)
-    if isinstance(intent, TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_INTENT_TYPES):
-        return execute_team_pump_must_block_and_destroy_shrink_others_intent(sink, intent)
-    if isinstance(intent, DAMAGE_REDIRECT_SHIELD_AND_COMBAT_DAMAGE_EXILE_MILL_INTENT_TYPES):
-        return execute_damage_redirect_shield_and_combat_damage_exile_mill_intent(sink, intent)
-    if isinstance(intent, GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_INTENT_TYPES):
-        return execute_graveyard_named_copy_exile_and_soulbond_attack_block_gate_intent(sink, intent)
-    if isinstance(intent, REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_INTENT_TYPES):
-        return execute_regrow_creature_edict_and_paired_pump_eot_intent(sink, intent)
-    if isinstance(intent, LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_INTENT_TYPES):
-        return execute_landfall_player_creature_burn_and_fling_smaller_ally_intent(sink, intent)
-    if isinstance(intent, UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES):
-        return execute_unblocked_top_library_peek_and_counter_strip_pump_intent(sink, intent)
-    if isinstance(intent, EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_INTENT_TYPES):
-        return execute_exile_gy_power_burn_and_death_slime_token_intent(sink, intent)
-    if isinstance(intent, NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_INTENT_TYPES):
-        return execute_named_card_hand_discard_and_self_discard_strip_intent(sink, intent)
-    if isinstance(intent, NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_INTENT_TYPES):
-        return execute_nonhuman_protection_and_split_bounce_regrow_discard_intent(sink, intent)
-    if isinstance(intent, SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_INTENT_TYPES):
-        return execute_swamp_combat_discard_and_attacker_blocker_burn_freeze_intent(sink, intent)
-    if isinstance(intent, COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_INTENT_TYPES):
-        return execute_coin_flip_burn_and_empires_tap_steal_intent(sink, intent)
-    if isinstance(intent, EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_INTENT_TYPES):
-        return execute_empires_scaled_burn_and_soldier_token_swarm_intent(sink, intent)
-    if isinstance(intent, EXTENSION_INTENT_TYPES):
-        return execute_extension_intent(sink, intent)
-    if isinstance(intent, P2_B7_30_INTENT_TYPES):
-        return execute_p2_b7_30_intent(sink, intent)
-    if isinstance(intent, P2_B7_27_INTENT_TYPES):
-        return execute_p2_b7_27_intent(sink, intent)
-    if isinstance(intent, P2_B7_28_INTENT_TYPES):
-        return execute_p2_b7_28_intent(sink, intent)
-    if isinstance(intent, P2_B7_31_INTENT_TYPES):
-        return execute_p2_b7_31_intent(sink, intent)
-    if isinstance(intent, P2_B7_32_INTENT_TYPES):
-        return execute_p2_b7_32_intent(sink, intent)
-    if isinstance(intent, P2_B7_33_INTENT_TYPES):
-        return execute_p2_b7_33_intent(sink, intent)
-    if isinstance(intent, P2_B7_34_INTENT_TYPES):
-        return execute_p2_b7_34_intent(sink, intent)
-    if isinstance(intent, P2_B7_35_INTENT_TYPES):
-        return execute_p2_b7_35_intent(sink, intent)
-    if isinstance(intent, P2_B7_36_INTENT_TYPES):
-        return execute_p2_b7_36_intent(sink, intent)
-    if isinstance(intent, P2_B7_38_INTENT_TYPES):
-        return execute_p2_b7_38_intent(sink, intent)
-    if isinstance(intent, P2_B7_39_INTENT_TYPES):
-        return execute_p2_b7_39_intent(sink, intent)
-    if isinstance(intent, P2_B7_40_INTENT_TYPES):
-        return execute_p2_b7_40_intent(sink, intent)
-    if isinstance(intent, P2_B7_41_INTENT_TYPES):
-        return execute_p2_b7_41_intent(sink, intent)
-    if isinstance(intent, P2_B7_42_INTENT_TYPES):
-        return execute_p2_b7_42_intent(sink, intent)
-    if isinstance(intent, P2_B7_37_INTENT_TYPES):
-        return execute_p2_b7_37_intent(sink, intent)
-    if isinstance(intent, P2_B5_58_INTENT_TYPES):
-        return execute_p2_b5_58_intent(sink, intent)
-    if isinstance(intent, P2_B5_57_INTENT_TYPES):
-        return execute_p2_b5_57_intent(sink, intent)
-    if isinstance(intent, P2_B6_04_INTENT_TYPES):
-        return execute_p2_b6_04_intent(sink, intent)
-    if isinstance(intent, P2_B6_05_INTENT_TYPES):
-        return execute_p2_b6_05_intent(sink, intent)
-    if isinstance(intent, P2_B5_41_INTENT_TYPES):
-        return execute_p2_b5_41_intent(sink, intent)
-    if isinstance(intent, P2_B5_40_INTENT_TYPES):
-        return execute_p2_b5_40_intent(sink, intent)
-    if isinstance(intent, P2_B5_42_INTENT_TYPES):
-        return execute_p2_b5_42_intent(sink, intent)
-    if isinstance(intent, P2_B5_50_INTENT_TYPES):
-        return execute_p2_b5_50_intent(sink, intent)
-    if isinstance(intent, P2_B5_49_INTENT_TYPES):
-        return execute_p2_b5_49_intent(sink, intent)
-    if isinstance(intent, P2_B5_21_INTENT_TYPES):
-        return execute_p2_b5_21_intent(sink, intent)
-    if isinstance(intent, P2_B5_28_INTENT_TYPES):
-        return execute_p2_b5_28_intent(sink, intent)
-    if isinstance(intent, P2_B5_37_INTENT_TYPES):
-        return execute_p2_b5_37_intent(sink, intent)
-    if isinstance(intent, P2_B5_55_INTENT_TYPES):
-        return execute_p2_b5_55_intent(sink, intent)
-    if isinstance(intent, P2_B5_56_INTENT_TYPES):
-        return execute_p2_b5_56_intent(sink, intent)
-    if isinstance(intent, P2_B5_60_INTENT_TYPES):
-        return execute_p2_b5_60_intent(sink, intent)
-    if isinstance(intent, P2_B5_59_INTENT_TYPES):
-        return execute_p2_b5_59_intent(sink, intent)
-    if isinstance(intent, P2_B6_03_INTENT_TYPES):
-        return execute_p2_b6_03_intent(sink, intent)
-    if isinstance(intent, P2_B6_08_INTENT_TYPES):
-        return execute_p2_b6_08_intent(sink, intent)
-    if isinstance(intent, P2_B6_09_INTENT_TYPES):
-        return execute_p2_b6_09_intent(sink, intent)
-    if isinstance(intent, P2_B6_07_INTENT_TYPES):
-        return execute_p2_b6_07_intent(sink, intent)
-    if isinstance(intent, P2_B6_12_INTENT_TYPES):
-        return execute_p2_b6_12_intent(sink, intent)
-    if isinstance(intent, P2_B6_19_INTENT_TYPES):
-        return execute_p2_b6_19_intent(sink, intent)
-    if isinstance(intent, P2_B6_21_INTENT_TYPES):
-        return execute_p2_b6_21_intent(sink, intent)
-    if isinstance(intent, P2_B6_22_INTENT_TYPES):
-        return execute_p2_b6_22_intent(sink, intent)
-    if isinstance(intent, P2_B6_23_INTENT_TYPES):
-        return execute_p2_b6_23_intent(sink, intent)
-    if isinstance(intent, P2_B6_24_INTENT_TYPES):
-        return execute_p2_b6_24_intent(sink, intent)
-    if isinstance(intent, P2_B6_25_INTENT_TYPES):
-        return execute_p2_b6_25_intent(sink, intent)
-    if isinstance(intent, P2_B6_26_INTENT_TYPES):
-        return execute_p2_b6_26_intent(sink, intent)
-    if isinstance(intent, P2_B6_27_INTENT_TYPES):
-        return execute_p2_b6_27_intent(sink, intent)
-    if isinstance(intent, P2_B6_30_INTENT_TYPES):
-        return execute_p2_b6_30_intent(sink, intent)
-    if isinstance(intent, P2_B6_20_INTENT_TYPES):
-        return execute_p2_b6_20_intent(sink, intent)
-    if isinstance(intent, P2_B6_28_INTENT_TYPES):
-        return execute_p2_b6_28_intent(sink, intent)
-    if isinstance(intent, P2_B6_29_INTENT_TYPES):
-        return execute_p2_b6_29_intent(sink, intent)
-    if isinstance(intent, P2_B4_24_INTENT_TYPES):
-        return execute_p2_b4_24_intent(sink, intent)
-    if isinstance(intent, P2_B4_21_INTENT_TYPES):
-        return execute_p2_b4_21_intent(sink, intent)
-    if isinstance(intent, P2_B4_29_INTENT_TYPES):
-        return execute_p2_b4_29_intent(sink, intent)
-    if isinstance(intent, P2_B4_31_INTENT_TYPES):
-        return execute_p2_b4_31_intent(sink, intent)
-    if isinstance(intent, P2_B4_22_INTENT_TYPES):
-        return execute_p2_b4_22_intent(sink, intent)
-    if isinstance(intent, P2_B4_43_INTENT_TYPES):
-        return execute_p2_b4_43_intent(sink, intent)
-    if isinstance(intent, P2_B4_44_INTENT_TYPES):
-        return execute_p2_b4_44_intent(sink, intent)
-    if isinstance(intent, P2_B4_48_INTENT_TYPES):
-        return execute_p2_b4_48_intent(sink, intent)
-    if isinstance(intent, P2_B4_41_INTENT_TYPES):
-        return execute_p2_b4_41_intent(sink, intent)
-    if isinstance(intent, P2_B4_38_INTENT_TYPES):
-        return execute_p2_b4_38_intent(sink, intent)
-    if isinstance(intent, P2_B4_36_INTENT_TYPES):
-        return execute_p2_b4_36_intent(sink, intent)
-    if isinstance(intent, P2_B4_50_INTENT_TYPES):
-        return execute_p2_b4_50_intent(sink, intent)
-    if isinstance(intent, P2_B4_47_INTENT_TYPES):
-        return execute_p2_b4_47_intent(sink, intent)
-    if isinstance(intent, P2_B4_39_INTENT_TYPES):
-        return execute_p2_b4_39_intent(sink, intent)
-    if isinstance(intent, P2_B4_40_INTENT_TYPES):
-        return execute_p2_b4_40_intent(sink, intent)
-    if isinstance(intent, P2_B4_51_INTENT_TYPES):
-        return execute_p2_b4_51_intent(sink, intent)
-    if isinstance(intent,IncubateIntent):
+
+def _build_creation_intent_executor_map() -> dict[type[Any], Any]:
+    mapping: dict[type[Any], Any] = {}
+    for intent_types, executor in _CREATION_INTENT_DISPATCH:
+        types_tuple = intent_types if isinstance(intent_types, tuple) else (intent_types,)
+        for intent_type in types_tuple:
+            mapping.setdefault(intent_type, executor)
+    return mapping
+
+
+_CREATION_INTENT_EXECUTOR_MAP: dict[type[Any], Any] = _build_creation_intent_executor_map()
+
+
+def _dispatch_registered_creation_intent(sink: Any, intent: Any) -> tuple[bool, Any]:
+    executor = _CREATION_INTENT_EXECUTOR_MAP.get(type(intent))
+    if executor is not None:
+        return True, executor(sink, intent)
+    for intent_types, candidate in _CREATION_INTENT_DISPATCH:
+        if isinstance(intent, intent_types):
+            return True, candidate(sink, intent)
+    return False, None
+
+
+def _validate_distributed_token_creation(sink: Any, intent: Any) -> None:
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (
+        item is None
+        or item.ref != intent.stack_ref
+        or item.controller != intent.actor
+        or item.context.get("currently_resolving") is not True
+    ):
+        raise SemanticNodeError("Distributed tokens require their current resolving stack item")
+    if intent.reward_treasure_creators:
+        from ..rules.tempt_draw_token import (
+            FIELD,
+            UPKEEP_TREASURE_OFFER_VERSION,
+            offer_runtime_dependencies,
+        )
+
+        program = sink.semantics.get(item.semantic_key)
+        if (
+            program is None
+            or not sink.semantic_program_is_current_trusted(program)
+            or len(program.effects) != 1
+            or program.effects[0].get(FIELD) != UPKEEP_TREASURE_OFFER_VERSION
+            or not offer_runtime_dependencies(program)
+        ):
+            raise SemanticNodeError("The Treasure reward requires its original resolving upkeep trigger")
+    if intent.exiled_power:
+        from ..rules.exiled_power import CAP, OP
+
+        program = sink.semantics.get(item.semantic_key)
+        if (
+            program is None
+            or not sink.semantic_program_is_current_trusted(program)
+            or CAP not in program.capability_dependencies
+            or len(program.effects) != 1
+            or program.effects[0].get("op") != OP
+        ):
+            raise SemanticNodeError("Power counters require their resolving exile spell")
+
+
+def _build_exiled_power_followup(sink: Any, intent: Any, created: Any) -> Any:
+    from ..created_token_counter_model import COUNTER_CREATED
+    from ..replacement.immutable import FrozenMap
+    from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+
+    by_creator = {seat: [] for seat in intent.creators}
+    for ref in created:
+        card = sink._resolve_object(intent.actor, ref, zones={"battlefield"})
+        by_creator[card.owner].append(ref)
+    return CommittedQuantityFollowup(
+        tuple(
+            FrozenMap(
+                {
+                    "op": COUNTER_CREATED,
+                    "controller": "$controller",
+                    "source": "$source",
+                    "schema_version": 1,
+                    "cards": by_creator[seat],
+                    "amount": amount,
+                }
+            )
+            for seat, amount in zip(intent.creators, intent.exiled_power)
+            if amount and by_creator[seat]
+        )
+    )
+
+
+def _build_reward_treasure_followup(sink: Any, intent: Any, created: Any) -> Any:
+    from ..fixed_token_production import treasure_token_effect
+    from ..replacement.immutable import FrozenMap
+    from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+
+    creators = {sink._resolve_object(intent.actor, ref, zones={"battlefield"}).owner for ref in created}
+    if not creators.issubset(intent.creators):
+        raise SemanticNodeError("The Treasure reward needs its committed opponent creators")
+    effect = treasure_token_effect(len(creators)) if creators else None
+    return CommittedQuantityFollowup((FrozenMap(effect),) if effect is not None else ())
+
+
+def _execute_distributed_token_creation_intent(sink: Any, intent: Any) -> tuple[Any, Any]:
+    from ..token_creation import create_distributed_tokens
+
+    _validate_distributed_token_creation(sink, intent)
+    created = create_distributed_tokens(
+        sink,
+        intent.creators,
+        token=thaw_value(intent.token),
+        stack_ref=f"{intent.stack_ref}:{intent.instruction_pointer}",
+        reason=intent.reason,
+        creator_quantities=intent.creator_quantities,
+        replacement_selections=thaw_value(intent.replacement_selections),
+    )
+    if intent.exiled_power:
+        return intent.actor, _build_exiled_power_followup(sink, intent, created)
+    if intent.reward_treasure_creators:
+        return intent.actor, _build_reward_treasure_followup(sink, intent, created)
+    return intent.actor, created
+
+
+def execute_creation_intent(sink, intent):
+    matched, result = _dispatch_registered_creation_intent(sink, intent)
+    if matched:
+        return result
+    if isinstance(intent, IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
-        return intent.controller,execute_incubate_intent(sink,intent)
-    from ..rules.exile_distributed_copy import DistributedExileCopiesIntent, commit_distributed_exile_copies
+        return intent.controller, execute_incubate_intent(sink, intent)
+    from ..rules.exile_distributed_copy import (
+        DistributedExileCopiesIntent,
+        commit_distributed_exile_copies,
+    )
     if isinstance(intent, DistributedExileCopiesIntent):
         return intent.actor, commit_distributed_exile_copies(sink, intent)
     if isinstance(intent, DistributedTokenCreationIntent):
-        from ..token_creation import create_distributed_tokens
-
-        item = sink.state.stack[-1] if sink.state.stack else None
-        if (item is None or item.ref != intent.stack_ref or item.controller != intent.actor
-                or item.context.get("currently_resolving") is not True):
-            raise SemanticNodeError("Distributed tokens require their current resolving stack item")
-        if intent.reward_treasure_creators:
-            from ..rules.tempt_draw_token import FIELD, UPKEEP_TREASURE_OFFER_VERSION, offer_runtime_dependencies
-
-            program = sink.semantics.get(item.semantic_key)
-            if (program is None or not sink.semantic_program_is_current_trusted(program)
-                    or len(program.effects) != 1 or program.effects[0].get(FIELD) != UPKEEP_TREASURE_OFFER_VERSION
-                    or not offer_runtime_dependencies(program)):
-                raise SemanticNodeError("The Treasure reward requires its original resolving upkeep trigger")
-        if intent.exiled_power:
-            from ..rules.exiled_power import OP, CAP
-            program = sink.semantics.get(item.semantic_key)
-            if (program is None or not sink.semantic_program_is_current_trusted(program)
-                    or CAP not in program.capability_dependencies or len(program.effects) != 1
-                    or program.effects[0].get('op') != OP):
-                raise SemanticNodeError('Power counters require their resolving exile spell')
-        created = create_distributed_tokens(
-            sink, intent.creators, token=thaw_value(intent.token),
-            stack_ref=f"{intent.stack_ref}:{intent.instruction_pointer}",
-            reason=intent.reason, creator_quantities=intent.creator_quantities,
-            replacement_selections=thaw_value(intent.replacement_selections),
-        )
-        if intent.exiled_power:
-            from ..rules.committed_quantity_followups import CommittedQuantityFollowup
-            from ..replacement.immutable import FrozenMap
-            from ..created_token_counter_model import COUNTER_CREATED
-            by_creator = {seat: [] for seat in intent.creators}
-            for ref in created:
-                card = sink._resolve_object(intent.actor, ref, zones={'battlefield'})
-                by_creator[card.owner].append(ref)
-            return intent.actor, CommittedQuantityFollowup(tuple(FrozenMap({
-                'op': COUNTER_CREATED, 'controller': '$controller', 'source': '$source',
-                'schema_version': 1, 'cards': by_creator[seat], 'amount': amount,
-            }) for seat, amount in zip(intent.creators, intent.exiled_power)
-                if amount and by_creator[seat]))
-        if intent.reward_treasure_creators:
-            from ..fixed_token_production import treasure_token_effect
-            from ..rules.committed_quantity_followups import CommittedQuantityFollowup
-            from ..replacement.immutable import FrozenMap
-
-            creators = {sink._resolve_object(intent.actor, ref, zones={"battlefield"}).owner for ref in created}
-            if not creators.issubset(intent.creators):
-                raise SemanticNodeError("The Treasure reward needs its committed opponent creators")
-            effect = treasure_token_effect(len(creators)) if creators else None
-            return intent.actor, CommittedQuantityFollowup((FrozenMap(effect),) if effect is not None else ())
-        return intent.actor, created
-    return execute_command_object_intent(sink,intent)
+        return _execute_distributed_token_creation_intent(sink, intent)
+    return execute_command_object_intent(sink, intent)

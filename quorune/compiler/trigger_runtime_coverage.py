@@ -230,6 +230,11 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
     if binding.event.value == "creature.dies.self" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
+    _extend_intervening_trigger_coverage(binding, effect_mechanics, values)
+    return _public_trigger_condition_mechanics(binding, effect_mechanics, values)
+
+
+def _extend_intervening_trigger_coverage(binding, effect_mechanics, values):
     from ..rules.spell_cast_events import source_kicked_cast_condition_matches
 
     if source_kicked_cast_condition_matches(binding.event_condition):
@@ -287,7 +292,6 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
             if binding.public_state_condition == source_counter_upkeep_draw_condition():
                 values.append(SOURCE_COUNTER_UPKEEP_DRAW_COVERAGE)
-    return _public_trigger_condition_mechanics(binding, effect_mechanics, values)
 
 
 def _public_trigger_condition_mechanics(binding, effect_mechanics, values):
