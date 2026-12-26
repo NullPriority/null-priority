@@ -5497,6 +5497,8 @@ test("Meridian holds a selected source through priority and separates ability pa
   await review.getByRole("button", { name: "Confirm" }).click();
   await expect(review).toHaveCount(0);
   await expect(page.getByTestId("action-pass")).toBeEnabled();
+  await expect(page.getByTestId("pinned-permanent")).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "Unpin card" })).toHaveCount(0);
   expect(fixture.commands.map(command => command.action_id)).toEqual(["pay"]);
   expect(fixture.commands[0].choices).toEqual({ cost_cards: [payment.id] });
   // Only a fresh priority window may resume automatic passes.
@@ -6047,8 +6049,10 @@ test("Meridian keeps the hand centered until offers need the space and moves tap
   expect(forestBox.y + forestBox.height).toBeLessThan(handBox.y);
   await page.mouse.click(forestBox.x + forestBox.width / 2, forestBox.y + forestBox.height / 2);
   expect(fixture.commands).toHaveLength(0);
+  await expect(page.getByTestId("pinned-permanent")).toBeVisible();
   await page.mouse.dblclick(forestBox.x + forestBox.width / 2, forestBox.y + forestBox.height / 2);
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["green-mana"]);
+  await expect(page.getByTestId("pinned-permanent")).toHaveCount(0);
   await publish(1, true);
   const local = page.getByTestId("own-battlefield");
   await expect(local.getByRole("group", { name: "Untapped lands", exact: true })).toBeVisible();
@@ -10368,6 +10372,12 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
   const slot = page.locator("[data-fan-entry=A17]");
   const preview = page.locator("[data-hand-departure=A17]");
   const dock = page.getByTestId("adaptive-decision");
+  const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  const unpin = viewer.getByRole("button", { name: "Unpin card", exact: true });
+  const target = page.getByTestId("battlefield-B").getByRole("button", { name: "Inspect Target creature" });
+  await target.focus();
+  await viewer.getByRole("button", { name: "Pin card", exact: true }).click();
+  await expect(unpin).toBeVisible();
   await slot.press("Enter");
   await expect(preview).toBeVisible();
   await expect(preview).toHaveCSS("z-index", "8");
@@ -10376,6 +10386,7 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
   await expect(preview).toHaveCount(0);
   await expect(face).toHaveCSS("opacity", "1");
   expect(fixture.commands).toHaveLength(0);
+  await expect(unpin).toBeVisible();
 
   await page.route("**/games/*/commands", route => {
     const command = route.request().postDataJSON() as CommandEnvelope;
@@ -10383,7 +10394,7 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
       ok: false, code: "stale_action", summary: "Expired", game_id: gameId, command_id: command.command_id,
       decision_id: command.decision_id, state_revision: 1, state_changed: false, event_ids: [], replayed: false,
     } } });
-  });
+  }, { times: 1 });
   await slot.press("Enter");
   await expect(preview).toBeVisible();
   await page.getByTestId("battlefield-B").getByRole("button", { name: "Inspect Target creature" }).click();
@@ -10391,6 +10402,13 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
   await expect(preview).toHaveCount(0);
   await expect(face).toHaveCSS("opacity", "1");
   await expect(page.locator("[data-tableau-ref]")).toHaveCount(0);
+  await expect(unpin).toBeVisible();
+  await slot.press("Enter");
+  await target.click();
+  await expect(unpin).toBeVisible();
+  await dock.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["cast:A17"]);
+  await expect(unpin).toHaveCount(0);
 });
 
 test("@browser-rules @T09 aims a spell from hand and hands the arrow to the committed stack item", async ({ page }) => {
@@ -11435,4 +11453,31 @@ test("@browser-rules X payment keeps Cancel and Cast spell equally wide in manua
   await expect.poll(async()=>Math.abs((await cancel.boundingBox())!.width-(await send.boundingBox())!.width)).toBeLessThan(1);
   await cancel.click();
   expect(f.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle Classic keeps an Alt pin through a pass and an uncertain cast until retry succeeds", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false });
+  const hand = [{ id: "A01", n: "Forest", t: "Land" }];
+  fixture.setLocalZones({ cmd: [{ id: "A02", n: "Isamaru, Hound of Konda", t: "Legendary Creature" }] });
+  const priority = (id: string): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"], cap: "cap:" + id, ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" },
+      { id: "hound", action: "cast", card: "A02", from: "command", label: "Cast Isamaru" }],
+  });
+  await fixture.publish(priority("first"), "active", [], [], [], hand);
+  const pinned = page.getByRole("complementary", { name: /Pinned card viewer/ });
+  await page.keyboard.press("Alt");
+  await expect(pinned).toBeVisible();
+  await page.getByTestId("action-pass").press("Enter");
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish(priority("second"), "active", [], [], [], hand);
+  await expect(pinned).toBeVisible();
+  await page.route("**/games/*/commands", route => route.abort("connectionreset"), { times: 1 });
+  await page.getByTestId("action-hound").press("Enter");
+  const retry = page.getByRole("button", { name: "Retry exact command" });
+  await expect(retry).toBeVisible();
+  await expect(pinned).toBeVisible();
+  await retry.click();
+  await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["pass", "hound"]);
+  await expect(pinned).toHaveCount(0);
 });

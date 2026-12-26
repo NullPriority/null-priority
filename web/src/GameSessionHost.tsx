@@ -276,7 +276,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
     draft, openDraft, closeDraft, stageChoices, submitDraft, act, retry, lastMove,
     pendingRetry, submitting, awaitingProjection, decisionAnswered, parkedAction, parkDraft, resumeDraft,
     canResumeDraft, parkedOfferUnavailable, dismissParkedDraft,
-  } = useDecisionInteraction({ view, gameId, timeline: rewindTimeline, enabled: liveDecision,
+  } = useDecisionInteraction({ view, gameId, timeline: rewindTimeline, enabled: liveDecision, onAccepted: releaseViewer,
     chapter: chapter.active ? chapter : undefined, onNotice: setNotice, actionObserver: loopObserver, preserveEquivalentDraft: tabletop, chooseAbilityPayer: tabletop, castSources: inspectables?.main });
   useChapterPass(chapter, view, liveDecision && !submitting && !awaitingProjection && !pendingRetry && !draft && !parkedAction, act);
   const handChoice = useHandChoice(tabletop && !isSpectator && !loopPlayback ? view : null, act);
@@ -370,11 +370,17 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
     choiceDialogRef, actionPickerRef, zoneDialogRef, previewDialogRef, setPinnedCardRef, setZoneBrowser,
     dismissChoice, setActionChoices, decisionId: view?.decision?.id });
 
+  function releaseViewer(action: string) {
+    if (action !== "cast" && action !== "activate") return;
+    inspection.channel.clearPin();
+    permanent.clear();
+    closeKeyboardPinnedCard();
+  }
+
   function chooseAction(action: LegalAction, opener?: HTMLElement, reviewAbility = false) {
     if (lesson.inspect && action.action === "keep") return false;
     if (responseQueue.status?.offers.some(offer => offer.id === action.id) ||
         (action.action === "pass" && responseQueue.hold)) responseQueue.clear();
-    if (action.action !== "activate") permanent.clear();
     setActionChoices([]);
     setMinimizedChoice(null);
     setCardContext(null);

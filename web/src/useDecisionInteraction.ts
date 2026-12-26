@@ -22,11 +22,11 @@ type ParkedCast = { draft: Draft; boundary: string; sourceIncarnation?: string }
 type Submission = { scope: string } & (
   | { kind: "submitting" }
   | { kind: "awaiting"; revision: number }
-  | { kind: "uncertain"; envelope: CommandEnvelope; label: string }
+  | { kind: "uncertain"; envelope: CommandEnvelope; label: string; action: string }
 );
 
 export function useDecisionInteraction({
-  command = api.command, view, gameId, timeline, enabled, onNotice, actionObserver, chapter, preserveEquivalentDraft, chooseAbilityPayer, castSources,
+  command = api.command, view, gameId, timeline, enabled, onNotice, onAccepted, actionObserver, chapter, preserveEquivalentDraft, chooseAbilityPayer, castSources,
 }: {
   command?: typeof api.command;
   view: ProjectedView | null;
@@ -38,6 +38,7 @@ export function useDecisionInteraction({
   chooseAbilityPayer?: boolean;
   castSources?: ReadonlyMap<string, { incarnation: string }>;
   onNotice: (message: string) => void;
+  onAccepted?: (action: string) => void;
   actionObserver?: RefObject<((result: ObservedTableAction) => void) | null>;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -173,7 +174,7 @@ export function useDecisionInteraction({
   }
 
   async function send(
-    envelope: CommandEnvelope, label: string, observed?: Omit<ObservedTableAction, "accepted" | "revision">,
+    envelope: CommandEnvelope, label: string, action: string, observed?: Omit<ObservedTableAction, "accepted" | "revision">,
     automatic?: boolean,
   ) {
     const started = performance.now();
@@ -207,6 +208,7 @@ export function useDecisionInteraction({
       // A receipt can arrive while the old offers are still on screen. An
       // accepted action has already answered that priority window, even
       // when the receipt carries no state change to wait for.
+      onAccepted?.(action);
       if (observed) chapter?.accepted(observed.action);
       answered.current = { scope, decision: envelope.decision_id, revision: envelope.expected_view_revision };
       closeDraft();
@@ -216,7 +218,7 @@ export function useDecisionInteraction({
     } catch {
       if (!isCurrent()) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: false, revision: envelope.expected_view_revision });
-      updateSubmission({ kind: "uncertain", scope, envelope, label });
+      updateSubmission({ kind: "uncertain", scope, envelope, label, action });
     }
   }
 
@@ -240,7 +242,7 @@ export function useDecisionInteraction({
       capability: view.decision.cap,
       expected_view_revision: view.viewRevision,
       choices,
-    }, actionTitle(action), actionObserver?.current || chapter ? {
+    }, actionTitle(action), currentAction.action, actionObserver?.current || chapter ? {
       before: view, action: currentAction, choices: structuredClone(choices),
     } : undefined, automatic);
     return true;
@@ -259,7 +261,9 @@ export function useDecisionInteraction({
 
   function retry() {
     const uncertain = commitment.current;
-    if (enabled && uncertain?.kind === "uncertain" && uncertain.scope === scope) void send(uncertain.envelope, uncertain.label);
+    if (enabled && uncertain?.kind === "uncertain" && uncertain.scope === scope) {
+      void send(uncertain.envelope, uncertain.label, uncertain.action);
+    }
   }
 
   return {
