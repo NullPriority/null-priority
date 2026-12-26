@@ -478,7 +478,9 @@ def _prepare_deck(
             raise ValueError(f"Enter a public {PUBLIC_DECK_SITES} deck URL.")
         deck = loader.load(source, commander=commander, deck_name=name)
     else:
-        deck = parse_deck_text(body.decklist or "", commander=commander, name=name, source="browser-upload")
+        deck = parse_deck_text(
+            body.decklist or "", commander=commander, name=name, source="browser-upload", card_db=loader.card_db,
+        )
     if not source:
         loader.resolve_names(deck)
     if issues := loader.validate_commander_deck(deck):

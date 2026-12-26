@@ -5,7 +5,7 @@ from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from quorune import DeckLoader, deck_list_fingerprint, parse_deck_text
 from quorune import deck as deck_sources
@@ -117,12 +117,23 @@ class WorkspaceCodexBuild(StrictModel):
     bracket: int | None = Field(default=None, ge=1, le=5, strict=True)
 
 
+_IMPORT_TEXT_LIMIT = 100_000
+
+
 class WorkspaceImport(StrictModel):
     name: str = Field(min_length=1, max_length=100)
-    text: str = Field(default="", max_length=100_000)
+    text: str = Field(default="", max_length=_IMPORT_TEXT_LIMIT)
     source_url: str = Field(default="", max_length=500)
     entries: list[WorkspaceEntry] | None = Field(default=None, max_length=2000)
     origin: WorkspaceOrigin | None = None
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def protect_oversized_import(cls, value):
+        # The default length error includes the entire private export in its response.
+        if isinstance(value, str) and len(value) > _IMPORT_TEXT_LIMIT:
+            raise HTTPException(status_code=422, detail=f"Use at most {_IMPORT_TEXT_LIMIT:,} characters per import")
+        return value
 
     @model_validator(mode="after")
     def exactly_one_source(self):

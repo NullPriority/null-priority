@@ -20,7 +20,8 @@ export function deckEditorText(entries: EditableDeckEntry[], { moxfield = false 
     if (moxfield) matching.sort((left, right) => left.name.localeCompare(right.name));
     const lines = matching.map(({ quantity, name, printing, tags }) => {
       const edition = printing?.set_code && printing.collector_number ? ` (${printing.set_code}) ${printing.collector_number}` : "";
-      const finish = printing?.finish?.toLowerCase() === "foil" ? " *F*" : "";
+      const treatment = printing?.finish?.toLowerCase();
+      const finish = treatment === "foil" ? " *F*" : treatment === "etched" ? " *E*" : "";
       const commander = moxfield && board === "commander";
       const suffix = (commander ? [] : tags).map((tag) => tag.trim().replace(/\s+/g, "-")).filter(Boolean)
         .map((tag) => ` #${tag.replace(/^#/, "")}`).join("");

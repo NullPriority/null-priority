@@ -82,6 +82,111 @@ for (const [provider, deckId, source] of [
   });
 }
 
+for (const kind of ["txt", "csv"] as const) {
+  test("@browser-lifecycle ManaBox file ." + kind + " preserves commander choices and printings after reload", async ({ page }) => {
+    const csv = kind === "csv";
+    const commanders = csv ? ["Krenko, Tin Street Kingpin"] : ["Thrasios, Triton Hero", "Vial Smasher the Fierce"];
+    const name = csv ? "ManaBox goblins" : "ManaBox partners";
+    const lines = csv ? [
+      "Name,Set code,Collector number,Foil,Quantity,ManaBox ID,Language",
+      '"Krenko, Tin Street Kingpin",WAR,137,normal,1,101,en',
+      "Mountain,M21,269,foil,99,102,en",
+    ] : [
+      "// COMMANDER", "1 Thrasios, Triton Hero", "1 Vial Smasher the Fierce", "",
+      "// LANDS", "60 Mountain (M21) 269 *F*", "38 Mountain (DMU) 272",
+    ];
+    const lands = csv ? [
+      { name: "Mountain", board: "mainboard", quantity: 99,
+        printing: { set_code: "m21", collector_number: "269", finish: "foil", language: "en" } },
+    ] : [
+      { name: "Mountain", board: "mainboard", quantity: 60,
+        printing: { set_code: "m21", collector_number: "269", finish: "foil" } },
+      { name: "Mountain", board: "mainboard", quantity: 38,
+        printing: { set_code: "dmu", collector_number: "272" } },
+    ];
+    const leaders = commanders.map(card => ({
+      name: card, board: "commander", quantity: 1,
+      ...(csv ? { printing: { set_code: "war", collector_number: "137", finish: "nonfoil", language: "en" } } : {}),
+    }));
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await abortDeckEditorMedia(page);
+    await page.goto("/");
+    await page.getByTestId("display-name").fill("ManaBox importer");
+    await page.getByTestId("create-guest").click();
+    await page.getByRole("link", { name: "Decks", exact: true }).click();
+    await page.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: "New deck", exact: true }).click();
+    const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+    await workspace.getByLabel("Deck name", { exact: true }).fill(name);
+    await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+    await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+    const file = workspace.getByLabel(/Open .*file/i);
+    expect((await file.getAttribute("accept"))?.split(",")).toContain("." + kind);
+    if (csv) {
+      await file.setInputFiles({
+        name: "oversized.csv", mimeType: "text/csv",
+        buffer: Buffer.from("Private binder," + "x".repeat(100_000)),
+      });
+      const invalid = page.waitForResponse(r => r.url().endsWith("/api/v1/me/deck-editor/import")
+        && r.request().method() === "POST");
+      await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+      const rejected = await invalid;
+      expect(rejected.status()).toBe(422);
+      const message = await rejected.text();
+      expect(message).toContain("100,000");
+      expect(message).not.toContain("Private binder");
+    }
+    await file.setInputFiles({
+      name: "deck." + kind, mimeType: csv ? "text/csv" : "text/plain",
+      buffer: Buffer.from("\uFEFF" + lines.join("\r\n")),
+    });
+    await expect(workspace.getByLabel("Deck text or Null Priority JSON")).toHaveValue(lines.join("\n"));
+    const preview = page.waitForResponse(r => r.url().endsWith("/api/v1/me/deck-editor/import")
+      && r.request().method() === "POST");
+    await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+    const response = await preview;
+    expect(response.ok(), await response.text()).toBe(true);
+    expect((await response.json()).deck).toMatchObject({
+      commanders: csv ? [] : commanders,
+      entries: [...leaders.map(row => ({ ...row, board: csv ? "mainboard" : "commander" })), ...lands],
+    });
+    const review = workspace.getByRole("region", { name: "Import review" });
+    await expect(review.getByRole("heading", { name: "100 cards to import" })).toBeVisible();
+    for (const card of commanders) {
+      await expect(review.getByRole("listitem").filter({ hasText: card })).toContainText(csv ? "Mainboard" : "Commander");
+    }
+    await review.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+    const editor = workspace.getByRole("region", { name: "Visual deck editor" });
+    const rows = editor.getByRole("list", { name: "Deck entries" });
+    if (csv) {
+      await rows.getByRole("button", { name: /Krenko, Tin Street Kingpin Mainboard/ }).click();
+      await workspace.getByRole("region", { name: "Selected card" })
+        .getByRole("combobox", { name: "Board", exact: true }).selectOption("commander");
+    }
+    for (const card of commanders) {
+      await expect(rows.getByRole("button", { name: card + " Commander" })).toBeVisible();
+    }
+    const saved = page.waitForResponse(r => r.url().endsWith("/api/v1/me/decks/draft")
+      && r.request().method() === "POST");
+    await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+    await page.getByRole("button", { name: "Save as private", exact: true }).click();
+    const result = await saved;
+    expect(result.ok(), await result.text()).toBe(true);
+    const id = (await result.json()).deck.id;
+    await expect(page).toHaveURL(new RegExp("/decks/" + id + "$"));
+    await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
+    const reopened = page.waitForResponse(r => r.url().endsWith("/api/v1/me/decks/" + id + "?workspace=true"));
+    await page.reload();
+    const loaded = await reopened;
+    expect(loaded.ok(), await loaded.text()).toBe(true);
+    expect((await loaded.json()).deck).toMatchObject({ name, commanders, entries: [...leaders, ...lands] });
+    await expect(rows.getByRole("button", { name: /Mountain Mainboard/ })).toHaveCount(lands.length);
+    for (const card of commanders) {
+      await expect(rows.getByRole("button", { name: card + " Commander" })).toBeVisible();
+    }
+  });
+}
+
 test("@browser-lifecycle saves, reopens and submits the exact library workspace revision", async ({ page }) => {
   await abortDeckEditorMedia(page);
   await page.goto("/");

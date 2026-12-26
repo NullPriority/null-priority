@@ -751,6 +751,8 @@ def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | 
     suffix = _LINE_MARKERS_RE.search(value)
     markers = suffix.group().upper().split() if suffix else []
     value = value[:suffix.start()] if suffix else value
+    if "*E*" in markers and "*F*" in markers:
+        raise DeckParseError("A printing cannot be both foil and etched")
     finish = "etched" if "*E*" in markers else "foil" if "*F*" in markers else None
     commander = "*CMDR*" in markers
     match = re.fullmatch(r"(.*?)\s+\(([A-Za-z0-9_]+)\)\s+(\S+)", value)
@@ -763,15 +765,8 @@ def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | 
     }), commander
 
 
-def parse_deck_text(
-    text: str,
-    *,
-    name: str = "Imported Deck",
-    commander: str | None = None,
-    source: str | None = None,
-) -> DeckDefinition:
+def _parse_text_entries(text: str) -> list[DeckEntry]:
     entries: list[DeckEntry] = []
-    commanders: list[str] = []
     board = "mainboard"
     section_aliases = {
         "commander": "commander",
@@ -786,23 +781,37 @@ def parse_deck_text(
         "tokens": "tokens",
     }
 
-    commander_block = False
+    type_groups = {
+        "creatures", "artifacts", "enchantments", "instants", "sorceries", "lands", "planeswalkers", "battles",
+    }
+    section_start = 0
+    blank_ends_section = False
     for raw_line in text.removeprefix("\ufeff").splitlines():
         line = raw_line.strip()
-        # ManaBox ends its commander block with a blank line, unlike named sections.
-        if line.startswith("//") and line[2:].strip().casefold() == "commander":
-            commander_block = True
-            board = "commander"
+        if not line:
+            # A slash-prefixed leader block precedes an unlabelled main deck.
+            # Bracketed groups and bare headings may have blank lines between cards.
+            if blank_ends_section and len(entries) > section_start:
+                board = "mainboard"
+                blank_ends_section = False
             continue
-        if not line and commander_block:
-            commander_block = False
-            board = "mainboard"
-        if not line or line.startswith(("//", ";")):
+        if line.startswith(";"):
             continue
-        lower = line.rstrip(":").strip().casefold()
-        if lower in section_aliases and (line.endswith(":") or not QUANTITY_RE.match(line)):
-            commander_block = False
-            board = section_aliases[lower]
+        slash = line.startswith("//")
+        heading = line.removeprefix("//").rstrip(":").strip()
+        group = None if slash else re.fullmatch(r"\[([^\[\]]+)\]", heading)
+        label = (group[1].strip() if group else heading).casefold()
+        if label in section_aliases:
+            board = section_aliases[label]
+            section_start = len(entries)
+            blank_ends_section = slash and board in {"commander", "companion"}
+            continue
+        if slash or group:
+            # Custom groups subdivide a board. Ordinary // comments between
+            # partners do not assign either card a different role.
+            if board in {"commander", "companion"} and (group or label in type_groups):
+                board = "mainboard"
+                blank_ends_section = False
             continue
         quantity_match = QUANTITY_RE.match(line)
         if quantity_match:
@@ -815,28 +824,58 @@ def parse_deck_text(
         card_name, tags, printing, is_commander_marker = _strip_line_annotations(rest)
         if not card_name:
             continue
+        if is_commander_marker and board not in {"mainboard", "commander"}:
+            raise DeckParseError(f"A commander marker conflicts with the {board} section")
         entry_board = "commander" if is_commander_marker else board
-        entry = DeckEntry(name=card_name, quantity=quantity, board=entry_board, tags=tags, printing=printing)
-        entries.append(entry)
-        if entry_board == "commander":
-            commanders.extend([card_name] * quantity)
+        entries.append(DeckEntry(name=card_name, quantity=quantity, board=entry_board, tags=tags, printing=printing))
+    return entries
 
+
+def _select_text_commander(entries: list[DeckEntry], commander: str, card_db: CardDatabase | None) -> None:
+    # A room's primary name confirms a declared leader, including either half
+    # of a pair. Never promote another copy when the export already assigned roles.
+    declared = [entry for entry in entries if entry.board == "commander"]
+    candidates = declared or [entry for entry in entries if entry.board == "mainboard"]
+    key = normalized_printing_name(commander)
+    match = next((entry for entry in candidates if normalized_printing_name(entry.name) == key), None)
+    if match is None and card_db is not None:
+        try:
+            oracle_id = card_db.lookup(commander, fuzzy=False).oracle_id
+            match = next((entry for entry in candidates
+                          if card_db.lookup(entry.name, fuzzy=False).oracle_id == oracle_id), None)
+        except KeyError as exc:
+            raise DeckParseError("Could not resolve the commander or card name in the supplied deck") from exc
+    if declared:
+        if match is None:
+            raise DeckParseError("The selected commander does not match a declared commander")
+        return
+    if match is None:
+        entries.append(DeckEntry(commander, 1, "commander"))
+    elif match.quantity > 1:
+        match.quantity -= 1
+        entries.append(replace(match, quantity=1, board="commander", tags=match.tags.copy()))
+    else:
+        match.board = "commander"
+
+
+def parse_deck_text(
+    text: str,
+    *,
+    name: str = "Imported Deck",
+    commander: str | None = None,
+    source: str | None = None,
+    card_db: CardDatabase | None = None,
+) -> DeckDefinition:
+    from .deck_imports import parse_manabox_csv_entries
+
+    entries = parse_manabox_csv_entries(text)
+    if entries is None:
+        entries = _parse_text_entries(text)
     if commander:
-        normalized_commander = normalized_printing_name(commander)
-        commanders = [commander]
-        found = False
-        for entry in entries:
-            if entry.board in {"mainboard", "commander"} and normalized_printing_name(entry.name) == normalized_commander:
-                found = True
-                if entry.quantity > 1 and entry.board == "mainboard":
-                    entry.quantity -= 1
-                    entries.append(DeckEntry(entry.name, 1, "commander", entry.tags.copy(), entry.printing))
-                else:
-                    entry.board = "commander"
-                break
-        if not found:
-            entries.append(DeckEntry(commander, 1, "commander"))
-    commanders = unique_preserving_order(commanders)
+        _select_text_commander(entries, commander, card_db)
+    commanders = unique_preserving_order(
+        entry.name for entry in entries if entry.board == "commander" and entry.quantity > 0
+    )
     if not entries:
         raise DeckParseError("No card lines were found")
     return DeckDefinition(name=name, entries=entries, commanders=commanders, source=source)
@@ -1189,6 +1228,7 @@ class DeckLoader:
                     name=deck_name or path.stem,
                     commander=commander,
                     source=str(path),
+                    card_db=self.card_db,
                 )
         if deck_name:
             deck.name = deck_name

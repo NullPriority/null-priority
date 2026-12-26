@@ -125,7 +125,7 @@ export function RoomDeckFormSection({
             <summary data-testid="deck-paste-toggle">Paste a deck list</summary>
             <div className="room-deck-paste-fields">
               <label>Deck name<input data-testid="deck-name" value={name} onChange={(event) => onNameChange(event.target.value)} required={pasteOpen && !hasLink} /></label>
-              <label>Commander (required for pasted text)<input data-testid="commander-name" value={commander} onChange={(event) => {
+              <label>Commander (if unmarked in the list)<input data-testid="commander-name" value={commander} onChange={(event) => {
                 onEditorChange(undefined);
                 onCommanderChange(event.target.value);
                 onSourceUrlChange("");

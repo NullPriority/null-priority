@@ -199,6 +199,31 @@ class TaggedPartnerTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
 
+    def test_room_text_respects_both_designated_partners_with_or_without_primary(self):
+        from server.browser_deck_input import DeckRequest, _browser_deck_input
+
+        first, second = PAIRS[0]
+        text = f"// COMMANDER\n1 {first}\n1 {second}\n\n98 Wastes"
+        loader = DeckLoader(self.db)
+        exercised = []
+        for primary in ("", first, second):
+            with self.subTest(primary=primary):
+                request = DeckRequest(name="Pair", decklist=text, commander=primary)
+                deck = _browser_deck_input(loader, SimpleNamespace(), "owner", request)
+                self.assertEqual([first, second], deck.commanders)
+                self.assertEqual(
+                    [(first, 1, "commander"), (second, 1, "commander"), ("Wastes", 98, "mainboard")],
+                    [(row.name, row.quantity, row.board) for row in deck.entries],
+                )
+                self.assertEqual([], loader.validate_commander_deck(deck))
+                exercised.append(primary)
+        self.assertEqual(["", first, second], exercised)
+        with self.assertRaisesRegex(ValueError, "commander"):
+            DeckRequest(name="Missing", decklist="99 Island")
+        with self.assertRaisesRegex(ValueError, "commander"):
+            request = DeckRequest(name="Conflict", decklist=text, commander=NAMES[3])
+            _browser_deck_input(loader, SimpleNamespace(), "owner", request)
+
     def test_pairing_choice_survives_saved_public_and_editor_paths(self):
         from server.browser_deck_input import DeckRequest, _browser_deck_input
         from server.deck_discovery import public_deck_definition

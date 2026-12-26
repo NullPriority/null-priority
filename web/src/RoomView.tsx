@@ -147,7 +147,7 @@ export function RoomView({
   const hasLink = Boolean(sourceUrl.trim());
   const deckName = name.trim() || (!visualEditor && (hasLink || savedDeckId) ? DEFAULT_DECK_NAME : "");
   const canSubmitDeck = Boolean(deckName) && (visualEditor ? Boolean(editor?.entries.length)
-    : Boolean(savedDeckId || hasLink || (commander.trim() && decklist.trim())));
+    : Boolean(savedDeckId || hasLink || decklist.trim()));
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });

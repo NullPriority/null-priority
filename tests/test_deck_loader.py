@@ -168,6 +168,61 @@ Sideboard
             deck.entries[0].printing.collector_number, deck.entries[0].printing.language, deck.entries[0].printing.finish,
         ))
 
+    def test_manabox_csv_keeps_printings_without_inventing_boards(self):
+        first = "b22e2367-c416-4f42-89d4-4259d8fb509f"
+        second = "0863a079-1cc2-4388-85bb-a24eae251e99"
+        raw = (
+            '\ufeff"Name",Set code,Set name,Collector number,Foil,Rarity,Quantity,'
+            'ManaBox ID,Scryfall ID,Purchase price,Misprint,Altered,Condition,Language,Purchase price currency\r\n'
+            f'"Talrand, Sky Summoner",M13,"Magic, 2013",72,normal,rare,1,123,{first},9,false,false,mint,ja,USD\r\n'
+            f'Island,M21,Core,265★,etched,common,2,456,{second},,false,false,good,en,\r\n'
+            'Island,M21,Core,266a,foil,common,3,789,,,false,false,good,de,\r\n'
+        )
+        deck = parse_deck_text(raw, name="CSV preview", source="browser-editor")
+        self.assertEqual([], deck.commanders)
+        self.assertEqual("browser-editor", deck.source)
+        self.assertEqual([
+            ("Talrand, Sky Summoner", "mainboard", 1, first, "m13", "72", "nonfoil", "ja"),
+            ("Island", "mainboard", 2, second, "m21", "265★", "etched", "en"),
+            ("Island", "mainboard", 3, None, "m21", "266a", "foil", "de"),
+        ], [(e.name, e.board, e.quantity, e.printing.scryfall_id, e.printing.set_code,
+             e.printing.collector_number, e.printing.finish, e.printing.language) for e in deck.entries])
+        self.assertEqual(deck.to_dict(), DeckDefinition.from_dict(deck.to_dict()).to_dict())
+        self.assertFalse(any(e.tags for e in deck.entries))
+        declared = parse_deck_text(raw, commander="Talrand, Sky Summoner")
+        self.assertEqual(["Talrand, Sky Summoner"], declared.commanders)
+        self.assertEqual(["commander", "mainboard", "mainboard"], [e.board for e in declared.entries])
+        self.assertEqual(first, declared.entries[0].printing.scryfall_id)
+
+    def test_manabox_csv_requires_one_unambiguous_group(self):
+        header = "Binder Name,Binder Type,Quantity,Name,ManaBox ID\n"
+        for kind in ("deck", "binder", "list"):
+            with self.subTest(kind=kind):
+                raw = header + f'"Été, ""A""",{kind},1,"Thrasios, Triton Hero",1\n"Été, ""A""",{kind},2,Island,2'
+                deck = parse_deck_text(raw)
+                self.assertEqual(["Thrasios, Triton Hero", "Island"], [e.name for e in deck.entries])
+                self.assertFalse(deck.commanders)
+        for row in ("Other,deck", "My Deck,list", "My Deck,binder", ",deck", "My Deck,", "My Deck,other"):
+            with self.subTest(row=row), self.assertRaises(DeckParseError):
+                parse_deck_text(header + "My Deck,deck,1,Island,1\n" + row + ",2,Forest,2")
+
+    def test_manabox_csv_rejects_malformed_or_oversize_lists_atomically(self):
+        header = "Name,Quantity,ManaBox ID"
+        for bad in (
+            header, header + "\nIsland,1,1\nForest,0,2", header + "\nIsland,1", header + "\nIsland,1,2,surplus",
+            header + '\n"Island,1,2', header + "\n,2,1", header + "\nIsland,-2,1", header + "\nIsland,1.5,1",
+            header + ",Quantity\nIsland,1,2,3", header + ",Binder Name\nIsland,1,2,Lands",
+            "Name,ManaBox ID\nIsland,2", header + ",Board\nIsland,1,2,commander",
+            header + ",Foil\nIsland,1,2,maybe", header + ",Scryfall ID\nIsland,1,2,invalid",
+            header + ",Collector number\nIsland,1,2," + "x" * 26,
+            header + "\nIsland,9999,1\nForest,2,2", header + "\nIsland,1,2" * 2001,
+            header + "\n" + "x" * 201 + ",1,1", header + "\nIsland,1," + "0" * 100_000,
+        ):
+            with self.subTest(length=len(bad), end=bad[-40:]), self.assertRaises(DeckParseError):
+                parse_deck_text(bad)
+        self.assertEqual(10_000, parse_deck_text(header + "\nIsland,10000,1").total_cards())
+        self.assertEqual("Talrand, Sky Summoner", parse_deck_text("1 Talrand, Sky Summoner").entries[0].name)
+
     def test_tappedout_csv_preserves_quoted_names_and_rejects_provider_errors(self):
         raw = 'Board,Qty,Name,Set,Collector Number,Foil,Tags\nCommander,1,"Krenko, Tin Street Kingpin",WAR,137,Yes,Ramp|Tokens\nMain,99,Mountain,DMU,272,No,\n'
         deck = parse_tappedout_csv(raw, source="https://tappedout.net/mtg-decks/public-list/", name="Public list")
@@ -918,6 +973,152 @@ class DeckLoaderTests(unittest.TestCase):
         legacy = parse_deck_text("Commander:\n1 Thrasios, Triton Hero\n\n1 Tymna the Weaver\nDeck:\n1 Island")
         self.assertEqual(deck.commanders, legacy.commanders)
         self.assertEqual("mainboard", legacy.entries[-1].board)
+
+    def test_manabox_explicit_pair_layouts(self):
+        # Import records the supplied roles. Pair eligibility belongs to Commander validation.
+        pairs = (
+            ("Thrasios, Triton Hero", "Tymna the Weaver"),
+            ("Pir, Imaginative Rascal", "Toothy, Imaginary Friend"),
+            ("Bjorna, Nightfall Alchemist", "Hargilde, Kindly Runechanter"),
+            ("Wilson, Refined Grizzly", "Flaming Fist"),
+            ("Rose Tyler", "The Tenth Doctor"),
+        )
+        layouts = (
+            "// Commander\n1 {a}\n// partner note\n1 {b}\n\n98 Island",
+            "// COMMANDER\n1 {a}\n\n// COMMANDER\n1 {b}\n// LANDS\n98 Island",
+            "[COMMANDER]\n\n1 {a}\n\n1 {b}\n\n[LANDS]\n98 Island",
+            "Commanders:\n1 {a}\n\n1 {b}\nDeck:\n98 Island",
+            "1 {a} *CMDR*\n\n1 {b} *CMDR*\n98 Island",
+            "// COMMANDER\n1 {a}\n\n1 {b} *CMDR*\n98 Island",
+        )
+        for a, b in pairs:
+            for layout in layouts:
+                with self.subTest(pair=(a, b), layout=layout):
+                    deck = parse_deck_text(layout.format(a=a, b=b))
+                    self.assertEqual([a, b], deck.commanders)
+                    self.assertEqual([(a, "commander", 1), (b, "commander", 1), ("Island", "mainboard", 98)],
+                                     [(e.name, e.board, e.quantity) for e in deck.entries])
+                    self.assertIsNone(deck.commander_pairing)
+
+    def test_manabox_companion_and_accessory_boards(self):
+        deck = parse_deck_text(
+            "\ufeff  //  CoMmAnDeR :\r\n\r\n1 Rose Tyler\r\n1 The Tenth Doctor\r\n"
+            "//\tCOMPANION\r\n1 Kaheera, the Orphanguard\r\n \t\r\n97 Island\r\n"
+            "// SIDEBOARD\n1 Ponder\n\n[Instants]\n1 Opt\n// MAYBEBOARD\n[Artifacts]\n1 Sol Ring\n"
+            "// TOKENS\n2 Clue\n// MAINBOARD\n1 Forest"
+        )
+        self.assertEqual(["Rose Tyler", "The Tenth Doctor"], deck.commanders)
+        self.assertEqual(["commander", "commander", "companion", "mainboard", "sideboard", "sideboard",
+                          "maybeboard", "tokens", "mainboard"], [e.board for e in deck.entries])
+        self.assertEqual(100, deck.total_cards())
+        self.assertEqual(103, deck.total_cards(include_sideboard=True))
+        lone = parse_deck_text("// COMPANION\n1 Yorion, Sky Nomad\n\n80 Island")
+        self.assertEqual([], lone.commanders)
+        self.assertEqual(["companion", "mainboard"], [e.board for e in lone.entries])
+        companion_first = parse_deck_text(
+            "// COMPANION\n1 Keruga, the Macrosage\n// COMMANDER\n1 Koma, Cosmos Serpent\n[Draw]\n1 Concentrate"
+        )
+        self.assertEqual(["Koma, Cosmos Serpent"], companion_first.commanders)
+        self.assertEqual(["companion", "commander", "mainboard"], [e.board for e in companion_first.entries])
+
+    def test_manabox_custom_groups_and_unmarked_roles(self):
+        deck = parse_deck_text(
+            "[Commander]\n1 Talrand, Sky Summoner\n[CREATURES]\n1 Delver of Secrets // Insectile Aberration\n"
+            "[Card draw]\n1 Opt\n[LANDS]\n2 Island\n[Sideboard]\n1 Negate\n[Maybeboard]\n1 Counterspell"
+        )
+        self.assertEqual(["Talrand, Sky Summoner"], deck.commanders)
+        self.assertEqual(["commander", "mainboard", "mainboard", "mainboard", "sideboard", "maybeboard"],
+                         [e.board for e in deck.entries])
+        self.assertEqual("Delver of Secrets // Insectile Aberration", deck.entries[1].name)
+        self.assertTrue(all(e.printing is None for e in deck.entries))
+        unmarked = parse_deck_text(
+            "// Commander options\n1 Rose Tyler\n\n1 The Tenth Doctor\n// Sideboard ideas\n98 Island"
+        )
+        self.assertEqual([], unmarked.commanders)
+        self.assertEqual(["mainboard"] * 3, [e.board for e in unmarked.entries])
+        selected = parse_deck_text("// Lands\n3 Island (M21) 265 *F*", commander="Island")
+        self.assertEqual(["Island"], selected.commanders)
+        self.assertEqual([("mainboard", 2), ("commander", 1)], [(e.board, e.quantity) for e in selected.entries])
+        self.assertEqual(selected.entries[0].printing, selected.entries[1].printing)
+
+    def test_manabox_empty_leader_sections_end_at_groups_not_comments(self):
+        for text in (
+            "[COMMANDER]\n[CREATURES]\n1 Talrand, Sky Summoner\n[LANDS]\n99 Island",
+            "// COMMANDER\n// LANDS\n99 Island",
+            "[COMPANION]\n[ARTIFACTS]\n1 Sol Ring",
+        ):
+            with self.subTest(text=text):
+                deck = parse_deck_text(text)
+                self.assertEqual([], deck.commanders)
+                self.assertEqual({"mainboard"}, {e.board for e in deck.entries})
+        deck = parse_deck_text("// COMMANDER\n// note\n1 Talrand, Sky Summoner\n\n99 Island")
+        self.assertEqual(["Talrand, Sky Summoner"], deck.commanders)
+
+    def test_manabox_explicit_primary_preserves_pair_and_physical_rows(self):
+        a, b = "Pir, Imaginative Rascal", "Toothy, Imaginary Friend"
+        for first, second in ((a, b), (b, a)):
+            text = f"1 {a} (BBD) 1\n// COMMANDER\n1 {first}\n1 {second}\n\n97 Island"
+            for primary in (a.upper(), "  Toothy,  Imaginary Friend  "):
+                with self.subTest(first=first, primary=primary):
+                    deck = parse_deck_text(text, commander=primary)
+                    self.assertEqual([first, second], deck.commanders)
+                    self.assertEqual(["mainboard", "commander", "commander", "mainboard"],
+                                     [e.board for e in deck.entries])
+                    self.assertEqual(100, deck.total_cards())
+        repeated = parse_deck_text(f"// COMMANDER\n1 {a}\n1 {a}\n1 {b}", commander=a)
+        self.assertEqual([a, b], repeated.commanders)
+        self.assertEqual([a, a, b], repeated.expanded())
+        for primary in ("Island", "Unknown Leader"):
+            with self.subTest(conflict=primary), self.assertRaisesRegex(DeckParseError, "declared commander"):
+                parse_deck_text(f"// COMMANDER\n1 {a}\n1 {b}\n\n98 Island", commander=primary)
+        unmarked = parse_deck_text("99 Island", commander="Talrand, Sky Summoner")
+        self.assertEqual(["Talrand, Sky Summoner"], unmarked.commanders)
+        self.assertEqual(100, unmarked.total_cards())
+
+    def test_manabox_printing_alias_confirms_declared_primary(self):
+        original, alias = "Greymond, Avacyn's Stalwart", "Rick, Steadfast Leader"
+        for printed, selected in ((original, alias), (alias, original.replace("'", "’"))):
+            with self.subTest(printed=printed):
+                deck = parse_deck_text(f"// COMMANDER\n1 {printed}\n\n99 Plains", commander=selected)
+                self.assertEqual([printed], deck.commanders)
+                self.assertEqual(100, deck.total_cards())
+
+    def test_manabox_contradictory_markers_are_rejected(self):
+        for suffix in ("*F* *E*", "*e* *f* #Land"):
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(DeckParseError, "foil and etched"):
+                parse_deck_text(f"1 Island (M21) 265 {suffix}")
+        for header in ("// SIDEBOARD", "[COMPANION]", "Maybeboard:", "Tokens"):
+            with self.subTest(header=header), self.assertRaisesRegex(DeckParseError, "commander marker"):
+                parse_deck_text(f"{header}\n1 Talrand, Sky Summoner *CMDR* *F*")
+        deck = parse_deck_text("Mainboard:\n1 Talrand, Sky Summoner *E* *CMDR*\n99 Island")
+        self.assertEqual(["Talrand, Sky Summoner"], deck.commanders)
+        self.assertEqual("etched", deck.entries[0].printing.finish)
+
+    def test_manabox_text_file_resolves_aliases_without_losing_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "aliases.txt"
+            path.write_text(
+                "// COMMANDER\n1 Boundary Gate (ONE) 45★ *F*\n1 Boundary Guide (TWO) 73 *E*\n"
+                "\n1 Boundary Gate // Boundary Guide (THR) 12",
+                encoding="utf-8-sig",
+            )
+            db_path = Path(directory) / "cards.sqlite3"
+            build_fixture_database(ROOT / "tests/fixtures/deck-alias-collision-cards.json", db_path)
+            with CardDatabase(db_path) as db:
+                loader = DeckLoader(db)
+                deck = loader.load(path)
+                # The supplied back face matches the leader even when its literal
+                # name also appears on an earlier main-deck row.
+                path.write_text("1 Boundary Guide\n// COMMANDER\n1 Boundary Gate", encoding="utf-8")
+                confirmed = loader.load(path, commander="Boundary Guide")
+                self.assertEqual(["Boundary Gate // Boundary Guide"], confirmed.commanders)
+                self.assertEqual(["mainboard", "commander"], [e.board for e in confirmed.entries])
+                with self.assertRaises(DeckParseError):
+                    loader.load(path, commander="Unknown Leader")
+        self.assertEqual(["Boundary Gate // Boundary Guide"], deck.commanders)
+        self.assertEqual(["commander", "commander", "mainboard"], [e.board for e in deck.entries])
+        self.assertEqual(["45★", "73", "12"], [e.printing.collector_number for e in deck.entries])
+        self.assertEqual(["foil", "etched", None], [e.printing.finish for e in deck.entries])
 
     def test_moxfield_commander_markers_foil_and_tags_round_trip(self):
         text = (

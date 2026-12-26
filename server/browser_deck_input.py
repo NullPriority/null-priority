@@ -80,8 +80,8 @@ class DeckRequest(RoomDeckChoice):
             raise ValueError("Import visibility applies only to a new list.")
         if self.edited_deck_id is not None and self.entries is None:
             raise ValueError("An edited saved deck requires editor entries")
-        if self.decklist.strip() and not self.commander.strip():
-            raise ValueError("Text deck imports require a commander")
+        if self.decklist.strip() and not self.commander.strip() and not parse_deck_text(self.decklist).commanders:
+            raise ValueError("Mark the commander in the list or enter a commander name")
         return self
 
 
@@ -127,6 +127,7 @@ def _browser_deck_input(
     else:
         deck = parse_deck_text(
             body.decklist, name=body.name.strip(), commander=body.commander.strip(), source="browser-upload",
+            card_db=loader.card_db,
         )
     if not (body.source_url or "").strip():
         loader.resolve_names(deck)

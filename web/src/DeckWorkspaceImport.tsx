@@ -176,12 +176,13 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
         onClick={() => { setInput("mode", "text"); setReview(undefined); }}>Deck text or JSON</button>
     </div></>}
     {mode === "text" ? <>
-      <label>Open text or JSON file<input type="file" accept=".txt,.json,text/plain,application/json" disabled={busy}
+      <label>Open text or JSON file<input type="file" accept=".txt,.csv,.json,text/plain,text/csv,application/json" disabled={busy}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
           if (file) void readDeckFile(file);
         }} /></label>
+      <small>ManaBox text keeps commander and partner assignments. For a single ManaBox CSV list, choose commanders after importing.</small>
       <label>Deck text or Null Priority JSON<textarea rows={10} value={text} onChange={(event) => {
         setInput("text", event.target.value);
         setReview(undefined);
