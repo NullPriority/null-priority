@@ -132,7 +132,9 @@ class TargetValueEnergyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", decision.kind)
         self.assertEqual(["pilot:A"], game.pending_principals())
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
-        self.assertEqual(("offer_optional_mana_payment", amount), (ctx["operation"], ctx["energy_cost"]))
+        self.assertEqual("offer_optional_mana_payment", decision.continuation["effect"]["op"])
+        self.assertEqual(amount, ctx["energy_cost"])
+        self.assertIs(ctx["payable"], True)
         self.assertEqual(energy, game.state.players["A"].energy)
         self.assertEqual(1, len(game.state.stack))
         for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -396,7 +398,11 @@ class TargetValueEnergyTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(report["strict_capability_ready"], report["blockers"])
             self.assertEqual("capability_closed", report["trust_basis"])
             programs = registered.programs_for_oracle(record.oracle_id)
-            self.assertEqual(len(nodes), len(programs))
+            # Cycling registers a catalog entry alongside its executable ability.
+            self.assertEqual(1 if coup else 2, len(nodes))
+            self.assertEqual(1 if coup else 3, len(programs))
+            self.assertCountEqual([] if coup else ["ability:ab2", "ability:catalog:front:ab2"],
+                                  [p.ability_id for p in programs if p.event == "activate"])
             program, = [p for p in programs if p.event == "resolve"]
             self.assertTrue(strict(program))
             gain, offer = thaw_value(program.effects)
