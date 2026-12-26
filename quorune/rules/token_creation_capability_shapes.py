@@ -1358,12 +1358,41 @@ def source_bound_populate_runtime_dependencies(program):
     return ()
 
 
+def _triggered_token_quantity_capabilities(
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: set[str],
+) -> tuple[str, ...] | None:
+    """Return None for other quantities and () for an invalid marked trigger."""
+    if len(effects) != 1:
+        return None
+    effect = effects[0]
+    from .controlled_creature_counter_tokens import COUNT_FIELD, controlled_creature_counter_token_capabilities
+
+    if COUNT_FIELD in effect:
+        return controlled_creature_counter_token_capabilities(effect, target_schema, mechanic_ids)
+
+    from .source_death_token_quantity import FIELD, payload_dependencies
+
+    if FIELD not in effect:
+        return None
+    if target_schema is not None or not {
+        "cr-111-tokens", "fixed-token-declaration-fragment", "cr-509-declare-blockers-step",
+    }.issubset(mechanic_ids):
+        return ()
+    try:
+        return payload_dependencies(effect)
+    except (TypeError, ValueError):
+        return ()
+
+
 def fixed_token_creation_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
     target_schema: Mapping[str, Any] | None,
     mechanic_ids: set[str],
 ) -> tuple[str, ...]:
+    """Recognize a compiler-owned fixed token creation instruction."""
     if 'fixed-token-definition-choice' in mechanic_ids:
         from .fixed_token_choices import fixed_token_choice_node_capabilities
         return fixed_token_choice_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
@@ -1373,22 +1402,9 @@ def fixed_token_creation_node_capabilities(
     if 'predefined-role-token' in mechanic_ids:
         from .role_token_shapes import role_token_node_capabilities
         return role_token_node_capabilities(effects=effects, target_schema=target_schema, mechanics=set(mechanic_ids))
-    """Recognize a compiler-owned fixed token creation instruction."""
-
-    from .controlled_creature_counter_tokens import COUNT_FIELD, controlled_creature_counter_token_capabilities
-
-    if len(effects) == 1 and COUNT_FIELD in effects[0]:
-        return controlled_creature_counter_token_capabilities(effects[0], target_schema, mechanic_ids)
-    from .source_death_token_quantity import FIELD, payload_dependencies
-    if len(effects) == 1 and FIELD in effects[0]:
-        if target_schema is not None or not {
-            "cr-111-tokens", "fixed-token-declaration-fragment", "cr-509-declare-blockers-step",
-        }.issubset(mechanic_ids):
-            return ()
-        try:
-            return payload_dependencies(effects[0])
-        except (TypeError, ValueError):
-            return ()
+    triggered = _triggered_token_quantity_capabilities(effects, target_schema, mechanic_ids)
+    if triggered is not None:
+        return triggered
     from .created_token_cleanup_shapes import created_token_cleanup_node_capabilities
     cleanup = created_token_cleanup_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if cleanup:
