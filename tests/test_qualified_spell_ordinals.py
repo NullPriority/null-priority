@@ -150,11 +150,260 @@ class QualifiedSpellOrdinalNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'qualified-spell-ordinals.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/qualified-spell-ordinal-cards.json'],path)
+        from fixture_db_support import write_fixture_card_subset
+
+        fixtures = ROOT / 'tests/fixtures'
+        folder = Path(cls.temporary.name)
+        build_fixture_database([
+            fixtures / 'bound-effect-program-cards.json',
+            fixtures / 'qualified-spell-ordinal-cards.json',
+            write_fixture_card_subset(fixtures, folder, "cast-mana-value-source-growth-cards.json", {"Walking Ballista"}),
+            write_fixture_card_subset(fixtures, folder, "announced-target-cardinality-cards.json", {"Generic Flexible Grid", "Counterspell"}),
+            write_fixture_card_subset(fixtures, folder, "awaken-cards.json", {"Cloudshift", "Goblin Electromancer", "Reverberate", "Giant Growth"}),
+            write_fixture_card_subset(fixtures, folder, "creature-subtype-set-results-cards.json", {"Word of Seizing"}),
+            write_fixture_card_subset(fixtures, folder, "chosen-counter-removal-cards.json", {"Vampire Hexmage"}),
+            write_fixture_card_subset(fixtures, folder, "ability-label-composition-cards.json", {"Island"}),
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Spell ordinals',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
     tearDownClass = native_database_teardown()
+
+    def _cast_announced_x(self, game, seat, spell, amount, targets=(), *, reserve=None):
+        self.priority(game, seat)
+        action = self.action(game, seat, spell)
+        command = {"action_id": action["id"], "pay": "auto", "x": amount, "targets": list(targets),
+                   "reserve": reserve or {}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, {**command, "x": True}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+        item, = (row for row in game.state.stack if row.kind == "spell" and row.card_object_id == spell.object_id)
+        self.assertEqual(amount, item.x_value)
+        return item
+
+    def _assert_first_x(self, game, source, expected):
+        items = [item for item in game.state.stack if item.source_object_id == source.object_id
+                 and item.kind == "triggered_ability"]
+        if expected is None:
+            self.assertEqual([], items)
+            return
+        trigger, = items
+        self.assertEqual([], list(trigger.targets))
+        self.assertEqual(source.logical_object_id, trigger.context["source_logical_object_id"])
+        self.assertEqual(expected, trigger.context["committed_cast_spell_x_value"])
+
+    def test_first_x_spell_counters(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+        game = self.session(603634150)
+        source = self.add(game.engine, "Nev, the Practical Dean")
+        source.acquired_control_turn_count = -1
+        ally = self.add(game.engine, "Grizzly Bears", ref="charged-ally")
+        enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="charged-foe")
+        ally.counters["charge"] = enemy.counters["charge"] = 1
+        remover = self.add(game.engine, "Vampire Hexmage")
+        spell = self.add(game.engine, "Walking Ballista", zone="hand")
+        answer = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual(2, len(programs))
+        trigger, = (p for p in programs if p.event == "spell.cast")
+        self.assertFalse(trigger.requires_arbiter)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual([{
+            "op": "place_counters", "source": "$source", "card": "$source.zone_object",
+            "counter": "+1/+1", "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_SPELL_X_VALUE).to_dict(),
+        }], trigger.effects)
+        ordinal = "trigger.event.first_x_cost_spell_cast"
+        scalar = "quantity_expression.scalar_effect_amount"
+        self.assertTrue({ordinal, scalar, "trigger.event.normalized_spell_cast",
+                         "counter.producer.fixed_effect", "counter.producer.fixed_public_source_event"}
+                        <= set(trigger.capability_dependencies))
+        for removed in (ordinal, scalar):
+            with self.subTest(withdraw=removed):
+                deps = [d for d in trigger.capability_dependencies if d != removed]
+                altered = replace(trigger, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                denied = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(denied["strict"], denied)
+                self.assertIn("capability:undeclared_runtime_dependency:" + removed, denied["blockers"])
+        from capability_evidence_support import build_verified_capability_registry
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        next(row for row in raw["capabilities"] if row["id"] == ordinal).update(
+            status="blocked", blockers=["committed X ordinal withdrawn"],
+        )
+        withdrawn = build_verified_capability_registry(raw)
+        record = self.db.lookup(source.printed_name)
+        self.assertNotEqual("exact", compile_oracle_card(
+            record, capability_registry=withdrawn, capability_profile="commander_review",
+        ).status)
+        with patch("quorune.compiler.scalar_effect_amounts._first_x_source_counters", return_value=None) as omitted:
+            missing = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertTrue(omitted.called)
+            self.assertNotEqual("exact", missing.status)
+        restored = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", restored.status, restored.material_residuals)
+        self.assertTrue(bind_semantic_program_runtime(trigger, capability_registry=self.registry,
+                                                     profile="commander_review")["strict"])
+        self.prepare(game, mana={"C": 6})
+        game.state.players["B"].mana_pool["U"] = 2
+        self.checkpoint(game)
+        self.assertIn("trample", game.engine._combat_keywords(ally))
+        self.assertNotIn("trample", game.engine._combat_keywords(enemy))
+        self.assertNotIn("trample", game.engine._combat_keywords(source))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (a for a in actions if a["id"].startswith("activate:" + remover.ref + ":"))
+        result = game.act("pilot:A", {"action_id": activation["id"], "targets": [ally.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[ally.object_id].counters)
+        self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[ally.object_id]))
+        cast = self._cast_announced_x(game, "A", spell, 3)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self._assert_first_x(game, source, 3)
+        self.cast_for(game, "B", answer, [cast.ref])
+        self.until(game, lambda s: s.state.cards[spell.object_id].zone == "graveyard")
+        self._assert_first_x(game, source, 3)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(3, current.counters.get("+1/+1"))
+        self.assertIn("trample", game.engine._combat_keywords(current))
+        self.assertFalse(any(c.is_token for c in game.state.cards.values() if c.zone == "battlefield"))
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        attacked = game.act("pilot:A", {"action_id": "attack", "attackers": {current.ref: "B"}})
+        self.assertTrue(attacked.ok, attacked.summary)
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        blocked = game.act("pilot:B", {"action_id": "block", "blocks": {enemy.ref: current.ref}})
+        self.assertTrue(blocked.ok, blocked.summary)
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+        life = game.state.players["B"].life
+        assignment = {"action_id": "assign_damage", "assignments": [
+            {"source": current.ref, "target": enemy.ref, "amount": 2},
+            {"source": current.ref, "target": "B", "amount": 3},
+        ]}
+        dealt = game.act("pilot:A", assignment)
+        self.assertTrue(dealt.ok, dealt.summary)
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(life - 3, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[enemy.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_first_x_spell_counters_boundary_and_replay(self):
+        for index, case in enumerate(("reduced and doubled", "blink", "control changes", "zero then second")):
+            with self.subTest(case=case):
+                game = self.session(603634160 + index)
+                source = self.add(game.engine, "Nev, the Practical Dean")
+                original = source.logical_object_id
+                spell = self.add(game.engine, "Generic Flexible Grid", zone="hand")
+                private = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+                mana = {"U": 1, "C": 3}
+                if case == "reduced and doubled":
+                    self.add(game.engine, "Goblin Electromancer")
+                    self.add(game.engine, "Generic Bound Counter Doubler")
+                    mana["C"] = 2
+                elif case == "blink":
+                    response = self.add(game.engine, "Cloudshift", zone="hand")
+                    mana["W"] = 1
+                elif case == "control changes":
+                    response = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update({"R": 2, "C": 3})
+                else:
+                    second = self.add(game.engine, "Walking Ballista", zone="hand")
+                    mana["C"] = 6
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                x = 0 if case == "zero then second" else 3
+                self._cast_announced_x(game, "A", spell, x, reserve={"W": 1} if case == "blink" else {})
+                self._assert_first_x(game, source, x)
+                if case == "reduced and doubled":
+                    self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                elif case == "blink":
+                    self.cast_for(game, "A", response, [source.ref])
+                elif case == "control changes":
+                    self.cast_for(game, "B", response, [source.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual("battlefield", current.zone)
+                self.assertEqual(case != "blink", original == current.logical_object_id)
+                self.assertEqual("B" if case == "control changes" else "A", current.controller)
+                self.assertEqual("A", current.owner)
+                expected = {"reduced and doubled": 6, "control changes": 3}.get(case, 0)
+                self.assertEqual(expected, current.counters.get("+1/+1", 0))
+                if case == "zero then second":
+                    self._cast_announced_x(game, "A", second, 3)
+                    self._assert_first_x(game, current, None)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+                for seat in "ABC":
+                    self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.replay(game, load=True)
+
+        with self.subTest(case="countered before entry"):
+            game = self.session(603634170)
+            first = self.add(game.engine, "Generic Flexible Grid", zone="hand", ref="early-x")
+            source = self.add(game.engine, "Nev, the Practical Dean", zone="hand")
+            second = self.add(game.engine, "Walking Ballista", zone="hand")
+            answer = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+            self.prepare(game, mana={"U": 1, "C": 5, "G": 1})
+            game.state.players["B"].mana_pool["U"] = 2
+            self.checkpoint(game)
+            early = self._cast_announced_x(game, "A", first, 1, reserve={"C": 4, "G": 1})
+            self._assert_first_x(game, source, None)
+            self.cast_for(game, "B", answer, [early.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+            self.cast_for(game, "A", source, reserve={"C": 2})
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+            self._cast_announced_x(game, "A", second, 1)
+            self._assert_first_x(game, source, None)
+            self.assertIsNone(self.resolve(game))
+            self.assertFalse(game.state.cards[source.object_id].counters)
+            self.replay(game, load=True)
+
+        with self.subTest(case="copy and independent casters across turns"):
+            game = self.session(603634171)
+            source = self.add(game.engine, "Nev, the Practical Dean", ref="own-nev")
+            other = self.add(game.engine, "Nev, the Practical Dean", seat="B", ref="opposing-nev")
+            foreign = self.add(game.engine, "Generic Flexible Grid", seat="B", zone="hand", ref="opposing-grid")
+            copy = self.add(game.engine, "Reverberate", zone="hand")
+            first = self.add(game.engine, "Generic Flexible Grid", zone="hand", ref="own-grid")
+            later = self.add(game.engine, "Generic Flexible Grid", zone="hand", ref="next-grid")
+            self.add(game.engine, "Island")
+            self.add(game.engine, "Generic Bound Plains")
+            self.prepare(game, mana={"R": 2, "U": 1, "C": 1})
+            game.state.players["B"].mana_pool.update({"U": 1, "C": 1})
+            self.checkpoint(game)
+            cast = self._cast_announced_x(game, "B", foreign, 1, [other.ref])
+            self._assert_first_x(game, other, 1)
+            self._assert_first_x(game, source, None)
+            self.cast_for(game, "A", copy, [cast.ref], reserve={"U": 1, "C": 1})
+            self.until(game, lambda s: s.state.pending_decision.kind == "semantic.choice")
+            answer = game.act("pilot:A", {"action_id": "choose", "targets": [other.ref]})
+            self.assertTrue(answer.ok, answer.summary)
+            copied, = (i for i in game.state.stack if i.kind == "spell_copy")
+            self.assertEqual(("A", 1), (copied.controller, copied.x_value))
+            self._assert_first_x(game, source, None)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(1, game.state.cards[other.object_id].counters.get("+1/+1"))
+            self._cast_announced_x(game, "A", first, 1)
+            self._assert_first_x(game, source, 1)
+            self._assert_first_x(game, other, None)
+            self.assertIsNone(self.resolve(game))
+            self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+            self._cast_announced_x(game, "A", later, 1)
+            self._assert_first_x(game, source, 1)
+            game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(2, game.state.cards[source.object_id].counters.get("+1/+1"))
+            self.assertEqual(1, game.state.cards[other.object_id].counters.get("+1/+1"))
+            self.replay(game, load=True)
 
     def test_zenith_chronicler_draws_for_each_noncasting_player_on_each_casters_first_multicolor_cast(self):
         session = self.session(603634020)
