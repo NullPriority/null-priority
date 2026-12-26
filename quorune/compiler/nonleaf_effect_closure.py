@@ -44,9 +44,11 @@ def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.opponent_block_control import runtime_dependencies as block_dependencies
     from ..rules.opponent_defensive_removal import runtime_dependencies as defensive_dependencies
     from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
+    from ..rules.floating_shield import runtime_dependencies as sacrificed_color_dependencies
 
     for resolver in (tribal_dependencies, combat_override_dependencies, block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
-                     defensive_dependencies, inheritance_dependencies, nonland_discard_dependencies):
+                     defensive_dependencies, inheritance_dependencies, sacrificed_color_dependencies,
+                     nonland_discard_dependencies):
         try:
             required = resolver(program)
         except (TypeError, ValueError, KeyError):
@@ -627,12 +629,14 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     from ..rules.temporary_keyword_removal import is_closed_chosen_keyword_removal_program
     from ..rules.targeted_graveyard_exile import is_closed_targeted_graveyard_exile_program
     from ..rules.paid_vehicle_equipment_search import is_closed_paid_equipment_search_program
+    from ..rules.equipment_search_attachment import is_closed_equipment_search_attachment_program
     from ..rules.replacing_linked_exile import is_closed_replacing_exile_program
     from ..rules.linked_power_toughness_exile import is_closed_program as is_closed_linked_characteristic_exile
     from ..rules.relative_exile_protection import is_closed_relative_exile_protection_program
     from ..rules.linked_entry_vehicle_copy import is_closed_program as is_closed_linked_vehicle_copy
     if (is_closed_chosen_keyword_removal_program(program) or is_closed_targeted_graveyard_exile_program(program)
             or is_closed_paid_equipment_search_program(program) or is_closed_replacing_exile_program(program)
+            or is_closed_equipment_search_attachment_program(program)
             or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)
             or is_closed_relative_exile_protection_program(program)):
         return True

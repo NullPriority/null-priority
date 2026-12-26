@@ -10500,6 +10500,7 @@
     "tests/fixtures/lands-cast-mana-value-limit-cards.json",
     "tests/fixtures/landwalk-as-though-cards.json",
     "tests/fixtures/last-noted-activation-mana-cards.json",
+    "tests/fixtures/lazotep-plating-cards.json",
     "tests/fixtures/leading-duration-quantity-cards.json",
     "tests/fixtures/legend-rule-exemption-cards.json",
     "tests/fixtures/legendary-snow-copy-entry-cards.json",

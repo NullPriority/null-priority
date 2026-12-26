@@ -17,6 +17,7 @@ from .chosen_counter_placement import ChosenCounterPlacementHandler
 from .controlled_attachment_batch import ControlledAttachmentSetChoiceHandler
 from .vehicle_dwarf_equipment import DwarfEquipmentChoiceHandler
 from .paid_vehicle_equipment_search import PaidVehicleEquipmentSearchHandler
+from .equipment_search_attachment import EquipmentSearchAttachmentHandler
 from .creature_stat_counter_set import OtherCreatureStatCounterSetHandler
 from .captured_draw_keyword_grant import CapturedCounterKeywordGrantHandler, CapturedDrawKeywordGrantHandler
 from .mutate import MutateMergeChoiceHandler
@@ -402,6 +403,7 @@ def _board_and_counter_choice_handlers():
         ControlledAttachmentSetChoiceHandler(),
         DwarfEquipmentChoiceHandler(),
         PaidVehicleEquipmentSearchHandler(),
+        EquipmentSearchAttachmentHandler(),
         OtherCreatureStatCounterSetHandler(),
         *_native_battlefield_choices(),
         CapturedDrawKeywordGrantHandler(),

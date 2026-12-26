@@ -195,6 +195,7 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.combat_departure import dependencies as combat_departure_dependencies
     from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
     from ..rules.paid_vehicle_equipment_search import program_dependencies as paid_equipment_search_dependencies
+    from ..rules.equipment_search_attachment import program_dependencies as equipment_search_attachment_dependencies
     from ..rules.replacing_linked_exile import program_dependencies as replacing_linked_exile_dependencies
     from ..rules.linked_power_toughness_exile import program_dependencies as linked_characteristic_exile_dependencies
     from ..rules.linked_entry_vehicle_copy import program_dependencies as linked_entry_vehicle_copy_dependencies
@@ -215,6 +216,7 @@ def _add_program_specific_dependencies(program, required, blockers):
                      life_gained_reanimation_runtime_dependencies, depleted_pilot_dependencies,
                      combat_departure_dependencies,
                      paid_equipment_search_dependencies, replacing_linked_exile_dependencies,
+                     equipment_search_attachment_dependencies,
                      linked_characteristic_exile_dependencies, linked_entry_vehicle_copy_dependencies):
         try:
             required.update(resolver(program))

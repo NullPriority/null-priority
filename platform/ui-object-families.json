@@ -1435,6 +1435,17 @@
     {
       "families": [
         "F02",
+        "F17",
+        "F40"
+      ],
+      "evidence": "The controller may finish the private Equipment search without finding a card. After entry, the controller chooses a legal creature from the issued attachment options.",
+      "operations": [
+        "search_equipment_and_attach"
+      ]
+    },
+    {
+      "families": [
+        "F02",
         "F17"
       ],
       "evidence": "The search combines library and graveyard references in a single cards descriptor. Respect which zones the server includes.",

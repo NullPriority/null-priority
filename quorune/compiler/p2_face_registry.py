@@ -377,8 +377,6 @@ def _load_builtin_combat_and_trigger_handlers() -> tuple[P2FaceHandler, ...]:
             source="builtin:wand_of_wonder",
             required_capabilities=WAND_OF_WONDER_DEPS,
         ),
-        # Quakebringer and Floating Shield intentionally keep lowerable=False
-        # on their specialized nodes (no registered semantic operation).
         P2FaceHandler(
             face_names=frozenset({"Quakebringer"}),
             compile_fn=compile_quakebringer_faces,
