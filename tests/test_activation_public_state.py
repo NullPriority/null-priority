@@ -634,7 +634,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
     def _colored_permanent_activation(self, name, creatures, color, case):
         # Both permanents count by current color. The nonbasic land and an
         # opponent's matching permanent must never supply the missing second.
-        game = self.session(6023050 + ("unpaid", "before", "after", "exile").index(case))
+        game = self.session(6023050 + ("unpaid", "before", "after", "exile", "counter").index(case))
         engine = game.engine
         land = self.add(engine, name, ref="threshold-source")
         self.add(engine, creatures[0], ref="first-permanent")
@@ -642,7 +642,8 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.add(engine, creatures[0], seat="B", ref="foreign-permanent")
         target = self.add(engine, "Grizzly Bears", zone="graveyard", ref="own-grave")
         foreign = self.add(engine, "Grizzly Bears", zone="graveyard", seat="B", ref="foreign-grave")
-        response = self.add(engine, "Cremate" if case == "exile" else "Unsummon", seat="B", zone="hand")
+        response_name = {"exile": "Cremate", "counter": "Stifle"}.get(case, "Unsummon")
+        response = self.add(engine, response_name, seat="B", zone="hand")
         if color == "B":
             from quorune.damage_modifier_state import DamageModifierDuration, PreventionMode
             from quorune.damage_prevention_creation import (
@@ -698,17 +699,22 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
         item, = game.state.stack
         self.assertEqual(land.object_id, item.source_object_id)
-        if color == "B":
+        if color != "W":
             self.assertFalse(item.targets)
         self.assertEqual(life, {seat: player.life for seat, player in game.state.players.items()})
         self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
         reject_unchanged(self, game, "pilot:A", command)
-        self.cast(game, "B", response, [target.ref if case == "exile" else second.ref])
+        answer = {"counter": item.ref, "exile": target.ref}.get(case, second.ref)
+        self.cast(game, "B", response, [answer])
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.stack)
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
-        if case == "exile":
+        if case == "counter":
+            self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
+            self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+            self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        elif case == "exile":
             self.assertEqual("exile", game.state.cards[target.object_id].zone)
             self.assertEqual(library, game.state.players["A"].zones["library"])
         else:
@@ -716,6 +722,9 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
             if color == "W":
                 self.assertEqual("library", game.state.cards[target.object_id].zone)
                 self.assertEqual([target.object_id, *library], game.state.players["A"].zones["library"])
+            elif color == "G":
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                life["A"] += 1
             else:
                 self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
                 self.assertEqual(1, len(game.state.damage_prevention_shields))
@@ -746,6 +755,45 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
                     "Leechridden Swamp", ("Walking Corpse", "Scathe Zombies"), "B", case,
                 ))
         self.assertEqual({(oid, "B"), (oid, "unpaid"), (oid, "before"), (oid, "after")}, exercised)
+
+    def test_sapseep_forest_green_threshold_life_gain_and_intrinsic_mana(self):
+        name, oid = "Sapseep Forest", "8d4dcab0-86e5-4ff8-a90f-78a062664e16"
+        self._use_catalog_for_activation_lands()
+        exercised = {self._play_tapped_activation_land(name, oid, "forest", "G")}
+        creatures = ("Grizzly Bears", "Runeclaw Bear")
+        for case in ("unpaid", "before", "after", "counter"):
+            with self.subTest(case=case):
+                exercised.add(self._colored_permanent_activation(name, creatures, "G", case))
+
+        # The Forest is colorless. Neither its own G production nor another
+        # player's green creature makes the controller's threshold one lower.
+        for count in (0, 1, 2):
+            with self.subTest(controlled_green=count):
+                game = self.session(6023060 + count)
+                land = self.add(game.engine, name, ref="sapseep")
+                for index, body in enumerate(creatures[:count]):
+                    self.add(game.engine, body, ref=f"green-{index}")
+                self.add(game.engine, "Grizzly Bears", seat="B", ref="other-green")
+                scenario.prepare_checkpoint(self, game, land, mana={"G": 1})
+                gain = {"action_id": f"activate:{land.ref}:ab3", "pay": "auto"}
+                life = game.state.players["A"].life
+                if count < 2:
+                    self.assertIsNone(self.offered(game, land, "ab3"))
+                    reject_unchanged(self, game, "pilot:A", gain)
+                else:
+                    self.assertIsNotNone(self.offered(game, land, "ab3"))
+                mana = self.offered(game, land, "intrinsic_forest")
+                self.assertTrue(mana["mana_ability"])
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"]})
+                self.assertEqual(2, game.state.players["A"].mana_pool["G"])
+                self.assertEqual(life, game.state.players["A"].life)
+                self.assertTrue(game.state.cards[land.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                reject_unchanged(self, game, "pilot:A", gain)
+                self.replay(game, load=True)
+                exercised.add((land.oracle_id, count))
+        self.assertEqual({(oid, branch) for branch in ("G", "unpaid", "before", "after", "counter", 0, 1, 2)},
+                         exercised)
 
     def test_actual_temple_fixed_mana_reuses_existing_control_count_after_land_play(self):
         session=self.session(603637060);source=self.add(session.engine,'Temple of the False God')

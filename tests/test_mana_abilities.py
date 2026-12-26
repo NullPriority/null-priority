@@ -60,6 +60,117 @@ class ManaAbilityRuleTests(unittest.TestCase):
         self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
         self.assertEqual(0, engine._snow_mana_pool("A", None)["U"])
 
+    def test_tapped_snow_duals_produce_each_color_with_snow_provenance(self):
+        from capability_registry_support import add_fixture_card
+        from common import (
+            add_fixture_permanent, assert_fixture_replays, prepare_fixture_main_phase,
+            register_current_fixture_programs, reset_rules_fixture_session_with_empty_stack,
+        )
+        from engine_advance_support import reset_session_checkpoint_and_logs
+        from runtime_assertion_support import advance_journey_until, pass_all_priority
+
+        cases = (
+            ("Rimewood Falls", "983739cd-0b36-40d9-9a03-7b6aa7ffd0df", {"forest": "G", "island": "U"}),
+            ("Woodland Chasm", "bf5482b6-dd3e-4fb7-bc62-29e23b417a5f", {"swamp": "B", "forest": "G"}),
+            ("Highland Forest", "35137378-6754-4bb1-a38e-5940890ccab1", {"mountain": "R", "forest": "G"}),
+            ("Snowfield Sinkhole", "749c2c8e-9588-4e83-b07f-3c37eb63338b", {"plains": "W", "swamp": "B"}),
+            ("Glacial Floodplain", "5d3563dd-a2c1-463c-a0ed-5ac22388bdbe", {"plains": "W", "island": "U"}),
+        )
+        registry = load_default_capability_registry()
+        golem = self.db.lookup("Icehide Golem", fuzzy=False)
+        self.assertEqual("{S}", golem.mana_cost)
+        prepared, completed = {}, set()
+
+        def actions(game):
+            return game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+
+        def hand_card(game, record, ref):
+            card = add_fixture_card(
+                self.db, game, registry, record, seat="A", zone="hand", ref=ref,
+                register_programs=register_current_fixture_programs, card_cls=CardInstance,
+            )
+            card.known_to = ["A"]
+            card.revealed_to = []
+            return card
+
+        for name, oid, colors in cases:
+            for subtype, color in colors.items():
+                with self.subTest(card=name, subtype=subtype, color=color):
+                    game = make_session(self.db, self.mishra, self.zimone, players=2, seed=1074200,
+                                        prepared_rules_by_players=prepared)
+                    keep_all(game)
+                    reset_rules_fixture_session_with_empty_stack(game)
+                    engine = game.engine
+                    # Leave space to keep the snow spell through the first cleanup.
+                    for card_id in tuple(game.state.players["A"].zones["hand"])[5:]:
+                        engine.move_card(card_id, "library", log=False)
+                    land = hand_card(game, self.db.lookup(name, fuzzy=False), "private-snow-dual")
+                    spell = hand_card(game, golem, "private-snow-golem")
+                    plain = add_fixture_permanent(engine, self.db, seat="A", name=subtype.title(), ref="plain")
+                    add_fixture_permanent(engine, self.db, seat="A", name="Foundry Inspector", ref="reducer")
+                    add_fixture_permanent(engine, self.db, seat="A", name="Chromatic Orrery", ref="spending")
+                    self.assertEqual(oid, land.oracle_id)
+                    self.assertCountEqual(
+                        ["static:front:n2", *(f"static:front:intrinsic-mana-{t}" for t in colors)],
+                        [p.ability_id for p in engine.semantics.programs_for_oracle(oid)],
+                    )
+                    game.state.players["A"].land_plays_remaining = 1
+                    prepare_fixture_main_phase(game, "A")
+                    reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
+                    self.assertNotIn("private-snow-", json.dumps(game.packet("pilot:B", full=True)))
+                    play, = (a for a in actions(game) if a["id"] == f"play-land:{land.ref}")
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
+                    entered = game.state.cards[land.object_id]
+                    self.assertEqual(("battlefield", True), (entered.zone, entered.tapped))
+                    self.assertEqual(({"land"}, set(colors), {"snow"}), engine._effective_type_parts(entered))
+                    self.assertFalse(game.state.stack)
+                    self.assertFalse(any(a.get("source") == entered.ref for a in actions(game)))
+                    reject_unchanged(self, game, "pilot:A", {"action_id": f"activate:{entered.ref}:intrinsic_{subtype}"})
+
+                    ordinary, = (a for a in actions(game) if a.get("source") == plain.ref)
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ordinary["id"]})
+                    self.assertEqual(1, game.state.players["A"].mana_pool[color])
+                    self.assertEqual(0, engine._snow_mana_pool("A", None)[color])
+                    self.assertNotIn(f"cast:{spell.ref}", {a["id"] for a in actions(game)})
+                    reject_unchanged(self, game, "pilot:A", {"action_id": f"cast:{spell.ref}", "pay": "auto"})
+                    turn = game.state.turn_sequence
+                    advance_journey_until(
+                        self, game, lambda g: g.state.turn_sequence > turn and g.state.active_player == "A"
+                        and g.state.phase == "precombat_main", decision_principal="pilot:A",
+                    )
+                    self.assertFalse(game.state.cards[land.object_id].tapped)
+                    self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                    offers = [a for a in actions(game) if a.get("source") == entered.ref]
+                    self.assertCountEqual([f"intrinsic_{t}" for t in colors], [a["ability"] for a in offers])
+                    chosen, = (a for a in offers if a["ability"] == f"intrinsic_{subtype}")
+                    self.assertTrue(chosen["mana_ability"])
+                    command = {"action_id": chosen["id"]}
+                    reject_unchanged(self, game, "pilot:B", command)
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
+                    self.assertTrue(game.state.cards[land.object_id].tapped)
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual({color: 1}, {k: v for k, v in game.state.players["A"].mana_pool.items() if v})
+                    self.assertEqual(1, engine._snow_mana_pool("A", None)[color])
+                    for action in offers:
+                        reject_unchanged(self, game, "pilot:A", {"action_id": action["id"]})
+                    assert_fixture_replays(self, game, self.db, "snow-dual-mana")
+
+                    # Even the cost reducer cannot remove the snow symbol.
+                    cast, = (a for a in actions(game) if a["id"] == f"cast:{spell.ref}")
+                    option, = cast["cost_options"]
+                    self.assertEqual((1, 0), (option["snow"], sum(option["requirements"].values())))
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "pay": "auto"})
+                    item, = game.state.stack
+                    self.assertEqual((color,), tuple(item.mana_colors_spent))
+                    self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                    self.assertEqual(0, engine._snow_mana_pool("A", None)[color])
+                    pass_all_priority(game)
+                    self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+                    assert_fixture_replays(self, game, self.db, "snow-dual-spent")
+                    completed.add((land.oracle_id, color))
+        self.assertEqual(10, len(completed))
+        self.assertEqual({(oid, color) for _, oid, colors in cases for color in colors.values()}, completed)
+
     def test_contract_traces_every_cr_605_rule(self):
         root = Path(__file__).resolve().parents[1]
         contract = json.loads(
