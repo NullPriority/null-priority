@@ -417,6 +417,8 @@ _L2_IGNORED_ATTR_PREFIXES = (
     "_DESCRIPTOR_CACHE",
 )
 _L2_EXTRA_MODULE_NAMES = frozenset({
+    # The event resolver imports this occurrence predicate's owner lazily.
+    "quorune.rules.tribal_combat_hit_triggers",
     # Zone requirements import these owners inside their resolvers. Seed
     # discovery alone cannot see a replaced payment or target validator.
     "quorune.rules.graveyard_card_targets",
