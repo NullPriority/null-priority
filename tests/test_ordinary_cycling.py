@@ -327,6 +327,166 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
                 raise AssertionError(result.summary)
         raise AssertionError("Cycling did not resolve within the bounded loop")
 
+    def _cycling_land_session(self, record, mana, prepared):
+        from capability_registry_support import add_fixture_card
+        from common import make_rules_fixture_session, prepare_fixture_main_phase, register_current_fixture_programs
+        from engine_advance_support import reset_session_checkpoint_and_logs
+
+        game = make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, seed=305614, players=2, prepared_rules_by_players=prepared,
+        )
+        card = add_fixture_card(
+            self.db, game, self.capabilities, record, seat="A", zone="hand", ref="private-typed-cycler",
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
+        )
+        # The shared fixture normally seeds public cards. This one starts in a private hand.
+        card.known_to = ["A"]
+        card.revealed_to = ["A"]
+        player = game.state.players["A"]
+        player.land_plays_remaining = 1
+        player.mana_pool["C"] = mana
+        prepare_fixture_main_phase(game, "A")
+        reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
+        return game, card
+
+    def _assert_cycling_land_programs(self, game, record, price, subtypes):
+        programs = game.engine.semantics.programs_for_oracle(record.oracle_id)
+        expected = {
+            "ability:ab3": ("activate", "hand", "trusted"),
+            "ability:catalog:front:ab3": ("activate", "hand", "provisional"),
+            "static:front:n2": ("zone.change", "all", "trusted"),
+            **{f"static:front:intrinsic-mana-{t}": ("intrinsic_ability", "all", "trusted") for t in subtypes},
+        }
+        self.assertCountEqual(expected, [p.ability_id for p in programs])
+        self.assertEqual(expected, {p.ability_id: (p.event, p.active_zone, p.trust_level) for p in programs})
+        executable, = [p for p in programs if p.ability_id == "ability:ab3"]
+        catalog, = [p for p in programs if p.ability_id == "ability:catalog:front:ab3"]
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(executable))
+        self.assertEqual(["activation.catalog.pinned.v1"], [h["handler_id"] for h in catalog.handlers])
+        self.assertFalse(catalog.requires_arbiter)
+        spec, = ordinary_cycling_specs_from_descriptors(executable.handlers)
+        self.assertEqual(("ab3", f"{{{price}}}", price), (spec.ability_id, spec.cost_text, spec.mana_cost["GENERIC"]))
+
+    @staticmethod
+    def _land_activations(game, card):
+        actions = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        return [action for action in actions if action["id"].startswith(f"activate:{card.ref}:")]
+
+    def _exercise_hand_cycling(self, game, card, price):
+        from common import assert_fixture_replays
+
+        self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
+        offer, = self._land_activations(game, card)
+        self.assertEqual(f"activate:{card.ref}:ab3", offer["id"])
+        command = {"action_id": offer["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        player = game.state.players["A"]
+        top = player.zones["library"][-1]
+        draws = {seat: len(row.draw_history) for seat, row in game.state.players.items()}
+        before_mana = player.mana_pool["C"]
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        player = game.state.players["A"]
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.assertEqual(before_mana - price, player.mana_pool["C"])
+        self.assertEqual(1, player.land_plays_remaining)
+        self.assertEqual(["activated_ability"], [item.kind for item in game.state.stack])
+        self.assertEqual(top, player.zones["library"][-1])
+        self.assertEqual(draws["A"], len(player.draw_history))
+        self.resolve_until(game, lambda: not game.state.stack)
+        self.assertEqual(draws["A"] + 1, len(game.state.players["A"].draw_history))
+        self.assertEqual(draws["B"], len(game.state.players["B"].draw_history))
+        self.assertIn(top, game.state.players["A"].zones["hand"])
+        self.assertNotIn(top, json.dumps(game.packet("pilot:B", full=True)))
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.assertEqual(1, game.state.players["A"].land_plays_remaining)
+        # Enough mana remains to pay again, but this hand activation has expired.
+        self.assertFalse(self._land_activations(game, card))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        assert_fixture_replays(self, game, self.db, "typed-land-cycling")
+
+    def _exercise_tapped_land(self, game, card, colors):
+        from common import assert_fixture_replays
+        from runtime_assertion_support import advance_journey_until
+
+        self.assertFalse(self._land_activations(game, card))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": f"activate:{card.ref}:ab3", "pay": "auto"},
+        )
+        actions = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        play, = [a for a in actions if a["id"] == f"play-land:{card.ref}"]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
+        land = game.state.cards[card.object_id]
+        self.assertEqual(("battlefield", True), (land.zone, land.tapped))
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self._land_activations(game, card))
+        types, subtypes, supertypes = game.engine._effective_type_parts(land)
+        self.assertEqual({"land"}, set(types))
+        self.assertEqual(set(colors), set(subtypes))
+        self.assertNotIn("basic", supertypes)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": f"activate:{card.ref}:intrinsic_{next(iter(colors))}"},
+        )
+        produced = set()
+        for subtype, color in colors.items():
+            turn = game.state.turn_sequence
+            advance_journey_until(
+                self, game, lambda s: s.state.turn_sequence > turn and s.state.active_player == "A"
+                and s.state.phase == "precombat_main", decision_principal="pilot:A",
+            )
+            self.assertFalse(game.state.cards[card.object_id].tapped)
+            offers = self._land_activations(game, card)
+            self.assertCountEqual([f"intrinsic_{t}" for t in colors], [a["ability"] for a in offers])
+            self.assertTrue(all(a["mana_ability"] and a["source"] == card.ref for a in offers))
+            chosen, = [a for a in offers if a["ability"] == f"intrinsic_{subtype}"]
+            command = {"action_id": chosen["id"]}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+            self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+            self.assertTrue(game.state.cards[card.object_id].tapped)
+            self.assertFalse(game.state.stack)
+            pool = game.state.players["A"].mana_pool
+            self.assertEqual({color: 1}, {key: value for key, value in pool.items() if value})
+            self.assertFalse(self._land_activations(game, card))
+            other = next(a for a in offers if a["id"] != chosen["id"])
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": other["id"]})
+            produced.add(color)
+        assert_fixture_replays(self, game, self.db, "typed-land-mana")
+        return produced
+
+    def test_typed_cycling_lands_entry_mana_and_hand_only_discard_then_draw(self):
+        # CR 305.6 and 702.29a. Expected colors and prices come from the original lands.
+        cases = (
+            ("c7fa1dda-9312-4ec8-82cd-a1ba7bc33497", "Raugrin Triome", "URW", 3),
+            ("00625242-9348-4ef4-b975-f2ac82fee21d", "Savai Triome", "RWB", 3),
+            ("6e9ef5ef-6aed-4d3e-a59b-9e3dc8740b1b", "Raffine's Tower", "WUB", 3),
+            ("8291543f-d086-48aa-b2b7-5481ca8c9198", "Xander's Lounge", "UBR", 3),
+            ("fdd46004-eaba-4024-8687-39b23dc6a58c", "Zagoth Triome", "BGU", 3),
+            ("3123ec89-8e95-4761-ba17-747ec667509f", "Spara's Headquarters", "GWU", 3),
+            ("f7e7b78c-c769-4720-8585-1874773eb342", "Ziatora's Proving Ground", "BRG", 3),
+            ("6bae00e8-06cf-4ac4-a1cc-757e454109fe", "Ketria Triome", "GUR", 3),
+            ("ec2b3779-55f7-4169-aa66-6312fb52721f", "Indatha Triome", "WBG", 3),
+            ("f5896356-5744-4f7e-a4e5-1cc36dde5958", "Jetmir's Garden", "RGW", 3),
+            ("2031b17c-0536-446f-a9aa-b46fe79b7ea7", "Canyon Slough", "BR", 2),
+            ("32b03b48-06da-4a74-a7ac-e5ae39a4f428", "Fetid Pools", "UB", 2),
+        )
+        types = {"W": "plains", "U": "island", "B": "swamp", "R": "mountain", "G": "forest"}
+        prepared, cycled, produced = {}, set(), set()
+        for oracle_id, name, colors, price in cases:
+            with self.subTest(card=name, oracle_id=oracle_id, cycling=price):
+                record = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oracle_id, record.oracle_id)
+                expected = {types[color]: color for color in colors}
+                game, card = self._cycling_land_session(record, 2 * price, prepared)
+                self._assert_cycling_land_programs(game, record, price, expected)
+                self._exercise_hand_cycling(game, card, price)
+                cycled.add((card.oracle_id, price))
+                game, card = self._cycling_land_session(record, price - 1, prepared)
+                produced.update((card.oracle_id, color) for color in self._exercise_tapped_land(game, card, expected))
+        self.assertEqual(12, len(cycled))
+        self.assertEqual({(oid, price) for oid, _, _, price in cases}, cycled)
+        self.assertEqual(34, len(produced))
+        self.assertEqual({(oid, color) for oid, _, colors, _ in cases for color in colors}, produced)
+
     def test_generic_cycling_discards_before_stack_draw_and_replays_exactly(self):
         session = self.session(7022901)
         engine = session.engine
