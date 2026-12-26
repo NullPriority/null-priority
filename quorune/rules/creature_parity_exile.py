@@ -57,9 +57,10 @@ def runtime_dependencies(program):
         return ()
     face = provenance.get("face_id")
     if (provenance.get("template_id") != TEMPLATE or "components" in provenance
+            or type(face) is not str or not face or face != face.strip()
+            or type(program.ability_id) is not str or program.ability_id.split(":") != ["spell", face]
+            or program.key != f"{program.oracle_id}:{program.ability_id}"
             or not is_unconditional_direct_spell_program(program)
-            or type(face) is not str or not face.strip() or ":" in face
-            or program.ability_id != f"spell:{face}" or program.key != f"{program.oracle_id}:{program.ability_id}"
             or program.destination != "graveyard" or program.target_schema is not None
             or program.trigger_limit is not None or len(program.effects) != 1
             or tuple(program.coverage) != ("generated_oracle_ir", "spell_resolution")
