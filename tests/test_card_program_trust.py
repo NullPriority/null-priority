@@ -159,6 +159,44 @@ class CardProgramTrustTests(unittest.TestCase):
                 self.assertEqual(omitted == 0, programs_ready(report))
                 self.assertEqual(omitted > 0, "program_lowering" in row["unresolved"])
 
+    def test_unregistered_saga_ward_token_stays_a_material_gap_during_deck_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.preflight import semantic_preflight
+        from quorune.semantic_runtime.components import validate_runtime_handler_descriptors
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from server.deck_readiness import programs_ready
+
+        # WHO 103, chapter I. Recognizing a ward fragment cannot execute the
+        # two-token chapter. Deck analysis must retain the actual source gap.
+        card = self.db.by_oracle_id("cacda1c2-2fe8-40a3-89f3-38a835f10af3")
+        self.assertEqual("Fugitive of the Judoon", card.name)
+        ir = compile_oracle_card(card, capability_registry=self.capabilities, capability_profile="commander_review")
+        chapter, = [node for face in ir.faces for node in face.nodes
+                    if node.template_id == "kw2-judoon-chapter-one-ward-token-v1"]
+        self.assertEqual("I — Create a 1/1 white Human creature token with ward {2} "
+                         "and a 4/4 white Alien Rhino creature token.", chapter.text)
+        self.assertFalse(chapter.lowerable)
+        self.assertIn("requires_effect_lowering", chapter.runtime_coverage)
+        handler, = chapter.handlers
+        self.assertEqual("token.creation.saga-chapter-ward.v1", handler["handler_id"])
+        with self.assertRaisesRegex(SemanticNodeError, "Unknown runtime handler ID"):
+            validate_runtime_handler_descriptors(chapter.handlers)
+
+        blocker = "capability:missing:token.creation.saga_human_with_ward"
+        gap, = [residual for residual in ir.material_residuals if residual.residual_id in chapter.residual_ids]
+        self.assertEqual(("dependency_contract", chapter.span), (gap.kind, gap.span))
+        self.assertIn(blocker, gap.blockers)
+        deck = DeckDefinition("Saga chapter coverage", [DeckEntry(card.name)], [])
+        report = semantic_preflight(self.db, deck, capability_profile="commander_review")
+        row, = report["cards"]
+        self.assertEqual(card.oracle_id, row["oracle_id"])
+        self.assertTrue(any(item["source_line"] == chapter.span.line and blocker in item["blockers"]
+                            for item in row["oracle_ir"]["material_residuals"]))
+        self.assertIn("triggered_ability", row["unresolved"])
+        self.assertFalse(row["card_program_strict_capability_ready"])
+        self.assertFalse(programs_ready(report))
+
     def test_deck_component_binding_snapshot_has_isolated_inputs_and_results(self):
         from dataclasses import replace
         from unittest.mock import Mock, patch
