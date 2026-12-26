@@ -34,7 +34,9 @@ def capture_event_spell_copy_source(host,item,*,departed=False):
 
 def event_spell_copy_trigger_context(host,program,event,context):
     dependencies = event_spell_copy_runtime_dependencies(program)
-    if not dependencies:return {}
+    # Suspension shares dependency validation. Only a copy result consumes the cast receipt.
+    if EVENT_SPELL_COPY_CAPABILITY not in dependencies:
+        return {}
     if event!='spell.cast':raise ValueError('Event spell copy requires a cast occurrence')
     target=next((i for i in host.state.stack if i.ref==context.get('stack')),None)
     if target is None:raise ValueError('Event spell-copy occurrence lost its exact stack spell')

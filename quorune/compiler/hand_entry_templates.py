@@ -241,8 +241,9 @@ def fixed_draw_then_hand_entry_template(text: str, *, entry_collection: bool = F
         collection = private_hand_collection_template(remainder, after_draw_three=True)
         if draw is None or collection is None:
             return None
+        # The versioned collection owns this complete self-entry draw and land choice.
         return (DRAW_THEN_LAND_ENTRY_TEMPLATE, (*draw[1], *collection[1]), None,
-                ("closed-effect-program", *draw[3], *collection[3]))
+                (*draw[3], *collection[3]))
 
     added_life = re.fullmatch(
         r"You gain 3 life and (?P<body>draw a card, then you may put a land card "

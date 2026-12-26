@@ -61,7 +61,10 @@ def dispatch_completed_decision(host,decision):
         from .composition_state_based_order import complete_state_based_composition_order
         from .semantic_choices.apnap_composition import APNAP_PHYSICAL_ORDER_FIELD, complete_apnap_composition_order
         from .selection.repeated_payment_physical_order import FIELD, complete_payment_physical_order
-        if FIELD in decision.continuation:
+        from .rules.sacrifice_battlefield_return import PAID_ORDER_FIELD, complete_paid_order
+        if PAID_ORDER_FIELD in decision.continuation:
+            complete_paid_order(host, decision)
+        elif FIELD in decision.continuation:
             complete_payment_physical_order(host, decision)
         elif APNAP_PHYSICAL_ORDER_FIELD in decision.continuation:
             complete_apnap_composition_order(host, decision)

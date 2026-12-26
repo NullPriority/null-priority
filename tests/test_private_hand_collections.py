@@ -89,6 +89,17 @@ class PrivateHandCollectionCompilerTests(unittest.TestCase):
         ir = self.compile(text, "Creature")
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = ir.faces[0].nodes
+        self.assertNotIn("closed-effect-program", node.mechanics)
+        self.assertIn(DRAW_THEN_LAND_ENTRY_CAPABILITY, private_hand_collection_node_capabilities(
+            effects=node.effects, target_schema=None, mechanic_ids=node.mechanics,
+        ))
+        for marker in ("cr-121-drawing-a-card", "fixed-private-hand-entry", "fixed-public-zone-move"):
+            with self.subTest(missing=marker):
+                self.assertIn(marker, node.mechanics)
+                self.assertFalse(private_hand_collection_node_capabilities(
+                    effects=node.effects, target_schema=None,
+                    mechanic_ids=tuple(m for m in node.mechanics if m != marker),
+                ))
         draw, entry = node.effects
         selection = entry["selection"]
         self.assertEqual(3, PrivateHandCollectionSpec.from_dict(selection).maximum)

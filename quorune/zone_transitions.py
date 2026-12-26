@@ -1474,6 +1474,10 @@ class ZoneTransitionOwner:
         journal_visibility = None
         if replacement_journal_viewer is not None and (card.face_down or card.zone not in PUBLIC_ZONES):
             journal_visibility = (replacement_journal_viewer, "analyst")
+        elif plan.origin == LIBRARY_ZONE and card.zone == "hand" and not plan.origin_identity_public:
+            # A replacement can divert a public destination before the card is exposed.
+            # Use the committed hand audience for the identifying journal entry.
+            journal_visibility = tuple(sorted({card.owner, *card.known_to, "analyst"}))
         log_applied_zone_replacements(
             self.host,
             plan.prepared_replacement,

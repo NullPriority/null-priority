@@ -237,6 +237,7 @@ class P2WireSA11CompilerTests(unittest.TestCase):
 
     def test_farragut_binds_landfall_and_independent_station_siblings(self):
         from dataclasses import replace
+        from capability_registry_support import registry_downgrading
         from unittest.mock import patch
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.hand_entry_followup import landfall_hand_entry_dependencies
@@ -264,9 +265,40 @@ class P2WireSA11CompilerTests(unittest.TestCase):
                     "trigger.reflexive.fixed_action_result", "counter.producer.station",
                     "combat.block.flying", "continuous.characteristics.station_symbols"):
             with self.subTest(withdrawn=key):
-                other = registry_without_cap(_DEFAULT_REGISTRY_PATH, key)
+                # These shared suppliers have other consumers and aggregate references.
+                # Withhold only this authority while keeping the dependency graph intact.
+                self.assertEqual("trusted", registry.capability(key)["status"])
+                other = registry_downgrading(
+                    key, registry_path=_DEFAULT_REGISTRY_PATH, verified_fingerprint=registry.evidence_fingerprint,
+                )
+                self.assertEqual("implemented", other.capability(key)["status"])
                 denied = compile_oracle_card(card, capability_registry=other, capability_profile="commander_review")
                 self.assertNotEqual("exact", denied.status)
+
+                affected = set()
+                for sibling in programs:
+                    declared = sibling.capability_dependencies
+                    original = registry.closure(declared, profile="commander_review")
+                    withdrawn = other.closure(declared, profile="commander_review")
+                    self.assertEqual(original.reachable, withdrawn.reachable)
+                    depends = key in original.reachable
+                    if depends:
+                        affected.add(sibling.ability_id)
+                        self.assertIn(f"status:{key}:implemented", withdrawn.blockers)
+                    # Rebind the same program body against the new registry fingerprint.
+                    # A stale closure would reject even an unrelated station sibling.
+                    rebound = bind_semantic_program_runtime(
+                        replace(sibling, capability_closure=withdrawn.to_dict() if declared else None),
+                        capability_registry=other, profile="commander_review",
+                    )
+                    self.assertNotIn("capability:closure_binding_mismatch", rebound["blockers"])
+                    self.assertEqual(not depends, rebound["strict"], (sibling.ability_id, rebound["blockers"]))
+                    if depends:
+                        self.assertIn("capability:closure_untrusted", rebound["blockers"])
+                self.assertTrue(affected)
+                self.assertLess(len(affected), len(programs))
+                self.assertEqual(key in landfall_entry_dependencies(), trigger.ability_id in affected)
+        self.assertEqual("exact", compile_oracle_card(card, **opts).status)
         with patch("quorune.compiler.hand_entry_templates.landfall_hand_entry_node", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, **opts).status)
         for text, replacement in (("a creature card", "an artifact card"), ("the next", "your next"),

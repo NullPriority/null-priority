@@ -813,7 +813,38 @@ def _intrinsic_quantity_fragments_after_abilities(state, effects, *, context):
         fragments = through_abilities.characteristics.get("ability_fragments", ())
     else:
         fragments = canonical_ability_fragment_dicts(state.ability_fragments)
-    return canonical_ability_fragments(fragments)
+    active = canonical_ability_fragments(fragments)
+    if effects and len(active) > 1:
+        return _copied_definition_order(active, effects, through_abilities.applied_effects)
+    return active
+
+
+def _copied_definition_order(active, effects, applied):
+    """CR 707.9a, 613.4a. Copy exceptions add abilities after the donor's abilities."""
+    slots = [i for i, fragment in enumerate(active)
+             if isinstance(fragment, QueryPowerToughnessDefinitionSpec)]
+    if len(slots) < 2:
+        return active
+
+    copies = {effect.effect_id: effect for effect in effects if effect.layer == Layer.COPY}
+    for key in reversed(applied):
+        if key not in copies:
+            continue
+        for operation in reversed(copies[key].operations):
+            if operation.op != "copy_values" or "ability_fragments" not in operation.value:
+                continue
+            # Storage canonicalizes by descriptor bytes. The applied copy still
+            # has the original order. Never restore an erased or replaced CDA.
+            ordered = tuple(ability_fragment_from_dict(row) for row in operation.value["ability_fragments"]
+                            if row.get("kind") == "query_power_toughness_definition")
+            if canonical_ability_fragments(ordered) != tuple(active[i] for i in slots):
+                return active
+            result = list(active)
+            # Equal timestamps are ordered by effect ID, whose suffix is the slot.
+            for index, fragment in zip(sorted(slots, key=str), ordered, strict=True):
+                result[index] = fragment
+            return tuple(result)
+    return active
 
 
 def _query_characteristic_effects(

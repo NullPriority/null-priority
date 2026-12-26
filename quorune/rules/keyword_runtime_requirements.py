@@ -19,6 +19,12 @@ def registered_component_capabilities(descriptor,registered):
     if descriptor.get("handler_id") == CROSS_ZONE_TYPE_ADDITION_HANDLER:
         return CrossZoneTypeAdditionHandler().required_capabilities(descriptor)
 
+    from ..entry_copy import ENTRY_COPY_HANDLER
+    if descriptor.get("handler_id") == ENTRY_COPY_HANDLER:
+        from ..semantic_runtime.entry_copy import EntryCopyHandler
+
+        return EntryCopyHandler().required_capabilities(descriptor)
+
     from ..semantic_runtime.sunburst import SUNBURST_HANDLER_ID, SunburstEntryCounterHandler
     if descriptor.get("handler_id") == SUNBURST_HANDLER_ID:
         return SunburstEntryCounterHandler().required_capabilities(descriptor)
