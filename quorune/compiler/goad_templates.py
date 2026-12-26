@@ -50,6 +50,18 @@ def fixed_goad_effect_template(text):
     return ('fixed-goad-public-set-v2',({'op':'goad','schema_version':2,'predicate':query.to_dict()},),None,(GOAD_MECHANIC,))
 
 
+def opposing_goad_block_clause(binding):
+    """Retain the printed controller relation before the two actions share a target."""
+    if binding.variant != "controller_attack_batch":
+        return False
+    from .oracle_source_text import without_parenthetical_reminder
+
+    body = without_parenthetical_reminder(binding.body)
+    return " ".join(body.split()).casefold().replace("\u2019", "'") == (
+        "goad target creature an opponent controls. it can't block this turn."
+    )
+
+
 def goaded_damage_treasure_node(*, node_id, line, material_line, span, capability_registry,
                                 capability_profile, residuals):
     """Match one or more dealers per damaged opponent, without choosing a target."""

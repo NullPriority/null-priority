@@ -456,6 +456,10 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(first.lowerable and second.lowerable)
         attack, hit = sorted(game.engine.semantics.programs_for_oracle(self.source_id), key=lambda p: p.event)
         self.assertEqual(("creature.attacks", "damage.dealt"), (attack.event, hit.event))
+        self.assertEqual("opposing_controller", attack.target_schema["controller_relation"])
+        self.assertEqual(first.target_schema, attack.target_schema)
+        self.assertEqual(["goad", "grant_declaration_restriction_until_end_of_turn"],
+                         [effect["op"] for effect in attack.effects])
         self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in (attack, hit)))
         self.assertEqual(GOADED_DAMAGE_DEPENDENCIES, goaded_damage_treasure_dependencies(hit))
         self.assertIsNone(hit.target_schema)
@@ -463,7 +467,7 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("Treasure Token", hit.effects[0]["name"])
         self.assertEqual(1, hit.effects[0]["quantity"])
 
-    def _attack_game(self, *, team=False, vigilance=False):
+    def _attack_game(self, *, team=False, vigilance=False, take_control=None):
         game = self.session(12781002 + int(team))
         if team:
             self._teams(game)
@@ -475,6 +479,12 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
         self._attacker(game, "Grizzly Bears", "C", "ally")
         self.add(game.engine, "Plains", seat="B", ref="response-land")
         blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+        if take_control is not None:
+            self.add(game.engine, "Vedalken Orrery", seat=take_control)
+            steal = self.add(game.engine, "Confiscate", seat=take_control, zone="hand", ref="new-controller")
+            self.assert_closed(game, steal)
+            for number in range(6):
+                self.add(game.engine, "Island", seat=take_control, ref=f"control-mana-{number}")
         scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "R": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
@@ -488,6 +498,8 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(targets=illegal):
                 assert_rejected_action_preserves_state_hash(
                     self, game, "pilot:A", {"action_id": "choose", "targets": illegal})
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.assertEqual(["A"], list(game.state.pending_decision.actors))
         self.target(game, "A", [body.ref])
         self.assertEqual(1, self.trigger_count(game, source))
         prior = body.logical_object_id
@@ -499,6 +511,24 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.cards[body.object_id].goaded_by)
         self.assertFalse(game.state.cards["fixture:spare"].goaded_by)
         self.replay(game, load=True)
+
+        # Same creature and incarnation, but a different controller at resolution.
+        for seat in ("C", "D"):
+            with self.subTest(new_controller=seat):
+                game, source, _, body, _ = self._attack_game(team=True, take_control=seat)
+                self.target(game, "A", [body.ref])
+                self.assertEqual(1, self.trigger_count(game, source))
+                original = body.logical_object_id
+                self.cast_for(game, seat, game.state.cards["fixture:new-controller"], [body.ref])
+                self.resolve_top(game)
+                current = game.state.cards[body.object_id]
+                self.assertEqual((original, seat), (current.logical_object_id, current.controller))
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(("A",) if seat == "D" else (),
+                                 active_goading_players(game.engine, game.state.cards[body.object_id]))
+                self.assertFalse(game.state.cards["fixture:spare"].goaded_by)
+                self.replay(game, load=True)
 
     def test_goadtreasure_timing(self):
         game, source, first, body, _ = self._attack_game(vigilance=True)
@@ -732,6 +762,16 @@ class GoadedDamageTreasureTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotIn(template, [n.template_id for n in ir.faces[0].nodes])
 
         game, source, bodies, _ = self._combat(12781077)
+        attack, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                   if p.event == "creature.attacks"]
+        for delta in ({"target_schema": {**attack.target_schema, "controller_relation": "opponent"}},
+                      {"target_schema": {**attack.target_schema, "count": True}},
+                      {"coverage": [c for c in attack.coverage if c != "opposing_controller_goad_block"]},
+                      {"effects": list(reversed(attack.effects))}):
+            with self.subTest(attack_mutation=delta):
+                invalid = bind_semantic_program_runtime(replace(attack, **delta),
+                                                        capability_registry=self.registry, profile=profile)
+                self.assertFalse(invalid["strict"], invalid["blockers"])
         hit, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
                 if p.event == "damage.dealt"]
         for changes in ({"event": "creature.attacks"},
