@@ -2538,6 +2538,40 @@
       "operations": [
         "battlemages_bracers_choose_copy_targets"
       ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F40"
+      ],
+      "evidence": "LinkedMassEntryChoice requests a private earliest-first permutation of cards for timestamps, or one issued attachment or protector value for a returning Aura or Siege. Completion checks the original exile identity and resumes the held entry. See MassExileRollTests for the three branches. Live form coverage remains unverified.",
+      "operations": [
+        "choose_linked_mass_entry"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F40"
+      ],
+      "evidence": "DistinctEquipmentChoiceHandler creates the tokens automatically, then accepts cards as an empty array or one unused legal Equipment reference for the current token. No eligible Equipment advances automatically. The final batch rechecks both identities. See DistinctEquipmentCastTests. Live form coverage remains unverified.",
+      "operations": [
+        "goldwardens_gambit_create_and_equip"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F13",
+        "F22"
+      ],
+      "evidence": "MemoryEvidenceChoice mills first and skips the request if evidence is insufficient. Otherwise cards is a private array of distinct references from the actor's graveyard. Empty declines. Payment requires total mana value at least nine. The reflexive target and cast follow separately. See MemoryCombatTests. Live form coverage remains unverified.",
+      "operations": [
+        "memory_vampire_reflexive_cast"
+      ]
     }
   ]
 }
