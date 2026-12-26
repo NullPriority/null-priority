@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { bracketNames } from "./commanderBracket";
+import { bytesToHex } from "./formatLabel";
 import type { DeckAdviceAccess } from "./useDeckAdviceAccess";
 import { CodexDeckReviewView } from "./CodexDeckReview";
 import { api, errorMessage, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
@@ -11,7 +12,7 @@ type AdviceChoices = Partial<Record<DeckAdvicePurpose, DeckAdviceSettings>>;
 
 async function primerDraftKey(snapshot: string) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(hash);
 }
 
 function readAdviceChoices(key: string): AdviceChoices {

@@ -489,145 +489,66 @@ bind_p2_b5_08_effect = make_declarative_op_effect_binder(
 # Executors & lifecycle helpers
 # ---------------------------------------------------------------------------
 
-def _execute_im_a_doctor_not_a(
+def _im_a_doctor_fizzle(
     sink: Any,
-    intent: ImADoctorNotAIntent,
+    actor: str,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+    reason: str,
+    message: str,
+    target_ref: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    _players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = _players.get(actor)
-    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    details: dict[str, Any] = {
+        "source_ref": source_ref,
+        "source_object_id": source_oid,
+        "controller": actor,
+        "resolved": False,
+        "reason": reason,
+        "turn_sequence": turn_seq,
+    }
+    if target_ref is not None:
+        details["target_ref"] = target_ref
+    _log_event(sink, actor, IM_A_DOCTOR_EVENT, message, details)
+    return IM_A_DOCTOR_EVENT, details
 
-    target_ref = intent.target_ref
-    if not target_ref:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "resolved": False,
-            "reason": "no_target",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(sink, actor, IM_A_DOCTOR_EVENT, f"{IM_A_DOCTOR_NAME} had no target", details)
-        return IM_A_DOCTOR_EVENT, details
 
-    card = _card_by_ref(sink, target_ref)
-    if card is None or not _on_battlefield(card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_on_battlefield",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (not on battlefield)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    if _card_controller(card) != actor:
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_controlled_by_actor",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (no longer controlled by actor)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    if not _is_creature(sink, card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "not_a_creature",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (not a creature)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    if not _is_targetable_by_im_a_doctor(sink, card):
-        details = {
-            "source_ref": intent.source_ref,
-            "source_object_id": source_oid,
-            "controller": actor,
-            "target_ref": target_ref,
-            "resolved": False,
-            "reason": "no_longer_targetable",
-            "turn_sequence": turn_seq,
-        }
-        _log_event(
-            sink,
-            actor,
-            IM_A_DOCTOR_EVENT,
-            f"{IM_A_DOCTOR_NAME} fizzled (not targetable)",
-            details,
-        )
-        return IM_A_DOCTOR_EVENT, details
-
-    # 1. Put a +1/+1 counter on it (permanent; survives cleanup).
+def _apply_im_a_doctor_buff(
+    sink: Any,
+    state: Any,
+    actor: str,
+    actor_pstate: Any,
+    card: Any,
+    source_ref: str,
+    source_oid: str,
+    turn_seq: int,
+) -> dict[str, Any]:
     counters = _ensure_card_counters_dict(card)
-    prev_counters = int(counters.get("+1/+1") or 0)
-    counters["+1/+1"] = prev_counters + 1
-
-    # 2. Untap it (idempotent if already untapped).
+    counters["+1/+1"] = int(counters.get("+1/+1") or 0) + 1
     was_tapped = bool(getattr(card, "tapped", False))
     card.tapped = False
 
-    # 3. Until end of turn, it gets +1/+1 (Layer 7c).
     card_anns = _ensure_card_annotations_dict(card)
-    prev_temp_p = int(card_anns.get("temp_power_bonus") or 0)
-    prev_temp_t = int(card_anns.get("temp_toughness_bonus") or 0)
-    card_anns["temp_power_bonus"] = prev_temp_p + 1
-    card_anns["temp_toughness_bonus"] = prev_temp_t + 1
+    card_anns["temp_power_bonus"] = int(card_anns.get("temp_power_bonus") or 0) + 1
+    card_anns["temp_toughness_bonus"] = int(card_anns.get("temp_toughness_bonus") or 0) + 1
 
-    # 4. Until end of turn, it becomes a Doctor (loses all other creature types,
-    #    preserving any non-creature subtypes per CR 205.1b).
     original_type_line = _card_type_line(sink, card)
     left_parts, orig_subtypes = _split_type_line_raw(original_type_line)
     preserved_non_creature = [
         s for s in orig_subtypes if s.lower() in _NON_CREATURE_SUBTYPES
     ]
-    new_subtypes = list(preserved_non_creature) + ["Doctor"]
-    new_type_line = _format_type_line(left_parts, new_subtypes)
+    new_type_line = _format_type_line(left_parts, list(preserved_non_creature) + ["Doctor"])
     card_anns["effective_type_line"] = new_type_line
     card_anns["set_creature_subtypes_eot"] = ["Doctor"]
 
     target_oid = str(getattr(card, "object_id", "") or "")
     source_tag = (
-        f"{IM_A_DOCTOR_ANNOTATION}:{source_oid or intent.source_ref}:"
+        f"{IM_A_DOCTOR_ANNOTATION}:{source_oid or source_ref}:"
         f"{target_oid}:{turn_seq}"
     )
-
     rider = {
         "source_object_id": source_oid,
-        "source_ref": intent.source_ref,
+        "source_ref": source_ref,
         "target_object_id": target_oid,
         "target_ref": str(card.ref),
         "controller": actor,
@@ -646,15 +567,10 @@ def _execute_im_a_doctor_not_a(
     }
     if actor_pstate is not None:
         _ensure_stats_list(actor_pstate, IM_A_DOCTOR_STATS_KEY).append(rider)
-    _ensure_annotations_list(state).append(
-        {
-            "kind": IM_A_DOCTOR_ANNOTATION,
-            **rider,
-        }
-    )
+    _ensure_annotations_list(state).append({"kind": IM_A_DOCTOR_ANNOTATION, **rider})
 
-    details = {
-        "source_ref": intent.source_ref,
+    return {
+        "source_ref": source_ref,
         "source_object_id": source_oid,
         "controller": actor,
         "target_ref": str(card.ref),
@@ -670,6 +586,52 @@ def _execute_im_a_doctor_not_a(
         "resolved": True,
         "turn_sequence": turn_seq,
     }
+
+
+def _execute_im_a_doctor_not_a(
+    sink: Any,
+    intent: ImADoctorNotAIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+
+    target_ref = intent.target_ref
+    if not target_ref:
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_target", f"{IM_A_DOCTOR_NAME} had no target",
+        )
+
+    card = _card_by_ref(sink, target_ref)
+    if card is None or not _on_battlefield(card):
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_on_battlefield", f"{IM_A_DOCTOR_NAME} fizzled (not on battlefield)", target_ref,
+        )
+    if _card_controller(card) != actor:
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_controlled_by_actor", f"{IM_A_DOCTOR_NAME} fizzled (no longer controlled by actor)", target_ref,
+        )
+    if not _is_creature(sink, card):
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "not_a_creature", f"{IM_A_DOCTOR_NAME} fizzled (not a creature)", target_ref,
+        )
+    if not _is_targetable_by_im_a_doctor(sink, card):
+        return _im_a_doctor_fizzle(
+            sink, actor, intent.source_ref, source_oid, turn_seq,
+            "no_longer_targetable", f"{IM_A_DOCTOR_NAME} fizzled (not targetable)", target_ref,
+        )
+
+    details = _apply_im_a_doctor_buff(
+        sink, state, actor, actor_pstate, card, intent.source_ref, source_oid, turn_seq
+    )
     _log_event(
         sink,
         actor,

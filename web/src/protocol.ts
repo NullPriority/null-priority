@@ -4,6 +4,7 @@ import type {
   JsonValue,
   PatchOperation,
 } from "./generated/protocol";
+import { bytesToHex } from "./formatLabel.ts";
 import { isJsonRecord } from "./jsonRecord.ts";
 import { initializeNativeBrowserRules, nativeProjectionPatch } from "./nativeBrowserRules.ts";
 
@@ -80,9 +81,7 @@ function mergeEventTail(previous: ProjectedView["events"], incoming: ProjectedVi
 
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+  return bytesToHex(digest);
 }
 
 export interface ProjectedView {

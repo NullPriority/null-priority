@@ -276,6 +276,53 @@ class ZndrspltsJudgmentChoiceHandler:
     replay_fixture: str = "zndrsplts-judgment"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_111",)
 
+    @staticmethod
+    def _request_creature_choice(
+        effect: Mapping[str, Any],
+        *,
+        actor: str,
+        players: tuple[str, ...],
+        player_choices: dict[str, str],
+        copy_choices: dict[str, str],
+        bounce_choices: dict[str, str],
+        phase: str,
+        player_id: str,
+        legal_refs: tuple[str, ...],
+        prompt: str,
+        field_name: str,
+    ) -> SemanticChoicePreparation:
+        continuation = FrozenMap(
+            {
+                **dict(effect),
+                "_actor": actor,
+                "_players": players,
+                "_player_choices": FrozenMap(player_choices),
+                "_copy_choices": FrozenMap(copy_choices),
+                "_bounce_choices": FrozenMap(bounce_choices),
+                "_phase": phase,
+                "_current_player": player_id,
+                "_legal_refs": legal_refs,
+            }
+        )
+        return requested_preparation(
+            prompt=prompt,
+            choice=ObjectChoice(
+                field_name=field_name,
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                    "phase": phase,
+                    "target_player": player_id,
+                    "legal_refs": list(legal_refs),
+                }
+            ),
+            continuation_effect=continuation,
+        )
+
     def _next_step(
         self,
         effect: Mapping[str, Any],
@@ -335,39 +382,21 @@ class ZndrspltsJudgmentChoiceHandler:
                 legal_refs = controlled_creature_refs(query, fid)
                 if not legal_refs:
                     continue
-                continuation = FrozenMap(
-                    {
-                        **dict(effect),
-                        "_actor": actor,
-                        "_players": players,
-                        "_player_choices": FrozenMap(player_choices),
-                        "_copy_choices": FrozenMap(copy_choices),
-                        "_bounce_choices": FrozenMap(bounce_choices),
-                        "_phase": "friend_copy",
-                        "_current_player": fid,
-                        "_legal_refs": legal_refs,
-                    }
-                )
-                return requested_preparation(
+                return self._request_creature_choice(
+                    effect,
+                    actor=actor,
+                    players=players,
+                    player_choices=player_choices,
+                    copy_choices=copy_choices,
+                    bounce_choices=bounce_choices,
+                    phase="friend_copy",
+                    player_id=fid,
+                    legal_refs=legal_refs,
                     prompt=(
                         f"{ZNDRSPLTS_JUDGMENT_NAME}: Friend {fid}, choose a "
                         "creature you control to create a token copy of."
                     ),
-                    choice=ObjectChoice(
-                        field_name="copy_creature_ref",
-                        legal_refs=legal_refs,
-                        zones=("battlefield",),
-                        visibility="actor_private",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                            "phase": "friend_copy",
-                            "target_player": fid,
-                            "legal_refs": list(legal_refs),
-                        }
-                    ),
-                    continuation_effect=continuation,
+                    field_name="copy_creature_ref",
                 )
 
             # Phase 3: foes choose a creature they control to return to owner's hand.
@@ -377,39 +406,21 @@ class ZndrspltsJudgmentChoiceHandler:
                 legal_refs = controlled_creature_refs(query, eid)
                 if not legal_refs:
                     continue
-                continuation = FrozenMap(
-                    {
-                        **dict(effect),
-                        "_actor": actor,
-                        "_players": players,
-                        "_player_choices": FrozenMap(player_choices),
-                        "_copy_choices": FrozenMap(copy_choices),
-                        "_bounce_choices": FrozenMap(bounce_choices),
-                        "_phase": "foe_bounce",
-                        "_current_player": eid,
-                        "_legal_refs": legal_refs,
-                    }
-                )
-                return requested_preparation(
+                return self._request_creature_choice(
+                    effect,
+                    actor=actor,
+                    players=players,
+                    player_choices=player_choices,
+                    copy_choices=copy_choices,
+                    bounce_choices=bounce_choices,
+                    phase="foe_bounce",
+                    player_id=eid,
+                    legal_refs=legal_refs,
                     prompt=(
                         f"{ZNDRSPLTS_JUDGMENT_NAME}: Foe {eid}, choose a "
                         "creature you control to return to its owner's hand."
                     ),
-                    choice=ObjectChoice(
-                        field_name="bounce_creature_ref",
-                        legal_refs=legal_refs,
-                        zones=("battlefield",),
-                        visibility="actor_private",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                            "phase": "foe_bounce",
-                            "target_player": eid,
-                            "legal_refs": list(legal_refs),
-                        }
-                    ),
-                    continuation_effect=continuation,
+                    field_name="bounce_creature_ref",
                 )
 
         # All phases complete — emit intent (executes friends first, then foes).

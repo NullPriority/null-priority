@@ -522,54 +522,64 @@ class CodexArtworkProvider:
         turn = app.request("turn/start", {"threadId": thread_id, "input": inputs}, events=events)
         turn_id = _identifier(_object(turn.get("turn")).get("id"))
 
-        image = None
-        description = None
-        declined = False
-        for event in _events(app, events):
-            method = event.get("method")
-            if method not in {"item/started", "item/completed", "turn/completed"}:
+        return _await_turn_result(
+            app, events, home, thread_id, turn_id,
+            finish_with_image=finish_with_image, describe=describe,
+        )
+
+
+def _await_turn_result(
+    app: _AppServer, events: list[dict[str, Any]], home: Path, thread_id: str, turn_id: str, *,
+    finish_with_image: bool, describe: bool,
+) -> bytes | str:
+    image = None
+    description = None
+    declined = False
+    for event in _events(app, events):
+        method = event.get("method")
+        if method not in {"item/started", "item/completed", "turn/completed"}:
+            continue
+        params = _object(event.get("params"))
+        if params.get("threadId") != thread_id:
+            continue
+        if method == "turn/completed":
+            completed = _object(params.get("turn"))
+            if completed.get("id") != turn_id:
                 continue
-            params = _object(event.get("params"))
-            if params.get("threadId") != thread_id:
-                continue
-            if method == "turn/completed":
-                completed = _object(params.get("turn"))
-                if completed.get("id") != turn_id:
-                    continue
-                if describe and completed.get("status") == "completed" and description:
-                    return description
-                if completed.get("status") != "completed" or image is None:
-                    if declined:
-                        raise ArtworkGenerationDeclined("Codex declined the artwork request.")
-                    raise ArtworkGenerationError("Codex did not complete the native PNG generation.")
-                return image
-            if params.get("turnId") != turn_id:
-                continue
-            item = _object(params.get("item"))
-            item_type = item.get("type")
-            if item_type not in _ALLOWED_ITEMS:
-                raise ArtworkGenerationError("Codex used an item outside the artwork tool contract.")
-            if describe:
-                if item_type == "imageGeneration":
-                    raise ArtworkGenerationError("Style analysis must return text only.")
-                if method == "item/completed" and item_type == "agentMessage":
-                    candidate = item.get("text")
-                    if isinstance(candidate, str) and 0 < len(candidate) <= 12000:
-                        description = candidate
-                continue
+            if describe and completed.get("status") == "completed" and description:
+                return description
+            if completed.get("status") != "completed" or image is None:
+                if declined:
+                    raise ArtworkGenerationDeclined("Codex declined the artwork request.")
+                raise ArtworkGenerationError("Codex did not complete the native PNG generation.")
+            return image
+        if params.get("turnId") != turn_id:
+            continue
+        item = _object(params.get("item"))
+        item_type = item.get("type")
+        if item_type not in _ALLOWED_ITEMS:
+            raise ArtworkGenerationError("Codex used an item outside the artwork tool contract.")
+        if describe:
+            if item_type == "imageGeneration":
+                raise ArtworkGenerationError("Style analysis must return text only.")
             if method == "item/completed" and item_type == "agentMessage":
-                declined = declined or _image_declined(item.get("text"))
-            if method == "item/completed" and item_type == "imageGeneration":
-                if item.get("status") != "completed":
-                    declined = declined or _image_declined(item.get("error")) or _image_declined(item.get("result"))
-                if finish_with_image and item.get("status") != "completed":
-                    continue
-                if image is not None or item.get("status") != "completed":
-                    raise ArtworkGenerationError("Codex must return one completed native PNG.")
-                image = _read_image(item, home, thread_id)
-                if finish_with_image:
-                    return image
-        raise ArtworkGenerationError("Codex did not complete the artwork turn.")
+                candidate = item.get("text")
+                if isinstance(candidate, str) and 0 < len(candidate) <= 12000:
+                    description = candidate
+            continue
+        if method == "item/completed" and item_type == "agentMessage":
+            declined = declined or _image_declined(item.get("text"))
+        if method == "item/completed" and item_type == "imageGeneration":
+            if item.get("status") != "completed":
+                declined = declined or _image_declined(item.get("error")) or _image_declined(item.get("result"))
+            if finish_with_image and item.get("status") != "completed":
+                continue
+            if image is not None or item.get("status") != "completed":
+                raise ArtworkGenerationError("Codex must return one completed native PNG.")
+            image = _read_image(item, home, thread_id)
+            if finish_with_image:
+                return image
+    raise ArtworkGenerationError("Codex did not complete the artwork turn.")
 
 
 def _events(app: _AppServer, early: list[dict[str, Any]]):

@@ -25,7 +25,7 @@ from quorune.compiler.fixed_effect_clause_sequences import (
     FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
     fixed_effect_clause_sequence_template,
 )
-from quorune.model import StackItem
+from stack_item_support import stage_spell as _stage_spell
 from quorune.oracle_ir import (
     ORACLE_COMPILER_VERSION,
     _reviewed_atomic_effect_template,
@@ -43,7 +43,6 @@ from quorune.rules.fixed_effect_clause_shapes import (
     fixed_effect_clause_sequence_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
-from engine_advance_support import grant_priority_and_reset_checkpoint, start_precombat_main
 
 
 def sequence_record(
@@ -539,29 +538,13 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):
-        engine = session.engine
-        engine._remove_from_zone(source)
-        engine._reset_zone_change(source, "stack")
-        source.zone = "stack"
-        source.controller = "A"
-        engine.state.stack.append(
-            StackItem(
-                stack_id=f"stack:{source.ref}",
-                ref=f"S-{source.ref}",
-                kind="spell",
-                controller="A",
-                label=source.printed_name,
-                card_object_id=source.object_id,
-                source_object_id=source.object_id,
-                semantic_key=program.key,
-                targets=list(targets),
-                default_destination="graveyard",
-                visibility=list(engine.seats),
-                context={"targets_chosen_at_creation": True},
-            )
+        _stage_spell(
+            session,
+            source,
+            program,
+            targets=targets,
+            checkpoint_fn=checkpoint_envelope,
         )
-        start_precombat_main(engine)
-        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
     @staticmethod
     def pass_until_choice_or_empty(session):

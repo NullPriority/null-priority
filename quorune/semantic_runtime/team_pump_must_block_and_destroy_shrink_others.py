@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from .card_value_helpers import is_active_player_in_game as _player_in_game
 from .event_logging import log_sink_event as _log_event
 from .state_access import (
     card_controller as _card_controller,
@@ -146,23 +147,6 @@ def _creature_is_targetable_by(card: Any, controller: str) -> bool:
     if _card_has_keyword(card, "shroud"):
         return False
     if _card_controller(card) != controller and _card_has_keyword(card, "hexproof"):
-        return False
-    return True
-
-
-def _player_in_game(host_or_query: Any, seat: str) -> bool:
-    state = getattr(host_or_query, "state", host_or_query)
-    if state is None or not seat:
-        return False
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    if not bool(getattr(pstate, "in_game", True)):
-        return False
-    if bool(getattr(pstate, "eliminated", False)):
-        return False
-    active_seats = getattr(host_or_query, "active_seats", None)
-    if active_seats is not None and seat not in {str(s) for s in active_seats}:
         return False
     return True
 

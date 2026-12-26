@@ -31,6 +31,7 @@ from quorune.semantic_runtime.tokens_counters_05_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from stub_state_support import DrawCardsHost as _Host
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state
 
@@ -90,31 +91,6 @@ def _make_stack_item(
         op=op,
         effect_fields={"player": "$controller"},
     )
-
-
-class _Host:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def draw_cards(self, seat: str, count: int = 1, *, reason: str = "") -> list[str]:
-        pstate = self.state.players.get(seat)
-        if pstate is None:
-            return []
-        lib = pstate.zones.setdefault("library", [])
-        hand = pstate.zones.setdefault("hand", [])
-        drawn: list[str] = []
-        for _ in range(max(0, int(count))):
-            if not lib:
-                break
-            oid = lib.pop(0)
-            card = self.state.cards.get(oid)
-            if card is not None:
-                card.zone = "hand"
-                card.controller = seat
-            hand.append(oid)
-            drawn.append(oid)
-        return drawn
 
 
 class TestP2Sb289(unittest.TestCase):

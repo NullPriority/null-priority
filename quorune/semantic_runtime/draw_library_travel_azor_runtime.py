@@ -395,198 +395,226 @@ def bind_p2_b3_19_effect(
 # ---------------------------------------------------------------------------
 
 
+def _exec_caradhras_search(
+    sink: Any,
+    intent: TravelThroughCaradhrasSearchIntent,
+) -> tuple[str, dict[str, Any]]:
+    moved: list[str] = []
+    player = sink.state.players.get(intent.actor)
+    if player is not None and player.in_game:
+        for ref in intent.selected_refs[: max(0, intent.redhorn_votes)]:
+            card = _find_card_by_ref(sink.state, ref)
+            if (
+                card is None
+                or card.zone != "library"
+                or card.owner != intent.actor
+                or not is_basic_land_card(sink.card_db, card)
+            ):
+                continue
+            sink.move_card(
+                card.object_id,
+                "battlefield",
+                controller=intent.actor,
+                tapped=True,
+                reason=intent.reason,
+                log=False,
+            )
+            moved.append(card.ref)
+        if intent.redhorn_votes > 0:
+            _shuffle_library(sink, intent.actor, reason=intent.reason)
+    _emit_event(
+        sink,
+        "vote.caradhras.search",
+        f"{intent.actor} put {len(moved)} basic land(s) onto the battlefield tapped and shuffled.",
+        {
+            "player": intent.actor,
+            "moved": tuple(moved),
+            "redhorn_votes": intent.redhorn_votes,
+            "mines_votes": intent.mines_votes,
+            "shuffled": intent.redhorn_votes > 0,
+        },
+        importance=1,
+        changed_players=[intent.actor],
+    )
+    return intent.actor, {"moved": tuple(moved), "shuffled": intent.redhorn_votes > 0}
+
+
+def _exec_caradhras_return(
+    sink: Any,
+    intent: TravelThroughCaradhrasReturnIntent,
+) -> tuple[str, dict[str, Any]]:
+    returned: list[str] = []
+    player = sink.state.players.get(intent.actor)
+    if player is not None and player.in_game:
+        for ref in intent.selected_refs[: max(0, intent.mines_votes)]:
+            card = _find_card_by_ref(sink.state, ref)
+            if card is None or card.zone != "graveyard" or card.owner != intent.actor:
+                continue
+            sink.move_card(
+                card.object_id,
+                "hand",
+                reason=intent.reason,
+                log=False,
+            )
+            returned.append(card.ref)
+    _emit_event(
+        sink,
+        "vote.caradhras.return",
+        f"{intent.actor} returned {len(returned)} card(s) from graveyard to hand.",
+        {
+            "player": intent.actor,
+            "returned": tuple(returned),
+            "redhorn_votes": intent.redhorn_votes,
+            "mines_votes": intent.mines_votes,
+        },
+        importance=1,
+        changed_players=[intent.actor],
+    )
+    return intent.actor, {"returned": tuple(returned)}
+
+
+def _exec_caradhras_exile(
+    sink: Any,
+    intent: TravelThroughCaradhrasExileIntent,
+) -> tuple[str, dict[str, Any]]:
+    card = sink.state.cards.get(intent.source_object_id)
+    if card is not None and card.zone in ("stack", "graveyard"):
+        sink.move_card(card.object_id, "exile", reason=intent.reason, log=False)
+        _emit_event(
+            sink,
+            "spell.exile_self",
+            f"{intent.reason} exiled itself.",
+            {"card": card.ref, "player": intent.actor, "reason": intent.reason},
+            importance=1,
+            changed_players=[intent.actor],
+        )
+        return intent.actor, {"exiled": card.ref}
+    return intent.actor, {"exiled": None}
+
+
+def _exec_azors_gateway_exile_resolve(
+    sink: Any,
+    intent: AzorsGatewayExileResolveIntent,
+) -> tuple[str, dict[str, Any]]:
+    exiled_ref: str | None = None
+    if intent.exiled_ref:
+        card = _find_card_by_ref(sink.state, intent.exiled_ref)
+        if card is not None and card.zone == "hand" and card.owner == intent.actor:
+            sink.move_card(card.object_id, "exile", reason=intent.reason, log=False)
+            if card.annotations is None:
+                card.annotations = {}
+            card.annotations[AZORS_GATEWAY_EXILE_LINK_KEY] = intent.source_logical_object_id
+            exiled_ref = card.ref
+            _emit_event(
+                sink,
+                "card.exile_from_hand",
+                f"{intent.actor} exiled a card from hand with {AZORS_GATEWAY_NAME}.",
+                {
+                    "player": intent.actor,
+                    "card": card.ref,
+                    "source_logical_object_id": intent.source_logical_object_id,
+                },
+                importance=1,
+                changed_players=[intent.actor],
+            )
+
+    mvs = distinct_exiled_mana_values(sink.state, sink.card_db, intent.source_logical_object_id)
+    transformed = False
+    gained_life = 0
+    untapped = False
+    if len(mvs) >= 5:
+        gained_life = _gain_life(sink, intent.actor, 5, reason=intent.reason)
+        src_card = sink.state.cards.get(intent.source_object_id)
+        if (
+            src_card is not None
+            and src_card.zone == "battlefield"
+            and not getattr(src_card, "phased_out", False)
+            and str(getattr(src_card, "logical_object_id", "") or "") == intent.source_logical_object_id
+        ):
+            from ..permanent_transform import transform_permanent
+            from ..tap_state import set_permanent_tapped
+
+            set_permanent_tapped(
+                sink,
+                src_card.ref,
+                actor=intent.actor,
+                tapped=False,
+                reason=intent.reason,
+                logical_object_id=src_card.logical_object_id,
+            )
+            untapped = True
+            res = transform_permanent(
+                sink,
+                src_card,
+                expected_transform_count=src_card.transform_count,
+                day_night_instruction=False,
+            )
+            transformed = res is not None
+            if transformed:
+                _emit_event(
+                    sink,
+                    "permanent.transform",
+                    f"{AZORS_GATEWAY_NAME} transformed into {SANCTUM_OF_THE_SUN_NAME}.",
+                    {
+                        "card": src_card.ref,
+                        "player": intent.actor,
+                        "current_face": SANCTUM_OF_THE_SUN_NAME,
+                        "distinct_mana_values": len(mvs),
+                    },
+                    importance=2,
+                    changed_players=[intent.actor],
+                )
+    return intent.actor, {
+        "exiled": exiled_ref,
+        "distinct_mana_values": len(mvs),
+        "gained_life": gained_life,
+        "untapped": untapped,
+        "transformed": transformed,
+    }
+
+
+def _exec_sanctum_of_the_sun_mana(
+    sink: Any,
+    intent: SanctumOfTheSunManaIntent,
+) -> tuple[str, dict[str, Any]]:
+    player = sink.state.players.get(intent.actor)
+    color = intent.color.upper()
+    if player is None or color not in SANCTUM_OF_THE_SUN_COLORS:
+        return intent.actor, {"added": 0, "color": color}
+    amount = max(0, int(getattr(player, "life", 0)))
+    if amount > 0:
+        from ..mana_provenance import add_mana
+
+        src_card = sink.state.cards.get(intent.source_object_id)
+        source_ref = src_card.ref if src_card is not None else None
+        add_mana(player, {color: amount}, source_ref=source_ref)
+        _emit_event(
+            sink,
+            "mana.add",
+            f"{intent.actor} added {amount} {color} mana with {SANCTUM_OF_THE_SUN_NAME}.",
+            {"player": intent.actor, "color": color, "amount": amount, "source": source_ref},
+            importance=1,
+            changed_players=[intent.actor],
+        )
+    return intent.actor, {"added": amount, "color": color}
+
+
 def execute_p2_b3_19_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]]:
     if isinstance(intent, TravelThroughCaradhrasNoopIntent):
         return intent.actor, {"skipped": "noop", "stack_ref": intent.stack_ref}
-
     if isinstance(intent, TravelThroughCaradhrasSearchIntent):
-        moved: list[str] = []
-        player = sink.state.players.get(intent.actor)
-        if player is not None and player.in_game:
-            for ref in intent.selected_refs[: max(0, intent.redhorn_votes)]:
-                card = _find_card_by_ref(sink.state, ref)
-                if (
-                    card is None
-                    or card.zone != "library"
-                    or card.owner != intent.actor
-                    or not is_basic_land_card(sink.card_db, card)
-                ):
-                    continue
-                sink.move_card(
-                    card.object_id,
-                    "battlefield",
-                    controller=intent.actor,
-                    tapped=True,
-                    reason=intent.reason,
-                    log=False,
-                )
-                moved.append(card.ref)
-            if intent.redhorn_votes > 0:
-                _shuffle_library(sink, intent.actor, reason=intent.reason)
-        _emit_event(
-            sink,
-            "vote.caradhras.search",
-            f"{intent.actor} put {len(moved)} basic land(s) onto the battlefield tapped and shuffled.",
-            {
-                "player": intent.actor,
-                "moved": tuple(moved),
-                "redhorn_votes": intent.redhorn_votes,
-                "mines_votes": intent.mines_votes,
-                "shuffled": intent.redhorn_votes > 0,
-            },
-            importance=1,
-            changed_players=[intent.actor],
-        )
-        return intent.actor, {"moved": tuple(moved), "shuffled": intent.redhorn_votes > 0}
-
+        return _exec_caradhras_search(sink, intent)
     if isinstance(intent, TravelThroughCaradhrasReturnIntent):
-        returned: list[str] = []
-        player = sink.state.players.get(intent.actor)
-        if player is not None and player.in_game:
-            for ref in intent.selected_refs[: max(0, intent.mines_votes)]:
-                card = _find_card_by_ref(sink.state, ref)
-                if card is None or card.zone != "graveyard" or card.owner != intent.actor:
-                    continue
-                sink.move_card(
-                    card.object_id,
-                    "hand",
-                    reason=intent.reason,
-                    log=False,
-                )
-                returned.append(card.ref)
-        _emit_event(
-            sink,
-            "vote.caradhras.return",
-            f"{intent.actor} returned {len(returned)} card(s) from graveyard to hand.",
-            {
-                "player": intent.actor,
-                "returned": tuple(returned),
-                "redhorn_votes": intent.redhorn_votes,
-                "mines_votes": intent.mines_votes,
-            },
-            importance=1,
-            changed_players=[intent.actor],
-        )
-        return intent.actor, {"returned": tuple(returned)}
-
+        return _exec_caradhras_return(sink, intent)
     if isinstance(intent, TravelThroughCaradhrasExileIntent):
-        card = sink.state.cards.get(intent.source_object_id)
-        if card is not None and card.zone in ("stack", "graveyard"):
-            sink.move_card(card.object_id, "exile", reason=intent.reason, log=False)
-            _emit_event(
-                sink,
-                "spell.exile_self",
-                f"{intent.reason} exiled itself.",
-                {"card": card.ref, "player": intent.actor, "reason": intent.reason},
-                importance=1,
-                changed_players=[intent.actor],
-            )
-            return intent.actor, {"exiled": card.ref}
-        return intent.actor, {"exiled": None}
-
+        return _exec_caradhras_exile(sink, intent)
     if isinstance(intent, AzorsGatewayDrawIntent):
         drawn_ref = _draw_one_card(sink, intent.actor, reason=intent.reason)
         return intent.actor, {"drawn": drawn_ref}
-
     if isinstance(intent, AzorsGatewayExileResolveIntent):
-        exiled_ref: str | None = None
-        if intent.exiled_ref:
-            card = _find_card_by_ref(sink.state, intent.exiled_ref)
-            if card is not None and card.zone == "hand" and card.owner == intent.actor:
-                sink.move_card(card.object_id, "exile", reason=intent.reason, log=False)
-                if card.annotations is None:
-                    card.annotations = {}
-                card.annotations[AZORS_GATEWAY_EXILE_LINK_KEY] = intent.source_logical_object_id
-                exiled_ref = card.ref
-                _emit_event(
-                    sink,
-                    "card.exile_from_hand",
-                    f"{intent.actor} exiled a card from hand with {AZORS_GATEWAY_NAME}.",
-                    {
-                        "player": intent.actor,
-                        "card": card.ref,
-                        "source_logical_object_id": intent.source_logical_object_id,
-                    },
-                    importance=1,
-                    changed_players=[intent.actor],
-                )
-
-        mvs = distinct_exiled_mana_values(sink.state, sink.card_db, intent.source_logical_object_id)
-        transformed = False
-        gained_life = 0
-        untapped = False
-        if len(mvs) >= 5:
-            gained_life = _gain_life(sink, intent.actor, 5, reason=intent.reason)
-            src_card = sink.state.cards.get(intent.source_object_id)
-            if (
-                src_card is not None
-                and src_card.zone == "battlefield"
-                and not getattr(src_card, "phased_out", False)
-                and str(getattr(src_card, "logical_object_id", "") or "") == intent.source_logical_object_id
-            ):
-                from ..permanent_transform import transform_permanent
-                from ..tap_state import set_permanent_tapped
-
-                set_permanent_tapped(
-                    sink,
-                    src_card.ref,
-                    actor=intent.actor,
-                    tapped=False,
-                    reason=intent.reason,
-                    logical_object_id=src_card.logical_object_id,
-                )
-                untapped = True
-                res = transform_permanent(
-                    sink,
-                    src_card,
-                    expected_transform_count=src_card.transform_count,
-                    day_night_instruction=False,
-                )
-                transformed = res is not None
-                if transformed:
-                    _emit_event(
-                        sink,
-                        "permanent.transform",
-                        f"{AZORS_GATEWAY_NAME} transformed into {SANCTUM_OF_THE_SUN_NAME}.",
-                        {
-                            "card": src_card.ref,
-                            "player": intent.actor,
-                            "current_face": SANCTUM_OF_THE_SUN_NAME,
-                            "distinct_mana_values": len(mvs),
-                        },
-                        importance=2,
-                        changed_players=[intent.actor],
-                    )
-        return intent.actor, {
-            "exiled": exiled_ref,
-            "distinct_mana_values": len(mvs),
-            "gained_life": gained_life,
-            "untapped": untapped,
-            "transformed": transformed,
-        }
-
+        return _exec_azors_gateway_exile_resolve(sink, intent)
     if isinstance(intent, SanctumOfTheSunManaIntent):
-        player = sink.state.players.get(intent.actor)
-        color = intent.color.upper()
-        if player is None or color not in SANCTUM_OF_THE_SUN_COLORS:
-            return intent.actor, {"added": 0, "color": color}
-        amount = max(0, int(getattr(player, "life", 0)))
-        if amount > 0:
-            from ..mana_provenance import add_mana
-
-            src_card = sink.state.cards.get(intent.source_object_id)
-            source_ref = src_card.ref if src_card is not None else None
-            add_mana(player, {color: amount}, source_ref=source_ref)
-            _emit_event(
-                sink,
-                "mana.add",
-                f"{intent.actor} added {amount} {color} mana with {SANCTUM_OF_THE_SUN_NAME}.",
-                {"player": intent.actor, "color": color, "amount": amount, "source": source_ref},
-                importance=1,
-                changed_players=[intent.actor],
-            )
-        return intent.actor, {"added": amount, "color": color}
-
+        return _exec_sanctum_of_the_sun_mana(sink, intent)
     raise SemanticNodeError(f"Unsupported p2-b3-19 intent: {type(intent).__name__}")
 
 

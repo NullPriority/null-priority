@@ -35,6 +35,7 @@ from scripts.generated_cache_identity import (
     pinned_database_identity,
 )
 from scripts.tooling_io import (
+    read_json as _tooling_read_json,
     run_git as _tooling_run_git,
     sha256_file as _tooling_sha256_file,
     write_json as _tooling_write_json,
@@ -662,7 +663,7 @@ def write_owner_receipt(
 
 def read_owner_receipt(path: Path) -> OwnerArtifactReceipt:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = _tooling_read_json(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise GeneratedOwnerCacheError(
             "generated owner receipt is missing or malformed"
@@ -941,16 +942,14 @@ def _resolved_ref_inputs(
     )
 
 
-def affected_owner_plan(
+def _directly_affected_owners(
+    specs: Sequence[GeneratorSpec],
+    groups: GeneratedArtifactInputGroups,
+    cacheable: Sequence[GeneratorSpec],
     *,
     base_ref: str,
     root: Path,
-) -> dict[str, object]:
-    specs = load_manifest(root / MANIFEST_GIT_PATH)
-    groups = load_input_groups(root / MANIFEST_GIT_PATH)
-    ordered = topological_order(specs)
-    cacheable = [spec for spec in ordered if spec.reuse_policy == "safe"]
-    reason = "declared-input-change"
+) -> tuple[set[str], dict[str, str], str]:
     try:
         base_specs, base_groups = _manifest_at_ref(root, base_ref)
         base_by_id = {spec.id: spec for spec in base_specs}
@@ -1055,8 +1054,26 @@ def affected_owner_plan(
             if current_fingerprint != base_fingerprint:
                 directly_affected.add(spec.id)
     except (GeneratedOwnerCacheError, ValueError):
-        directly_affected = {spec.id for spec in cacheable}
-        reason = "base-manifest-has-no-input-closure"
+        return (
+            {spec.id for spec in cacheable},
+            {},
+            "base-manifest-has-no-input-closure",
+        )
+    return directly_affected, base_entries, "declared-input-change"
+
+
+def affected_owner_plan(
+    *,
+    base_ref: str,
+    root: Path,
+) -> dict[str, object]:
+    specs = load_manifest(root / MANIFEST_GIT_PATH)
+    groups = load_input_groups(root / MANIFEST_GIT_PATH)
+    ordered = topological_order(specs)
+    cacheable = [spec for spec in ordered if spec.reuse_policy == "safe"]
+    directly_affected, base_entries, reason = _directly_affected_owners(
+        specs, groups, cacheable, base_ref=base_ref, root=root
+    )
     affected = set(directly_affected)
     output_paths = tuple(
         sorted({output for spec in cacheable for output in spec.outputs})

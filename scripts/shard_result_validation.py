@@ -93,51 +93,13 @@ def _nonnegative_number(value: object, *, field: str) -> float:
     return float(value)
 
 
-def validate_result_document(
+def _validate_result_outcomes(
     document: Mapping,
     *,
     expected_suite: str,
-    expected_platform: str,
-    expected_backend: str,
-    require_success: bool = True,
-) -> dict:
-    if set(document) != RESULT_FIELDS:
-        raise ShardResultError(
-            f"Shard result has invalid fields: "
-            f"missing={sorted(RESULT_FIELDS - set(document))} "
-            f"unknown={sorted(set(document) - RESULT_FIELDS)}"
-        )
-    if document["schema_version"] != 3:
-        raise ShardResultError("Shard result has an unsupported schema")
-    if document["suite"] != expected_suite:
-        raise ShardResultError("Shard result suite does not match its assignment")
-    if document["platform"] != expected_platform:
-        raise ShardResultError("Shard result platform does not match its runner")
-    modules, expected_count, expected_fingerprint = suite_expectation(expected_suite)
-    raw_modules = document["modules"]
-    if (
-        not isinstance(raw_modules, Sequence)
-        or isinstance(raw_modules, (str, bytes))
-        or tuple(raw_modules) != modules
-    ):
-        raise ShardResultError(
-            f"Shard {expected_suite!r} modules do not match the manifest"
-        )
-    configured = _exact_nonnegative_int(
-        document["configured_test_count"], field="configured_test_count"
-    )
-    tests_run = _exact_nonnegative_int(document["tests_run"], field="tests_run")
-    if configured <= 0 or tests_run <= 0:
-        raise ShardResultError(f"Shard {expected_suite!r} ran zero tests")
-    if configured != expected_count or (
-        tests_run != expected_count
-        if require_success
-        else tests_run > expected_count
-    ):
-        raise ShardResultError(
-            f"Shard {expected_suite!r} did not execute its exact collection"
-        )
-    _nonnegative_number(document["duration_seconds"], field="duration_seconds")
+    modules: tuple[str, ...],
+    require_success: bool,
+) -> None:
     for field in (
         "failures",
         "errors",
@@ -184,14 +146,13 @@ def validate_result_document(
         raise ShardResultError(
             f"Shard {expected_suite!r} has no provenance-bearing failure"
         )
-    if (
-        document["collection_fingerprint_algorithm"]
-        != TEST_COLLECTION_FINGERPRINT_ALGORITHM
-    ):
-        raise ShardResultError("Shard result collection algorithm is not pinned")
-    if document["collection_fingerprint"] != expected_fingerprint:
-        raise ShardResultError("Shard result collection fingerprint is stale or invalid")
 
+
+def _validate_result_backend_contract(
+    document: Mapping,
+    *,
+    expected_backend: str,
+) -> None:
     if expected_backend == "pytest-xdist":
         expected_type = "pytest-xdist-shard-result"
         expected_workers = PYTEST_XDIST_WORKERS
@@ -215,33 +176,106 @@ def validate_result_document(
     ):
         raise ShardResultError("Shard result backend contract is invalid")
 
+
+def _validate_result_module_timings(
+    document: Mapping,
+    *,
+    expected_backend: str,
+    modules: tuple[str, ...],
+) -> None:
     timings = document["module_timings"]
     if not isinstance(timings, list):
         raise ShardResultError("module_timings must be a list")
     if expected_backend == "unittest":
         if timings:
             raise ShardResultError("Sequential shard result must not claim worker timings")
-    else:
-        observed_modules: list[str] = []
-        for timing in timings:
-            if not isinstance(timing, Mapping) or set(timing) != {
-                "module",
-                "worker_elapsed_seconds",
-            }:
-                raise ShardResultError("Shard module timing has invalid fields")
-            module = timing["module"]
-            if not isinstance(module, str):
-                raise ShardResultError("Shard module timing has an invalid module")
-            _nonnegative_number(
-                timing["worker_elapsed_seconds"],
-                field="worker_elapsed_seconds",
-            )
-            observed_modules.append(module)
-        if (
-            len(observed_modules) != len(set(observed_modules))
-            or set(observed_modules) != set(modules)
-        ):
-            raise ShardResultError(
-                "Shard module timings do not cover the exact module set"
-            )
+        return
+    observed_modules: list[str] = []
+    for timing in timings:
+        if not isinstance(timing, Mapping) or set(timing) != {
+            "module",
+            "worker_elapsed_seconds",
+        }:
+            raise ShardResultError("Shard module timing has invalid fields")
+        module = timing["module"]
+        if not isinstance(module, str):
+            raise ShardResultError("Shard module timing has an invalid module")
+        _nonnegative_number(
+            timing["worker_elapsed_seconds"],
+            field="worker_elapsed_seconds",
+        )
+        observed_modules.append(module)
+    if (
+        len(observed_modules) != len(set(observed_modules))
+        or set(observed_modules) != set(modules)
+    ):
+        raise ShardResultError(
+            "Shard module timings do not cover the exact module set"
+        )
+
+
+def validate_result_document(
+    document: Mapping,
+    *,
+    expected_suite: str,
+    expected_platform: str,
+    expected_backend: str,
+    require_success: bool = True,
+) -> dict:
+    if set(document) != RESULT_FIELDS:
+        raise ShardResultError(
+            f"Shard result has invalid fields: "
+            f"missing={sorted(RESULT_FIELDS - set(document))} "
+            f"unknown={sorted(set(document) - RESULT_FIELDS)}"
+        )
+    if document["schema_version"] != 3:
+        raise ShardResultError("Shard result has an unsupported schema")
+    if document["suite"] != expected_suite:
+        raise ShardResultError("Shard result suite does not match its assignment")
+    if document["platform"] != expected_platform:
+        raise ShardResultError("Shard result platform does not match its runner")
+    modules, expected_count, expected_fingerprint = suite_expectation(expected_suite)
+    raw_modules = document["modules"]
+    if (
+        not isinstance(raw_modules, Sequence)
+        or isinstance(raw_modules, (str, bytes))
+        or tuple(raw_modules) != modules
+    ):
+        raise ShardResultError(
+            f"Shard {expected_suite!r} modules do not match the manifest"
+        )
+    configured = _exact_nonnegative_int(
+        document["configured_test_count"], field="configured_test_count"
+    )
+    tests_run = _exact_nonnegative_int(document["tests_run"], field="tests_run")
+    if configured <= 0 or tests_run <= 0:
+        raise ShardResultError(f"Shard {expected_suite!r} ran zero tests")
+    if configured != expected_count or (
+        tests_run != expected_count
+        if require_success
+        else tests_run > expected_count
+    ):
+        raise ShardResultError(
+            f"Shard {expected_suite!r} did not execute its exact collection"
+        )
+    _nonnegative_number(document["duration_seconds"], field="duration_seconds")
+    _validate_result_outcomes(
+        document,
+        expected_suite=expected_suite,
+        modules=modules,
+        require_success=require_success,
+    )
+    if (
+        document["collection_fingerprint_algorithm"]
+        != TEST_COLLECTION_FINGERPRINT_ALGORITHM
+    ):
+        raise ShardResultError("Shard result collection algorithm is not pinned")
+    if document["collection_fingerprint"] != expected_fingerprint:
+        raise ShardResultError("Shard result collection fingerprint is stale or invalid")
+    _validate_result_backend_contract(document, expected_backend=expected_backend)
+    _validate_result_module_timings(
+        document,
+        expected_backend=expected_backend,
+        modules=modules,
+    )
     return dict(document)

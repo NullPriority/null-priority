@@ -867,99 +867,27 @@ def _execute_gyrus_etb_counters(
     return controller, record
 
 
-def _execute_gyrus_attack_reanimate(
+def _gyrus_decline(
     sink: Any,
-    intent: GyrusAttackReanimateIntent,
+    actor: str,
+    details: dict[str, Any],
+    message: str,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    gyrus = _card_by_ref(sink, intent.source_ref)
-    if gyrus is None or not _on_battlefield(gyrus):
-        details = {
-            "source_ref": intent.source_ref,
-            "target_ref": intent.target_ref,
-            "reanimated": False,
-            "reason": "source_not_on_battlefield",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: attack trigger resolved with no source on battlefield",
-            details,
-        )
-        return intent.actor, details
+    _log_event(sink, actor, GYRUS_ATTACK_DECLINED_EVENT, message, details)
+    return actor, details
 
-    controller = _card_controller(gyrus) or intent.actor
-    if not intent.target_ref:
-        details = {
-            "source_ref": str(gyrus.ref),
-            "target_ref": None,
-            "reanimated": False,
-            "reason": "declined_or_no_legal_target",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            controller,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: player declined or had no legal graveyard creature to exile",
-            details,
-        )
-        return controller, details
 
-    target = _card_by_ref(sink, intent.target_ref)
-    gyrus_power = _card_effective_power(sink, gyrus)
-    target_power = _card_printed_power(sink, target) if target is not None else None
-    if (
-        target is None
-        or not _in_graveyard(target)
-        or _card_owner(target) != controller
-        or not _is_creature_card(sink, target)
-        or target_power is None
-        or target_power >= gyrus_power
-    ):
-        details = {
-            "source_ref": str(gyrus.ref),
-            "target_ref": intent.target_ref,
-            "gyrus_power": gyrus_power,
-            "target_power": target_power,
-            "reanimated": False,
-            "reason": "target_no_longer_legal",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            controller,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: target creature card in graveyard is no longer legal",
-            details,
-        )
-        return controller, details
-
-    # Snapshot copiable profile before exiling.
-    copied_profile = _extract_copiable_profile(sink, target)
-
-    # Exile the target creature card via ZoneTransitionOwner.move_card.
-    exiled_ok = _exile_card_safe(sink, target, exiling_controller=controller)
-    if not exiled_ok:
-        details = {
-            "source_ref": str(gyrus.ref),
-            "target_ref": str(target.ref),
-            "reanimated": False,
-            "reason": "exile_failed",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            controller,
-            GYRUS_ATTACK_DECLINED_EVENT,
-            f"{GYRUS_NAME}: failed to exile target creature card",
-            details,
-        )
-        return controller, details
-
-    # Create a token that's a copy of that card, tapped and attacking.
+def _create_gyrus_attack_token(
+    sink: Any,
+    state: Any,
+    gyrus: Any,
+    target: Any,
+    controller: str,
+    actor: str,
+    copied_profile: dict[str, Any],
+    copied_oracle_text: Any,
+    intent: GyrusAttackReanimateIntent,
+) -> tuple[str, str, CardInstance, str]:
     token_oid = next_token_object_id_from_len(state, "gyrus_tok")
     token_ref = f"token:{token_oid}"
     defending_player = intent.defending_player
@@ -987,7 +915,7 @@ def _execute_gyrus_attack_reanimate(
             "mana_cost": copied_profile["mana_cost"],
             "colors": list(copied_profile["colors"]),
             "keywords": list(copied_profile["keywords"]),
-            "oracle_text": copied_profile["oracle_text"],
+            "oracle_text": copied_oracle_text,
             "attacking": True,
             "defending_player": defending_player,
             "created_by_source_ref": str(gyrus.ref),
@@ -1005,7 +933,7 @@ def _execute_gyrus_attack_reanimate(
     if isinstance(cards, dict):
         cards[token_oid] = token
     players = getattr(state, "players", None) or {}
-    pstate = players.get(controller) or players.get(intent.actor)
+    pstate = players.get(controller) or players.get(actor)
     if pstate is not None:
         zones = getattr(pstate, "zones", None)
         if isinstance(zones, dict):
@@ -1013,7 +941,6 @@ def _execute_gyrus_attack_reanimate(
             if isinstance(bf, list) and token_oid not in bf:
                 bf.append(token_oid)
 
-    # Register CR 400.7-aware delayed trigger to exile the token at end of combat.
     delayed_rider = {
         "source_object_id": str(getattr(gyrus, "object_id", "") or ""),
         "source_ref": str(gyrus.ref),
@@ -1031,7 +958,88 @@ def _execute_gyrus_attack_reanimate(
             **delayed_rider,
         }
     )
+    return token_oid, token_ref, token, defending_player
 
+
+def _execute_gyrus_attack_reanimate(
+    sink: Any,
+    intent: GyrusAttackReanimateIntent,
+) -> tuple[str, dict[str, Any]]:
+    state = _resolve_state(sink)
+    gyrus = _card_by_ref(sink, intent.source_ref)
+    if gyrus is None or not _on_battlefield(gyrus):
+        return _gyrus_decline(
+            sink,
+            intent.actor,
+            {
+                "source_ref": intent.source_ref,
+                "target_ref": intent.target_ref,
+                "reanimated": False,
+                "reason": "source_not_on_battlefield",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: attack trigger resolved with no source on battlefield",
+        )
+
+    controller = _card_controller(gyrus) or intent.actor
+    if not intent.target_ref:
+        return _gyrus_decline(
+            sink,
+            controller,
+            {
+                "source_ref": str(gyrus.ref),
+                "target_ref": None,
+                "reanimated": False,
+                "reason": "declined_or_no_legal_target",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: player declined or had no legal graveyard creature to exile",
+        )
+
+    target = _card_by_ref(sink, intent.target_ref)
+    gyrus_power = _card_effective_power(sink, gyrus)
+    target_power = _card_printed_power(sink, target) if target is not None else None
+    if (
+        target is None
+        or not _in_graveyard(target)
+        or _card_owner(target) != controller
+        or not _is_creature_card(sink, target)
+        or target_power is None
+        or target_power >= gyrus_power
+    ):
+        return _gyrus_decline(
+            sink,
+            controller,
+            {
+                "source_ref": str(gyrus.ref),
+                "target_ref": intent.target_ref,
+                "gyrus_power": gyrus_power,
+                "target_power": target_power,
+                "reanimated": False,
+                "reason": "target_no_longer_legal",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: target creature card in graveyard is no longer legal",
+        )
+
+    copied_profile = _extract_copiable_profile(sink, target)
+    if not _exile_card_safe(sink, target, exiling_controller=controller):
+        return _gyrus_decline(
+            sink,
+            controller,
+            {
+                "source_ref": str(gyrus.ref),
+                "target_ref": str(target.ref),
+                "reanimated": False,
+                "reason": "exile_failed",
+                "turn_sequence": intent.turn_sequence,
+            },
+            f"{GYRUS_NAME}: failed to exile target creature card",
+        )
+
+    token_oid, token_ref, token, defending_player = _create_gyrus_attack_token(
+        sink, state, gyrus, target, controller, intent.actor, copied_profile, copied_profile["oracle_text"], intent
+    )
     details = {
         "source_ref": str(gyrus.ref),
         "source_object_id": str(getattr(gyrus, "object_id", "") or ""),

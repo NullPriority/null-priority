@@ -795,6 +795,42 @@ def log_event_sink_turn_main(sink: Any, actor: str, code: str, summary: str, det
     )
 
 
+def emit_log_or_emit_with_flat_annotation(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    """Emit via ``sink._log``, ``sink._emit``/``sink.emit``, or flat ``sink.state.annotations``."""
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
+
+
 __all__ = [
     "append_state_event",
     "build_and_append_event",
@@ -802,6 +838,7 @@ __all__ = [
     "emit_event_safe_log_or_event",
     "emit_event_with_fallback",
     "emit_log_event",
+    "emit_log_or_emit_with_flat_annotation",
     "emit_log_or_record_event",
     "emit_log_with_annotation",
     "emit_typed_event",

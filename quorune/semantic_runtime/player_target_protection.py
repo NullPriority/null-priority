@@ -158,26 +158,13 @@ class ControllerTurnPlayerHexproofHandler(PlayerTargetProtectionHandler):
         return source_controller == active_player
 
 
-def evaluate_player_continuous_effects(
-    host,
+def _collect_player_stat_effects(
+    player: Any,
     seat: str,
     *,
-    include_keywords: bool = True,
-    include_protection: bool = True,
-    include_journal: bool = True,
-) -> PlayerContinuousEffectsSnapshot:
-    """Evaluate one player's continuous effects in post-object CR 613.10 timestamp order."""
-    player = host.state.players.get(seat)
-    if player is None:
-        return PlayerContinuousEffectsSnapshot(
-            seat=seat,
-            entries=(),
-            target_keywords=frozenset(),
-            protection_fragments=(),
-            turn_rules=(),
-            has_match_outcome_protection=False,
-        )
-
+    include_keywords: bool,
+    include_protection: bool,
+) -> list[PlayerContinuousEffectEntry]:
     entries: list[PlayerContinuousEffectEntry] = []
     stats = getattr(player, "stats", {}) or {}
     if include_keywords:
@@ -203,124 +190,146 @@ def evaluate_player_continuous_effects(
             kind=PlayerContinuousEffectKind.PROTECTION_FRAGMENT,
             payload=ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.EVERYTHING)),
         ))
+    return entries
 
-    if include_journal:
-        from ..maximum_hand_size import collect_game_rule_effects
 
-        for rule_entry in collect_game_rule_effects(getattr(host.state, "continuous_effects", None) or ()):
-            if rule_entry.kind == "player_turn_rule":
-                effect = rule_entry.spec
-                if effect.player is None or effect.player == seat:
-                    entries.append(PlayerContinuousEffectEntry(
-                        timestamp=rule_entry.timestamp,
-                        source_order=_SOURCE_ORDER_JOURNAL,
-                        effect_id=effect.effect_id,
-                        source_id=effect.source_id,
-                        player=seat,
-                        kind=PlayerContinuousEffectKind.TURN_RULE,
-                        payload=effect.rule,
-                    ))
-            elif rule_entry.kind == "turn_match_outcome_protection":
-                effect = rule_entry.spec
-                if effect.controller == seat:
-                    entries.append(PlayerContinuousEffectEntry(
-                        timestamp=rule_entry.timestamp,
-                        source_order=_SOURCE_ORDER_JOURNAL,
-                        effect_id=effect.effect_id,
-                        source_id=effect.source_id,
-                        player=seat,
-                        kind=PlayerContinuousEffectKind.MATCH_OUTCOME_PROTECTION,
-                        payload=effect.to_dict(),
-                    ))
+def _collect_player_journal_effects(host: Any, seat: str) -> list[PlayerContinuousEffectEntry]:
+    from ..maximum_hand_size import collect_game_rule_effects
 
-    if include_keywords or include_protection:
-        keyword_handler = PlayerTargetProtectionHandler()
-        controller_turn_handler = ControllerTurnPlayerHexproofHandler()
-        linked_handler = None
-        if include_protection:
-            from .chosen_characteristics import LinkedCardTypeProtectionHandler, linked_card_type_protection_fragment
-
-            linked_handler = LinkedCardTypeProtectionHandler()
-        active_player = getattr(host.state, "active_player", None)
-        for object_id in player.zones.get("battlefield", ()):
-            source = host.state.cards[object_id]
-            if source.controller != seat or source.phased_out:
-                continue
-            has_linked_annotation = ANNOTATION in getattr(source, "annotations", ())
-            for fragment in host._effective_ability_fragments(source):
-                if not isinstance(fragment, StaticComponentSpec):
-                    continue
-                program = host.semantics.get(fragment.semantic_key)
-                if program is None or not host.semantic_program_is_current_trusted(program):
-                    continue
-                timestamp = _fragment_timestamp(source, fragment)
-                for handler_index, descriptor in enumerate(program.handlers):
-                    handler_id = descriptor.get("handler_id")
-                    if include_keywords and handler_id == keyword_handler.handler_id:
-                        entries.append(PlayerContinuousEffectEntry(
-                            timestamp=timestamp,
-                            source_order=_SOURCE_ORDER_BATTLEFIELD,
-                            effect_id=f"battlefield:{source.object_id}:{fragment.semantic_key}:{handler_index}",
-                            source_id=source.object_id,
-                            player=seat,
-                            kind=PlayerContinuousEffectKind.TARGET_KEYWORD,
-                            payload=keyword_handler.validate(descriptor),
-                            sublayer_order=handler_index,
-                        ))
-                    elif (
-                        include_keywords
-                        and handler_id == controller_turn_handler.handler_id
-                        and controller_turn_handler.applies_to_turn(source.controller, active_player)
-                    ):
-                        entries.append(PlayerContinuousEffectEntry(
-                            timestamp=timestamp,
-                            source_order=_SOURCE_ORDER_BATTLEFIELD,
-                            effect_id=f"battlefield:{source.object_id}:{fragment.semantic_key}:{handler_index}",
-                            source_id=source.object_id,
-                            player=seat,
-                            kind=PlayerContinuousEffectKind.TARGET_KEYWORD,
-                            payload=controller_turn_handler.validate(descriptor),
-                            sublayer_order=handler_index,
-                        ))
-                    elif (
-                        include_protection
-                        and has_linked_annotation
-                        and handler_id == PROTECTION_HANDLER
-                    ):
-                        assert linked_handler is not None
-                        linked_handler.validate(descriptor)
-                        card_type = bound_card_type(source, program.key)
-                        if card_type is not None:
-                            value = linked_card_type_protection_fragment(card_type)
-                            entries.append(PlayerContinuousEffectEntry(
-                                timestamp=timestamp,
-                                source_order=_SOURCE_ORDER_BATTLEFIELD,
-                                effect_id=f"battlefield:{source.object_id}:{fragment.semantic_key}:{handler_index}",
-                                source_id=source.object_id,
-                                player=seat,
-                                kind=PlayerContinuousEffectKind.PROTECTION_FRAGMENT,
-                                payload=ability_fragment_to_dict(value),
-                                sublayer_order=handler_index,
-                            ))
-
-    if include_protection:
-        from ..rules.opponent_player_protection import opponent_protection_entries
-
-        for opp_entry in opponent_protection_entries(host, seat):
-            for idx, fragment_dict in enumerate(opp_entry.fragments):
+    entries: list[PlayerContinuousEffectEntry] = []
+    for rule_entry in collect_game_rule_effects(getattr(host.state, "continuous_effects", None) or ()):
+        if rule_entry.kind == "player_turn_rule":
+            effect = rule_entry.spec
+            if effect.player is None or effect.player == seat:
                 entries.append(PlayerContinuousEffectEntry(
-                    timestamp=opp_entry.timestamp,
-                    source_order=_SOURCE_ORDER_BATTLEFIELD,
-                    effect_id=f"battlefield:{opp_entry.object_id}:{opp_entry.semantic_key}:opponent:{idx}",
-                    source_id=opp_entry.object_id,
+                    timestamp=rule_entry.timestamp,
+                    source_order=_SOURCE_ORDER_JOURNAL,
+                    effect_id=effect.effect_id,
+                    source_id=effect.source_id,
                     player=seat,
-                    kind=PlayerContinuousEffectKind.PROTECTION_FRAGMENT,
-                    payload=fragment_dict,
-                    sublayer_order=idx,
+                    kind=PlayerContinuousEffectKind.TURN_RULE,
+                    payload=effect.rule,
                 ))
+        elif rule_entry.kind == "turn_match_outcome_protection":
+            effect = rule_entry.spec
+            if effect.controller == seat:
+                entries.append(PlayerContinuousEffectEntry(
+                    timestamp=rule_entry.timestamp,
+                    source_order=_SOURCE_ORDER_JOURNAL,
+                    effect_id=effect.effect_id,
+                    source_id=effect.source_id,
+                    player=seat,
+                    kind=PlayerContinuousEffectKind.MATCH_OUTCOME_PROTECTION,
+                    payload=effect.to_dict(),
+                ))
+    return entries
 
-    entries.sort(key=lambda entry: entry.sort_key)
 
+def _collect_player_battlefield_effects(
+    host: Any,
+    player: Any,
+    seat: str,
+    *,
+    include_keywords: bool,
+    include_protection: bool,
+) -> list[PlayerContinuousEffectEntry]:
+    keyword_handler = PlayerTargetProtectionHandler()
+    controller_turn_handler = ControllerTurnPlayerHexproofHandler()
+    linked_handler = None
+    linked_card_type_protection_fragment = None
+    if include_protection:
+        from .chosen_characteristics import (
+            LinkedCardTypeProtectionHandler,
+            linked_card_type_protection_fragment as _linked_fragment,
+        )
+
+        linked_handler = LinkedCardTypeProtectionHandler()
+        linked_card_type_protection_fragment = _linked_fragment
+    active_player = getattr(host.state, "active_player", None)
+    entries: list[PlayerContinuousEffectEntry] = []
+    for object_id in player.zones.get("battlefield", ()):
+        source = host.state.cards[object_id]
+        if source.controller != seat or source.phased_out:
+            continue
+        has_linked_annotation = ANNOTATION in getattr(source, "annotations", ())
+        for fragment in host._effective_ability_fragments(source):
+            if not isinstance(fragment, StaticComponentSpec):
+                continue
+            program = host.semantics.get(fragment.semantic_key)
+            if program is None or not host.semantic_program_is_current_trusted(program):
+                continue
+            timestamp = _fragment_timestamp(source, fragment)
+            for handler_index, descriptor in enumerate(program.handlers):
+                handler_id = descriptor.get("handler_id")
+                effect_id = f"battlefield:{source.object_id}:{fragment.semantic_key}:{handler_index}"
+                if include_keywords and handler_id == keyword_handler.handler_id:
+                    entries.append(PlayerContinuousEffectEntry(
+                        timestamp=timestamp,
+                        source_order=_SOURCE_ORDER_BATTLEFIELD,
+                        effect_id=effect_id,
+                        source_id=source.object_id,
+                        player=seat,
+                        kind=PlayerContinuousEffectKind.TARGET_KEYWORD,
+                        payload=keyword_handler.validate(descriptor),
+                        sublayer_order=handler_index,
+                    ))
+                elif (
+                    include_keywords
+                    and handler_id == controller_turn_handler.handler_id
+                    and controller_turn_handler.applies_to_turn(source.controller, active_player)
+                ):
+                    entries.append(PlayerContinuousEffectEntry(
+                        timestamp=timestamp,
+                        source_order=_SOURCE_ORDER_BATTLEFIELD,
+                        effect_id=effect_id,
+                        source_id=source.object_id,
+                        player=seat,
+                        kind=PlayerContinuousEffectKind.TARGET_KEYWORD,
+                        payload=controller_turn_handler.validate(descriptor),
+                        sublayer_order=handler_index,
+                    ))
+                elif include_protection and has_linked_annotation and handler_id == PROTECTION_HANDLER:
+                    assert linked_handler is not None and linked_card_type_protection_fragment is not None
+                    linked_handler.validate(descriptor)
+                    card_type = bound_card_type(source, program.key)
+                    if card_type is not None:
+                        value = linked_card_type_protection_fragment(card_type)
+                        entries.append(PlayerContinuousEffectEntry(
+                            timestamp=timestamp,
+                            source_order=_SOURCE_ORDER_BATTLEFIELD,
+                            effect_id=effect_id,
+                            source_id=source.object_id,
+                            player=seat,
+                            kind=PlayerContinuousEffectKind.PROTECTION_FRAGMENT,
+                            payload=ability_fragment_to_dict(value),
+                            sublayer_order=handler_index,
+                        ))
+    return entries
+
+
+def _collect_opponent_protection_effects(host: Any, seat: str) -> list[PlayerContinuousEffectEntry]:
+    from ..rules.opponent_player_protection import opponent_protection_entries
+
+    entries: list[PlayerContinuousEffectEntry] = []
+    for opp_entry in opponent_protection_entries(host, seat):
+        for idx, fragment_dict in enumerate(opp_entry.fragments):
+            entries.append(PlayerContinuousEffectEntry(
+                timestamp=opp_entry.timestamp,
+                source_order=_SOURCE_ORDER_BATTLEFIELD,
+                effect_id=f"battlefield:{opp_entry.object_id}:{opp_entry.semantic_key}:opponent:{idx}",
+                source_id=opp_entry.object_id,
+                player=seat,
+                kind=PlayerContinuousEffectKind.PROTECTION_FRAGMENT,
+                payload=fragment_dict,
+                sublayer_order=idx,
+            ))
+    return entries
+
+
+def _reduce_player_continuous_entries(
+    seat: str,
+    entries: list[PlayerContinuousEffectEntry],
+) -> PlayerContinuousEffectsSnapshot:
     keywords: set[str] = set()
     fragments: list[dict[str, Any]] = []
     seen_fragments: set[str] = set()
@@ -350,6 +359,42 @@ def evaluate_player_continuous_effects(
         turn_rules=tuple(turn_rules),
         has_match_outcome_protection=has_match_outcome_protection,
     )
+
+
+def evaluate_player_continuous_effects(
+    host,
+    seat: str,
+    *,
+    include_keywords: bool = True,
+    include_protection: bool = True,
+    include_journal: bool = True,
+) -> PlayerContinuousEffectsSnapshot:
+    """Evaluate one player's continuous effects in post-object CR 613.10 timestamp order."""
+    player = host.state.players.get(seat)
+    if player is None:
+        return PlayerContinuousEffectsSnapshot(
+            seat=seat,
+            entries=(),
+            target_keywords=frozenset(),
+            protection_fragments=(),
+            turn_rules=(),
+            has_match_outcome_protection=False,
+        )
+
+    entries = _collect_player_stat_effects(
+        player, seat, include_keywords=include_keywords, include_protection=include_protection
+    )
+    if include_journal:
+        entries.extend(_collect_player_journal_effects(host, seat))
+    if include_keywords or include_protection:
+        entries.extend(_collect_player_battlefield_effects(
+            host, player, seat, include_keywords=include_keywords, include_protection=include_protection
+        ))
+    if include_protection:
+        entries.extend(_collect_opponent_protection_effects(host, seat))
+
+    entries.sort(key=lambda entry: entry.sort_key)
+    return _reduce_player_continuous_entries(seat, entries)
 
 
 def current_player_target_keywords(host, seat):

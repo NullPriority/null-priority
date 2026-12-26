@@ -26,39 +26,9 @@ def _card_ref(card: Any) -> str:
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    getter = getattr(host_or_query, "_effective_card_data", None)
-    if callable(getter):
-        data = getter(card)
-        if isinstance(data, Mapping):
-            return dict(data)
-    card_db = getattr(host_or_query, "card_db", None)
-    name = str(getattr(card, "printed_name", "") or "")
-    if card_db is not None and name:
-        try:
-            rec = card_db.lookup(name)
-        except Exception:
-            rec = None
-        if rec is not None:
-            return {
-                "name": rec.name,
-                "type_line": rec.type_line or "",
-                "power": rec.power,
-                "toughness": rec.toughness,
-                "mana_cost": rec.mana_cost or "",
-                "mana_value": rec.mana_value,
-                "keywords": list(getattr(rec, "keywords", ()) or ()),
-                "colors": list(getattr(rec, "colors", ()) or ()),
-            }
-    return {
-        "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ""),
-        "power": getattr(card, "printed_power", None),
-        "toughness": getattr(card, "printed_toughness", None),
-        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
-        "mana_value": getattr(card, "mana_value", None),
-        "keywords": list(getattr(card, "keywords", ()) or ()),
-        "colors": list(getattr(card, "colors", ()) or ()),
-    }
+    from .card_value_helpers import effective_card_data_with_mana
+
+    return effective_card_data_with_mana(host_or_query, card)
 
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
@@ -186,15 +156,18 @@ def _is_in_graveyard(card: Any) -> bool:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = getattr(host_or_query, "state", host_or_query)
-    if state is None:
-        return None
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return None
+    from ..effect_runtime.state_and_permissions import (
+        current_turn_sequence as _shared_current_turn_sequence,
+    )
+    from .state_access import resolve_state as _resolve_state
+
+    return _shared_current_turn_sequence(
+        host_or_query,
+        fallback,
+        resolve_state_fn=_resolve_state,
+        attrs=("turn_sequence",),
+        default=None,
+    )
 
 
 from .state_access import player_state as _player_state

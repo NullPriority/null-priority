@@ -182,43 +182,15 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 from .event_logging import emit_typed_event
+from .card_value_helpers import card_colors_with_mana_fallback as _card_colors_with_mana_fallback
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return _card_colors_with_mana_fallback(
+        host_or_query, card, lookup_card_record_fn=_lookup_card_record,
+    )
 
 
 def _is_white_card(host_or_query: Any, card: Any) -> bool:

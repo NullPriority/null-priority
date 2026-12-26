@@ -19,6 +19,7 @@ from .intents import IntentPlan
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from ..rules.p2_host_helpers import lookup_card_by_ref
+from .card_value_helpers import graveyard_to_battlefield_zone_move_intent as _graveyard_to_battlefield_zone_move_intent_helper
 
 
 def _card_by_ref(host: Any, ref: str) -> Any | None:
@@ -31,19 +32,11 @@ def _graveyard_to_battlefield_zone_move_intent(
     zone_move_cls: type[Any],
     entry_counter_cls: type[Any],
 ) -> Any:
-    return zone_move_cls(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    return _graveyard_to_battlefield_zone_move_intent_helper(
+        intent,
+        card,
+        zone_move_cls=zone_move_cls,
+        entry_counter_cls=entry_counter_cls,
     )
 from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move

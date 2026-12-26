@@ -229,15 +229,18 @@ def _active_seats(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = getattr(host_or_query, "state", host_or_query)
-    if state is None:
-        return None
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return None
+    from ..effect_runtime.state_and_permissions import (
+        current_turn_sequence as _shared_current_turn_sequence,
+    )
+    from .state_access import resolve_state as _resolve_state
+
+    return _shared_current_turn_sequence(
+        host_or_query,
+        fallback,
+        resolve_state_fn=_resolve_state,
+        attrs=("turn_sequence",),
+        default=None,
+    )
 
 
 

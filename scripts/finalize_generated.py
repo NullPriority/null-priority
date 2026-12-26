@@ -546,11 +546,7 @@ def _database(argument: str | None) -> Path | None:
     return path if path.is_absolute() else ROOT / path
 
 
-def main() -> int:
-    from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError
-    from scripts.generated_owner_cache import GeneratedOwnerCacheError
-
-    require_supported_python()
+def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Write or verify the complete discovered and registered "
@@ -604,7 +600,10 @@ def main() -> int:
             "index so a pre-push hook cannot silently omit them."
         ),
     )
-    args = parser.parse_args()
+    return parser
+
+
+def _validate_cli_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if (args.owner or args.max_seconds is not None or args.max_owners is not None) and not args.warm_cache:
         parser.error("--owner/--max-seconds/--max-owners require --warm-cache")
     if args.warm_cache and (args.include_manual or args.fail_on_change or args.tracked_only):
@@ -613,20 +612,53 @@ def main() -> int:
         parser.error("--resume-from requires --write")
     if args.compact_artifact and not args.check:
         parser.error("--compact-artifact requires --check")
-    database = _database(args.db)
+
+
+def _mode_name(args: argparse.Namespace) -> str:
     if args.write:
-        mode_name = "write"
-    elif args.warm_cache:
-        mode_name = "warm-cache"
-    elif args.assemble:
-        mode_name = "assemble"
-    elif args.verify_receipt:
-        mode_name = "receipt"
-    else:
-        mode_name = "check"
+        return "write"
+    if args.warm_cache:
+        return "warm-cache"
+    if args.assemble:
+        return "assemble"
+    if args.verify_receipt:
+        return "receipt"
+    return "check"
+
+
+def _selected_resume_ids(
+    specs: tuple[GeneratorSpec, ...],
+    resume_from: list[str],
+) -> tuple[frozenset[str], str | list[str]]:
+    owners = list(dict.fromkeys(resume_from))
+    by_id = {spec.id: spec for spec in specs}
+    unknown = [name for name in owners if name not in by_id]
+    if unknown:
+        raise ValueError(f"Unknown generated-artifact owner: {', '.join(unknown)}")
+    outputs = tuple(output for name in owners for output in by_id[name].outputs)
+    return stabilization_ids(specs, outputs), (owners[0] if len(owners) == 1 else owners)
+
+
+def _receipt_summary(receipt_path: Path, receipt: object) -> dict[str, str]:
+    return {
+        "path": str(receipt_path),
+        "source_tree_fingerprint": receipt.source_tree_fingerprint,
+        "generated_outputs_fingerprint": receipt.generated_outputs_fingerprint,
+    }
+
+
+def main() -> int:
+    from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError
+    from scripts.generated_owner_cache import GeneratedOwnerCacheError
+
+    require_supported_python()
+    parser = _build_arg_parser()
+    args = parser.parse_args()
+    _validate_cli_args(parser, args)
+    database = _database(args.db)
     result: dict[str, object] = {
         "ok": False,
-        "mode": mode_name,
+        "mode": _mode_name(args),
         "manifest": "platform/generated-artifacts.json",
         "generator_count": None,
         "database": str(database) if database is not None else None,
@@ -646,15 +678,7 @@ def main() -> int:
                 root=ROOT,
             )
             result["database"] = receipt.database_path
-            result["receipt"] = {
-                "path": str(receipt_path),
-                "source_tree_fingerprint": (
-                    receipt.source_tree_fingerprint
-                ),
-                "generated_outputs_fingerprint": (
-                    receipt.generated_outputs_fingerprint
-                ),
-            }
+            result["receipt"] = _receipt_summary(receipt_path, receipt)
             result["ok"] = True
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0
@@ -663,18 +687,11 @@ def main() -> int:
         )
         selected_ids: frozenset[str] | None = None
         if args.resume_from:
-            owners = list(dict.fromkeys(args.resume_from))
-            by_id = {spec.id: spec for spec in specs}
-            unknown = [name for name in owners if name not in by_id]
-            if unknown:
-                raise ValueError(f"Unknown generated-artifact owner: {', '.join(unknown)}")
-            outputs = tuple(output for name in owners for output in by_id[name].outputs)
-            selected_ids = stabilization_ids(specs, outputs)
-            result["resume_from"] = owners[0] if len(owners) == 1 else owners
+            selected_ids, resume_label = _selected_resume_ids(specs, args.resume_from)
+            result["resume_from"] = resume_label
         compact_receipt = None
         if args.compact_artifact:
             from scripts.compact_ci_report import verified_dependency_artifact_receipt
-            from scripts.generated_owner_cache import GeneratedOwnerCacheError
 
             try:
                 compact_receipt = verified_dependency_artifact_receipt(
@@ -694,17 +711,13 @@ def main() -> int:
             result["write"] = write.summary()
             compact_receipt = write.compact_receipt
         if args.assemble or args.write:
-            from scripts.cloud_generated_artifacts import (
-                _owner_receipt_inventory,
-            )
+            from scripts.cloud_generated_artifacts import _owner_receipt_inventory
 
             try:
                 inventory = _owner_receipt_inventory(specs, required=args.assemble, database=database)
             except (CloudGeneratedArtifactError, GeneratedOwnerCacheError) as exc:
                 if args.assemble:
                     raise
-                # Older/resumed local writes can have optional envelopes for
-                # outputs they did not rebuild. Run every canonical check.
                 inventory = {}
                 result["owner_receipt_fallback"] = str(exc)
             result["owner_receipts"] = inventory
@@ -740,15 +753,7 @@ def main() -> int:
                 root=ROOT,
                 expected_database_identity=initial_database_identity,
             )
-            result["receipt"] = {
-                "path": str(receipt_path),
-                "source_tree_fingerprint": (
-                    receipt.source_tree_fingerprint
-                ),
-                "generated_outputs_fingerprint": (
-                    receipt.generated_outputs_fingerprint
-                ),
-            }
+            result["receipt"] = _receipt_summary(receipt_path, receipt)
     except (
         GeneratedFinalizationError,
         GeneratedFinalizationReceiptError,

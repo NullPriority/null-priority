@@ -406,6 +406,33 @@ def _verified_account_and_config(
     return sha256(json.dumps(account, sort_keys=True, ensure_ascii=True).encode("ascii")).digest()
 
 
+def _validate_choose_inputs(
+    *, prompt: str, model: str, reasoning_effort: str, ultrafast: bool, thread_id: str | None,
+    conversation: PilotConversation | None, deck_task: bool, background: bool, warm_prompt: str | None,
+) -> None:
+    if deck_task and (thread_id is not None or conversation is not None):
+        raise CodexPilotProviderError("Deck advice requires a separate conversation.")
+    if background and not deck_task:
+        raise CodexPilotProviderError("Only deck advice supports a background response deadline.")
+    if type(prompt) is not str or not prompt.strip():
+        raise CodexPilotProviderError("The Codex pilot requires a nonempty text decision.", stage="input")
+    try:
+        prompt.encode("utf-8")
+    except UnicodeError:
+        raise CodexPilotProviderError("The Codex pilot decision text is invalid.", stage="input") from None
+    if (type(model) is not str or not _ID.fullmatch(model) or type(reasoning_effort) is not str
+            or not _ID.fullmatch(reasoning_effort) or type(ultrafast) is not bool):
+        raise CodexPilotProviderError("Invalid Codex pilot model, effort or speed.")
+    if thread_id is not None:
+        try:
+            _identifier(thread_id)
+        except (ArtworkGenerationError, ValueError):
+            raise CodexPilotProviderError("Invalid Codex pilot thread identifier.") from None
+    if warm_prompt is not None and (deck_task or conversation is None or thread_id is None
+                                    or type(warm_prompt) is not str or not warm_prompt.strip()):
+        raise CodexPilotProviderError("A compact decision requires a live seat conversation.", stage="input")
+
+
 @dataclass(slots=True)
 class _PilotWorker:
     scope: ExitStack
@@ -536,31 +563,44 @@ class CodexPilotProvider:
         with self._request_slot(), self._session() as (app, _project, _home, _account, _disabled_features):
             return [model.public_row() for model in _models(app).values()]
 
+    def _prepare_worker(
+        self, scope: ExitStack, worker: _PilotWorker | None, *, model: str, reasoning_effort: str,
+        ultrafast: bool, thread_id: str | None, deck_task: bool,
+    ):
+        if worker is None:
+            app, project, home, account, disabled_features = scope.enter_context(self._session())
+            with _at_stage("model/list"):
+                entry = _models(app).get(model)
+                if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
+                    raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
+            tier = entry.ultrafast_tier if ultrafast else entry.normal_tier
+            with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
+                identity = _open_thread(
+                    app, project, model, reasoning_effort, tier, thread_id,
+                    home=home, instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
+                )
+            return app, project, home, account, disabled_features, identity, tier, 0
+        app, project, home, account = worker.app, worker.project, worker.home, worker.account
+        disabled_features = worker.disabled_features
+        with _at_stage("connect"):
+            if (self.project_dir.is_symlink() or self.project_dir.is_junction()
+                    or self.project_dir.resolve(strict=True) != project
+                    or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True) != home
+                    or _verified_account_and_config(
+                        app, project, disabled_features=disabled_features, idle_identity=worker.identity,
+                    ) != account):
+                raise CodexPilotProviderError("The verified Codex pilot environment changed.")
+        return app, project, home, account, disabled_features, worker.identity, worker.tier, worker.turns
+
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
                thread_id: str | None, conversation: PilotConversation | None = None,
                deck_task: bool = False, background: bool = False, warm_prompt: str | None = None) -> tuple[dict, str]:
         fields = _response_fields(schema)
-        if deck_task and (thread_id is not None or conversation is not None):
-            raise CodexPilotProviderError("Deck advice requires a separate conversation.")
-        if background and not deck_task:
-            raise CodexPilotProviderError("Only deck advice supports a background response deadline.")
-        if type(prompt) is not str or not prompt.strip():
-            raise CodexPilotProviderError("The Codex pilot requires a nonempty text decision.", stage="input")
-        try:
-            prompt.encode("utf-8")
-        except UnicodeError:
-            raise CodexPilotProviderError("The Codex pilot decision text is invalid.", stage="input") from None
-        if (type(model) is not str or not _ID.fullmatch(model) or type(reasoning_effort) is not str
-                or not _ID.fullmatch(reasoning_effort) or type(ultrafast) is not bool):
-            raise CodexPilotProviderError("Invalid Codex pilot model, effort or speed.")
-        if thread_id is not None:
-            try:
-                _identifier(thread_id)
-            except (ArtworkGenerationError, ValueError):
-                raise CodexPilotProviderError("Invalid Codex pilot thread identifier.") from None
-        if warm_prompt is not None and (deck_task or conversation is None or thread_id is None
-                                        or type(warm_prompt) is not str or not warm_prompt.strip()):
-            raise CodexPilotProviderError("A compact decision requires a live seat conversation.", stage="input")
+        _validate_choose_inputs(
+            prompt=prompt, model=model, reasoning_effort=reasoning_effort, ultrafast=ultrafast,
+            thread_id=thread_id, conversation=conversation, deck_task=deck_task,
+            background=background, warm_prompt=warm_prompt,
+        )
         started_at = monotonic()
         with self._request_slot(conversation) as lease:
             worker = self._take_worker(conversation)
@@ -573,31 +613,10 @@ class CodexPilotProvider:
                 worker = None
             scope = worker.scope if worker is not None else ExitStack()
             with scope:
-                if worker is None:
-                    app, project, home, account, disabled_features = scope.enter_context(self._session())
-                    with _at_stage("model/list"):
-                        entry = _models(app).get(model)
-                        if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
-                            raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
-                    tier = entry.ultrafast_tier if ultrafast else entry.normal_tier
-                    with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
-                        identity = _open_thread(
-                            app, project, model, reasoning_effort, tier, thread_id,
-                            home=home, instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
-                        )
-                    turns = 0
-                else:
-                    app, project, home, account = worker.app, worker.project, worker.home, worker.account
-                    disabled_features = worker.disabled_features
-                    with _at_stage("connect"):
-                        if (self.project_dir.is_symlink() or self.project_dir.is_junction()
-                                or self.project_dir.resolve(strict=True) != project
-                                or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True) != home
-                                or _verified_account_and_config(
-                                    app, project, disabled_features=disabled_features, idle_identity=worker.identity,
-                                ) != account):
-                            raise CodexPilotProviderError("The verified Codex pilot environment changed.")
-                    identity, tier, turns = worker.identity, worker.tier, worker.turns
+                app, project, home, account, disabled_features, identity, tier, turns = self._prepare_worker(
+                    scope, worker, model=model, reasoning_effort=reasoning_effort,
+                    ultrafast=ultrafast, thread_id=thread_id, deck_task=deck_task,
+                )
                 ready_at = monotonic()
                 use_warm_prompt = worker is not None and warm_prompt is not None
                 decision_text = warm_prompt if use_warm_prompt else prompt

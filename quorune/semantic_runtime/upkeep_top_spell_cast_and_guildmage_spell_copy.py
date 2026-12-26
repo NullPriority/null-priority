@@ -10,6 +10,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
+from .card_value_helpers import top_library_refs as _top_library_refs
 from .context import SemanticNodeError
 from .state_access import resolve_state as _resolve_state
 from .state_mutators import ensure_stats_list as _ensure_stats_list
@@ -27,28 +28,6 @@ def _get_player_state(state: Any, seat: str) -> Any | None:
         return players.get(seat)
     return None
 
-
-def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

@@ -30,6 +30,7 @@ from quorune.semantic_runtime.draw_library_anoint_compleat_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from stub_state_support import DrawCardsHost as _Host
 from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card, seat_for_zone
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -37,31 +38,6 @@ _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_41.j
 
 _ANOINT_OID = "402c3afe-7041-41a3-8fcd-64a060c12d4a"
 _COMPLEAT_OID = "c2a6cfb7-e5bd-49c8-aa51-fd5203eca8b8"
-
-
-class _Host:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def draw_cards(self, seat: str, count: int = 1, *, reason: str = "") -> list[str]:
-        pstate = self.state.players.get(seat)
-        if pstate is None:
-            return []
-        lib = pstate.zones.setdefault("library", [])
-        hand = pstate.zones.setdefault("hand", [])
-        drawn: list[str] = []
-        for _ in range(max(0, int(count))):
-            if not lib:
-                break
-            oid = lib.pop(0)
-            card = self.state.cards.get(oid)
-            if card is not None:
-                card.zone = "hand"
-                card.controller = seat
-            hand.append(oid)
-            drawn.append(oid)
-        return drawn
 
 
 def _make_state(

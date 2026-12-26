@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
+from .card_value_helpers import top_library_refs as _shared_top_library_refs
 from .context import SemanticNodeError, shared_resolve_state_player
 from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 
@@ -217,25 +218,7 @@ def _resolve_target_player(effect: Mapping[str, Any], item: Any, default_seat: s
 
 def _top_library_refs(host_or_query: Any, seat: str, count: int) -> tuple[str, ...]:
     """Return refs of the top ``count`` cards in ``seat``'s library (top-first)."""
-    if count <= 0:
-        return ()
-    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    # Library convention: index -1 is the top, index 0 is the bottom.
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
+    return _shared_top_library_refs(host_or_query, seat, count)
 
 
 def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:

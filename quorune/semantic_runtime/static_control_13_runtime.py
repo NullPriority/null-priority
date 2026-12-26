@@ -25,23 +25,15 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 from .card_type_queries import effective_card_data as _shared_effective_card_data_0d486ff2
 
 
+from .card_value_helpers import numeric_power_from_effective_data as _shared_numeric_power_from_effective_data
+
+
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    stat_fn = getattr(host_or_query, "_numeric_stat", None)
-    if callable(stat_fn):
-        return int(stat_fn(card.object_id, "power"))
-    data = _shared_effective_card_data_0d486ff2(host_or_query, card)
-    raw = data.get("power")
-    base = 0
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        base = int(raw)
-    elif isinstance(raw, str):
-        stripped = raw.strip()
-        if stripped.lstrip("-").isdigit():
-            base = int(stripped)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return _shared_numeric_power_from_effective_data(
+        host_or_query,
+        card,
+        effective_card_data_fn=_shared_effective_card_data_0d486ff2,
+    )
 from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
 from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
 from .state_mutators import ensure_annotations_list as _ensure_annotations_list

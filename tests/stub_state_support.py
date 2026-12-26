@@ -438,3 +438,30 @@ class NoRulingsDatabase:
     def rulings(record: Any) -> tuple[object, ...]:
         del record
         return ()
+
+
+class DrawCardsHost:
+    """Host double implementing minimal ``draw_cards`` over ``state.players`` zones."""
+
+    def __init__(self, state: Any, card_db: Any) -> None:
+        self.state = state
+        self.card_db = card_db
+
+    def draw_cards(self, seat: str, count: int = 1, *, reason: str = "") -> list[str]:
+        pstate = self.state.players.get(seat)
+        if pstate is None:
+            return []
+        lib = pstate.zones.setdefault("library", [])
+        hand = pstate.zones.setdefault("hand", [])
+        drawn: list[str] = []
+        for _ in range(max(0, int(count))):
+            if not lib:
+                break
+            oid = lib.pop(0)
+            card = self.state.cards.get(oid)
+            if card is not None:
+                card.zone = "hand"
+                card.controller = seat
+            hand.append(oid)
+            drawn.append(oid)
+        return drawn

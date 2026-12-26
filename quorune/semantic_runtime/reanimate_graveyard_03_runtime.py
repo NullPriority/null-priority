@@ -21,11 +21,11 @@ from .state_access import current_turn_sequence_strict as _current_turn_sequence
 from .state_access import resolve_state as shared_resolve_state_87928090
 
 
+from .card_value_helpers import game_seed_from_state_config as _shared_game_seed_from_state_config
+
+
 def _game_seed(host_or_query: Any) -> int:
-    state = shared_resolve_state_87928090(host_or_query)
-    config = getattr(state, "config", None)
-    seed = getattr(config, "seed", 0)
-    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
+    return _shared_game_seed_from_state_config(host_or_query)
 
 
 from .card_lookup import card_by_ref as _card_by_ref

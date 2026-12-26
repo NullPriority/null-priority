@@ -1158,6 +1158,61 @@ def execute_marvel_boy_counter_intent(
     }
 
 
+def _apply_panther_pounce_creature_buff(
+    sink: Any,
+    state: Any,
+    target_creature: Any,
+    source_ref: str | None,
+) -> bool:
+    from ..continuous_effect_state import commit_continuous_effect
+    from ..continuous_effects import (
+        ContinuousEffect,
+        ContinuousEffectDuration,
+        ContinuousEffectOrigin,
+        ContinuousObjectIdentity,
+        ContinuousOperation,
+        Layer,
+    )
+    from ..object_predicate import ObjectQuerySpec
+
+    identity = ContinuousObjectIdentity(
+        target_creature.object_id,
+        getattr(target_creature, "logical_object_id", target_creature.object_id),
+    )
+    ts = _next_timestamp(sink)
+    pt_effect = ContinuousEffect(
+        effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}pt:{target_creature.object_id}:{ts}",
+        source_id=source_ref or target_creature.object_id,
+        layer=Layer.POWER_TOUGHNESS,
+        sublayer="7c",
+        timestamp=ts,
+        operations=(ContinuousOperation("modify_power_toughness", (1, 0)),),
+        origin=ContinuousEffectOrigin.RESOLUTION,
+        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        applies=ObjectQuerySpec(zones=("battlefield",)),
+        locked_objects=(identity,),
+    )
+    flying_effect = ContinuousEffect(
+        effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}flying:{target_creature.object_id}:{ts + 1}",
+        source_id=source_ref or target_creature.object_id,
+        layer=Layer.ABILITY,
+        sublayer="6",
+        timestamp=ts + 1,
+        operations=(ContinuousOperation("add_ability", "Flying"),),
+        origin=ContinuousEffectOrigin.RESOLUTION,
+        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        applies=ObjectQuerySpec(zones=("battlefield",)),
+        locked_objects=(identity,),
+    )
+    commit_continuous_effect(state, pt_effect)
+    commit_continuous_effect(state, flying_effect)
+
+    if bool(getattr(target_creature, "tapped", False)):
+        target_creature.tapped = False
+        return True
+    return False
+
+
 def execute_panther_pounce_intent(
     sink: Any,
     intent: PantherPounceIntent,
@@ -1169,18 +1224,8 @@ def execute_panther_pounce_intent(
        until end of turn.
     3. Untap that creature.
     """
-    from ..continuous_effect_state import commit_continuous_effect
-    from ..continuous_effects import (
-        ContinuousEffect,
-        ContinuousEffectDuration,
-        ContinuousEffectOrigin,
-        ContinuousObjectIdentity,
-        ContinuousOperation,
-        Layer,
-    )
     from ..effect_runtime.objects_stack_and_tokens import _record_and_dispatch_investigate
     from ..fixed_token_production import FixedInvestigateSpec
-    from ..object_predicate import ObjectQuerySpec
     from ..token_creation import create_tokens
 
     state = _resolve_state(sink)
@@ -1250,45 +1295,18 @@ def execute_panther_pounce_intent(
     granted_flying = False
     untapped = False
     if creature_legal and target_creature is not None:
-        identity = ContinuousObjectIdentity(
-            target_creature.object_id,
-            getattr(target_creature, "logical_object_id", target_creature.object_id),
+        untapped = _apply_panther_pounce_creature_buff(
+            sink, state, target_creature, intent.source_ref
         )
-        ts = _next_timestamp(sink)
-        pt_effect = ContinuousEffect(
-            effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}pt:{target_creature.object_id}:{ts}",
-            source_id=intent.source_ref or target_creature.object_id,
-            layer=Layer.POWER_TOUGHNESS,
-            sublayer="7c",
-            timestamp=ts,
-            operations=(ContinuousOperation("modify_power_toughness", (1, 0)),),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(identity,),
-        )
-        flying_effect = ContinuousEffect(
-            effect_id=f"{PANTHER_POUNCE_EFFECT_PREFIX}flying:{target_creature.object_id}:{ts + 1}",
-            source_id=intent.source_ref or target_creature.object_id,
-            layer=Layer.ABILITY,
-            sublayer="6",
-            timestamp=ts + 1,
-            operations=(ContinuousOperation("add_ability", "Flying"),),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(identity,),
-        )
-        commit_continuous_effect(state, pt_effect)
-        commit_continuous_effect(state, flying_effect)
         pumped = True
         granted_flying = True
 
-        was_tapped = bool(getattr(target_creature, "tapped", False))
-        if was_tapped:
-            target_creature.tapped = False
-            untapped = True
-
+    resolved_ref = (
+        getattr(target_creature, "ref", intent.target_creature_ref)
+        if creature_legal
+        else None
+    )
+    resolved_player = intent.target_player if player_legal else None
     _append_event(
         state,
         actor=intent.actor,
@@ -1298,13 +1316,9 @@ def execute_panther_pounce_intent(
             "source_ref": intent.source_ref,
             "fizzled": False,
             "investigated": investigated,
-            "target_player": intent.target_player if player_legal else None,
+            "target_player": resolved_player,
             "clues_created": list(clues_created),
-            "target_creature_ref": (
-                getattr(target_creature, "ref", intent.target_creature_ref)
-                if creature_legal
-                else None
-            ),
+            "target_creature_ref": resolved_ref,
             "pumped": pumped,
             "granted_flying": granted_flying,
             "untapped": untapped,
@@ -1314,13 +1328,9 @@ def execute_panther_pounce_intent(
     return {
         "fizzled": False,
         "investigated": investigated,
-        "target_player": intent.target_player if player_legal else None,
+        "target_player": resolved_player,
         "clues_created": clues_created,
-        "target_creature_ref": (
-            getattr(target_creature, "ref", intent.target_creature_ref)
-            if creature_legal
-            else None
-        ),
+        "target_creature_ref": resolved_ref,
         "pumped": pumped,
         "granted_flying": granted_flying,
         "untapped": untapped,

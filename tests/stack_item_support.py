@@ -447,3 +447,48 @@ def prepare_session_main_priority(session: Any, seat: str = "A") -> None:
     engine.permissions.invalidate_current()
     engine._grant_priority(seat)
     engine.pump()
+
+
+def stage_spell(
+    session: Any,
+    source: CardInstance,
+    program: Any,
+    *,
+    targets: Iterable[str] = (),
+    checkpoint_fn: Any,
+) -> None:
+    """Move a spell card onto the stack with its semantic program and grant priority to seat A."""
+    try:
+        from engine_advance_support import (
+            grant_priority_and_reset_checkpoint,
+            start_precombat_main,
+        )
+    except ImportError:
+        from tests.engine_advance_support import (
+            grant_priority_and_reset_checkpoint,
+            start_precombat_main,
+        )
+
+    engine = session.engine
+    engine._remove_from_zone(source)
+    engine._reset_zone_change(source, "stack")
+    source.zone = "stack"
+    source.controller = "A"
+    engine.state.stack.append(
+        StackItem(
+            stack_id=f"stack:{source.ref}",
+            ref=f"S-{source.ref}",
+            kind="spell",
+            controller="A",
+            label=source.printed_name,
+            card_object_id=source.object_id,
+            source_object_id=source.object_id,
+            semantic_key=program.key,
+            targets=list(targets),
+            default_destination="graveyard",
+            visibility=list(engine.seats),
+            context={"targets_chosen_at_creation": True},
+        )
+    )
+    start_precombat_main(engine)
+    grant_priority_and_reset_checkpoint(session, "A", checkpoint_fn=checkpoint_fn)

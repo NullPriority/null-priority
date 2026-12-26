@@ -787,75 +787,34 @@ class GnashingOfTheTeethChoiceHandler:
             )
 
         if mode == GNASHING_MODE_MINUS_FIVE:
-            if effect.get("target_ref"):
-                preset = str(effect["target_ref"])
-                if preset not in legal_creatures:
-                    raise SemanticChoiceError(
-                        f"Illegal creature target for {GNASHING_NAME}: {preset}"
-                    )
-                intent = GnashingOfTheTeethIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=mode,
-                    target_ref=preset,
-                    turn_sequence=turn_seq,
+            return self._prepare_minus_five(effect, actor, source_ref, mode, legal_creatures, turn_seq)
+
+        # mode == GNASHING_MODE_MINUS_ONE_PLAYER
+        return self._prepare_minus_one_player(effect, actor, source_ref, mode, legal_players, turn_seq)
+
+    def _prepare_minus_five(
+        self,
+        effect: Mapping[str, Any],
+        actor: str,
+        source_ref: str,
+        mode: str,
+        legal_creatures: tuple[str, ...],
+        turn_seq: int,
+    ) -> SemanticChoicePreparation:
+        if effect.get("target_ref"):
+            preset = str(effect["target_ref"])
+            if preset not in legal_creatures:
+                raise SemanticChoiceError(
+                    f"Illegal creature target for {GNASHING_NAME}: {preset}"
                 )
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(
-                        {
-                            "op": GNASHING_OP,
-                            "p2_b5_12_version": 1,
-                            "_actor": actor,
-                            "_source_ref": source_ref,
-                            "mode": mode,
-                            "target_ref": preset,
-                        }
-                    ),
-                    intent=intent,
-                    reason="preset_target_bound",
-                )
-            if not legal_creatures:
-                intent = GnashingOfTheTeethIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=mode,
-                    target_ref="",
-                    turn_sequence=turn_seq,
-                )
-                return automatic_preparation(
-                    continuation_effect=FrozenMap(
-                        {
-                            "op": GNASHING_OP,
-                            "p2_b5_12_version": 1,
-                            "_actor": actor,
-                            "_source_ref": source_ref,
-                            "mode": mode,
-                            "target_ref": "",
-                        }
-                    ),
-                    intent=intent,
-                    reason="no_legal_targets",
-                )
-            choice = ObjectChoice(
-                field_name="target_ref",
-                legal_refs=legal_creatures,
-                zones=("battlefield",),
+            intent = GnashingOfTheTeethIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mode=mode,
+                target_ref=preset,
+                turn_sequence=turn_seq,
             )
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target creature for {GNASHING_NAME} (-5/-5 and exile if dies).",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": GNASHING_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "mode": mode,
-                        "legal_refs": legal_creatures,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GNASHING_OP,
@@ -863,11 +822,74 @@ class GnashingOfTheTeethChoiceHandler:
                         "_actor": actor,
                         "_source_ref": source_ref,
                         "mode": mode,
+                        "target_ref": preset,
                     }
                 ),
+                intent=intent,
+                reason="preset_target_bound",
             )
+        if not legal_creatures:
+            intent = GnashingOfTheTeethIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mode=mode,
+                target_ref="",
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=FrozenMap(
+                    {
+                        "op": GNASHING_OP,
+                        "p2_b5_12_version": 1,
+                        "_actor": actor,
+                        "_source_ref": source_ref,
+                        "mode": mode,
+                        "target_ref": "",
+                    }
+                ),
+                intent=intent,
+                reason="no_legal_targets",
+            )
+        choice = ObjectChoice(
+            field_name="target_ref",
+            legal_refs=legal_creatures,
+            zones=("battlefield",),
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"Choose target creature for {GNASHING_NAME} (-5/-5 and exile if dies).",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": GNASHING_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "mode": mode,
+                    "legal_refs": legal_creatures,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": GNASHING_OP,
+                    "p2_b5_12_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "mode": mode,
+                }
+            ),
+        )
 
-        # mode == GNASHING_MODE_MINUS_ONE_PLAYER
+    def _prepare_minus_one_player(
+        self,
+        effect: Mapping[str, Any],
+        actor: str,
+        source_ref: str,
+        mode: str,
+        legal_players: tuple[str, ...],
+        turn_seq: int,
+    ) -> SemanticChoicePreparation:
         if effect.get("target_player"):
             preset_player = str(effect["target_player"])
             if preset_player not in legal_players:

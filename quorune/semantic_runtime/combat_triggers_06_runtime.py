@@ -619,22 +619,9 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 def _parse_mana_value_from_cost(mana_cost: str) -> int:
     """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
+    from .card_value_helpers import parse_mana_value_from_cost
+
+    return parse_mana_value_from_cost(mana_cost)
 
 
 # ---------------------------------------------------------------------------

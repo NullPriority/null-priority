@@ -18,13 +18,9 @@ from .context import (
     shared_resolve_state_player,
 )
 from .intents import IntentPlan
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
 def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import mana_value_from_cost
 from ..entity_models import StackItem

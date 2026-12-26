@@ -25,13 +25,10 @@ from .context import (
 from .intents import IntentPlan
 from .context import SemanticNodeError
 from .state_access import resolve_state as _resolve_state
+from .card_value_helpers import graveyard_to_battlefield_zone_move_intent as _graveyard_to_battlefield_zone_move_intent_helper
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
 def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
 from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .state_access import current_turn_sequence as _current_turn_sequence
 from .card_lookup import card_by_ref as _card_by_ref
@@ -52,19 +49,11 @@ def _graveyard_to_battlefield_zone_move_intent(
     zone_move_cls: type[Any],
     entry_counter_cls: type[Any],
 ) -> Any:
-    return zone_move_cls(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    return _graveyard_to_battlefield_zone_move_intent_helper(
+        intent,
+        card,
+        zone_move_cls=zone_move_cls,
+        entry_counter_cls=entry_counter_cls,
     )
 from .effect_source_binding import shared_bind_actor_source_fields
 from .event_logging import log_event_with_defaults

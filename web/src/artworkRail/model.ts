@@ -8,6 +8,7 @@ import type { ArtworkRecipe, RecipeIngredient } from "../artworkTemplates";
 import { deckBoardLabels } from "../DeckEditor";
 import { selectedImage, type ArtworkCard, type ArtworkRevision, type ArtworkWorkspace } from "../deckArtworkWorkspace";
 import { compareDeckCards } from "../deckReviewLayout";
+import { readStorageJson } from "../storageUtils.ts";
 
 export const boardOrder = Object.keys(deckBoardLabels) as DeckBoard[];
 export const deckCardTypes = ["Artifact", "Battle", "Creature", "Enchantment", "Instant", "Land", "Planeswalker", "Sorcery", "Token"];
@@ -88,12 +89,10 @@ export function orderFaces(left: WorkFace, right: WorkFace, order: CardOrder): n
 }
 
 export function loadWork(storageKey: string, first: string): LocalWork | undefined {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey) || "null") as Partial<LocalWork> | null;
-    if (parsed?.cards && typeof parsed.cards === "object") {
-      return { selected: first || parsed.selected || "", height: Math.max(145, Math.min(310, Number(parsed.height) || 218)), cards: parsed.cards };
-    }
-  } catch { /* A disabled or unavailable store should not stop the workbench. */ }
+  const parsed = readStorageJson<Partial<LocalWork> | null>(storageKey, null);
+  if (parsed?.cards && typeof parsed.cards === "object") {
+    return { selected: first || parsed.selected || "", height: Math.max(145, Math.min(310, Number(parsed.height) || 218)), cards: parsed.cards };
+  }
   return undefined;
 }
 

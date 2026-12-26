@@ -341,13 +341,156 @@ P2_B7_13_INTENT_TYPES: tuple[type, ...] = (
 # Intent executors
 # ---------------------------------------------------------------------------
 
+def _lorehold_create_spirit(state: Any, pstate: Any, controller: str, turn_seq: int) -> str | None:
+    if pstate is None:
+        return None
+    from ..entity_models import CardInstance
+
+    token_oid = _next_token_object_id(state)
+    token_ref = f"ref:{token_oid}"
+    token = CardInstance(
+        object_id=token_oid,
+        ref=token_ref,
+        oracle_id=LOREHOLD_SPIRIT_TOKEN_ORACLE_ID,
+        printed_name="Spirit",
+        marked_damage=0,
+        annotations={
+            "type_line": "Token Creature — Spirit",
+            "colors": ["R", "W"],
+            "power": 3,
+            "toughness": 2,
+            "base_power": 3,
+            "base_toughness": 2,
+            "is_token": True,
+        },
+        zone="battlefield",
+        owner=controller,
+        controller=controller,
+        entered_battlefield_turn_sequence=turn_seq,
+        is_token=True,
+    )
+    state.cards[token_oid] = token
+    pstate.zones.setdefault("battlefield", []).append(token_oid)
+    return token_ref
+
+
+def _lorehold_pump_team(sink: Any, controller: str, source_ref: str, turn_seq: int) -> list[str]:
+    pumped_refs: list[str] = []
+    for creature in _controlled_creatures(sink, controller):
+        ann = getattr(creature, "annotations", None)
+        if not isinstance(ann, dict):
+            ann = {}
+            creature.annotations = ann
+        ann["power_bonus_eot"] = int(ann.get("power_bonus_eot", 0) or 0) + 1
+        if "power" in ann and isinstance(ann["power"], int):
+            ann["power"] = ann["power"] + 1
+        kws = list(ann.get("added_keywords", []))
+        for kw in ("indestructible", "haste"):
+            if kw not in kws:
+                kws.append(kw)
+        ann["added_keywords"] = kws
+        eot_list = list(ann.get("eot_modifiers", []))
+        eot_list.append(
+            {
+                "source_ref": source_ref,
+                "turn_sequence": turn_seq,
+                "power": 1,
+                "toughness": 0,
+                "keywords": ["indestructible", "haste"],
+            }
+        )
+        ann["eot_modifiers"] = eot_list
+        pumped_refs.append(str(getattr(creature, "ref", "")))
+    return pumped_refs
+
+
+def _lorehold_damage_and_life(
+    sink: Any,
+    players: dict[str, Any],
+    intent: LoreholdCommandIntent,
+    details: dict[str, Any],
+) -> None:
+    dmg_target = intent.damage_target_ref
+    if dmg_target in players:
+        target_player = players[dmg_target]
+        before = int(getattr(target_player, "life", 0) or 0)
+        target_player.life = before - 3
+        details["damage_result"] = {
+            "target": dmg_target,
+            "kind": "player",
+            "amount": 3,
+            "life_before": before,
+            "life_after": target_player.life,
+        }
+    else:
+        target_card = _card_by_ref(sink, dmg_target)
+        if (
+            target_card is not None
+            and getattr(target_card, "zone", None) == "battlefield"
+            and (_card_types(sink, target_card) & _DAMAGEABLE_PERMANENT_TYPES)
+        ):
+            details["damage_result"] = _deal_damage_to_permanent(sink, target_card, 3)
+        else:
+            details["damage_result"] = {
+                "target": dmg_target,
+                "kind": "illegal",
+                "amount": 0,
+            }
+
+    life_seat = intent.life_target_seat
+    if life_seat in players:
+        life_player = players[life_seat]
+        life_player.life = int(getattr(life_player, "life", 0) or 0) + 3
+        details["life_gained_seat"] = life_seat
+        details["life_gained_amount"] = 3
+
+
+def _lorehold_sacrifice_draw(
+    sink: Any,
+    players: dict[str, Any],
+    intent: LoreholdCommandIntent,
+    details: dict[str, Any],
+) -> None:
+    sac_card = _card_by_ref(sink, intent.sacrifice_ref)
+    if (
+        sac_card is not None
+        and getattr(sac_card, "zone", None) == "battlefield"
+        and getattr(sac_card, "controller", None) == intent.controller
+    ):
+        sac_oid = str(getattr(sac_card, "object_id", ""))
+        ctrl_pstate = players.get(intent.controller)
+        owner_pstate = players.get(getattr(sac_card, "owner", intent.controller))
+        if callable(getattr(sink, "active_seats", None)):
+            from ..zone_transitions import ZoneTransitionOwner
+
+            ZoneTransitionOwner(sink).move_card(sac_oid, "graveyard")
+        else:
+            if ctrl_pstate is not None:
+                bf = ctrl_pstate.zones.get("battlefield")
+                if isinstance(bf, list) and sac_oid in bf:
+                    bf.remove(sac_oid)
+            if getattr(sac_card, "is_token", False):
+                sac_card.zone = "removed"
+            elif owner_pstate is not None:
+                owner_pstate.zones.setdefault("graveyard", []).append(sac_oid)
+                sac_card.zone = "graveyard"
+            else:
+                sac_card.zone = "graveyard"
+        details["sacrificed_ref"] = str(getattr(sac_card, "ref", ""))
+
+    drawn = 0
+    for _ in range(2):
+        if _draw_one_card(sink, intent.controller):
+            drawn += 1
+    details["cards_drawn"] = drawn
+
+
 def _execute_lorehold_command(
     sink: Any,
     intent: LoreholdCommandIntent,
 ) -> tuple[str, dict[str, Any]]:
     state = _resolve_state(sink)
     players = getattr(state, "players", None) or {}
-    cards = getattr(state, "cards", None) or {}
     pstate = players.get(intent.controller)
     modes = normalize_lorehold_modes(intent.modes)
     turn_seq = _current_turn_sequence(state)
@@ -364,140 +507,19 @@ def _execute_lorehold_command(
         "cards_drawn": 0,
     }
 
-    # Execute chosen modes strictly in printed order (CR 700.2f).
     for mode in modes:
         if mode == LOREHOLD_MODE_CREATE_SPIRIT:
-            if pstate is None:
-                continue
-            from ..entity_models import CardInstance
-
-            token_oid = _next_token_object_id(state)
-            token_ref = f"ref:{token_oid}"
-            token = CardInstance(
-                object_id=token_oid,
-                ref=token_ref,
-                oracle_id=LOREHOLD_SPIRIT_TOKEN_ORACLE_ID,
-                printed_name="Spirit",
-                marked_damage=0,
-                annotations={
-                    "type_line": "Token Creature — Spirit",
-                    "colors": ["R", "W"],
-                    "power": 3,
-                    "toughness": 2,
-                    "base_power": 3,
-                    "base_toughness": 2,
-                    "is_token": True,
-                },
-                zone="battlefield",
-                owner=intent.controller,
-                controller=intent.controller,
-                entered_battlefield_turn_sequence=turn_seq,
-                is_token=True,
-            )
-            state.cards[token_oid] = token
-            pstate.zones.setdefault("battlefield", []).append(token_oid)
-            details["created_token_ref"] = token_ref
-
+            token_ref = _lorehold_create_spirit(state, pstate, intent.controller, turn_seq)
+            if token_ref is not None:
+                details["created_token_ref"] = token_ref
         elif mode == LOREHOLD_MODE_PUMP_TEAM:
-            creatures = _controlled_creatures(sink, intent.controller)
-            pumped_refs: list[str] = []
-            for creature in creatures:
-                ann = getattr(creature, "annotations", None)
-                if not isinstance(ann, dict):
-                    ann = {}
-                    creature.annotations = ann
-                ann["power_bonus_eot"] = int(ann.get("power_bonus_eot", 0) or 0) + 1
-                if "power" in ann and isinstance(ann["power"], int):
-                    ann["power"] = ann["power"] + 1
-                kws = list(ann.get("added_keywords", []))
-                for kw in ("indestructible", "haste"):
-                    if kw not in kws:
-                        kws.append(kw)
-                ann["added_keywords"] = kws
-                eot_list = list(ann.get("eot_modifiers", []))
-                eot_list.append(
-                    {
-                        "source_ref": intent.source_ref,
-                        "turn_sequence": turn_seq,
-                        "power": 1,
-                        "toughness": 0,
-                        "keywords": ["indestructible", "haste"],
-                    }
-                )
-                ann["eot_modifiers"] = eot_list
-                pumped_refs.append(str(getattr(creature, "ref", "")))
-            details["pumped_creature_refs"] = pumped_refs
-
+            details["pumped_creature_refs"] = _lorehold_pump_team(
+                sink, intent.controller, intent.source_ref, turn_seq
+            )
         elif mode == LOREHOLD_MODE_DAMAGE_AND_LIFE:
-            dmg_target = intent.damage_target_ref
-            if dmg_target in players:
-                target_player = players[dmg_target]
-                before = int(getattr(target_player, "life", 0) or 0)
-                target_player.life = before - 3
-                details["damage_result"] = {
-                    "target": dmg_target,
-                    "kind": "player",
-                    "amount": 3,
-                    "life_before": before,
-                    "life_after": target_player.life,
-                }
-            else:
-                target_card = _card_by_ref(sink, dmg_target)
-                if (
-                    target_card is not None
-                    and getattr(target_card, "zone", None) == "battlefield"
-                    and (_card_types(sink, target_card) & _DAMAGEABLE_PERMANENT_TYPES)
-                ):
-                    details["damage_result"] = _deal_damage_to_permanent(
-                        sink, target_card, 3
-                    )
-                else:
-                    details["damage_result"] = {
-                        "target": dmg_target,
-                        "kind": "illegal",
-                        "amount": 0,
-                    }
-
-            life_seat = intent.life_target_seat
-            if life_seat in players:
-                life_player = players[life_seat]
-                life_player.life = int(getattr(life_player, "life", 0) or 0) + 3
-                details["life_gained_seat"] = life_seat
-                details["life_gained_amount"] = 3
-
+            _lorehold_damage_and_life(sink, players, intent, details)
         elif mode == LOREHOLD_MODE_SACRIFICE_DRAW:
-            sac_card = _card_by_ref(sink, intent.sacrifice_ref)
-            if (
-                sac_card is not None
-                and getattr(sac_card, "zone", None) == "battlefield"
-                and getattr(sac_card, "controller", None) == intent.controller
-            ):
-                sac_oid = str(getattr(sac_card, "object_id", ""))
-                ctrl_pstate = players.get(intent.controller)
-                owner_pstate = players.get(getattr(sac_card, "owner", intent.controller))
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(sac_oid, "graveyard")
-                else:
-                    if ctrl_pstate is not None:
-                        bf = ctrl_pstate.zones.get("battlefield")
-                        if isinstance(bf, list) and sac_oid in bf:
-                            bf.remove(sac_oid)
-                    if getattr(sac_card, "is_token", False):
-                        sac_card.zone = "removed"
-                    elif owner_pstate is not None:
-                        owner_pstate.zones.setdefault("graveyard", []).append(sac_oid)
-                        sac_card.zone = "graveyard"
-                    else:
-                        sac_card.zone = "graveyard"
-                details["sacrificed_ref"] = str(getattr(sac_card, "ref", ""))
-
-            drawn = 0
-            for _ in range(2):
-                if _draw_one_card(sink, intent.controller):
-                    drawn += 1
-            details["cards_drawn"] = drawn
+            _lorehold_sacrifice_draw(sink, players, intent, details)
 
     if pstate is not None:
         _ensure_stats_list(pstate, LOREHOLD_COMMAND_STATS_KEY).append(dict(details))

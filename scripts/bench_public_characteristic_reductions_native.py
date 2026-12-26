@@ -205,51 +205,42 @@ def _oracle_match(row: Any, *, zones: tuple[str, ...] = (), types_all: tuple[str
     return True
 
 
-def _run_parity_checks(native_mod: Any) -> None:
-    from dataclasses import replace
-    from quorune.object_predicate import ObjectQuerySpec
-    from quorune.object_query import ObjectQueryResult, _native_query_plan
+def _make_parity_row(row_cls: Any, **kw: Any) -> Any:
+    base: dict[str, Any] = dict(
+        object_id="1", ref="r1", printed_name="X", owner="A", controller="A",
+        zone="battlefield", types=("creature",), mana_value=2.0,
+        effective_power=1, effective_toughness=1,
+    )
+    base.update(kw)
+    return row_cls(**base)
 
-    class RowSub(ObjectQueryResult):
-        pass
 
-    class ListSub(list):
-        pass
-
-    def mk(**kw: Any) -> ObjectQueryResult:
-        base: dict[str, Any] = dict(
-            object_id="1", ref="r1", printed_name="X", owner="A", controller="A",
-            zone="battlefield", types=("creature",), mana_value=2.0,
-            effective_power=1, effective_toughness=1,
-        )
-        base.update(kw)
-        return ObjectQueryResult(**base)
-
-    # 1. Empty board & all phased out
-    empty: tuple[ObjectQueryResult, ...] = ()
+def _check_empty_and_phased_parity(
+    native_mod: Any, row_cls: Any, plans: dict[str, Any], mk: Callable[..., Any],
+) -> None:
+    empty: tuple[Any, ...] = ()
     all_phased = (mk(phased_out=True, effective_power=10, mana_value=10.0),)
-    q_all_bf = ObjectQuerySpec(zones=("battlefield",))
-    q_cr = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
-    q_art = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",))
-    q_land = ObjectQuerySpec(zones=("battlefield",), types_all=("land",))
-    p_all = _native_query_plan(q_all_bf)
-    p_cr = _native_query_plan(q_cr)
-    p_art = _native_query_plan(q_art)
-    p_land = _native_query_plan(q_land)
+    p_cr, p_art, p_land = plans["cr"], plans["art"], plans["land"]
 
-    assert native_mod.public_power_totals(empty, ObjectQueryResult) == (0, 0)
-    assert native_mod.public_power_totals(empty, ObjectQueryResult, p_cr) == (0, 0)
-    assert native_mod.public_power_totals(all_phased, ObjectQueryResult) == (0, 0)
-    assert native_mod.greatest_power_positions(empty, ObjectQueryResult) == []
-    assert native_mod.greatest_power_positions(all_phased, ObjectQueryResult) == []
-    assert native_mod.greatest_mana_value_positions(empty, ObjectQueryResult, p_art) == []
-    assert native_mod.greatest_mana_value_positions(all_phased, ObjectQueryResult, p_art) == []
-    assert native_mod.public_characteristic_reduce(empty, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_SUM) == 0
-    assert native_mod.public_characteristic_reduce(empty, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_DISTINCT_COUNT) == 0
-    assert native_mod.public_characteristic_reduce(empty, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_MAXIMUM) == 0
-    assert native_mod.public_characteristic_reduce(empty, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_COUNT_AT_LEAST, 4) == 0
-    assert native_mod.public_seat_count_compare(empty, ObjectQueryResult, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN) == 0
-    assert native_mod.public_seat_counts(empty, ObjectQueryResult, p_land, PLAYERS) == [0, 0, 0, 0]
+    assert native_mod.public_power_totals(empty, row_cls) == (0, 0)
+    assert native_mod.public_power_totals(empty, row_cls, p_cr) == (0, 0)
+    assert native_mod.public_power_totals(all_phased, row_cls) == (0, 0)
+    assert native_mod.greatest_power_positions(empty, row_cls) == []
+    assert native_mod.greatest_power_positions(all_phased, row_cls) == []
+    assert native_mod.greatest_mana_value_positions(empty, row_cls, p_art) == []
+    assert native_mod.greatest_mana_value_positions(all_phased, row_cls, p_art) == []
+    assert native_mod.public_characteristic_reduce(empty, row_cls, p_cr, STAT_POWER, REDUCE_SUM) == 0
+    assert native_mod.public_characteristic_reduce(empty, row_cls, p_cr, STAT_POWER, REDUCE_DISTINCT_COUNT) == 0
+    assert native_mod.public_characteristic_reduce(empty, row_cls, p_cr, STAT_POWER, REDUCE_MAXIMUM) == 0
+    assert native_mod.public_characteristic_reduce(empty, row_cls, p_cr, STAT_POWER, REDUCE_COUNT_AT_LEAST, 4) == 0
+    assert native_mod.public_seat_count_compare(empty, row_cls, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN) == 0
+    assert native_mod.public_seat_counts(empty, row_cls, p_land, PLAYERS) == [0, 0, 0, 0]
+
+
+def _check_stat_and_overflow_parity(
+    native_mod: Any, row_cls: Any, plans: dict[str, Any], mk: Callable[..., Any],
+) -> tuple[Any, ...]:
+    p_all, p_cr, p_art, p_a = plans["all"], plans["cr"], plans["art"], plans["a"]
 
     # 2. Negative powers, tied maxima ordering, phased-out higher creature
     neg_rows = (
@@ -260,55 +251,71 @@ def _run_parity_checks(native_mod: Any) -> None:
         mk(object_id="4", ref="r4", controller="B", effective_power=2),
         mk(object_id="5", ref="r5", controller="C", effective_power=99, phased_out=True),
     )
-    assert native_mod.public_power_totals(neg_rows, ObjectQueryResult) == (-2, 4)
-    assert native_mod.public_power_totals(list(neg_rows), ObjectQueryResult) == (-2, 4)
-    assert native_mod.greatest_power_positions(neg_rows, ObjectQueryResult) == [3, 4]
-    assert native_mod.greatest_power_positions(list(neg_rows), ObjectQueryResult) == [3, 4]
-    p_a = _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="A"))
-    assert native_mod.public_power_totals(neg_rows, ObjectQueryResult, p_a) == (2, 2)
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_MAXIMUM) == 2
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_COUNT_AT_LEAST, 0) == 3
+    assert native_mod.public_power_totals(neg_rows, row_cls) == (-2, 4)
+    assert native_mod.public_power_totals(list(neg_rows), row_cls) == (-2, 4)
+    assert native_mod.greatest_power_positions(neg_rows, row_cls) == [3, 4]
+    assert native_mod.greatest_power_positions(list(neg_rows), row_cls) == [3, 4]
+    assert native_mod.public_power_totals(neg_rows, row_cls, p_a) == (2, 2)
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_cr, STAT_POWER, REDUCE_MAXIMUM) == 2
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_cr, STAT_POWER, REDUCE_COUNT_AT_LEAST, 0) == 3
 
     # Only negative powers -> maximum must be -1, NOT 0
     only_neg = (
         mk(effective_power=-5),
         mk(effective_power=-1),
     )
-    assert native_mod.public_characteristic_reduce(only_neg, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_MAXIMUM) == -1
-    assert native_mod.greatest_power_positions(only_neg, ObjectQueryResult) == [1]
+    assert native_mod.public_characteristic_reduce(only_neg, row_cls, p_cr, STAT_POWER, REDUCE_MAXIMUM) == -1
+    assert native_mod.greatest_power_positions(only_neg, row_cls) == [1]
 
     # 3. Non-creature row with stat=power/toughness yields 0
     mixed_nc = (
         mk(types=("artifact",), effective_power=None, effective_toughness=None),
         mk(types=("creature",), effective_power=3, effective_toughness=4),
     )
-    assert native_mod.public_characteristic_reduce(mixed_nc, ObjectQueryResult, p_all, STAT_POWER, REDUCE_SUM) == 3
-    assert native_mod.public_characteristic_reduce(mixed_nc, ObjectQueryResult, p_all, STAT_POWER, REDUCE_DISTINCT_COUNT) == 2
-    assert native_mod.public_characteristic_reduce(mixed_nc, ObjectQueryResult, p_all, STAT_TOUGHNESS, REDUCE_COUNT_AT_LEAST, 4) == 1
+    assert native_mod.public_characteristic_reduce(mixed_nc, row_cls, p_all, STAT_POWER, REDUCE_SUM) == 3
+    assert native_mod.public_characteristic_reduce(mixed_nc, row_cls, p_all, STAT_POWER, REDUCE_DISTINCT_COUNT) == 2
+    assert native_mod.public_characteristic_reduce(mixed_nc, row_cls, p_all, STAT_TOUGHNESS, REDUCE_COUNT_AT_LEAST, 4) == 1
 
     # 4. Missing stat => None
     missing_p = (mk(effective_power=None),)
     missing_t = (mk(effective_toughness=None),)
-    assert native_mod.public_power_totals(missing_p, ObjectQueryResult) is None
-    assert native_mod.public_power_totals(missing_p, ObjectQueryResult, p_cr) is None
-    assert native_mod.greatest_power_positions(missing_p, ObjectQueryResult) is None
-    assert native_mod.public_characteristic_reduce(missing_p, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_SUM) is None
-    assert native_mod.public_characteristic_reduce(missing_t, ObjectQueryResult, p_cr, STAT_TOUGHNESS, REDUCE_MAXIMUM) is None
+    assert native_mod.public_power_totals(missing_p, row_cls) is None
+    assert native_mod.public_power_totals(missing_p, row_cls, p_cr) is None
+    assert native_mod.greatest_power_positions(missing_p, row_cls) is None
+    assert native_mod.public_characteristic_reduce(missing_p, row_cls, p_cr, STAT_POWER, REDUCE_SUM) is None
+    assert native_mod.public_characteristic_reduce(missing_t, row_cls, p_cr, STAT_TOUGHNESS, REDUCE_MAXIMUM) is None
 
     # 5. i64::MAX overflow => None
     big_rows = (mk(effective_power=2**62), mk(effective_power=2**62))
-    assert native_mod.public_power_totals(big_rows, ObjectQueryResult) is None
-    assert native_mod.public_characteristic_reduce(big_rows, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_SUM) is None
+    assert native_mod.public_power_totals(big_rows, row_cls) is None
+    assert native_mod.public_characteristic_reduce(big_rows, row_cls, p_cr, STAT_POWER, REDUCE_SUM) is None
 
     # 6. Invalid mana_value => None (NaN, Inf, -Inf, -1.0, 2.5, 2**53, bool)
     for bad_mv in (float("nan"), float("inf"), float("-inf"), -1.0, 2.5, float(2**53), 2**53, True):
         bad_row = (mk(types=("artifact",), mana_value=bad_mv),)
-        assert native_mod.public_characteristic_reduce(bad_row, ObjectQueryResult, p_art, STAT_MANA_VALUE, REDUCE_SUM) is None, bad_mv
-        assert native_mod.greatest_mana_value_positions(bad_row, ObjectQueryResult, p_art) is None, bad_mv
+        assert native_mod.public_characteristic_reduce(bad_row, row_cls, p_art, STAT_MANA_VALUE, REDUCE_SUM) is None, bad_mv
+        assert native_mod.greatest_mana_value_positions(bad_row, row_cls, p_art) is None, bad_mv
     # -0.0 is accepted as 0
     neg_zero = (mk(types=("artifact",), mana_value=-0.0),)
-    assert native_mod.public_characteristic_reduce(neg_zero, ObjectQueryResult, p_art, STAT_MANA_VALUE, REDUCE_SUM) == 0
-    assert native_mod.greatest_mana_value_positions(neg_zero, ObjectQueryResult, p_art) == [0]
+    assert native_mod.public_characteristic_reduce(neg_zero, row_cls, p_art, STAT_MANA_VALUE, REDUCE_SUM) == 0
+    assert native_mod.greatest_mana_value_positions(neg_zero, row_cls, p_art) == [0]
+    return neg_rows
+
+
+def _check_control_and_guard_parity(
+    native_mod: Any, row_cls: Any, plans: dict[str, Any], mk: Callable[..., Any], neg_rows: tuple[Any, ...],
+) -> None:
+    from dataclasses import replace
+
+    class RowSub(row_cls):  # type: ignore[misc,valid-type]
+        pass
+
+    class ListSub(list):
+        pass
+
+    p_all, p_cr, p_land = plans["all"], plans["cr"], plans["land"]
+    p_nonowner, p_excl = plans["nonowner"], plans["excl"]
+    p_known, p_kw, p_land_phased = plans["known"], plans["kw"], plans["land_phased"]
 
     # 7. controller=None, excluded_controllers, nonowner_control, inactive seat
     ctrl_rows = (
@@ -319,51 +326,46 @@ def _run_parity_checks(native_mod: Any) -> None:
         mk(object_id="4", ref="r4", owner="D", controller="D", types=("land",)),
         mk(object_id="5", ref="r5", owner="D", controller="D", types=("land",)),
     )
-    assert native_mod.public_seat_count_compare(ctrl_rows, ObjectQueryResult, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN) == 1
-    assert native_mod.public_seat_counts(ctrl_rows, ObjectQueryResult, p_land, PLAYERS) == [1, 2, 1, 2]
+    assert native_mod.public_seat_count_compare(ctrl_rows, row_cls, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN) == 1
+    assert native_mod.public_seat_counts(ctrl_rows, row_cls, p_land, PLAYERS) == [1, 2, 1, 2]
     assert native_mod.public_seat_count_compare(
-        (mk(types=("land",), controller=None),), ObjectQueryResult, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN,
+        (mk(types=("land",), controller=None),), row_cls, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN,
     ) is None
 
     # excluded_controllers & nonowner_control
-    p_nonowner = _native_query_plan(ObjectQuerySpec(zones=("battlefield",), controlled_by_nonowner=True))
-    p_excl = _native_query_plan(ObjectQuerySpec(zones=("battlefield",), excluded_controllers=("A",)))
     mixed_ctrl = (
         mk(owner="A", controller="A", effective_power=10),
         mk(owner="A", controller="B", effective_power=3),
         mk(owner="B", controller="C", effective_power=4),
     )
-    assert native_mod.public_power_totals(mixed_ctrl, ObjectQueryResult, p_nonowner) == (7, 2)
-    assert native_mod.public_power_totals(mixed_ctrl, ObjectQueryResult, p_excl) == (7, 2)
+    assert native_mod.public_power_totals(mixed_ctrl, row_cls, p_nonowner) == (7, 2)
+    assert native_mod.public_power_totals(mixed_ctrl, row_cls, p_excl) == (7, 2)
 
     # 8. known_to_actor=False / face_down
-    p_known = _native_query_plan(ObjectQuerySpec(zones=("battlefield",), known_to_actor=True))
     fd_rows = (
         mk(known_to_actor=False, face_down=True, effective_power=50),
         mk(known_to_actor=True, face_down=False, effective_power=2),
     )
-    assert native_mod.public_power_totals(fd_rows, ObjectQueryResult, p_known) == (2, 1)
+    assert native_mod.public_power_totals(fd_rows, row_cls, p_known) == (2, 1)
 
     # 9. Subclass & keyword predicate guards => None
     sub_rows = (RowSub(
         object_id="1", ref="r1", printed_name="X", owner="A", controller="A",
         zone="battlefield", types=("creature",), mana_value=2.0, effective_power=1, effective_toughness=1,
     ),)
-    assert native_mod.public_power_totals(sub_rows, ObjectQueryResult) is None
-    assert native_mod.public_characteristic_reduce(sub_rows, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_SUM) is None
-    assert native_mod.public_power_totals(ListSub(neg_rows), ObjectQueryResult) is None
-    p_kw = _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), keywords_all=("flying",)))
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_kw, STAT_POWER, REDUCE_SUM) is None
+    assert native_mod.public_power_totals(sub_rows, row_cls) is None
+    assert native_mod.public_characteristic_reduce(sub_rows, row_cls, p_cr, STAT_POWER, REDUCE_SUM) is None
+    assert native_mod.public_power_totals(ListSub(neg_rows), row_cls) is None
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_kw, STAT_POWER, REDUCE_SUM) is None
 
     # 10. Invalid reduction/min_value combinations => None
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_COUNT_AT_LEAST, None) is None
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_cr, STAT_POWER, REDUCE_SUM, 1) is None
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_cr, 9, REDUCE_SUM) is None
-    assert native_mod.public_characteristic_reduce(neg_rows, ObjectQueryResult, p_cr, STAT_POWER, 9) is None
-    assert native_mod.public_seat_count_compare(ctrl_rows, ObjectQueryResult, p_land, "A", ACTIVE_SEATS, 9) is None
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_cr, STAT_POWER, REDUCE_COUNT_AT_LEAST, None) is None
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_cr, STAT_POWER, REDUCE_SUM, 1) is None
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_cr, 9, REDUCE_SUM) is None
+    assert native_mod.public_characteristic_reduce(neg_rows, row_cls, p_cr, STAT_POWER, 9) is None
+    assert native_mod.public_seat_count_compare(ctrl_rows, row_cls, p_land, "A", ACTIVE_SEATS, 9) is None
     assert native_mod.public_seat_count_compare(
-        ctrl_rows, ObjectQueryResult, _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("land",), include_phased_out=True)),
-        "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN,
+        ctrl_rows, row_cls, p_land_phased, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN,
     ) == 1
     # 11. Non-creature-requiring plan on public_power_totals must match Python query_objects + row.effective_power
     # (no extra creature filter): non-creature with effective_power=3 is included; effective_power=None returns None.
@@ -371,38 +373,61 @@ def _run_parity_checks(native_mod: Any) -> None:
         mk(object_id="0", ref="r0", owner="A", controller="B", types=("artifact",), effective_power=3),
         mk(object_id="1", ref="r1", owner="B", controller="C", types=("creature",), effective_power=4),
     )
-    assert native_mod.public_power_totals(nc_power_rows, ObjectQueryResult, p_all) == (7, 2)
-    assert native_mod.public_power_totals(nc_power_rows, ObjectQueryResult, p_nonowner) == (7, 2)
+    assert native_mod.public_power_totals(nc_power_rows, row_cls, p_all) == (7, 2)
+    assert native_mod.public_power_totals(nc_power_rows, row_cls, p_nonowner) == (7, 2)
     nc_missing_power = (
         mk(object_id="0", ref="r0", owner="A", controller="B", types=("artifact",), effective_power=None),
         mk(object_id="1", ref="r1", owner="B", controller="C", types=("creature",), effective_power=4),
     )
-    assert native_mod.public_power_totals(nc_missing_power, ObjectQueryResult, p_all) is None
-    assert native_mod.public_power_totals(nc_missing_power, ObjectQueryResult, p_nonowner) is None
+    assert native_mod.public_power_totals(nc_missing_power, row_cls, p_all) is None
+    assert native_mod.public_power_totals(nc_missing_power, row_cls, p_nonowner) is None
     assert replace(neg_rows[0], effective_power=0).effective_power == 0
 
 
-def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
+def _run_parity_checks(native_mod: Any) -> None:
     from quorune.object_predicate import ObjectQuerySpec
-    from quorune.object_query import (
-        ObjectQueryResult, _native_query_plan, object_matches_query, query_objects,
-        standard_object_matchers_active,
-    )
-    from quorune.public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+    from quorune.object_query import ObjectQueryResult, _native_query_plan
 
-    q_cr_a = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="A")
-    q_cr = CONTROLLED_CREATURES_POWER_QUERY
-    q_art = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",))
-    q_land = ObjectQuerySpec(zones=("battlefield",), types_all=("land",))
-    q_nonland_gy = ObjectQuerySpec(zones=("graveyard",), excluded_types=("land",))
-    q_bf = ObjectQuerySpec(zones=("battlefield",))
+    def mk(**kw: Any) -> ObjectQueryResult:
+        return _make_parity_row(ObjectQueryResult, **kw)
 
-    p_cr_a = _native_query_plan(q_cr_a)
-    p_cr = _native_query_plan(q_cr)
-    p_art = _native_query_plan(q_art)
-    p_land = _native_query_plan(q_land)
-    p_nonland_gy = _native_query_plan(q_nonland_gy)
-    p_bf = _native_query_plan(q_bf)
+    plans = {
+        "all": _native_query_plan(ObjectQuerySpec(zones=("battlefield",))),
+        "cr": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))),
+        "art": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",))),
+        "land": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("land",))),
+        "a": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="A")),
+        "nonowner": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), controlled_by_nonowner=True)),
+        "excl": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), excluded_controllers=("A",))),
+        "known": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), known_to_actor=True)),
+        "kw": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), keywords_all=("flying",))),
+        "land_phased": _native_query_plan(ObjectQuerySpec(zones=("battlefield",), types_all=("land",), include_phased_out=True)),
+    }
+    _check_empty_and_phased_parity(native_mod, ObjectQueryResult, plans, mk)
+    neg_rows = _check_stat_and_overflow_parity(native_mod, ObjectQueryResult, plans, mk)
+    _check_control_and_guard_parity(native_mod, ObjectQueryResult, plans, mk, neg_rows)
+
+
+def _make_e2e_wrapper(
+    matchers_active: Callable[[], bool],
+    fast_fn: Callable[[Any], Any],
+    fallback_fn: Callable[[Any], Any],
+) -> Callable[[Any], Any]:
+    def wrapped(rows: Any) -> Any:
+        if type(rows) in (tuple, list) and matchers_active():
+            return fast_fn(rows)
+        return fallback_fn(rows)
+
+    return wrapped
+
+
+def _make_power_and_extremum_scenarios(
+    native_mod: Any, row_cls: Any, queries: dict[str, Any], plans: dict[str, Any],
+    object_matches_query: Callable[..., bool], query_objects: Callable[..., Any],
+    native_query_plan: Callable[..., Any], matchers_active: Callable[[], bool],
+) -> list[dict[str, Any]]:
+    q_cr_a, q_cr, q_art = queries["cr_a"], queries["cr"], queries["art"]
+    p_cr_a, p_cr, p_art = plans["cr_a"], plans["cr"], plans["art"]
 
     def py_power_totals_filtered(rows: Any) -> tuple[int, int]:
         vals = [r.effective_power for r in rows if object_matches_query(r, q_cr_a)]
@@ -413,17 +438,17 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return sum(vals), len(set(vals))
 
     def nat_power_totals_filtered(rows: Any) -> tuple[int, int] | None:
-        return native_mod.public_power_totals(rows, ObjectQueryResult, p_cr_a)
+        return native_mod.public_power_totals(rows, row_cls, p_cr_a)
 
     def py_power_totals_unfiltered(rows: Any) -> tuple[int, int]:
         vals = [r.effective_power for r in rows if object_matches_query(r, q_cr)]
         return sum(vals), len(set(vals))
 
     def hyb_power_totals_unfiltered(rows: Any) -> tuple[int, int] | None:
-        return native_mod.public_power_totals(rows, ObjectQueryResult)
+        return native_mod.public_power_totals(rows, row_cls)
 
     def nat_power_totals_unfiltered(rows: Any) -> tuple[int, int] | None:
-        return native_mod.public_power_totals(rows, ObjectQueryResult, p_cr)
+        return native_mod.public_power_totals(rows, row_cls, p_cr)
 
     def py_greatest_power(rows: Any) -> tuple[Any, ...]:
         crs = [r for r in rows if object_matches_query(r, q_cr)]
@@ -433,7 +458,7 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return tuple(r for r in crs if r.effective_power == mx)
 
     def nat_greatest_power(rows: Any) -> tuple[Any, ...]:
-        pos = native_mod.greatest_power_positions(rows, ObjectQueryResult)
+        pos = native_mod.greatest_power_positions(rows, row_cls)
         return tuple(rows[i] for i in pos)
 
     def py_greatest_artifact_mv(rows: Any) -> tuple[Any, ...]:
@@ -453,8 +478,64 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return tuple(r for r, mv in zip(arts, mvs) if mv == mx)
 
     def nat_greatest_artifact_mv(rows: Any) -> tuple[Any, ...]:
-        pos = native_mod.greatest_mana_value_positions(rows, ObjectQueryResult, p_art)
+        pos = native_mod.greatest_mana_value_positions(rows, row_cls, p_art)
         return tuple(rows[i] for i in pos)
+
+    return [
+        {
+            "name": "power_totals_filtered",
+            "arm_a": py_power_totals_filtered,
+            "arm_b": hyb_power_totals_filtered,
+            "arm_c": nat_power_totals_filtered,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: native_mod.public_power_totals(rows, row_cls, native_query_plan(q_cr_a)),
+                py_power_totals_filtered,
+            ),
+        },
+        {
+            "name": "power_totals_unfiltered",
+            "arm_a": py_power_totals_unfiltered,
+            "arm_b": hyb_power_totals_unfiltered,
+            "arm_c": nat_power_totals_unfiltered,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: native_mod.public_power_totals(rows, row_cls),
+                py_power_totals_unfiltered,
+            ),
+        },
+        {
+            "name": "greatest_power_ties",
+            "arm_a": py_greatest_power,
+            "arm_b": py_greatest_power,
+            "arm_c": nat_greatest_power,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: tuple(rows[i] for i in native_mod.greatest_power_positions(rows, row_cls)),
+                py_greatest_power,
+            ),
+        },
+        {
+            "name": "greatest_artifact_mv_ties",
+            "arm_a": py_greatest_artifact_mv,
+            "arm_b": hyb_greatest_artifact_mv,
+            "arm_c": nat_greatest_artifact_mv,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: tuple(rows[i] for i in native_mod.greatest_mana_value_positions(rows, row_cls, native_query_plan(q_art))),
+                py_greatest_artifact_mv,
+            ),
+        },
+    ]
+
+
+def _make_reduce_scenarios(
+    native_mod: Any, row_cls: Any, queries: dict[str, Any], plans: dict[str, Any],
+    object_matches_query: Callable[..., bool], query_objects: Callable[..., Any],
+    native_query_plan: Callable[..., Any], matchers_active: Callable[[], bool],
+) -> list[dict[str, Any]]:
+    q_cr, q_nonland_gy, q_bf = queries["cr"], queries["nonland_gy"], queries["bf"]
+    p_cr, p_nonland_gy, p_bf = plans["cr"], plans["nonland_gy"], plans["bf"]
 
     def py_toughness_ge4(rows: Any) -> int:
         return sum(r.effective_toughness >= 4 for r in rows if object_matches_query(r, q_cr))
@@ -463,7 +544,7 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return sum(r.effective_toughness >= 4 for r in query_objects(rows, q_cr))
 
     def nat_toughness_ge4(rows: Any) -> int | None:
-        return native_mod.public_characteristic_reduce(rows, ObjectQueryResult, p_cr, STAT_TOUGHNESS, REDUCE_COUNT_AT_LEAST, 4)
+        return native_mod.public_characteristic_reduce(rows, row_cls, p_cr, STAT_TOUGHNESS, REDUCE_COUNT_AT_LEAST, 4)
 
     def py_mv_distinct_gy(rows: Any) -> int:
         return len({_oracle_mana_value(r.mana_value) for r in rows if object_matches_query(r, q_nonland_gy)})
@@ -472,7 +553,7 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return len({_oracle_mana_value(r.mana_value) for r in query_objects(rows, q_nonland_gy)})
 
     def nat_mv_distinct_gy(rows: Any) -> int | None:
-        return native_mod.public_characteristic_reduce(rows, ObjectQueryResult, p_nonland_gy, STAT_MANA_VALUE, REDUCE_DISTINCT_COUNT)
+        return native_mod.public_characteristic_reduce(rows, row_cls, p_nonland_gy, STAT_MANA_VALUE, REDUCE_DISTINCT_COUNT)
 
     def py_power_sum_bf(rows: Any) -> int:
         return sum((r.effective_power if "creature" in r.types else 0) for r in rows if object_matches_query(r, q_bf))
@@ -481,7 +562,58 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return sum((r.effective_power if "creature" in r.types else 0) for r in query_objects(rows, q_bf))
 
     def nat_power_sum_bf(rows: Any) -> int | None:
-        return native_mod.public_characteristic_reduce(rows, ObjectQueryResult, p_bf, STAT_POWER, REDUCE_SUM)
+        return native_mod.public_characteristic_reduce(rows, row_cls, p_bf, STAT_POWER, REDUCE_SUM)
+
+    return [
+        {
+            "name": "reduce_toughness_ge4",
+            "arm_a": py_toughness_ge4,
+            "arm_b": hyb_toughness_ge4,
+            "arm_c": nat_toughness_ge4,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: native_mod.public_characteristic_reduce(
+                    rows, row_cls, native_query_plan(q_cr), STAT_TOUGHNESS, REDUCE_COUNT_AT_LEAST, 4,
+                ),
+                py_toughness_ge4,
+            ),
+        },
+        {
+            "name": "reduce_mv_distinct_gy",
+            "arm_a": py_mv_distinct_gy,
+            "arm_b": hyb_mv_distinct_gy,
+            "arm_c": nat_mv_distinct_gy,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: native_mod.public_characteristic_reduce(
+                    rows, row_cls, native_query_plan(q_nonland_gy), STAT_MANA_VALUE, REDUCE_DISTINCT_COUNT,
+                ),
+                py_mv_distinct_gy,
+            ),
+        },
+        {
+            "name": "reduce_power_sum_bf",
+            "arm_a": py_power_sum_bf,
+            "arm_b": hyb_power_sum_bf,
+            "arm_c": nat_power_sum_bf,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: native_mod.public_characteristic_reduce(
+                    rows, row_cls, native_query_plan(q_bf), STAT_POWER, REDUCE_SUM,
+                ),
+                py_power_sum_bf,
+            ),
+        },
+    ]
+
+
+def _make_seat_scenarios(
+    native_mod: Any, row_cls: Any, queries: dict[str, Any], plans: dict[str, Any],
+    object_matches_query: Callable[..., bool], query_objects: Callable[..., Any],
+    native_query_plan: Callable[..., Any], matchers_active: Callable[[], bool],
+) -> list[dict[str, Any]]:
+    q_cr, q_land = queries["cr"], queries["land"]
+    p_cr, p_land = plans["cr"], plans["land"]
 
     def py_more_lands(rows: Any) -> int:
         counts = Counter(r.controller for r in rows if not r.phased_out and object_matches_query(r, q_land))
@@ -495,7 +627,7 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         )
 
     def nat_more_lands(rows: Any) -> int | None:
-        return native_mod.public_seat_count_compare(rows, ObjectQueryResult, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN)
+        return native_mod.public_seat_count_compare(rows, row_cls, p_land, "A", ACTIVE_SEATS, CMP_GREATER_THAN_OWN)
 
     def py_fewer_creatures(rows: Any) -> int:
         counts = Counter(r.controller for r in rows if not r.phased_out and object_matches_query(r, q_cr))
@@ -509,7 +641,7 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         )
 
     def nat_fewer_creatures(rows: Any) -> int | None:
-        return native_mod.public_seat_count_compare(rows, ObjectQueryResult, p_cr, "A", ACTIVE_SEATS, CMP_LESS_THAN_OWN)
+        return native_mod.public_seat_count_compare(rows, row_cls, p_cr, "A", ACTIVE_SEATS, CMP_LESS_THAN_OWN)
 
     def py_seat_counts_lands(rows: Any) -> list[int]:
         counts = Counter(r.controller for r in rows if not r.phased_out and object_matches_query(r, q_land))
@@ -520,84 +652,74 @@ def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
         return [counts[s] for s in PLAYERS]
 
     def nat_seat_counts_lands(rows: Any) -> list[int] | None:
-        return native_mod.public_seat_counts(rows, ObjectQueryResult, p_land, PLAYERS)
+        return native_mod.public_seat_counts(rows, row_cls, p_land, PLAYERS)
 
-    # Wrapped E2E Arm C functions (include standard_object_matchers_active(), _native_query_plan(), active_seats tuple).
-    def e2e_power_totals_filtered(rows: Any) -> tuple[int, int] | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            return native_mod.public_power_totals(rows, ObjectQueryResult, _native_query_plan(q_cr_a))
-        return py_power_totals_filtered(rows)
+    def e2e_more_lands_fast(rows: Any) -> int | None:
+        seats = tuple(seat for seat, active in PLAYER_STATES if active)
+        return native_mod.public_seat_count_compare(
+            rows, row_cls, native_query_plan(q_land), "A", seats, CMP_GREATER_THAN_OWN,
+        )
 
-    def e2e_power_totals_unfiltered(rows: Any) -> tuple[int, int] | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            return native_mod.public_power_totals(rows, ObjectQueryResult)
-        return py_power_totals_unfiltered(rows)
-
-    def e2e_greatest_power(rows: Any) -> tuple[Any, ...]:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            pos = native_mod.greatest_power_positions(rows, ObjectQueryResult)
-            return tuple(rows[i] for i in pos)
-        return py_greatest_power(rows)
-
-    def e2e_greatest_artifact_mv(rows: Any) -> tuple[Any, ...]:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            pos = native_mod.greatest_mana_value_positions(rows, ObjectQueryResult, _native_query_plan(q_art))
-            return tuple(rows[i] for i in pos)
-        return py_greatest_artifact_mv(rows)
-
-    def e2e_toughness_ge4(rows: Any) -> int | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            return native_mod.public_characteristic_reduce(
-                rows, ObjectQueryResult, _native_query_plan(q_cr), STAT_TOUGHNESS, REDUCE_COUNT_AT_LEAST, 4,
-            )
-        return py_toughness_ge4(rows)
-
-    def e2e_mv_distinct_gy(rows: Any) -> int | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            return native_mod.public_characteristic_reduce(
-                rows, ObjectQueryResult, _native_query_plan(q_nonland_gy), STAT_MANA_VALUE, REDUCE_DISTINCT_COUNT,
-            )
-        return py_mv_distinct_gy(rows)
-
-    def e2e_power_sum_bf(rows: Any) -> int | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            return native_mod.public_characteristic_reduce(
-                rows, ObjectQueryResult, _native_query_plan(q_bf), STAT_POWER, REDUCE_SUM,
-            )
-        return py_power_sum_bf(rows)
-
-    def e2e_more_lands(rows: Any) -> int | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            seats = tuple(seat for seat, active in PLAYER_STATES if active)
-            return native_mod.public_seat_count_compare(
-                rows, ObjectQueryResult, _native_query_plan(q_land), "A", seats, CMP_GREATER_THAN_OWN,
-            )
-        return py_more_lands(rows)
-
-    def e2e_fewer_creatures(rows: Any) -> int | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            seats = tuple(seat for seat, active in PLAYER_STATES if active)
-            return native_mod.public_seat_count_compare(
-                rows, ObjectQueryResult, _native_query_plan(q_cr), "A", seats, CMP_LESS_THAN_OWN,
-            )
-        return py_fewer_creatures(rows)
-
-    def e2e_seat_counts_lands(rows: Any) -> list[int] | None:
-        if type(rows) in (tuple, list) and standard_object_matchers_active():
-            return native_mod.public_seat_counts(rows, ObjectQueryResult, _native_query_plan(q_land), PLAYERS)
-        return py_seat_counts_lands(rows)
+    def e2e_fewer_creatures_fast(rows: Any) -> int | None:
+        seats = tuple(seat for seat, active in PLAYER_STATES if active)
+        return native_mod.public_seat_count_compare(
+            rows, row_cls, native_query_plan(q_cr), "A", seats, CMP_LESS_THAN_OWN,
+        )
 
     return [
-        {"name": "power_totals_filtered", "arm_a": py_power_totals_filtered, "arm_b": hyb_power_totals_filtered, "arm_c": nat_power_totals_filtered, "arm_c_e2e": e2e_power_totals_filtered},
-        {"name": "power_totals_unfiltered", "arm_a": py_power_totals_unfiltered, "arm_b": hyb_power_totals_unfiltered, "arm_c": nat_power_totals_unfiltered, "arm_c_e2e": e2e_power_totals_unfiltered},
-        {"name": "greatest_power_ties", "arm_a": py_greatest_power, "arm_b": py_greatest_power, "arm_c": nat_greatest_power, "arm_c_e2e": e2e_greatest_power},
-        {"name": "greatest_artifact_mv_ties", "arm_a": py_greatest_artifact_mv, "arm_b": hyb_greatest_artifact_mv, "arm_c": nat_greatest_artifact_mv, "arm_c_e2e": e2e_greatest_artifact_mv},
-        {"name": "reduce_toughness_ge4", "arm_a": py_toughness_ge4, "arm_b": hyb_toughness_ge4, "arm_c": nat_toughness_ge4, "arm_c_e2e": e2e_toughness_ge4},
-        {"name": "reduce_mv_distinct_gy", "arm_a": py_mv_distinct_gy, "arm_b": hyb_mv_distinct_gy, "arm_c": nat_mv_distinct_gy, "arm_c_e2e": e2e_mv_distinct_gy},
-        {"name": "reduce_power_sum_bf", "arm_a": py_power_sum_bf, "arm_b": hyb_power_sum_bf, "arm_c": nat_power_sum_bf, "arm_c_e2e": e2e_power_sum_bf},
-        {"name": "seat_compare_more_lands", "arm_a": py_more_lands, "arm_b": hyb_more_lands, "arm_c": nat_more_lands, "arm_c_e2e": e2e_more_lands},
-        {"name": "seat_compare_fewer_creatures", "arm_a": py_fewer_creatures, "arm_b": hyb_fewer_creatures, "arm_c": nat_fewer_creatures, "arm_c_e2e": e2e_fewer_creatures},
-        {"name": "seat_counts_lands", "arm_a": py_seat_counts_lands, "arm_b": hyb_seat_counts_lands, "arm_c": nat_seat_counts_lands, "arm_c_e2e": e2e_seat_counts_lands},
+        {
+            "name": "seat_compare_more_lands",
+            "arm_a": py_more_lands,
+            "arm_b": hyb_more_lands,
+            "arm_c": nat_more_lands,
+            "arm_c_e2e": _make_e2e_wrapper(matchers_active, e2e_more_lands_fast, py_more_lands),
+        },
+        {
+            "name": "seat_compare_fewer_creatures",
+            "arm_a": py_fewer_creatures,
+            "arm_b": hyb_fewer_creatures,
+            "arm_c": nat_fewer_creatures,
+            "arm_c_e2e": _make_e2e_wrapper(matchers_active, e2e_fewer_creatures_fast, py_fewer_creatures),
+        },
+        {
+            "name": "seat_counts_lands",
+            "arm_a": py_seat_counts_lands,
+            "arm_b": hyb_seat_counts_lands,
+            "arm_c": nat_seat_counts_lands,
+            "arm_c_e2e": _make_e2e_wrapper(
+                matchers_active,
+                lambda rows: native_mod.public_seat_counts(rows, row_cls, native_query_plan(q_land), PLAYERS),
+                py_seat_counts_lands,
+            ),
+        },
+    ]
+
+
+def _build_scenarios(native_mod: Any) -> list[dict[str, Any]]:
+    from quorune.object_predicate import ObjectQuerySpec
+    from quorune.object_query import (
+        ObjectQueryResult, _native_query_plan, object_matches_query, query_objects,
+        standard_object_matchers_active,
+    )
+    from quorune.public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+
+    queries = {
+        "cr_a": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="A"),
+        "cr": CONTROLLED_CREATURES_POWER_QUERY,
+        "art": ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",)),
+        "land": ObjectQuerySpec(zones=("battlefield",), types_all=("land",)),
+        "nonland_gy": ObjectQuerySpec(zones=("graveyard",), excluded_types=("land",)),
+        "bf": ObjectQuerySpec(zones=("battlefield",)),
+    }
+    plans = {key: _native_query_plan(spec) for key, spec in queries.items()}
+    common = (
+        native_mod, ObjectQueryResult, queries, plans,
+        object_matches_query, query_objects, _native_query_plan, standard_object_matchers_active,
+    )
+    return [
+        *_make_power_and_extremum_scenarios(*common),
+        *_make_reduce_scenarios(*common),
+        *_make_seat_scenarios(*common),
     ]
 
 

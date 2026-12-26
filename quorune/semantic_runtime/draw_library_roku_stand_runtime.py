@@ -133,39 +133,8 @@ def _extract_x_value(mapping: Mapping[str, Any]) -> int:
 
 
 
-def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        return ann
-    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
-    card.annotations = new_ann
-    return new_ann
-
-
-def _apply_temp_pt_mod(
-    card: Any,
-    power_delta: int,
-    toughness_delta: int,
-    source_tag: str,
-    turn_seq: int,
-) -> dict[str, Any]:
-    anns = _ensure_card_annotations_dict(card)
-    mods = anns.get("pt_modifiers")
-    if not isinstance(mods, list):
-        mods = list(mods) if isinstance(mods, (tuple, list)) else []
-    entry = {
-        "power_delta": int(power_delta),
-        "toughness_delta": int(toughness_delta),
-        "layer": "7c",
-        "duration": "until_end_of_turn",
-        "source_tag": source_tag,
-        "turn_sequence": turn_seq,
-    }
-    mods.append(entry)
-    anns["pt_modifiers"] = mods
-    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
-    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
-    return entry
+from .state_mutators import ensure_card_annotations_dict as _ensure_card_annotations_dict
+from .card_value_helpers import apply_temp_pt_mod as _apply_temp_pt_mod
 
 
 def _apply_scry(

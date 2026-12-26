@@ -915,6 +915,17 @@ def execute_p2_b3_32_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise SemanticNodeError(f"Unsupported p2-b3-32 intent: {intent!r}")
 
 
+def _anrakyr_abort(
+    sink: Any,
+    actor: str,
+    message: str,
+    payload: dict[str, Any],
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    _emit_event(sink, ANRAKYR_EVENT, message, payload, actor=actor, changed_players=[actor])
+    return result
+
+
 def _execute_anrakyr_cast_artifact(
     sink: Any,
     intent: AnrakyrCastArtifactIntent,
@@ -928,23 +939,15 @@ def _execute_anrakyr_cast_artifact(
         return {"cast": False, "life_paid": 0, "reason": "controller_inactive"}
 
     if not intent.card_ref or not intent.origin:
-        _emit_event(
-            sink,
-            ANRAKYR_EVENT,
+        return _anrakyr_abort(
+            sink, actor,
             f"{actor} declined to cast an artifact via {ANRAKYR_NAME}.",
             {
-                "controller": actor,
-                "cast": False,
-                "declined": True,
-                "card_ref": None,
-                "origin": None,
-                "mana_value": 0,
-                "life_paid": 0,
+                "controller": actor, "cast": False, "declined": True,
+                "card_ref": None, "origin": None, "mana_value": 0, "life_paid": 0,
             },
-            actor=actor,
-            changed_players=[actor],
+            {"cast": False, "declined": True, "life_paid": 0},
         )
-        return {"cast": False, "declined": True, "life_paid": 0}
 
     card = _card_by_ref(sink, intent.card_ref)
     if (
@@ -957,71 +960,43 @@ def _execute_anrakyr_cast_artifact(
         )
         or not is_artifact_card(sink, card)
     ):
-        _emit_event(
-            sink,
-            ANRAKYR_EVENT,
+        return _anrakyr_abort(
+            sink, actor,
             f"{ANRAKYR_NAME}: chosen artifact is no longer available to cast.",
             {
-                "controller": actor,
-                "cast": False,
-                "reason": "card_missing_or_invalid",
-                "card_ref": intent.card_ref,
-                "origin": intent.origin,
-                "mana_value": 0,
-                "life_paid": 0,
+                "controller": actor, "cast": False, "reason": "card_missing_or_invalid",
+                "card_ref": intent.card_ref, "origin": intent.origin, "mana_value": 0, "life_paid": 0,
             },
-            actor=actor,
-            changed_players=[actor],
+            {"cast": False, "reason": "card_missing_or_invalid", "life_paid": 0},
         )
-        return {"cast": False, "reason": "card_missing_or_invalid", "life_paid": 0}
 
     mana_value = card_mana_value(sink, card)
     if actor_player.life < mana_value:
-        _emit_event(
-            sink,
-            ANRAKYR_EVENT,
+        return _anrakyr_abort(
+            sink, actor,
             f"{actor} cannot pay {mana_value} life to cast {card.printed_name} via {ANRAKYR_NAME}.",
             {
-                "controller": actor,
-                "cast": False,
-                "reason": "insufficient_life",
-                "card_ref": card.ref,
-                "card_name": card.printed_name,
-                "origin": intent.origin,
-                "mana_value": mana_value,
-                "life_paid": 0,
+                "controller": actor, "cast": False, "reason": "insufficient_life",
+                "card_ref": card.ref, "card_name": card.printed_name,
+                "origin": intent.origin, "mana_value": mana_value, "life_paid": 0,
             },
-            actor=actor,
-            changed_players=[actor],
+            {"cast": False, "reason": "insufficient_life", "life_paid": 0},
         )
-        return {"cast": False, "reason": "insufficient_life", "life_paid": 0}
 
     pairs = _free_cast_pairs(
-        sink,
-        actor,
-        card,
-        origin=intent.origin,
-        id_prefix="anrakyr-pay-life",
+        sink, actor, card, origin=intent.origin, id_prefix="anrakyr-pay-life",
     )
     if not pairs:
-        _emit_event(
-            sink,
-            ANRAKYR_EVENT,
+        return _anrakyr_abort(
+            sink, actor,
             f"{card.printed_name} cannot be cast right now via {ANRAKYR_NAME}.",
             {
-                "controller": actor,
-                "cast": False,
-                "reason": "not_castable",
-                "card_ref": card.ref,
-                "card_name": card.printed_name,
-                "origin": intent.origin,
-                "mana_value": mana_value,
-                "life_paid": 0,
+                "controller": actor, "cast": False, "reason": "not_castable",
+                "card_ref": card.ref, "card_name": card.printed_name,
+                "origin": intent.origin, "mana_value": mana_value, "life_paid": 0,
             },
-            actor=actor,
-            changed_players=[actor],
+            {"cast": False, "reason": "not_castable", "life_paid": 0},
         )
-        return {"cast": False, "reason": "not_castable", "life_paid": 0}
 
     _public, option, target_card = pairs[0]
     original_logical = target_card.logical_object_id
@@ -1048,40 +1023,97 @@ def _execute_anrakyr_cast_artifact(
         life_paid = 0
         if mana_value > 0:
             pay_life_cost(
-                sink,
-                actor,
-                mana_value,
-                source_ref=intent.source_ref,
-                recorded_by_caller=True,
+                sink, actor, mana_value, source_ref=intent.source_ref, recorded_by_caller=True,
             )
             life_paid = mana_value
 
+    payload = {
+        "controller": actor, "cast": True, "card_ref": intent.card_ref,
+        "card_name": card_name, "origin": intent.origin,
+        "mana_value": mana_value, "life_paid": life_paid,
+    }
     _emit_event(
-        sink,
-        ANRAKYR_EVENT,
-        (
-            f"{actor} paid {life_paid} life to cast {card_name} "
-            f"from {intent.origin} via {ANRAKYR_NAME}."
-        ),
-        {
-            "controller": actor,
-            "cast": True,
-            "card_ref": intent.card_ref,
-            "card_name": card_name,
-            "origin": intent.origin,
-            "mana_value": mana_value,
-            "life_paid": life_paid,
-        },
-        actor=actor,
-        changed_players=[actor],
+        sink, ANRAKYR_EVENT,
+        f"{actor} paid {life_paid} life to cast {card_name} from {intent.origin} via {ANRAKYR_NAME}.",
+        payload, actor=actor, changed_players=[actor],
     )
     return {
-        "cast": True,
-        "card_ref": intent.card_ref,
-        "card_name": card_name,
-        "origin": intent.origin,
-        "mana_value": mana_value,
-        "life_paid": life_paid,
+        "cast": True, "card_ref": intent.card_ref, "card_name": card_name,
+        "origin": intent.origin, "mana_value": mana_value, "life_paid": life_paid,
+    }
+
+
+def _chaos_mutation_polymorph_controller(
+    sink: Any,
+    intent: ChaosMutationIntent,
+    controller: str,
+    exiled_ref: str,
+    exiled_logical_id: str,
+    seed: Any,
+    revision: Any,
+    event_seq: Any,
+) -> dict[str, Any]:
+    player_obj = sink.state.players.get(controller)
+    if player_obj is None or not player_obj.in_game:
+        return {
+            "controller": controller,
+            "exiled_ref": exiled_ref,
+            "revealed_refs": (),
+            "put_onto_battlefield_ref": None,
+            "bottomed_refs": (),
+        }
+
+    library_ids = list(player_obj.zones.get("library") or ())
+    revealed_cards: list[Any] = []
+    non_creature_ids: list[str] = []
+    hit_card: Any | None = None
+    consumed_count = 0
+
+    for oid in reversed(library_ids):
+        consumed_count += 1
+        lib_card = sink.state.cards.get(oid)
+        if lib_card is None:
+            continue
+        revealed_cards.append(lib_card)
+        if is_creature_card(sink, lib_card):
+            hit_card = lib_card
+            break
+        non_creature_ids.append(oid)
+
+    unrevealed_ids = (
+        library_ids[: len(library_ids) - consumed_count]
+        if consumed_count < len(library_ids)
+        else []
+    )
+    rng = Random(
+        f"{seed}|p2_b3_32:chaos_mutation:v1|{revision}|{event_seq}|"
+        f"{controller}|{exiled_logical_id}"
+    )
+    shuffled_bottom_ids = list(non_creature_ids)
+    rng.shuffle(shuffled_bottom_ids)
+    player_obj.zones["library"] = shuffled_bottom_ids + unrevealed_ids
+
+    put_ref: str | None = None
+    if hit_card is not None:
+        player_obj.zones["library"].append(hit_card.object_id)
+        moved = sink.move_card(
+            hit_card.object_id,
+            "battlefield",
+            controller=controller,
+            reason=intent.reason,
+        )
+        put_ref = str(getattr(moved, "ref", hit_card.ref))
+
+    return {
+        "controller": controller,
+        "exiled_ref": exiled_ref,
+        "revealed_refs": tuple(str(c.ref) for c in revealed_cards),
+        "put_onto_battlefield_ref": put_ref,
+        "bottomed_refs": tuple(
+            str(sink.state.cards[oid].ref)
+            for oid in shuffled_bottom_ids
+            if oid in sink.state.cards
+        ),
     }
 
 
@@ -1089,24 +1121,15 @@ def _execute_chaos_mutation(
     sink: Any,
     intent: ChaosMutationIntent,
 ) -> dict[str, Any]:
-    had_targets = bool(intent.targets)
-    if not had_targets:
+    if not intent.targets:
         _emit_event(
-            sink,
-            CHAOS_MUTATION_EVENT,
+            sink, CHAOS_MUTATION_EVENT,
             f"{CHAOS_MUTATION_NAME} resolved with no targets.",
-            {
-                "controller": intent.actor,
-                "fizzled": False,
-                "exiled_refs": (),
-                "results": (),
-            },
-            actor=intent.actor,
-            changed_players=[intent.actor],
+            {"controller": intent.actor, "fizzled": False, "exiled_refs": (), "results": ()},
+            actor=intent.actor, changed_players=[intent.actor],
         )
         return {"fizzled": False, "exiled_refs": (), "results": ()}
 
-    # Revalidate targets on resolution (CR 608.2b) & enforce different controllers.
     legal_targets: list[tuple[str, Any]] = []
     seen_controllers: set[str] = set()
     for ref, expected_logical_id in intent.targets:
@@ -1132,27 +1155,18 @@ def _execute_chaos_mutation(
 
     if not legal_targets:
         _emit_event(
-            sink,
-            CHAOS_MUTATION_EVENT,
+            sink, CHAOS_MUTATION_EVENT,
             f"{CHAOS_MUTATION_NAME} fizzled: all targets are illegal.",
-            {
-                "controller": intent.actor,
-                "fizzled": True,
-                "exiled_refs": (),
-                "results": (),
-            },
-            actor=intent.actor,
-            changed_players=[intent.actor],
+            {"controller": intent.actor, "fizzled": True, "exiled_refs": (), "results": ()},
+            actor=intent.actor, changed_players=[intent.actor],
         )
         return {"fizzled": True, "exiled_refs": (), "results": ()}
 
-    # Order legal targets in APNAP order by their controller.
     order_index = {
         seat: idx for idx, seat in enumerate(_active_apnap_seats(sink, intent.actor))
     }
     legal_targets.sort(key=lambda pair: order_index.get(pair[0], len(order_index)))
 
-    # Step 1: Exile all legal target creatures (remembering each controller & logical id).
     exiled_entries: list[tuple[str, str, str]] = []
     exiled_refs: list[str] = []
     for controller, card in legal_targets:
@@ -1162,9 +1176,6 @@ def _execute_chaos_mutation(
         exiled_entries.append((controller, card_ref, logical_id))
         exiled_refs.append(card_ref)
 
-    # Step 2: For each creature exiled this way, reveal from top of controller's
-    # library until a creature card is revealed, put it onto the battlefield,
-    # then put the rest on the bottom in a deterministic random order.
     results: list[dict[str, Any]] = []
     changed_players: list[str] = [intent.actor]
     seed = getattr(getattr(sink.state, "config", None), "seed", 0)
@@ -1174,97 +1185,23 @@ def _execute_chaos_mutation(
     for controller, exiled_ref, exiled_logical_id in exiled_entries:
         if controller not in changed_players:
             changed_players.append(controller)
-        player_obj = sink.state.players.get(controller)
-        if player_obj is None or not player_obj.in_game:
-            results.append(
-                {
-                    "controller": controller,
-                    "exiled_ref": exiled_ref,
-                    "revealed_refs": (),
-                    "put_onto_battlefield_ref": None,
-                    "bottomed_refs": (),
-                }
-            )
-            continue
-
-        library_ids = list(player_obj.zones.get("library") or ())
-        revealed_cards: list[Any] = []
-        non_creature_ids: list[str] = []
-        hit_card: Any | None = None
-        consumed_count = 0
-
-        # Index -1 is top of library, 0 is bottom.
-        for oid in reversed(library_ids):
-            consumed_count += 1
-            lib_card = sink.state.cards.get(oid)
-            if lib_card is None:
-                continue
-            revealed_cards.append(lib_card)
-            if is_creature_card(sink, lib_card):
-                hit_card = lib_card
-                break
-            non_creature_ids.append(oid)
-
-        unrevealed_ids = (
-            library_ids[: len(library_ids) - consumed_count]
-            if consumed_count < len(library_ids)
-            else []
-        )
-
-        # Deterministic random shuffle of the non-creature revealed cards.
-        rng = Random(
-            f"{seed}|p2_b3_32:chaos_mutation:v1|{revision}|{event_seq}|"
-            f"{controller}|{exiled_logical_id}"
-        )
-        shuffled_bottom_ids = list(non_creature_ids)
-        rng.shuffle(shuffled_bottom_ids)
-
-        # Update library order: shuffled rest on bottom (index 0..), unrevealed on top.
-        player_obj.zones["library"] = shuffled_bottom_ids + unrevealed_ids
-
-        put_ref: str | None = None
-        if hit_card is not None:
-            # Put hit_card back in library momentarily if move_card expects it in zones["library"].
-            player_obj.zones["library"].append(hit_card.object_id)
-            moved = sink.move_card(
-                hit_card.object_id,
-                "battlefield",
-                controller=controller,
-                reason=intent.reason,
-            )
-            put_ref = str(getattr(moved, "ref", hit_card.ref))
-
-        revealed_refs = tuple(str(c.ref) for c in revealed_cards)
-        bottomed_refs = tuple(
-            str(sink.state.cards[oid].ref)
-            for oid in shuffled_bottom_ids
-            if oid in sink.state.cards
-        )
         results.append(
-            {
-                "controller": controller,
-                "exiled_ref": exiled_ref,
-                "revealed_refs": revealed_refs,
-                "put_onto_battlefield_ref": put_ref,
-                "bottomed_refs": bottomed_refs,
-            }
+            _chaos_mutation_polymorph_controller(
+                sink, intent, controller, exiled_ref, exiled_logical_id,
+                seed, revision, event_seq,
+            )
         )
 
     _emit_event(
-        sink,
-        CHAOS_MUTATION_EVENT,
-        (
-            f"{CHAOS_MUTATION_NAME} exiled {len(exiled_refs)} creature(s) and "
-            f"polymorphed {len(results)} controller(s)."
-        ),
+        sink, CHAOS_MUTATION_EVENT,
+        f"{CHAOS_MUTATION_NAME} exiled {len(exiled_refs)} creature(s) and polymorphed {len(results)} controller(s).",
         {
             "controller": intent.actor,
             "fizzled": False,
             "exiled_refs": tuple(exiled_refs),
             "results": tuple(results),
         },
-        actor=intent.actor,
-        changed_players=changed_players,
+        actor=intent.actor, changed_players=changed_players,
     )
     return {
         "fizzled": False,
