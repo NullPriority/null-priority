@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 from quorune.card_programs.adapters import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION
@@ -662,3 +663,671 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(owner, "retain_committed_self_activation_form", return_value=None):
             with self.assertRaisesRegex(AssertionError, "a new copy origin needs a distinct pair"):
                 self._copy_replacement_case(88241)
+
+
+class LinkedGraveyardStationTests(InheritedNativeFixture, unittest.TestCase):
+    """Original four clauses and the two distinct prices, from the pinned catalog."""
+
+    name = "S.S. Botany Bay"
+    oracle_id = "8284c6ae-d86e-4f72-81da-7d3f9861fd12"
+    profile = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Station and public graveyards",
+                                  [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _ship(self, seed, *, charge=0, arrived=False, seat="A"):
+        game = self.session(seed)
+        ship = self.add(game.engine, self.name, seat=seat, ref="linked-spacecraft")
+        if charge:
+            ship.counters["charge"] = charge
+        if not arrived:
+            ship.acquired_control_turn_count = -1
+        game.state.config.semantic_policy = "trusted_only"
+        return game, ship
+
+    def _ready(self, game, ship, *, active="A", actor="A", mana=None):
+        self.assert_closed(game, ship)
+        if active != "A":
+            game.state.current_turn = replace(game.state.current_turn, player=active)
+            game.state.last_normal_turn_player = active
+        self.prepare(game, active=active, actor=actor, mana=mana)
+        self.checkpoint(game)
+
+    @staticmethod
+    def _live(game, card):
+        return game.state.cards[card.object_id]
+
+    @staticmethod
+    def _ctx(game, seat):
+        return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+
+    def _issue(self, game, seat, action, **fields):
+        return scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action, **fields})
+
+    def _reject(self, game, seat, action, **fields):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": action, **fields})
+
+    def _offers(self, game, seat):
+        return {action["id"]: action for action in self._ctx(game, seat)["legal"]["actions"]}
+
+    def _activate(self, game, source, slot="ab1", seat="A", **fields):
+        self.priority(game, seat)
+        ref = self._live(game, source).ref
+        offer = self._offers(game, seat)[f"activate:{ref}:{slot}"]
+        self._issue(game, seat, offer["id"], pay="auto", **fields)
+        top = game.state.stack[-1]
+        self.assertEqual(("activated_ability", source.object_id, seat), (top.kind, top.source_object_id, top.controller))
+        self.assertEqual(self._live(game, source).logical_object_id, top.context["source_logical_object_id"])
+        return top
+
+    def _station(self, game, source, worker, *, pending=False):
+        self._activate(game, source, "ab2", cost_cards=[worker.ref])
+        self.assertTrue(self._live(game, worker).tapped)
+        if not pending:
+            self.assertIsNone(self.resolve(game))
+
+    def _choice(self, game, seat, *cards):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
+        refs = self._ctx(game, seat)["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertTrue(all(card.ref in refs for card in cards))
+        self._issue(game, seat, "choose", objects=[card.ref for card in cards])
+
+    def _links(self, game, ship, *, identity=None, pair=None):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_state import current_linked_ability_exile
+        from quorune.rules.linked_graveyard_combat import binding
+
+        logical = identity or self._live(game, ship).logical_object_id
+        return {value.object_id: value.logical_object_id for value in current_linked_ability_exile(
+            game.engine, source=ContinuousObjectIdentity(ship.object_id, logical),
+            ability_pair=pair or binding(self.oracle_id),
+        )}
+
+    def _damage(self, game, ship, seat="A"):
+        self.until(game, lambda s: self.trigger_count(s, ship) > 0)
+        trigger = game.state.stack[-1]
+        self.assertEqual(1, self.trigger_count(game, ship))
+        self.assertEqual((seat, ship.object_id, "damage.dealt", True, "player"),
+                         (trigger.controller, trigger.source_object_id, trigger.context["event"],
+                          trigger.context["combat"], trigger.context["target_kind"]))
+        self.assertEqual([], list(trigger.targets))
+        return trigger
+
+    def _program(self):
+        record = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual(self.name, record.name)
+        program = compile_card_program(self.db, record, capability_registry=self.registry,
+                                       capability_profile=self.profile, trust_level="trusted")
+        result = bind_card_program_runtime(program, capability_registry=self.registry, profile=self.profile)
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        self.assertEqual("capability_closed", result["trust_basis"])
+        return record, program
+
+    @_capability_validation_snapshot()
+    def test_botany_paired_source_and_prices(self):
+        from quorune.rules import linked_graveyard_combat as linked
+
+        record, program = self._program()
+        self.assertEqual(("{3}", "Legendary Artifact — Spacecraft", "3", "5"),
+                         (record.mana_cost, record.type_line, record.power, record.toughness))
+        self.assertEqual(record.oracle_text.splitlines(), [
+            linked.LINE, "Station", "8+ | Flying",
+            f"Whenever {self.name} deals combat damage to a player, return each creature card you own exiled with it "
+            "to the battlefield.",
+        ])
+        rulings = sorted((r.published_at, r.source, r.comment) for r in self.db.rulings(record))
+        self.assertEqual(13, len(rulings))
+        self.assertEqual("5fd486174f138e368cf851ace920e0a32084eb5aa19fecc98bd18daa3d477fd1",
+                         sha256(json.dumps(rulings, ensure_ascii=False, sort_keys=True).encode()).hexdigest())
+        self.assertEqual(5, len(program.abilities))
+        by_id = {p.ability_id: p for p in program.abilities}
+        self.assertEqual(set(by_id), {"ability:ab1", "ability:ab2", "static:front:n3",
+                                       "static:front:n3:station-symbol-scope", "trigger:front:n4"})
+        self.assertEqual([1, 2, 3, 3, 4], sorted(p.provenance["source_span"]["line"] for p in program.abilities))
+        activation, trigger = by_id["ability:ab1"], by_id["trigger:front:n4"]
+        self.assertEqual(linked.ACTIVATION_DEPS, linked.dependencies(activation))
+        self.assertEqual(linked.RETURN_DEPS, linked.dependencies(trigger))
+        self.assertEqual(activation.effects[0]["binding_id"], trigger.effects[0]["binding_id"])
+        self.assertTrue(activation.cost_schema["tap_source"])
+        self.assertFalse(by_id["ability:ab2"].cost_schema["tap_source"])
+        for price in ("empty", "counter", "creature"):
+            with self.subTest(price=price):
+                game, ship = self._ship(510_001, charge=8 if price == "creature" else 0, arrived=True)
+                if price == "counter":
+                    stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                    body = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                    game.state.players["B"].mana_pool["U"] = 1
+                self._ready(game, ship)
+                identifier = "activate:" + ship.ref + ":ab1"
+                self._reject(game, "B", identifier)
+                if price == "creature":
+                    self.assertNotIn(identifier, self._offers(game, "A"))
+                    self._reject(game, "A", identifier)
+                    continue
+                activation = self._activate(game, ship)
+                self.assertFalse(activation.targets)
+                self.assertEqual([], activation.context["cost_objects"])
+                self.assertTrue(self._live(game, ship).tapped)
+                self._reject(game, "A", identifier)
+                if price == "counter":
+                    self.cast_for(game, "B", stifle, [activation.ref])
+                    self.assertEqual(2, len(game.state.stack))
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(self._live(game, ship).tapped)
+                self.assertFalse(self._links(game, ship))
+                if price == "counter":
+                    self.assertEqual("graveyard", self._live(game, body).zone)
+                self.replay(game, load=True)
+
+    @_capability_validation_snapshot()
+    def test_botany_station_timing_and_power(self):
+        game, ship = self._ship(510_002, charge=1)
+        worker = self.add(game.engine, "Grizzly Bears")
+        spare = self.add(game.engine, "Centaur Courser")
+        other = self.add(game.engine, "Hill Giant", ref="station-reserve")
+        opponent = self.add(game.engine, "Hill Giant", seat="B")
+        tapped = self.add(game.engine, "Llanowar Elves")
+        tapped.tapped = True
+        land = self.add(game.engine, "Plains", ref="station-land")
+        zero = self.add(game.engine, "Ornithopter")
+        negative = self.add(game.engine, "Vine Trellis")
+        negative.annotations["continuous_power"] = -2
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        self._ready(game, ship, mana={"G": 1})
+        identifier = "activate:" + ship.ref + ":ab2"
+        legal = self._offers(game, "A")[identifier]["cost_summary"]["choose_cost"][0]["legal_refs"]
+        self.assertIn(worker.ref, legal)
+        for bad in (ship, tapped, opponent, land):
+            self.assertNotIn(bad.ref, legal)
+            self._reject(game, "A", identifier, cost_cards=[bad.ref])
+        self._station(game, ship, worker, pending=True)
+        self.assertFalse(self._live(game, ship).tapped)
+        self.priority(game, "A")
+        self._reject(game, "A", identifier, cost_cards=[spare.ref])
+        self.cast_for(game, "A", growth, [worker.ref])
+        self.resolve_top(game)
+        self.assertEqual(5, game.engine._numeric_stat(worker.object_id, "power"))
+        self.cast_for(game, "B", bounce, [worker.ref])
+        self.resolve_top(game)
+        self.assertEqual(5, game.state.stack[-1].context["station"]["last_known_power"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(-2, game.engine._numeric_stat(negative.object_id, "power"))
+        for card in (zero, negative):
+            self._station(game, ship, card)
+            self.assertEqual(6, self._live(game, ship).counters["charge"])
+        self._station(game, ship, spare)
+        self.assertEqual(9, self._live(game, ship).counters["charge"])
+        self.until(game, lambda g: g.state.phase == "combat" and g.state.priority_player == "A")
+        self._reject(game, "A", identifier, cost_cards=[other.ref])
+        self.replay(game, load=True)
+
+        game, ship = self._ship(510_003, charge=8)
+        worker = self.add(game.engine, "Grizzly Bears")
+        self.add(game.engine, "Doubling Season")
+        self._ready(game, ship)
+        self._station(game, ship, worker)
+        self.assertEqual(12, self._live(game, ship).counters["charge"])
+        self.replay(game, load=True)
+
+    @_capability_validation_snapshot()
+    def test_botany_withdrawal_and_link_corruption(self):
+        from copy import deepcopy
+        from quorune.rules import linked_graveyard_combat as linked
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+
+        record, program = self._program()
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        index = read_evidence_document(DEFAULT_CAPABILITY_EVIDENCE)
+        for owner in sorted(set((*linked.ACTIVATION_DEPS, *linked.RETURN_DEPS,
+                                 "counter.producer.station", "combat.block.flying"))):
+            with self.subTest(withdrawn=owner):
+                row = next(row for row in raw["capabilities"] if row["id"] == owner)
+                saved = dict(row)
+                row.update(status="blocked", blockers=["linked graveyard withdrawal"])
+                blocked = CapabilityRegistry(raw)
+                index["registry_fingerprint"] = blocked.fingerprint
+                index["fingerprint"] = capability_evidence_fingerprint(index)
+                blocked.mark_evidence_verified(validate_capability_evidence_index(index, registry=blocked))
+                self.assertFalse(blocked.closure((owner,), profile=self.profile).trusted)
+                self.assertNotEqual("exact", compile_oracle_card(
+                    record, capability_registry=blocked, capability_profile=self.profile,
+                ).status)
+                bound = bind_card_program_runtime(program, capability_registry=blocked, profile=self.profile)
+                self.assertFalse(bound["strict_capability_ready"])
+                self.assertEqual("exact", compile_oracle_card(
+                    self.db.lookup("Grizzly Bears"), capability_registry=blocked, capability_profile=self.profile,
+                ).status)
+                row.update(saved)
+        for changed in (record.oracle_text.replace("8+", "7+"), record.oracle_text.replace("may ", ""),
+                        record.oracle_text.replace("you own", "an opponent owns"),
+                        record.oracle_text.replace("{T}", "{1}, {T}")):
+            ir = compile_oracle_card(replace(record, oracle_text=changed), capability_registry=self.registry,
+                                     capability_profile=self.profile)
+            self.assertNotEqual("exact", ir.status)
+            self.assertFalse(any(node.template_id in (linked.ACTIVATION_TEMPLATE, linked.RETURN_TEMPLATE)
+                                 for node in ir.faces[0].nodes))
+        activation = next(p for p in program.abilities if p.ability_id == "ability:ab1")
+        trigger = next(p for p in program.abilities if p.ability_id == "trigger:front:n4")
+        self.assertTrue(linked.pair_blockers([p for p in program.abilities if p is not trigger]))
+        self.assertTrue(linked.pair_blockers([p for p in program.abilities if p is not activation]))
+        for original, changes in ((activation, {"binding_id": linked.binding("unrelated")}),
+                                  (activation, {"schema_version": True}), (activation, {linked.FIELD: "self"}),
+                                  (trigger, {linked.FIELD: "opponents"})):
+            mutant = deepcopy(original)
+            mutant.effects[0].update(changes)
+            checked = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile=self.profile)
+            self.assertFalse(checked["strict"])
+            self.assertTrue(any("runtime_linked_graveyard_station:invalid:" in x for x in checked["blockers"]))
+        parent = next(p for p in program.abilities if p.ability_id.endswith("station-symbol-scope"))
+        changed = deepcopy(parent)
+        changed.handlers[0]["symbols"][0]["minimum"] = 7
+        self.assertTrue(linked.pair_blockers([changed if p is parent else p for p in program.abilities]))
+        choices = default_semantic_choice_registry()
+        with patch.object(choices, "handler_for_operation", return_value=None):
+            checked = bind_semantic_program_runtime(activation, capability_registry=self.registry, profile=self.profile)
+            self.assertFalse(checked["strict"])
+        self.assertTrue(bind_semantic_program_runtime(
+            activation, capability_registry=self.registry, profile=self.profile,
+        )["strict"])
+        for omit in (False, True, False):
+            game, ship = self._ship(510_004)
+            body = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+            self._ready(game, ship)
+            self._activate(game, ship)
+            if omit:
+                with patch("quorune.linked_ability_exile_state.record_linked_ability_exile", return_value=()) as lost:
+                    self._choice(game, "A", body)
+                    lost.assert_called_once()
+            else:
+                self._choice(game, "A", body)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("exile", self._live(game, body).zone)
+            self.assertEqual(set() if omit else {body.object_id}, set(self._links(game, ship)))
+
+    @_capability_validation_snapshot()
+    def test_botany_opponents_apnap_and_own_option(self):
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        for teams in (False, True):
+            game, ship = self._ship(510_005 + teams)
+            if teams:
+                game.state.config.multiplayer = VariantSpec.resolve(
+                    Variant.ALTERNATING_TEAMS, tuple("ABCD"), teams=tuple("xyxy"), radius=None,
+                )
+                game.state.influence_snapshot = game.state.config.multiplayer.turn_start(tuple("ABCD")).influence
+            body = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+            earlier = self.add(game.engine, "Plains", ref="D-land", seat="D", zone="graveyard")
+            extra = self.add(game.engine, "Disenchant", seat="D", zone="graveyard")
+            later = self.add(game.engine, "Centaur Courser", seat="B", zone="graveyard")
+            if teams:
+                ally = self.add(game.engine, "Hill Giant", seat="C", zone="graveyard")
+            secret = self.add(game.engine, "Unsummon", ref="D-private", seat="D", zone="hand")
+            worker = self.add(game.engine, "Llanowar Elves")
+            self._ready(game, ship, active="D")
+            self._reject(game, "A", "activate:" + ship.ref + ":ab2", cost_cards=[worker.ref])
+            stack = self._activate(game, ship)
+            pending = self.resolve(game)
+            self.assertEqual(["D"], pending.actors)
+            self.assertEqual(stack.ref, pending.continuation["stack_ref"])
+            self.assertCountEqual([earlier.ref, extra.ref],
+                                  self._ctx(game, "D")["legal_actions"][0]["choice_schema"]["legal_refs"])
+            for seat in "ABC":
+                self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+            for bad in ([], [body.ref], [later.ref], [earlier.ref, extra.ref]):
+                self._reject(game, "D", "choose", objects=bad)
+            self._reject(game, "A", "choose", objects=[earlier.ref])
+            self._choice(game, "D", earlier)
+            self.assertEqual("graveyard", self._live(game, earlier).zone)
+            self.assertEqual(["B"], game.state.pending_decision.actors)
+            self.assertEqual([{"player": "D", "card": earlier.ref}], self._ctx(game, "B")["previous"])
+            self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:B", full=True)))
+            self._reject(game, "D", "choose", objects=[later.ref])
+            self._choice(game, "B", later)
+            self.assertEqual(["A"], game.state.pending_decision.actors)
+            self.assertEqual({earlier.object_id, later.object_id}, set(self._links(game, ship)))
+            self.assertEqual("graveyard", self._live(game, extra).zone)
+            self.assertEqual("graveyard", self._live(game, body).zone)
+            if teams:
+                self.assertEqual("graveyard", self._live(game, ally).zone)
+            self._reject(game, "B", "choose", objects=[body.ref])
+            self._choice(game, "A")
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("graveyard", self._live(game, body).zone)
+            self.assertEqual({earlier.object_id, later.object_id}, set(self._links(game, ship)))
+            self.replay(game, load=True)
+
+    @_capability_validation_snapshot()
+    def test_botany_choice_recovery_and_replacements(self):
+        from copy import deepcopy
+
+        game, ship = self._ship(510_007, charge=8)
+        clone = self.add(game.engine, "Clone", zone="graveyard")
+        model = self.add(game.engine, "Grizzly Bears")
+        elf = self.add(game.engine, "Llanowar Elves", seat="B", zone="graveyard")
+        land = self.add(game.engine, "Plains", seat="C", zone="graveyard", ref="C-public")
+        hidden = self.add(game.engine, "Giant Growth", seat="D", zone="hand", ref="D-private")
+        untap = self.add(game.engine, "Twiddle", zone="hand")
+        self._ready(game, ship, mana={"U": 1})
+        self._activate(game, ship)
+        self._choice(game, "B", elf)
+        before = deepcopy(game.state.pending_decision.continuation)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, game.state.pending_decision.continuation)
+        self.assertEqual("graveyard", self._live(game, elf).zone)
+        for field in ("owner", "ref", "object_id", "logical_object_id", "order", "source", "stage"):
+            with self.subTest(corrupt=field):
+                checkpoint = game.state.pending_decision.continuation
+                effect = checkpoint["effect"]
+                if field == "order":
+                    effect["groups"].reverse()
+                elif field == "source":
+                    effect["source"] = "retargeted"
+                elif field == "stage":
+                    effect["linked_graveyard_combat"] = "self"
+                else:
+                    effect["prior"][0][field] = "other"
+                self._reject(game, "C", "choose", objects=[land.ref])
+                game.state.pending_decision.continuation = deepcopy(before)
+        self._choice(game, "C", land)
+        self.assertEqual({elf.object_id, land.object_id}, set(self._links(game, ship)))
+        self.assertEqual(["A"], game.state.pending_decision.actors)
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+        self._choice(game, "A", clone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({elf.object_id, land.object_id, clone.object_id}, set(self._links(game, ship)))
+        self._untap(game, ship, untap)
+        self.attack(game, [(ship, "C")])
+        self._damage(game, ship)
+        pending = self.resolve(game)
+        self.assertEqual("replacement.order", pending.kind)
+        self.assertEqual("exile", self._live(game, clone).zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        option = next(row["id"] for row in self._ctx(game, "A")["options"]
+                      if model.ref in row["id"] and not row["id"].startswith("decline:"))
+        self._issue(game, "A", "choose", replacement=option)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", "Grizzly Bears"),
+                         (self._live(game, clone).zone, game.engine.display_name(clone.object_id)))
+        self.assertEqual({elf.object_id, land.object_id}, set(self._links(game, ship)))
+        self.replay(game, load=True)
+
+    def _untap(self, game, ship, spell):
+        self.cast_for(game, "A", spell, [self._live(game, ship).ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self._issue(game, "A", "choose", choice="untap")
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self._live(game, ship).tapped)
+
+    @_capability_validation_snapshot()
+    def test_botany_accumulated_links_and_blink(self):
+        from quorune.rules.linked_graveyard_combat import binding
+
+        game, ship = self._ship(510_008, charge=8)
+        first = self.add(game.engine, "Llanowar Elves", zone="graveyard")
+        second = self.add(game.engine, "Hill Giant", zone="graveyard")
+        unrelated = self.add(game.engine, "Grizzly Bears", zone="exile")
+        untap = self.add(game.engine, "Twiddle", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        self._ready(game, ship, mana={"W": 1, "U": 1})
+        old = ship.logical_object_id
+        self._activate(game, ship)
+        self._choice(game, "A", first)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({first.object_id}, set(self._links(game, ship)))
+        self._untap(game, ship, untap)
+        self._activate(game, ship)
+        self.cast_for(game, "A", blink, [ship.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(old, self._live(game, ship).logical_object_id)
+        self.assertFalse(self._live(game, ship).counters)
+        self._choice(game, "A", second)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({first.object_id, second.object_id}, set(self._links(game, ship, identity=old)))
+        self.assertFalse(self._links(game, ship))
+        self.assertFalse(self._links(game, ship, identity=old, pair=binding("other")))
+        self.assertEqual("exile", self._live(game, unrelated).zone)
+        self.replay(game, load=True)
+
+    @_capability_validation_snapshot()
+    def test_botany_control_and_owner_filter(self):
+        game, ship = self._ship(510_009, charge=8)
+        a = self.add(game.engine, "Llanowar Elves", zone="graveyard")
+        b = self.add(game.engine, "Grizzly Bears", zone="graveyard", seat="B")
+        theft = self.add(game.engine, "Act of Treason", seat="B", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        for seat, lands in (("B", ("Mountain", "Mountain", "Mountain")), ("C", ("Island",))):
+            for index, name in enumerate(lands):
+                self.add(game.engine, name, seat=seat, ref=f"land-{seat}-{index}")
+        self._ready(game, ship)
+        self._activate(game, ship)
+        self._choice(game, "B", b)
+        self._choice(game, "A", a)
+        self.assertIsNone(self.resolve(game))
+        old = self._live(game, ship).logical_object_id
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main"
+                   and s.state.priority_player == "B")
+        self.cast_for(game, "B", theft, [ship.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", self._live(game, ship).controller)
+        self.until(game, lambda s: s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.attackers")
+        self._issue(game, "B", "attack", attackers={ship.ref: "D"})
+        trigger = self._damage(game, ship, "B")
+        self.assertEqual(old, trigger.context["source_logical_object_id"])
+        self.cast_for(game, "C", bounce, [ship.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", self._live(game, ship).zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", "B"), (self._live(game, b).zone, self._live(game, b).controller))
+        self.assertEqual("exile", self._live(game, a).zone)
+        self.assertEqual({a.object_id}, set(self._links(game, ship, identity=old)))
+        self.replay(game, load=True)
+
+        game, ship = self._ship(510_019, charge=8)
+        first = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        pull = self.add(game.engine, "Pull from Eternity", zone="hand")
+        cremate = self.add(game.engine, "Cremate", zone="hand", seat="B")
+        game.state.players["B"].mana_pool["B"] = 1
+        self._ready(game, ship, mana={"W": 1})
+        self._activate(game, ship)
+        self._choice(game, "A", first)
+        self.assertIsNone(self.resolve(game))
+        prior = self._links(game, ship)[first.object_id]
+        self.cast_for(game, "A", pull, [self._live(game, first).ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", self._live(game, first).zone)
+        self.cast_for(game, "B", cremate, [self._live(game, first).ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", self._live(game, first).zone)
+        self.assertNotEqual(prior, self._live(game, first).logical_object_id)
+        self.assertFalse(self._links(game, ship))
+        self.replay(game, load=True)
+
+    def _threshold(self, game, ship, *, creature):
+        current = self._live(game, ship)
+        data = game.engine._effective_card_data(current)
+        types = str(data["type_line"]).casefold()
+        self.assertIn("spacecraft", types)
+        self.assertIn("artifact", types)
+        self.assertEqual(creature, "creature" in types)
+        self.assertEqual(creature, "flying" in game.engine._combat_keywords(current))
+        if creature:
+            self.assertEqual((3, 5), tuple(game.engine._numeric_stat(current.object_id, stat)
+                                           for stat in ("power", "toughness")))
+        else:
+            self.assertIsNone(data["power"])
+
+    @_capability_validation_snapshot()
+    def test_botany_station_threshold_and_copy(self):
+        game, ship = self._ship(510_010, charge=8, seat="B")
+        body = self.add(game.engine, "Hill Giant", zone="graveyard", seat="B")
+        clone = self.add(game.engine, "Clone", zone="hand")
+        workers = [self.add(game.engine, "Grizzly Bears", ref=f"worker-{n}") for n in range(4)]
+        alternate = self.add(game.engine, "Centaur Courser")
+        alternate.acquired_control_turn_count = -1
+        game.state.players["A"].mana_pool.update({"U": 1, "C": 3})
+        self._ready(game, ship, actor="B")
+        self._activate(game, ship, seat="B")
+        self._choice(game, "B", body)
+        self.assertIsNone(self.resolve(game))
+        self._threshold(game, ship, creature=True)
+        self.cast_for(game, "A", clone)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        option = next(row["id"] for row in self._ctx(game, "A")["options"]
+                      if ship.ref in row["id"] and not row["id"].startswith("decline:"))
+        self._issue(game, "A", "choose", replacement=option)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(self.name, game.engine.display_name(clone.object_id))
+        self.assertFalse(self._live(game, clone).counters)
+        self._threshold(game, clone, creature=False)
+        self.assertFalse(self._links(game, clone))
+        self.assertEqual({body.object_id}, set(self._links(game, ship)))
+        for index, worker in enumerate(workers):
+            self._station(game, clone, worker)
+            self._threshold(game, clone, creature=index == 3)
+        self.until(game, lambda s: s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.attackers")
+        self._reject(game, "A", "attack", attackers={clone.ref: "B"})
+        self.attack(game, [(alternate, "C")])
+        self.until(game, lambda s: s.state.players["C"].life == 37)
+        self.assertEqual(0, self.trigger_count(game, clone))
+        self.assertEqual(0, self.trigger_count(game, ship))
+        self.replay(game, load=True)
+
+        game, ship = self._ship(510_012, charge=7)
+        aura = self.add(game.engine, "Ensoul Artifact", zone="hand")
+        self._ready(game, ship, mana={"C": 1, "U": 1})
+        self.cast_for(game, "A", aura, [ship.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 5), tuple(game.engine._numeric_stat(ship.object_id, k) for k in ("power", "toughness")))
+        self.assertNotIn("flying", game.engine._combat_keywords(self._live(game, ship)))
+        self.attack(game, [(ship, "D")])
+        self.until(game, lambda s: s.state.players["D"].life == 35)
+        self.assertEqual(0, self.trigger_count(game, ship))
+        self.replay(game, load=True)
+
+    @_capability_validation_snapshot()
+    def test_botany_damage_trigger_and_batch_return(self):
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        game, ship = self._ship(510_011, charge=7)
+        self._threshold(game, ship, creature=False)
+        worker = self.add(game.engine, "Llanowar Elves")
+        first = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        second = self.add(game.engine, "Centaur Courser", zone="graveyard")
+        untap = self.add(game.engine, "Twiddle", zone="hand")
+        extra_untap = self.add(game.engine, "Twiddle", zone="hand", ref="second-untap")
+        follower = self.add(game.engine, "Kiora's Follower")
+        follower.acquired_control_turn_count = -1
+        land = self.add(game.engine, "Plains", zone="graveyard", ref="noncreature")
+        warden = self.add(game.engine, "Soul Warden")
+        hexmage = self.add(game.engine, "Vampire Hexmage", seat="C")
+        self._ready(game, ship, mana={"U": 2})
+        self._station(game, ship, worker)
+        self._threshold(game, ship, creature=True)
+        self._activate(game, ship)
+        self._choice(game, "A", first)
+        self.assertIsNone(self.resolve(game))
+        self._untap(game, ship, untap)
+        self._activate(game, ship)
+        self._choice(game, "A", land)
+        self.assertIsNone(self.resolve(game))
+        self._untap(game, ship, extra_untap)
+        self.attack(game, [(ship, "B")])
+        self.assertEqual(0, self.trigger_count(game, ship))
+        trigger = self._damage(game, ship)
+        self.assertEqual(37, game.state.players["B"].life)
+        condition = game.engine.semantics.get(trigger.semantic_key).event_condition
+        for change in ({"combat": False}, {"target_kind": "planeswalker"}, {"target_kind": "battle"},
+                       {"card": worker.ref}):
+            self.assertFalse(semantic_event_condition_matches(
+                game.engine, condition, source=self._live(game, ship), context={**trigger.context, **change},
+            ))
+        self._activate(game, follower, targets=[ship.ref])
+        self.resolve_top(game)
+        self.assertFalse(self._live(game, ship).tapped)
+        self._activate(game, ship)
+        self._choice(game, "A", second)
+        self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+        self.assertEqual({first.object_id, second.object_id, land.object_id}, set(self._links(game, ship)))
+        self.priority(game, "C")
+        remove, = [key for key in self._offers(game, "C") if key.startswith("activate:" + hexmage.ref + ":")]
+        self._issue(game, "C", remove, targets=[ship.ref], pay="auto")
+        self.resolve_top(game)
+        self._threshold(game, ship, creature=False)
+        self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+        omitted = self.replay(game, load=True)
+        with patch("quorune.linked_exile_return.return_linked_exiled_objects", return_value=[]) as missing:
+            self.assertIsNone(self.resolve(omitted))
+            missing.assert_called_once()
+            group = missing.call_args.args[1]["objects"]
+            self.assertCountEqual([first.object_id, second.object_id], [row["object_id"] for row in group])
+            self.assertTrue(all(self._live(omitted, card).zone == "exile" for card in (first, second)))
+        game = self.replay(game, load=True)
+        life = game.state.players["A"].life
+        self.until(game, lambda s: self.trigger_count(s, warden) == 2)
+        self.assertEqual(2, self.trigger_count(game, warden))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life + 2, game.state.players["A"].life)
+        for card in (first, second):
+            live = self._live(game, card)
+            self.assertEqual(("battlefield", "A", False), (live.zone, live.controller, live.tapped))
+            self.assertFalse(live.counters)
+        self.assertEqual("exile", self._live(game, land).zone)
+        self.assertEqual({land.object_id}, set(self._links(game, ship)))
+        self.assertEqual("battlefield", self._live(game, warden).zone)
+        self.replay(game, load=True)
+
+        game, ship = self._ship(510_013, charge=9)
+        self.add(game.engine, "Rafiq of the Many")
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.add(game.engine, "Giant Spider", seat="B")
+        self._ready(game, ship)
+        self.attack(game, [(ship, "B")])
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.blockers")
+        self._reject(game, "B", "block", blocks={ground.ref: ship.ref})
+        self._issue(game, "B", "block", blocks={})
+        first_trigger = self._damage(game, ship)
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertIsNone(self.resolve(game))
+        second_trigger = self._damage(game, ship)
+        self.assertNotEqual(first_trigger.ref, second_trigger.ref)
+        self.assertEqual(32, game.state.players["B"].life)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self._links(game, ship))
+        self.replay(game, load=True)
+
+        game, ship = self._ship(510_014, charge=8)
+        fog = self.add(game.engine, "Fog", zone="hand", seat="B")
+        self.add(game.engine, "Forest", seat="B")
+        self._ready(game, ship)
+        self.attack(game, [(ship, "B")])
+        self.cast_for(game, "B", fog)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: self.trigger_count(s, ship) or s.state.phase_index >= 9)
+        self.assertEqual(40, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, ship))
+        self.replay(game, load=True)
