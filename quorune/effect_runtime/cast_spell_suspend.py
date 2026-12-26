@@ -1,6 +1,7 @@
 """Suspend a physical spell that the canonical zone owner actually exiles."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from ..continuous_effect_state import ResolutionEffectSource
 from ..counter_placement import (
@@ -10,6 +11,7 @@ from ..errors import GameRuleError
 from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
 from ..replacement.immutable import FrozenMap
 from ..rules.cast_spell_suspend import (
+    ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION, suspension_result,
     FIELD, SELF_SUSPEND_CAPABILITY, SELF_SUSPEND_COUNTERS, SELF_SUSPEND_VERSION, TIME_COUNTERS,
     is_closed_cast_spell_suspend_program,
 )
@@ -63,6 +65,8 @@ def _separate_replacement_selections(selections, counter_event_id):
 
 
 def apply_cast_spell_suspend(host, effect, *, actor, reason):
+    if effect.get(FIELD) in (ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION):
+        return _apply_external_suspension(host, effect, actor=actor, reason=reason)
     if effect.get(FIELD) == SELF_SUSPEND_VERSION:
         return _apply_self_suspend(host, effect, actor=actor, reason=reason)
     try:
@@ -165,7 +169,7 @@ def _settle_exile_suspension(host, card, *, actor, amount, selections, event_id,
     record_cast_suspension(host, card)
 
 
-def _place_exile_time_counters(host, card, *, actor, amount, selections, event_id, reason):
+def _place_exile_time_counters(host, card, *, actor, amount, selections, event_id, reason, dispatch_events=True):
     try:
         counters = prepare_counter_placements(
             host, (CounterPlacementRequest(
@@ -173,9 +177,162 @@ def _place_exile_time_counters(host, card, *, actor, amount, selections, event_i
                 amount=amount, placing_player=actor, source_ref=card.ref, effect_generated=True,
             ),), selections=selections, event_ids=(event_id,),
         )
-        commit_prepared_counter_placements(host, counters, reason=reason)
+        results = commit_prepared_counter_placements(host, counters, reason=reason, dispatch_events=dispatch_events)
+        return counters, results
     except CounterPlacementError as exc:
         raise GameRuleError(str(exc)) from exc
+
+
+@dataclass(frozen=True, slots=True)
+class SuspensionArrival:
+    """A single counter placement belonging to the incoming graveyard card."""
+
+    stack_ref: str
+    actor: str
+    object_id: str
+    origin_identity: str
+    selections: tuple
+
+
+def _external_trigger(host, item, actor, version):
+    program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or actor not in host.active_seats
+            or item.context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_cast_spell_suspend_program(program)
+            or program.effects[0].get(FIELD) != version):
+        raise GameRuleError("External suspension requires its original resolving trigger")
+    events = {"creature.attacks"} if version == ATTACK_EXILE_VERSION else {"permanent.enter", "creature.attacks"}
+    if (item.context.get("event") not in events
+            or len(item.targets) != int(version == ATTACK_EXILE_VERSION)):
+        raise GameRuleError("The suspension event no longer matches its producer")
+    if item.context["event"] == "creature.attacks":
+        from ..attack_transition_model import AttackTransitionEvent
+
+        declaration = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
+        if (declaration.transition_id != item.context.get("event_id")
+                or item.context.get("controller") != declaration.active_player
+                or len(declaration.assignments) != item.context.get("attacker_count")
+                or version == LIBRARY_EXILE_VERSION and not any(
+                    row.attacker_object_id == item.source_object_id for row in declaration.assignments)):
+            raise GameRuleError("The suspension lost its declared attack")
+
+
+def _event_id(kind, stack_ref, identity):
+    return f"{kind}:suspend:{stack_ref}:{identity}"
+
+
+def commit_suspension_arrival(host, arrival, *, card, origin, origin_identity, reason):
+    """Commit before arrival observers, then publish with the same zone-trigger batch."""
+    if (type(arrival) is not SuspensionArrival or origin != "graveyard" or card.zone != "exile"
+            or card.owner != arrival.actor or card.object_id != arrival.object_id
+            or origin_identity != arrival.origin_identity or card.logical_object_id == origin_identity
+            or card.object_kind != "card" or card.face_down):
+        raise GameRuleError("The time counters require their original graveyard-to-exile movement")
+    item = next((row for row in host.state.stack if row.ref == arrival.stack_ref), None)
+    _external_trigger(host, item, arrival.actor, ATTACK_EXILE_VERSION)
+    if item.targets[0] != card.ref:
+        raise GameRuleError("The time counters belong to a different graveyard target")
+    return _place_exile_time_counters(
+        host, card, actor=arrival.actor, amount=2, selections=arrival.selections,
+        event_id=_event_id("counter.place", arrival.stack_ref, origin_identity),
+        reason=reason, dispatch_events=False,
+    )
+
+
+def _move_for_suspension(host, item, card, selections, *, with_counters, reason):
+    from ..semantic_runtime.zone_replacements import (
+        capture_zone_change_replacement_snapshot, prepare_zone_change_replacement_snapshot,
+    )
+    from ..zone_transitions import ZoneTransitionOwner
+
+    identity = card.logical_object_id
+    movement = _event_id("zone.change", item.ref, identity)
+    counter = _event_id("counter.place", item.ref, identity)
+    snapshot = capture_zone_change_replacement_snapshot(
+        host, ((card.object_id, "exile"),), error_type=GameRuleError,
+    )
+    prepared = prepare_zone_change_replacement_snapshot(
+        snapshot, selections=selections.pop(movement, ()), event_ids={card.ref: movement},
+        error_type=GameRuleError, host=host,
+    )[card.object_id]
+    arrival = None
+    if with_counters and prepared.destination == "exile":
+        arrival = SuspensionArrival(item.ref, item.controller, card.object_id, identity,
+                                    tuple(selections.pop(counter, ())))
+    ZoneTransitionOwner(host).move_card(
+        card.object_id, "exile", semantic_events=True, reason=reason, prepared_replacement=prepared,
+        suspension_arrival=arrival,
+    )
+    if card.zone != "exile" or card.logical_object_id == identity or card.face_down:
+        if arrival is not None and arrival.selections:
+            raise GameRuleError("An uncommitted arrival cannot consume a counter choice")
+        return None
+    if card.object_kind != "card":
+        raise GameRuleError("Suspension requires a physical card")
+    if with_counters:
+        record_cast_suspension(host, card)
+    elif "land" not in host._effective_type_parts(card)[0]:
+        _settle_exile_suspension(host, card, actor=item.controller, amount=2, reason=reason,
+                                 selections=selections.pop(counter, ()), event_id=counter)
+    else:
+        return None
+    return card
+
+
+def _apply_external_suspension(host, effect, *, actor, reason):
+    from ..rules.target_graveyard_escape import resolving_graveyard_grant_target
+
+    try:
+        source = ResolutionEffectSource.from_effect(effect)
+        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        version = effect[FIELD]
+        _external_trigger(host, item, actor, version)
+        expected, _ = suspension_result(version)
+        target = None
+        if version == ATTACK_EXILE_VERSION:
+            _, _, target = resolving_graveyard_grant_target(
+                host, effect, actor=actor, kinds={"triggered_ability", "triggered_ability_copy"},
+            )
+            if "land" in host._effective_type_parts(target)[0]:
+                raise ValueError("Only a nonland card in your graveyard may be suspended")
+            expected["card"] = target.ref
+        instruction = {key: value for key, value in effect.items()
+                       if key not in {"_runtime_source", "_replacement_selections", "reason"}}
+        amount = "with_time_counters" if target is not None else "then_time_counters"
+        if instruction != expected or type(instruction[amount]) is not int:
+            raise ValueError("The suspension changed its card or counter timing")
+        selections = {}
+        for row in effect.get("_replacement_selections", ()):
+            if not isinstance(row, Mapping) or type(row.get("event_id")) is not str:
+                raise ValueError("Each suspension replacement needs its original occurrence")
+            event = row["event_id"]
+            choice = {k: v for k, v in row.items() if k != "event_id"} if event.startswith("counter.place:") else row
+            if set(choice) == {"effect_id"}:
+                choice = choice["effect_id"]
+            selections.setdefault(event, []).append(choice)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+    # A later replacement question rolls the entire instruction back. Rebuild
+    # each prefix using only the choices pinned to that exact incarnation.
+    with host.transaction():
+        if target is not None:
+            result = _move_for_suspension(host, item, target, selections, with_counters=True, reason=reason)
+        else:
+            result = None
+            library = host.state.players[actor].zones["library"]
+            seen = set()
+            while library and result is None:
+                top = host.state.cards[library[-1]]
+                if top.object_id in seen:
+                    break
+                seen.add(top.object_id)
+                result = _move_for_suspension(host, item, top, selections, with_counters=False, reason=reason)
+        if selections:
+            raise GameRuleError("Suspension has an unused or stale replacement choice")
+    return result
 
 
 def _counter_suspend_source(host, actor, target):
