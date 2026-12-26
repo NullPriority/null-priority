@@ -159,6 +159,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
     from .minus_counter_death import CAPABILITY as MINUS_DEATH_CAPABILITY, capture_death_context as capture_minus_death
     from .revival_return import CAPABILITY as REVIVAL_CAPABILITY, capture_revival_death_count
+    from .haunt import HAUNT_CAPABILITY, HAUNT_EVENT
 
     minus_death = not permanent_graveyard and event_has_capability_subscriber(
         host, "creature.dies.self", MINUS_DEATH_CAPABILITY,
@@ -170,6 +171,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     )
     if permanent_graveyard and not (
         has_granted_self_death_return(host, occurrence.previous_characteristics)
+        or event_has_capability_subscriber(host, HAUNT_EVENT, HAUNT_CAPABILITY)
         or event_has_capability_subscriber(host, SOURCE_DEATH_HAND_EVENT, SOURCE_DEATH_HAND_CAPABILITY)
         or event_has_capability_subscriber(host, CONTROLLED_DEATH_DELAYED_RETURN_EVENT, CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY)
         or event_has_capability_subscriber(host, "permanent.graveyard", OTHER_DEATH_HAND_CAPABILITY)

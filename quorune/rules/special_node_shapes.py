@@ -27,7 +27,10 @@ def special_or_modal_node_capabilities(
     from .owner_departure_tokens import OWNER_DEPARTURE_TOKEN_FIELD, owner_departure_token_node_capabilities
 
     from .event_player_targets import ORIGINAL_CASTER_TARGET_FIELD, first_cast_other_player_damage_node_capabilities
+    from .haunt import HAUNT_MOVE, haunt_node_capabilities
 
+    if any(HAUNT_MOVE in effect for effect in effects):
+        return haunt_node_capabilities(effects, target_schema) if cost_schema is None else ()
     if isinstance(target_schema, MappingABC) and ORIGINAL_CASTER_TARGET_FIELD in target_schema:
         required = first_cast_other_player_damage_node_capabilities(effects, target_schema, mechanic_values)
         return special_trigger_envelope_capabilities(required, mechanics)
@@ -118,9 +121,11 @@ def special_result_trigger_runtime_dependencies(program):
     from .third_life_shapes import third_life_program_dependencies
     from .event_subscriptions import grouped_zone_event_dependencies
     from .cast_coin_transform import coin_runtime_dependencies
+    from .haunt import haunt_program_dependencies
 
     third=third_life_program_dependencies(program)
     required=set(third);manifest=False;half=bool(third)
+    required.update(haunt_program_dependencies(program))
     required.update(grouped_zone_event_dependencies(program))
     from .crew_capability_shapes import resolved_crew_runtime_dependencies, vehicle_animation_runtime_dependencies
 

@@ -59,11 +59,16 @@ def _opponent_event_condition(host, condition, *, source, context):
 
 
 def _source_designation_condition_actual(field, condition, *, source, context):
+    from .haunt import HAUNT_DEPARTURE, haunted_departure_condition, haunted_departure_holds
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
     from ..permanent_designations import (
         INFINITY_SOURCE_FIELD, InfinityGrant, PermanentDesignationError, current_monstrosity_x,
     )
 
+    if field == HAUNT_DEPARTURE:
+        if condition != haunted_departure_condition() or condition["value"] is not True:
+            raise GameRuleError("Haunt requires its exact linked departure predicate")
+        return True, haunted_departure_holds(source, context)
     if field == "source_monstrosity_x":
         expected = condition.get("value")
         if (set(condition) != {"field", "op", "value"}

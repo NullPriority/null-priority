@@ -254,6 +254,7 @@ def _move_dispatch_table() -> tuple[tuple[Any, Any, bool], ...]:
     from ..rules.milled_creature_land_to_hand import MILL_HAND_MOVE, move_committed_mill_subset_to_hand
     from ..rules.nonland_discard_cast import NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast
     from ..rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD, apply as apply_death_exile_return
+    from ..rules.haunt import HAUNT_MOVE, apply_haunt_move
     from ..rules.turn_controlled_graveyard_exile_return import COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return
     from .replacement_shields import REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect
 
@@ -270,6 +271,7 @@ def _move_dispatch_table() -> tuple[tuple[Any, Any, bool], ...]:
         (REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect, True),
         (COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return, False),
         (OPTIONAL_DEATH_EXILE_FIELD, apply_death_exile_return, False),
+        (HAUNT_MOVE, apply_haunt_move, False),
         (has_death_source_exile, apply_death_source_exile, False),
         (is_event_hand_return, _apply_event_hand_return, False),
         (is_event_library_move, _apply_event_library_move, True),
