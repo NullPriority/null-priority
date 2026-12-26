@@ -186,6 +186,29 @@ def _payment_order_view(host, request):
     return _OrderView(batch, request.orders)
 
 
+def _payment_binding(host, seat, saved, response):
+    from ..mana_payment_continuations import priority_payment_frame
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (not isinstance(response, Mapping) or PAID_ORDER_FIELD in response
+            or type(seat) is not str or seat != host.state.priority_player or seat not in host.active_seats
+            or any(type(value) is not str or not value or value != value.strip()
+                   for value in (saved["proposal"], saved["source"], response.get("_mana_payment_id")))):
+        raise GameRuleError("Invalid ordered activation identity")
+    # Only the server can advance the replacement journal. The ordinary
+    # resume adapter drops the expired offer fields before rebuilding.
+    current = priority_payment_frame(host)
+    if "cards" in saved:
+        response = {k: v for k, v in response.items()
+                    if k not in {"proposal_fingerprint", "expiry_revision", "_mana_replacement_selections"}}
+    elif immutable_fingerprint(saved["priority"]) != immutable_fingerprint(current):
+        raise GameRuleError("Priority changed during physical payment ordering")
+    return immutable_fingerprint({
+        "seat": seat, "priority": current, "proposal": saved["proposal"], "source": saved["source"],
+        "request": saved["request"], "cards": saved.get("cards"), "payment": response,
+    })
+
+
 def issue_paid_order(host, seat, payload, required):
     from ..mana_payment_continuations import priority_payment_frame
     from ..semantic_choices.physical_ordering import physical_order_payload
@@ -199,6 +222,7 @@ def issue_paid_order(host, seat, payload, required):
         "priority": priority_payment_frame(host),
         "response": {key: value for key, value in payload.items() if key != PAID_ORDER_FIELD},
     }
+    saved["binding"] = _payment_binding(host, seat, saved, saved["response"])
     host.permissions.issue(
         kind="permanent.composition_order", role="pilot", actors=[request.chooser], allowed_actions=["order"],
         payload_by_actor={request.chooser: physical_order_payload(view)},
@@ -207,21 +231,23 @@ def issue_paid_order(host, seat, payload, required):
 
 
 def complete_paid_order(host, decision):
-    from ..mana_payment_continuations import priority_payment_frame, resume_mana_choice_capable_priority_action
+    from ..mana_payment_continuations import resume_mana_choice_capable_priority_action
     from ..semantic_choices.physical_ordering import physical_order_response
 
     try:
         saved = decision.continuation[PAID_ORDER_FIELD]
         if (set(decision.continuation) != {PAID_ORDER_FIELD}
-                or set(saved) != {"request", "proposal", "source", "priority", "response"}
-                or FrozenMap(saved["priority"]) != FrozenMap(priority_payment_frame(host))
-                or not isinstance(saved["response"], Mapping) or PAID_ORDER_FIELD in saved["response"]):
+                or not isinstance(saved, Mapping)
+                or set(saved) != {"request", "proposal", "source", "priority", "response", "binding"}):
             raise ValueError("Activation payment frame changed")
         request = CompositionOrderRequest.from_dict(saved["request"])
+        if saved["binding"] != _payment_binding(host, request.actor, saved, saved["response"]):
+            raise GameRuleError("The original activation payment changed")
         refs = physical_order_response(host, decision, _payment_order_view(host, request))
         request.validate_order(refs)
         answer = {"request": request.to_dict(), "cards": list(refs),
                   "proposal": saved["proposal"], "source": saved["source"]}
+        answer["binding"] = _payment_binding(host, request.actor, answer, saved["response"])
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError("Invalid activation payment order") from exc
     resume_mana_choice_capable_priority_action(
@@ -243,12 +269,16 @@ _ORDER: ContextVar[_SelectedPaymentOrder | None] = ContextVar("selected_payment_
 
 def resume_ordered_activation(host, seat, payload):
     # Retain the order in the trusted response journal for any later mana replacement.
+    from ..replacement.ordering import ReplacementChoiceRequired
+
     response = dict(payload)
     saved = response.pop(PAID_ORDER_FIELD)
     try:
-        if not isinstance(saved, Mapping) or set(saved) != {"request", "cards", "proposal", "source"}:
+        if not isinstance(saved, Mapping) or set(saved) != {"request", "cards", "proposal", "source", "binding"}:
             raise ValueError("Unexpected payment order fields")
         request = CompositionOrderRequest.from_dict(saved["request"])
+        if request.actor != seat or saved["binding"] != _payment_binding(host, seat, saved, response):
+            raise GameRuleError("The selected activation or payment changed")
         _payment_order_view(host, request)
         request.validate_order(saved["cards"])
         selection = _SelectedPaymentOrder(request, tuple(saved["cards"]), saved["proposal"], saved["source"])
@@ -256,7 +286,12 @@ def resume_ordered_activation(host, seat, payload):
         raise GameRuleError("Invalid selected payment order") from exc
     token = _ORDER.set(selection)
     try:
-        host._activate(seat, response)
+        try:
+            host._activate(seat, response)
+        except ReplacementChoiceRequired as exc:
+            if not selection.used:
+                raise GameRuleError("Replacement did not follow the ordered sacrifice") from exc
+            raise
         if not selection.used:
             raise GameRuleError("The activation did not use its original sacrifice")
     finally:
@@ -287,7 +322,6 @@ def pay_delayed_sacrifice(host, proposal, source, ability, response):
                 or request.actor != capture.actor or request.root.object_id != capture.subject
                 or request.root.logical_object_id != capture.incarnation):
             raise GameRuleError("The ordered payment no longer matches the activation")
-        selection.used = True
         order = selected_composition_order(request, selection.refs)
     token = _PAYMENT.set(capture)
     try:
@@ -302,6 +336,8 @@ def pay_delayed_sacrifice(host, proposal, source, ability, response):
         _PAYMENT.reset(token)
     if list(paid) != [capture.subject] or capture.parts is None:
         raise GameRuleError("No matching committed sacrifice for this payment")
+    if selection is not None:
+        selection.used = True
     receipt = PaidSacrificeReceipt(
         source.object_id, source_identity, proposal.seat, program.key,
         capture.subject, capture.incarnation, refs[0], tuple(row for row, _ in capture.parts),

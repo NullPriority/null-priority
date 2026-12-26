@@ -327,6 +327,19 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         pending = game.state.pending_decision
         self.assertEqual(("permanent.composition_order", [owner]), (pending.kind, pending.actors))
         self.assertEqual("A", pending.continuation[PAID_ORDER_FIELD]["request"]["actor"])
+        from quorune.errors import GameRuleError
+        from quorune.rules.sacrifice_battlefield_return import _payment_binding
+
+        saved = pending.continuation[PAID_ORDER_FIELD]
+        payment = saved["response"]
+        self.assertEqual(saved["binding"], _payment_binding(game.engine, "A", saved, payment))
+        for change in ({"pay": "manual"}, {"reserve": {"U": 1}}, {"_mana_payment_id": "changed"}):
+            self.assertNotEqual(saved["binding"], _payment_binding(game.engine, "A", saved, {**payment, **change}))
+        with self.assertRaises(GameRuleError):
+            _payment_binding(game.engine, "B", saved, payment)
+        with self.assertRaisesRegex(GameRuleError, "Priority changed"):
+            changed = {**saved, "priority": {**saved["priority"], "turn_sequence": True}}
+            _payment_binding(game.engine, "A", changed, payment)
         self.assertFalse(game.state.stack)
         self.assertEqual(mana, game.state.players["A"].mana_pool)
         self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
@@ -336,6 +349,8 @@ class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         assert_rejected_action_preserves_state_hash(self, game, "pilot:B" if owner == "A" else "pilot:A", answer)
         assert_rejected_action_preserves_state_hash(self, game, principal, {**answer, "cards": [paid.ref, paid.ref]})
         game = self.replay(game, load=True)
+        reloaded = game.state.pending_decision.continuation[PAID_ORDER_FIELD]
+        self.assertEqual(saved["binding"], _payment_binding(game.engine, "A", reloaded, reloaded["response"]))
         scenario.accepted_action(self, game.act, principal, answer)
         self.assertEqual(1, len(game.state.stack))
         self.assertEqual("A", game.state.stack[-1].controller)
