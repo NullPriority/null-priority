@@ -93,7 +93,7 @@ class HubTests(unittest.TestCase):
         completed = child()
         self.assertEqual(0, completed.returncode, completed.stderr)
         result = request.with_name("result.json")
-        self.assertEqual(json.loads(result.read_text())["passed"], spec["required_selectors"])
+        self.assertEqual(json.loads(result.read_text(encoding="utf8"))["passed"], spec["required_selectors"])
         result.unlink()
         spec["runtime"]["inputs"]["native"] = bind(self.inputs)
         request.write_text(json.dumps(spec), encoding="utf8")
