@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import (
-    ROOT, assert_fixture_replays, keep_all, load_fixture_decks, make_session,
+    DB_PATH, ROOT, assert_fixture_replays, keep_all, load_fixture_decks, make_session,
     register_current_fixture_programs,
 )
 from common import minimal_card_record
@@ -459,6 +459,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             players=4,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=getattr(self, "prepared_rules", None),
         )
         engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.pending_trigger_batches.clear()
@@ -597,30 +598,40 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             )
         )
 
-    def test_typed_duals_count_only_preexisting_basic_lands_and_activate_intrinsic_mana(self):
+    def _add_registered_land_card(self, game, name, ref, *, seat="A", zone="battlefield"):
         from capability_registry_support import add_fixture_card
 
+        card = add_fixture_card(
+            self.db, game, self.capabilities, self.db.lookup(name, fuzzy=False),
+            seat=seat, zone=zone, ref=ref, card_cls=CardInstance,
+            register_programs=register_current_fixture_programs,
+        )
+        if zone in {"hand", "library"}:
+            card.known_to = [seat] if zone == "hand" else []
+            card.revealed_to = []
+        return card
+
+    def test_typed_duals_count_only_preexisting_basic_lands_and_activate_intrinsic_mana(self):
+        self.db = self.enterContext(CardDatabase(DB_PATH))
+        self.prepared_rules = {}
+        add = self._add_registered_land_card
         cases = (
             ("Vernal Fen", "40544d12-0391-4a61-af95-9b8ec01ed8fc", {"swamp": "B", "forest": "G"}),
             ("Smoldering Marsh", "390f1b56-264e-4336-83be-dc1fe79bfdcf", {"swamp": "B", "mountain": "R"}),
             ("Prairie Stream", "5330e24a-8568-446e-840a-594cd08bd1bc", {"plains": "W", "island": "U"}),
             ("Sunken Hollow", "cd2c90ac-2b04-461c-92f3-939871b6b6a3", {"island": "U", "swamp": "B"}),
+            ("Radiant Summit", "5dd0cc44-4647-4857-ad3b-22494099d08a", {"mountain": "R", "plains": "W"}),
+            ("Scorched Geyser", "f808b510-907a-4c3c-aea1-efb825c8e13e", {"island": "U", "mountain": "R"}),
+            ("Eclipsed Steppe", "6216635f-8e6e-40a3-9659-ef6352ab92ce", {"plains": "W", "swamp": "B"}),
+            ("Sodden Verdure", "0070db93-142b-4d04-afd3-836792dc134b", {"forest": "G", "island": "U"}),
+            ("Canopy Vista", "dcb7e046-f01b-497c-88e5-57794eb30ce5", {"forest": "G", "plains": "W"}),
+            ("Cinder Glade", "dfac0258-e148-4d7d-8ded-fc2466d9caa6", {"mountain": "R", "forest": "G"}),
         )
 
-        def add(game, name, ref, *, seat="A", zone="battlefield"):
-            card = add_fixture_card(
-                self.db, game, self.capabilities, self.db.lookup(name, fuzzy=False),
-                seat=seat, zone=zone, ref=ref, card_cls=CardInstance,
-                register_programs=register_current_fixture_programs,
-            )
-            if zone in {"hand", "library"}:
-                card.known_to = [seat] if zone == "hand" else []
-                card.revealed_to = []
-            return card
-
         exercised = set()
+        boundaries = set()
         for index, (name, oid, colors) in enumerate(cases):
-            for count in (0, 1, 2):
+            for count in (0, 1, 2, 3):
                 with self.subTest(card=name, basics=count):
                     game = self.session(305620 + index * 3 + count)
                     source = add(game, name, "conditional-dual", zone="hand")
@@ -633,15 +644,21 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                         add(game, "Idyllic Beachfront", "other-dual-b")
                         add(game, "Forest", "foreign-basic-a", seat="B")
                         add(game, "Island", "foreign-basic-b", seat="B")
-                    _play_registered_land(self, game, source, colors, tapped=count < 2)
-                    if count == 1:
+                    if count == 3:
+                        add(game, "Root Maze", "external-tap", seat="B")
+                    _play_registered_land(self, game, source, colors, tapped=count != 2)
+                    if count in (1, 3):
                         self.assertFalse([a for a in _entry_actions(game) if a.get("source") == source.ref])
                     else:
                         subtype = tuple(colors)[int(count == 2)]
                         _activate_intrinsic(self, game, source, colors, subtype)
                         exercised.add((source.oracle_id, colors[subtype]))
                     assert_fixture_replays(self, game, self.db, "basic-count-land")
+                    boundaries.add((source.oracle_id, count))
 
+        self.assertEqual(40, len(boundaries))
+        self.assertEqual({(oid, n) for _, oid, _ in cases for n in (0, 1, 2, 3)}, boundaries)
+        self.assertEqual(20, len(exercised))
         self.assertEqual({(oid, color) for _, oid, colors in cases for color in colors.values()}, exercised)
 
         # B owns the duals and has two basics. Their prospective controller
@@ -663,12 +680,21 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                          {card.oracle_id for card in incoming
                           if (card.zone, card.owner, card.controller, card.tapped) == ("battlefield", "B", "A", True)})
 
+        self._check_dual_searches(
+            cases, {"Vernal Fen", "Smoldering Marsh", "Sunken Hollow", "Eclipsed Steppe",
+                    "Sodden Verdure", "Canopy Vista", "Cinder Glade"},
+            {"Prairie Stream", "Sunken Hollow", "Radiant Summit", "Scorched Geyser",
+             "Eclipsed Steppe", "Sodden Verdure", "Canopy Vista"},
+        )
+
+    def _check_dual_searches(self, cases, verdant, flooded):
+        add = self._add_registered_land_card
         # Search the same set by supertype and by subtype via paid fetch
         # abilities. The other pilots never receive the library choice.
         for fetch, eligible in (
             ("Prismatic Vista", set()),
-            ("Verdant Catacombs", {"Vernal Fen", "Smoldering Marsh", "Sunken Hollow"}),
-            ("Flooded Strand", {"Prairie Stream", "Sunken Hollow"}),
+            ("Verdant Catacombs", verdant),
+            ("Flooded Strand", flooded),
         ):
             with self.subTest(search=fetch):
                 game = self.session(305641)
@@ -697,6 +723,98 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                 moved = game.state.cards[chosen.object_id]
                 self.assertEqual(("battlefield", bool(eligible)), (moved.zone, moved.tapped))
                 assert_fixture_replays(self, game, self.db, "conditional-land-search")
+
+    def test_turbulent_duals_count_only_preexisting_opponents_lands_and_activate_each_color(self):
+        from quorune.continuous_effect_state import ContinuousObjectIdentity
+        from quorune.phasing import phase_out_permanent
+        from quorune.rules.variant_spec import Variant, VariantSpec
+
+        self.db = self.enterContext(CardDatabase(DB_PATH))
+        self.prepared_rules = {}
+        add = self._add_registered_land_card
+        cases = (
+            ("Turbulent Wetlands", "b51c8659-ec4f-4213-beb1-49a7acd7366c", {"island": "U", "swamp": "B"}),
+            ("Turbulent Shore", "c13c5f07-dac5-47d0-a088-e24b9fbec3c5", {"plains": "W", "island": "U"}),
+            ("Turbulent Crater", "e86a0b64-fe4a-4ea8-99e8-35860dbac765", {"swamp": "B", "mountain": "R"}),
+            ("Turbulent Steppe", "db444f9d-4dde-4308-b0f2-7acfe6de871a", {"mountain": "R", "plains": "W"}),
+            ("Turbulent Springs", "9aef7510-9f06-4939-8cae-f71330d1105e", {"island": "U", "mountain": "R"}),
+            ("Turbulent Wilderness", "bd8adca6-4f16-45f8-994a-fe55bd573bd0", {"forest": "G", "island": "U"}),
+            ("Turbulent Moor", "2eb4da30-2600-4a7f-8e6c-6a090faa9a8d", {"plains": "W", "swamp": "B"}),
+            ("Turbulent Fen", "114dd40d-5ad8-4913-a08f-572b9521eb5b", {"swamp": "B", "forest": "G"}),
+        )
+        # B is the sole opponent in the team cases. C is a teammate even
+        # though its permanents are controlled by another active player.
+        positions = (
+            ("zero", (0, 0, 0, 0), True),
+            ("own-eighth", (1, 3, 3, 1), True),
+            ("team-seven", (0, 7, 1, 0), True),
+            ("team-eight", (0, 8, 1, 0), False),
+            ("phased", (0, 3, 3, 2), True),
+            ("split", (0, 3, 3, 2), False),
+            ("single", (0, 8, 0, 0), False),
+            ("forced", (0, 3, 3, 2), True),
+        )
+        exercised, produced = set(), set()
+        for name, oid, colors in cases:
+            for index, (branch, counts, tapped) in enumerate(positions):
+                with self.subTest(card=name, branch=branch):
+                    game = self.session(305680 + index)
+                    if branch.startswith("team-"):
+                        order = tuple(game.state.turn_order)
+                        spec = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
+                                                   teams=tuple("blue" if s == "B" else "red" for s in order))
+                        game.state.config.multiplayer = spec
+                        game.state.influence_snapshot = spec.turn_start(order).influence
+                    source = add(game, name, "opponent-count-dual", zone="hand")
+                    self.assertEqual(oid, source.oracle_id)
+                    for seat, quantity in zip("ABCD", counts, strict=True):
+                        for number in range(quantity):
+                            # One dual is one land regardless of its two types.
+                            add(game, "Forest" if number else "Contaminated Aquifer",
+                                f"land-{seat}-{number}", seat=seat)
+                    if branch == "phased":
+                        card = next(c for c in game.state.cards.values() if c.ref == "land-D-1")
+                        identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+                        self.assertEqual(card.ref, phase_out_permanent(game.engine, identity, actor="D", reason="prior"))
+                    if branch == "forced":
+                        add(game, "Root Maze", "external-tap", seat="D")
+                    _play_registered_land(self, game, source, colors, tapped=tapped)
+                    if branch in {"split", "single"}:
+                        subtype = tuple(colors)[int(branch == "single")]
+                        _activate_intrinsic(self, game, source, colors, subtype)
+                        produced.add((oid, colors[subtype]))
+                    elif tapped:
+                        self.assertFalse([a for a in _entry_actions(game) if a.get("source") == source.ref])
+                        _deny_unchanged(self, game, "A", action_id=f"activate:{source.ref}:intrinsic_{next(iter(colors))}")
+                    assert_fixture_replays(self, game, self.db, "opponent-land-count")
+                    exercised.add((oid, branch))
+        self.assertEqual(64, len(exercised))
+        self.assertEqual({(oid, branch) for _, oid, _ in cases for branch, _, _ in positions}, exercised)
+        self.assertEqual(16, len(produced))
+        self.assertEqual({(oid, color) for _, oid, colors in cases for color in colors.values()}, produced)
+
+        # B owns the entrants. B would count A's eight lands, but A is the
+        # prospective controller and sees only seven opposing lands.
+        game = self.session(305690)
+        for seat, total in (("A", 8), ("B", 7)):
+            for i in range(total):
+                add(game, "Island", f"present-{seat}-{i}", seat=seat)
+        eighth = add(game, "Forest", "eighth", seat="B", zone="hand")
+        incoming = [add(game, name, f"enter-{i}", seat="B", zone="hand")
+                    for i, (name, _, _) in enumerate(cases)]
+        game.engine._move_cards_simultaneously(
+            tuple((c.object_id, "battlefield") for c in (eighth, *incoming)),
+            destination_controllers={c.object_id: "A" for c in incoming}, log=False,
+            reason="simultaneous opposing land",
+        )
+        self.assertEqual(("battlefield", "B"), (eighth.zone, eighth.controller))
+        self.assertEqual({oid for _, oid, _ in cases},
+                         {c.oracle_id for c in incoming if (c.controller, c.zone, c.tapped) == ("A", "battlefield", True)})
+        self._check_dual_searches(
+            cases, {"Turbulent Wetlands", "Turbulent Crater", "Turbulent Wilderness", "Turbulent Moor", "Turbulent Fen"},
+            {"Turbulent Wetlands", "Turbulent Shore", "Turbulent Steppe", "Turbulent Springs",
+             "Turbulent Wilderness", "Turbulent Moor"},
+        )
 
     def test_player_life_opponent_land_and_permanent_queries_compose(self):
         life = self.session(6141204)
@@ -1164,6 +1282,168 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
         self.assertEqual((oid, "battlefield", True), (source.oracle_id, source.zone, source.tapped))
         self.assertFalse(game.state.stack)
         self.assertFalse(game.state.pending_trigger_batches)
+
+    def _untapped_entry_response(self, game, response, target):
+        cast, = (a for a in _entry_actions(game) if a.get("card") == response.ref)
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": cast["id"], "targets": [target], "pay": "auto"})
+
+    def _resolve_cottage(self, game, source, branch, target, alternate, noncreature, foreign, response):
+        decision = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual("semantic.target", decision["kind"])
+        self.assertCountEqual([target.ref, alternate.ref], decision["ctx"]["target_schema"]["legal_refs"])
+        _deny_unchanged(self, game, "B", action_id="choose", targets=[target.ref])
+        for invalid in ([], [noncreature.ref], [foreign.ref], [target.ref, alternate.ref]):
+            _deny_unchanged(self, game, "A", action_id="choose", targets=invalid)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target.ref]})
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, [target.ref]), (trigger.source_object_id, list(trigger.targets)))
+        original = tuple(game.state.players["A"].zones["library"])
+        if branch == "stale":
+            self._untapped_entry_response(game, response, target.ref)
+            self.assertIsNone(self.resolve_until_choice(game))
+            self.assertEqual("exile", game.state.cards[target.object_id].zone)
+            self.assertEqual(original[:-1], tuple(game.state.players["A"].zones["library"]))
+        else:
+            if branch == "depart":
+                self._untapped_entry_response(game, response, source.ref)
+            pending = self.resolve_until_choice(game)
+            self.assertEqual("semantic.choice", pending.kind)
+            self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+            _deny_unchanged(self, game, "B", action_id="choose", choice="apply")
+            _deny_unchanged(self, game, "A", action_id="choose", choice="unknown")
+            apply = branch != "decline"
+            scenario.accepted_action(self, game.act, "pilot:A",
+                                     {"action_id": "choose", "choice": "apply" if apply else "decline"})
+            self.assertEqual("library" if apply else "graveyard", game.state.cards[target.object_id].zone)
+            self.assertEqual((*original, target.object_id) if apply else original,
+                             tuple(game.state.players["A"].zones["library"]))
+        self.assertEqual("graveyard", game.state.cards[alternate.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+
+    def _resolve_entry_token(self, game, source, branch, response, *, food):
+        trigger, = game.state.stack
+        self.assertEqual(("A", source.object_id, []), (trigger.controller, trigger.source_object_id, list(trigger.targets)))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        if branch in {"counter", "depart"}:
+            self._untapped_entry_response(game, response, trigger.ref if branch == "counter" else source.ref)
+        self.assertIsNone(self.resolve_until_choice(game))
+        tokens = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+        if branch == "counter":
+            self.assertFalse(tokens)
+            return
+        token, = tokens
+        self.assertEqual(("A", False), (token.controller, token.tapped))
+        view = game.engine._effective_card_data(token)
+        types, subtypes, _ = game.engine._effective_type_parts(token)
+        if not food:
+            self.assertEqual(({"creature"}, {"dwarf"}, {"R"}), (set(types), set(subtypes), set(view["colors"])))
+            self.assertEqual(("1", "1"), (str(view["power"]), str(view["toughness"])))
+            return
+        self.assertEqual(({"artifact"}, {"food"}, set()), (set(types), set(subtypes), set(view["colors"])))
+        offer, = (a for a in _entry_actions(game) if a.get("source") == token.ref and a["action"] == "activate")
+        life = game.state.players["A"].life
+        command = {"action_id": offer["id"], "pay": "manual", "payment": {"C": 2}}
+        _deny_unchanged(self, game, "B", **command)
+        _deny_unchanged(self, game, "A", **{**command, "payment": {"C": 1}})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertNotIn(token.object_id, game.state.players["A"].zones["battlefield"])
+        self.assertEqual(life, game.state.players["A"].life)
+        _deny_unchanged(self, game, "A", **command)
+        self.assertIsNone(self.resolve_until_choice(game))
+        self.assertEqual(life + 3, game.state.players["A"].life)
+
+    def test_other_subtype_lands_trigger_only_on_actual_untapped_entry_and_activate_intrinsic_mana(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        self.db = self.enterContext(CardDatabase(DB_PATH))
+        self.register_fixture_cards_on_add = True
+        commander = "Isamaru, Hound of Konda"
+        self.deck = DeckDefinition("Subtype entry", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
+                                   [commander])
+        cases = (
+            ("Witch's Cottage", "6c8f276e-4e7b-4974-ab02-9356cc0ffb2b", "Swamp", "Contaminated Aquifer", "B"),
+            ("Dwarven Mine", "74ed0bd3-ac31-41a4-8220-d8e7c8c1c437", "Mountain", "Molten Tributary", "R"),
+            ("Gingerbread Cabin", "fa98c367-0312-49c6-abef-72e5ead4cc7d", "Forest", "Tangled Islet", "G"),
+        )
+        completed, produced = set(), set()
+        for name, oid, basic, dual, color in cases:
+            subtype = basic.casefold()
+            colors = {subtype: color}
+            branches = ("below", "forced", "resolve", "depart")
+            branches += ("decline", "stale", "no-target") if basic == "Swamp" else ("counter",)
+            for index, branch in enumerate(branches):
+                with self.subTest(card=name, branch=branch):
+                    game = self.session(305700 + index)
+                    engine = game.engine
+                    source = self.add(engine, name, zone="hand")
+                    self.assertEqual(oid, source.oracle_id)
+                    self.add(engine, basic, ref="first-basic")
+                    self.add(engine, dual, ref="typed-dual")
+                    self.add(engine, basic, seat="B", ref="opposing-basic")
+                    if branch != "below":
+                        self.add(engine, basic, ref="second-basic")
+                    if branch == "forced":
+                        self.add(engine, "Root Maze")
+                    response = None
+                    if branch in {"depart", "counter", "stale"}:
+                        spell, payment = {
+                            "depart": ("Boomerang", {"U": 2}), "counter": ("Stifle", {"U": 1}),
+                            "stale": ("Cremate", {"B": 1}),
+                        }[branch]
+                        response = self.add(engine, spell, zone="hand")
+                        game.state.players["A"].mana_pool.update(payment)
+                    if basic == "Swamp":
+                        noncreature = self.add(engine, "Jump", zone="graveyard")
+                        foreign = self.add(engine, "Grizzly Bears", zone="graveyard", seat="B", ref="foreign")
+                        if branch != "no-target":
+                            target = self.add(engine, "Grizzly Bears", zone="graveyard", ref="own")
+                            alternate = self.add(engine, "Ornithopter", zone="graveyard")
+                    if basic == "Forest" and branch in {"resolve", "depart"}:
+                        game.state.players["A"].mana_pool["C"] = 2
+                    tapped = branch in {"below", "forced"}
+                    _play_registered_land(self, game, source, colors, tapped=tapped, trigger=True)
+                    if tapped or branch == "no-target":
+                        self.assertFalse(game.state.stack)
+                        self.assertEqual("priority", game.state.pending_decision.kind)
+                        if branch == "below":
+                            _activate_intrinsic(self, game, source, colors, subtype)
+                            produced.add((oid, color))
+                        if basic == "Swamp" and branch != "no-target":
+                            self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+                    elif basic == "Swamp":
+                        self._resolve_cottage(game, source, branch, target, alternate, noncreature, foreign, response)
+                    else:
+                        self._resolve_entry_token(game, source, branch, response, food=basic == "Forest")
+                    self.assertFalse(game.state.stack)
+                    if branch == "depart":
+                        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                    for seat in "BCD":
+                        self.assertNotIn("lib", game.packet(f"pilot:{seat}", full=True)["state"]["players"]["A"])
+                    self.replay(game, load=True)
+                    completed.add((oid, branch))
+
+            # Entering beside the third matching land cannot qualify this one.
+            game = self.session(305709)
+            self.add(game.engine, basic, ref="first-basic")
+            self.add(game.engine, dual, ref="second-land")
+            third = self.add(game.engine, basic, zone="hand", ref="third-incoming")
+            source = self.add(game.engine, name, zone="hand")
+            game.engine._move_cards_simultaneously(
+                ((third.object_id, "battlefield"), (source.object_id, "battlefield")),
+                reason="simultaneous subtype entry", log=False,
+            )
+            self.assertEqual((oid, "battlefield", True), (source.oracle_id, source.zone, source.tapped))
+            self.assertFalse(game.state.stack)
+            self.assertFalse(game.state.pending_trigger_batches)
+            completed.add((oid, "simultaneous"))
+        self.assertEqual({(oid, color) for _, oid, _, _, color in cases}, produced)
+        self.assertEqual(20, len(completed))
+        self.assertEqual({(oid, branch) for _, oid, basic, _, _ in cases
+                          for branch in ({"below", "forced", "resolve", "depart", "simultaneous"}
+                                         | ({"decline", "stale", "no-target"} if basic == "Swamp" else {"counter"}))},
+                         completed)
 
     def test_original_conditional_lands_trigger_only_untapped_and_revalidate_library_targets(self):
         from quorune.card_programs import bind_card_program_runtime
