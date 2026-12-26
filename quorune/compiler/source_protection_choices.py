@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""One resolution-time color choice for the source creature incarnation."""
+"""Resolution-time color choices for an original source or a controlled creature set."""
 
 from . import regex_working_set as re
 
@@ -10,6 +10,7 @@ from ..rules.source_references import SourceReferenceSpec
 MECHANIC = "temporary-source-protection-choice"
 CAPABILITY = "continuous.resolution.source_protection_choice"
 COLORS = (("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green"))
+TOKEN_PROTECTION_TEMPLATE = "fixed-token-controlled-artifact-creature-protection-v1"
 
 
 def source_color_protection_effect(word):
@@ -30,8 +31,28 @@ def source_color_choice(bonus):
             ).effects) for symbol, _ in COLORS}}
 
 
+def _token_protection_template(material):
+    from .token_templates import fixed_token_creation_effect_template
+    from ..rules.source_protection_choice_shapes import (
+        ARTIFACT_CREATURE_PROTECTION_FIELD, creature_protection_choice,
+    )
+
+    creation, separator, result = material.partition(", then ")
+    if (not separator or creation.casefold() != "create two 1/1 colorless borg artifact creature tokens"
+            or result.casefold() != "artifact creatures you control gain protection from the color of your choice until end of turn."):
+        return None
+    token = fixed_token_creation_effect_template(creation + ".")
+    if token is None or token.target_schema is not None:
+        return None
+    choice = creature_protection_choice(ARTIFACT_CREATURE_PROTECTION_FIELD)
+    return (TOKEN_PROTECTION_TEMPLATE, (token.effect, choice), None,
+            (*token.mechanics, "protection", "cr-611-continuous-effects"))
+
+
 def source_protection_choice_template(text, *, source_is_permanent, source_card_types, source_name):
     material = " ".join(text.strip().split())
+    if source_is_permanent is False and material.casefold().startswith("create "):
+        return _token_protection_template(material)
     if source_is_permanent is False and material.casefold().startswith("choose a color. white creatures"):
         from ..native_rules import native
         OutcomeTemplates = native.OutcomeTemplates
