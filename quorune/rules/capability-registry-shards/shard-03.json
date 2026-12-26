@@ -29630,64 +29630,113 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Other players as entry targets, targeted or optional assimilation, noncreature or face-down cards, unrelated exiles and departed incarnations",
+          "Other source forms, the Spacecraft fallback, and direct library, graveyard or battlefield assimilation"
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.attack.assimilate_linked_exiled_creature and its trusted dependencies."
+          "The same face's ordered battlefield entry and source-attack triggers with a shared binding and captured source identity",
+          "One legal target opponent at entry resolution and the current eligible face-up exiled cards when the attack trigger resolves"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_01_handlers_discovered, test_p2_wire_sa_01_all_cards_exact_with_caps, test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry, test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile."
+          "Ordinary simultaneous graveyard exile with links only on successful arrivals",
+          "One creature card chosen from the current linked set if possible, returned under the trigger controller with the Borg entry setting and a replacement-aware +1/+1 counter"
         ],
-        "summary": "Hub-verified P2 wiring capability trigger.attack.assimilate_linked_exiled_creature (P2_wire_sa_01_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Link an opponent's graveyard exiled on entry to that source's mandatory attack assimilation of one current linked creature card."
       },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap",
-        "zone.reanimate.entry_counters"
+      "blockers": [
+        "Updated implementation pending runtime verification"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_public_action, trigger.placement.apnap, zone.reanimate.entry_counters) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_01_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
+      "dependencies": [
+        "counter.placement.quantity_replacement",
+        "counter.producer.effect_entry",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_self_attack",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "zone.exile.linked_ability_pair",
+        "zone.linked_exile_return.fixed"
+      ],
+      "dependency_fail_closed_rationale": "The independent program validators recompute each role's authority. Missing dependencies, crossed bindings, absent or duplicate roles, another event or target domain and stale instruction versions must prevent strict binding.",
+      "dependency_fail_closed_status": "not_run",
       "id": "trigger.attack.assimilate_linked_exiled_creature",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_01.apply_assimilate_type_change",
-        "quorune.rules.p2_sa_01.resolve_assimilation_assessor_attack"
+        "quorune.compiler.borg_assimilation.linked_graveyard_assimilation_compiler",
+        "quorune.compiler.linked_death_upkeep.linked_death_upkeep_compiler",
+        "quorune.rules.linked_death_upkeep.linked_graveyard_combat_pair_blockers",
+        "quorune.rules.linked_death_upkeep.program_dependencies",
+        "quorune.rules.linked_death_upkeep.apply_linked_death_upkeep",
+        "quorune.linked_ability_exile_state.exile_batch_for_linked_ability",
+        "quorune.rules.borg_assimilation.runtime_dependencies",
+        "quorune.rules.borg_assimilation.bind",
+        "quorune.semantic_choices.borg_assimilation.BorgAssimilationChoiceHandler",
+        "quorune.rules.borg_assimilation.commit_assimilation_return",
+        "quorune.rules.borg_entry_setting.BorgEntrySetting"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
+      "implementation_mutation_rationale": "Omitting the paired compiler must leave material residuals. Removing the live linked-exile read must eliminate the required registered attack choice.",
+      "implementation_mutation_status": "not_run",
       "interaction_tests": [
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_assessor_entry_response",
+        "test_assessor_attack_choice",
+        "test_assessor_empty_and_stale",
+        "test_assessor_link_lifetime",
+        "test_assessor_copies_and_control",
+        "test_assessor_entry_characteristics"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_assessor_target_and_batch",
+        "test_assessor_entry_response",
+        "test_assessor_attack_choice",
+        "test_assessor_copies_and_control"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry"
+        "test_assessor_whole_source",
+        "test_assessor_target_and_batch",
+        "test_assessor_entry_response",
+        "test_assessor_attack_choice",
+        "test_assessor_empty_and_stale",
+        "test_assessor_link_lifetime"
       ],
       "official_rules": [
-        "205.1a",
+        "113.7a",
+        "122.6",
         "205.1b",
         "205.3m",
+        "400.7",
         "406.2",
-        "603.2",
+        "406.3",
+        "406.6",
+        "406.7",
+        "508.3a",
+        "603.3d",
+        "603.6a",
         "607.2a",
-        "613.1d",
-        "614.1c",
-        "701.72"
+        "607.3",
+        "608.2b",
+        "608.2d",
+        "614.12",
+        "701.72b"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_01_handlers_discovered",
-        "test_p2_wire_sa_01_all_cards_exact_with_caps",
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_assessor_whole_source",
+        "test_assessor_target_and_batch",
+        "test_assessor_attack_choice",
+        "test_assessor_entry_characteristics"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry"
+        "test_assessor_target_and_batch",
+        "test_assessor_attack_choice"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_01_handlers_discovered",
-        "test_p2_wire_sa_01_all_cards_exact_with_caps",
-        "test_p2_wire_sa_01_assimilate_dryad_arbor_ruling_and_linked_exile"
+        "test_assessor_target_and_batch",
+        "test_assessor_entry_response",
+        "test_assessor_attack_choice",
+        "test_assessor_empty_and_stale",
+        "test_assessor_link_lifetime",
+        "test_assessor_copies_and_control",
+        "test_assessor_entry_characteristics"
       ],
       "required_evidence": [
         "positive",
@@ -29697,13 +29746,13 @@
         "privacy",
         "replay"
       ],
-      "status": "trusted",
+      "status": "blocked",
       "supported_profiles": [
         "traditional",
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {

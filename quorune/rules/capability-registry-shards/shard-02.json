@@ -69803,60 +69803,94 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+          "Reversed, optional or targeted sequences, altered token definitions or quantities, unrestricted color input, multiple colors and altered durations",
+          "Creature-only and artifact-only objects, other controllers, phased-out objects, later entrants and replacement incarnations"
         ],
         "inputs": [
-          "Compiled card program node gated by spell.tokens_and_artifact_creature_protection_choice and its trusted dependencies."
+          "One untargeted resolving instant with the fixed token instruction, then a mandatory controller choice from W, U, B, R or G",
+          "The settled battlefield after the actual token batch and any replacements"
         ],
         "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_borg_incursion."
+          "One replacement-aware token batch before the color decision",
+          "One fixed set of controlled artifact creature incarnations with the chosen protection through cleanup"
         ],
-        "summary": "Hub-verified P2 wiring capability spell.tokens_and_artifact_creature_protection_choice (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+        "summary": "Create two 1/1 colorless Borg artifact creature tokens, then grant the resolving spell controller's current artifact creatures protection from one chosen color until end of turn."
       },
-      "blockers": [],
+      "blockers": [
+        "Updated implementation pending runtime verification"
+      ],
       "dependencies": [
-        "continuous.ability.temporary_each_color_protection",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "protection.typed.debt",
         "token.creation.fixed_definition"
       ],
-      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.temporary_each_color_protection, token.creation.fixed_definition) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "Remove each of the spell, fixed token, typed protection and temporary characteristic authorities independently from the live bound program. Recompute the actual remaining closure and require the exact missing runtime dependency blocker. The SA02 registry absence check independently denies compilation without the spell capability.",
+      "dependency_fail_closed_status": "not_run",
       "id": "spell.tokens_and_artifact_creature_protection_choice",
       "implementation_components": [
-        "quorune.compiler.p2_wire_specs.sa_01_14",
-        "quorune.rules.p2_sa_02.resolve_borg_incursion"
+        "quorune.compiler.source_protection_choices.source_protection_choice_template",
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template",
+        "quorune.rules.source_protection_choice_shapes.source_protection_choice_capabilities",
+        "quorune.rules.source_protection_choice_shapes.source_protection_choice_runtime_dependencies",
+        "quorune.rules.source_protection_choice_shapes.validate_creature_protection_result",
+        "quorune.effect_runtime.zones_and_attachments._apply_modify_all_matching_permanents_until_end_of_turn",
+        "quorune.effect_runtime.zones_and_attachments._commit_temporary_stat_set"
       ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
+      "implementation_mutation_rationale": "Omit the fixed-token compiler and require loss of exact compilation. Withhold the ability-layer commit from a real color response, require both token identities to survive without protection, then resume the saved decision with the implementation restored and require the chosen protection on both.",
+      "implementation_mutation_status": "not_run",
       "interaction_tests": [
-        "test_p2_wire_sa_02_ruling_borg_incursion"
+        "test_replaced_token_batches_settle_before_protection_and_replay",
+        "test_chosen_color_blocks_targeting_damage_and_blockers_only_for_protected_recipients",
+        "test_chosen_color_removes_illegal_auras_and_detaches_equipment",
+        "test_protection_locks_only_controlled_artifact_creature_incarnations_until_cleanup"
       ],
       "multiplayer_tests": [
-        "test_p2_wire_sa_02_ruling_borg_incursion"
+        "test_private_color_response_rejections_and_retry_do_not_duplicate_tokens",
+        "test_borg_tokens_enter_before_the_one_resolution_color_choice",
+        "test_replaced_token_batches_settle_before_protection_and_replay"
       ],
       "negative_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "test_artifact_creature_protection_requires_the_complete_ordered_token_spell",
+        "test_private_color_response_rejections_and_retry_do_not_duplicate_tokens",
+        "test_chosen_color_blocks_targeting_damage_and_blockers_only_for_protected_recipients"
       ],
       "official_rules": [
+        "105.1",
         "111.1",
         "111.2",
         "111.3",
-        "613.1f",
+        "111.4",
+        "514.2",
+        "601.2",
+        "603.3",
+        "608.2c",
+        "608.2d",
+        "609.3",
+        "611.2c",
+        "614.6",
+        "616.1",
+        "701.7a",
         "702.16a",
         "702.16b",
         "702.16c",
         "702.16d",
-        "702.16e"
+        "702.16e",
+        "702.16f",
+        "704.5m",
+        "704.5n"
       ],
       "positive_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_borg_incursion"
+        "test_borg_tokens_enter_before_the_one_resolution_color_choice",
+        "test_protection_locks_only_controlled_artifact_creature_incarnations_until_cleanup"
       ],
       "privacy_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+        "test_private_color_response_rejections_and_retry_do_not_duplicate_tokens"
       ],
       "replay_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_borg_incursion"
+        "test_private_color_response_rejections_and_retry_do_not_duplicate_tokens",
+        "test_borg_tokens_enter_before_the_one_resolution_color_choice",
+        "test_replaced_token_batches_settle_before_protection_and_replay",
+        "test_protection_locks_only_controlled_artifact_creature_incarnations_until_cleanup"
       ],
       "required_evidence": [
         "positive",
@@ -69866,13 +69900,13 @@
         "privacy",
         "replay"
       ],
-      "status": "trusted",
+      "status": "blocked",
       "supported_profiles": [
         "traditional",
         "commander_duel",
         "commander_review"
       ],
-      "version": 1
+      "version": 2
     },
     {
       "applicability": {
