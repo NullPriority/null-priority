@@ -111,8 +111,13 @@ def graveyard_return_subtype_draw_runtime_dependencies(program) -> tuple[str, ..
     )
     # The generic descriptor codec also supports resolved references and other
     # subtypes. Only the reviewed Zombie result is closed for a printed spell.
-    if (not required or source.get("template_id") != TEMPLATE or source.get("face_id") != "front"
-            or "components" in source or getattr(program, "ability_id", None) != "spell:front"
+    face = source.get("face_id")
+    ability = getattr(program, "ability_id", None)
+    oracle = getattr(program, "oracle_id", None)
+    if (not required or source.get("template_id") != TEMPLATE or "components" in source
+            or type(face) is not str or not face.strip() or len(face.split(":")) != 1
+            or ability != f"spell:{face}" or type(oracle) is not str or not oracle.strip()
+            or getattr(program, "key", None) != f"{oracle}:{ability}"
             or (program.event, program.active_zone, program.destination) != ("resolve", "stack", "graveyard")
             or program.handlers or program.cost_schema is not None or program.event_condition is not None
             or program.trigger_limit is not None or "spell_resolution" not in program.coverage

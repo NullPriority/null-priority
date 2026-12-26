@@ -357,6 +357,12 @@ class Batch3Wave6Tests(InheritedNativeFixture, unittest.TestCase):
             {"active_zone": "battlefield"}, {"event": "activate"}, {"destination": "exile"},
             {"cost_schema": {"text": "{T}"}},
             {"provenance": {**spell.provenance, "template_id": "other"}},
+            {"provenance": {k: v for k, v in spell.provenance.items() if k != "face_id"}},
+            {"provenance": {**spell.provenance, "face_id": "back"}},
+            {"ability_id": "spell:back"},
+            {"key": f"{record.oracle_id}:spell:back"},
+            {"ability_id": "spell:front:variant", "key": f"{record.oracle_id}:spell:front:variant",
+             "provenance": {**spell.provenance, "face_id": "front:variant"}},
         ):
             with self.subTest(change=change):
                 changed = replace(spell, **change)
