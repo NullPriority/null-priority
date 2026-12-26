@@ -150,6 +150,7 @@ test.describe("@interaction-live printed artifact choices", () => {
       await reject(A, gameId, offer, "choose", { cards: ["B95"] }, "action_rejected");
       await A.reload();
       await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+      await expect(A.getByTestId("meridian-field")).toBeVisible();
       const retained = await projectedPacket(A);
       expect(retained.view_revision).toBe(offer.view_revision);
       expect(retained.decision.id).toBe(offer.decision.id);

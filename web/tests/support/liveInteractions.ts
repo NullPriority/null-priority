@@ -57,12 +57,21 @@ export async function withGame(browser: Browser, scene: Scene, run: (game: LiveG
       if (!response.ok) throw new Error("Fixture setup HTTP " + response.status + " " + await response.text());
       return await response.json() as { room_id: string; game_id: string };
     }, { scene, guest_ids });
-    await Promise.all(clients.map(async (page, i) => {
+    const openTable = async (page: Page, i: number) => {
       if (scene === "nomination" && i === 3) return;
       await page.evaluate(id => sessionStorage.setItem("commander-room", id), game.room_id);
       await page.goto("/tabletop");
       await expect(page.locator(".game-shell")).toHaveAttribute("data-game-id", game.game_id, { timeout: 40_000 });
-    }));
+    };
+    if (scene === "artifact-return") {
+      // The shell precedes the lazy MatchStage import. Avoid five concurrent cold module loads.
+      for (const [i, page] of clients.entries()) {
+        await openTable(page, i);
+        await expect(page.getByTestId("meridian-field")).toBeVisible();
+      }
+    } else {
+      await Promise.all(clients.map(openTable));
+    }
     await run({ pages: { A, B, C, D }, spectator, gameId: game.game_id });
   } finally {
     await Promise.all(contexts.map(ctx => ctx.close()));
