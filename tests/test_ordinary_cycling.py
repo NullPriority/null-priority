@@ -327,7 +327,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
                 raise AssertionError(result.summary)
         raise AssertionError("Cycling did not resolve within the bounded loop")
 
-    def _cycling_land_session(self, record, mana, prepared):
+    def _cycling_land_session(self, record, mana, prepared, *, with_response=False):
         from capability_registry_support import add_fixture_card
         from common import make_rules_fixture_session, prepare_fixture_main_phase, register_current_fixture_programs
         from engine_advance_support import reset_session_checkpoint_and_logs
@@ -342,6 +342,15 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         # The shared fixture normally seeds public cards. This one starts in a private hand.
         card.known_to = ["A"]
         card.revealed_to = ["A"]
+        if with_response:
+            answer = add_fixture_card(
+                self.db, game, self.capabilities, self.db.lookup("Stifle", fuzzy=False),
+                seat="B", zone="hand", ref="cycling-answer",
+                register_programs=register_current_fixture_programs, card_cls=CardInstance,
+            )
+            answer.known_to = ["B"]
+            answer.revealed_to = []
+            game.state.players["B"].mana_pool["U"] = 1
         player = game.state.players["A"]
         player.land_plays_remaining = 1
         player.mana_pool["C"] = mana
@@ -403,6 +412,33 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         self.assertFalse(self._land_activations(game, card))
         assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         assert_fixture_replays(self, game, self.db, "typed-land-cycling")
+
+    def _counter_cycling_after_payment(self, game, card):
+        from common import assert_fixture_replays
+
+        self.assertNotIn("cycling-answer", json.dumps(game.packet("pilot:A", full=True)))
+        self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
+        player = game.state.players["A"]
+        top = player.zones["library"][-1]
+        draws = len(player.draw_history)
+        action, = self._land_activations(game, card)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+        item, = game.state.stack
+        self.assertEqual("activated_ability", item.kind)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.resolve_until(game, lambda: game.pending_principals() == ["pilot:B"])
+        reply, = (a for a in game.packet("pilot:B", full=True)["decision"]["legal_actions"]
+                  if a["id"] == "cast:cycling-answer")
+        scenario.accepted_action(self, game.act, "pilot:B",
+                                 {"action_id": reply["id"], "targets": [item.ref], "pay": "auto"})
+        self.resolve_until(game, lambda: not game.state.stack)
+        player = game.state.players["A"]
+        self.assertEqual((top, draws, 1), (player.zones["library"][-1], len(player.draw_history),
+                                          player.land_plays_remaining))
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.assertFalse(any(player.mana_pool.values()))
+        assert_fixture_replays(self, game, self.db, "countered-land-cycling")
 
     def _exercise_tapped_land(self, game, card, colors):
         from common import assert_fixture_replays
@@ -468,9 +504,18 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
             ("f5896356-5744-4f7e-a4e5-1cc36dde5958", "Jetmir's Garden", "RGW", 3),
             ("2031b17c-0536-446f-a9aa-b46fe79b7ea7", "Canyon Slough", "BR", 2),
             ("32b03b48-06da-4a74-a7ac-e5ae39a4f428", "Fetid Pools", "UB", 2),
+            ("0e25faa2-efb0-4ca5-b280-18c38faa860c", "Coastal Peak", "UR", 2),
+            ("23732d20-aba6-46cc-89d0-0542629bc6b5", "Glittering Massif", "RW", 2),
+            ("406eabe2-df62-49e2-bb39-c0227509d875", "Irrigated Farmland", "WU", 2),
+            ("5a1dfc60-645d-4bc0-8883-e06ed9c80706", "Umbral Expanse", "WB", 2),
+            ("3c87ea85-ca29-45a7-b5b2-758c62898b0a", "Scattered Groves", "GW", 2),
+            ("633a41f0-3889-49a0-b2fc-9baf59f4ddc2", "Rain-Slicked Copse", "GU", 2),
+            ("bdb9b2ce-342c-4935-8943-d0c3971b1e38", "Festering Thicket", "BG", 2),
+            ("db8d8643-3d0b-4f20-bf53-f4cd26a0e8df", "Sheltered Thicket", "RG", 2),
         )
         types = {"W": "plains", "U": "island", "B": "swamp", "R": "mountain", "G": "forest"}
         prepared, cycled, produced = {}, set(), set()
+        countered = set()
         for oracle_id, name, colors, price in cases:
             with self.subTest(card=name, oracle_id=oracle_id, cycling=price):
                 record = self.db.lookup(name, fuzzy=False)
@@ -480,12 +525,18 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
                 self._assert_cycling_land_programs(game, record, price, expected)
                 self._exercise_hand_cycling(game, card, price)
                 cycled.add((card.oracle_id, price))
+                if price == 2:
+                    game, card = self._cycling_land_session(record, price, prepared, with_response=True)
+                    self._counter_cycling_after_payment(game, card)
+                    countered.add((card.oracle_id, colors))
                 game, card = self._cycling_land_session(record, price - 1, prepared)
                 produced.update((card.oracle_id, color) for color in self._exercise_tapped_land(game, card, expected))
-        self.assertEqual(12, len(cycled))
+        self.assertEqual(20, len(cycled))
         self.assertEqual({(oid, price) for oid, _, _, price in cases}, cycled)
-        self.assertEqual(34, len(produced))
+        self.assertEqual(50, len(produced))
         self.assertEqual({(oid, color) for oid, _, colors, _ in cases for color in colors}, produced)
+        self.assertEqual(10, len(countered))
+        self.assertEqual({(oid, colors) for oid, _, colors, price in cases if price == 2}, countered)
 
     def test_generic_cycling_discards_before_stack_draw_and_replays_exactly(self):
         session = self.session(7022901)
