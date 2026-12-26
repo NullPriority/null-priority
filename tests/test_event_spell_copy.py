@@ -403,6 +403,547 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
+    def _instant_copy_catalog(self):
+        # Keep the original copy suite's small database. These cross-owner
+        # scenes use the lane's real selected compact or pinned catalog.
+        from common import DB_PATH
+
+        native_fixture.finish_native_database(self, DB_PATH, deck_name="Committed instant copies")
+        self.addCleanup(self.db.close)
+
+    def _instant_copy_scene(self, seed, *, tapped=False, zone="battlefield"):
+        game = self.session(seed)
+        source = self.add(game.engine, "Kalamax, the Stormsire", zone=zone, ref="instant-observer")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        source.tapped = tapped
+        return game, source
+
+    def _growth(self, game, source, counters):
+        current = game.state.cards[source.object_id]
+        self.assertEqual(counters, current.counters.get("+1/+1", 0))
+        self.assertEqual((4 + counters, 4 + counters), tuple(
+            game.engine._numeric_stat(current.object_id, stat) for stat in ("power", "toughness")
+        ))
+
+    def _copy_before_growth(self, game, source):
+        copies = [item for item in game.state.stack if item.kind == "spell_copy"]
+        copy, = copies
+        trigger, = self._storm_triggers(game, source)
+        self.assertEqual((copy.ref, trigger.ref), tuple(item.ref for item in game.state.stack[-2:]))
+        self.assertEqual("A", trigger.controller)
+        self.assertEqual("spell.cast_or_copy", game.engine.semantics.get(trigger.semantic_key).event)
+        self._growth(game, source, 0)
+        return copy
+
+    def _copy_command(self, game, values, seat="A"):
+        return scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **values})
+
+    def _copy_offer(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        return action["id"]
+
+    def test_kalamax_first_instant_and_responses(self):
+        self._instant_copy_catalog()
+        # The permanent can tap to convoke the spell that it observes. The
+        # two phase-out targets are different objects from the paying source.
+        game, source = self._instant_copy_scene(70710601)
+        screen = self.add(game.engine, "Clever Concealment", zone="hand")
+        original = self.add(game.engine, "Grizzly Bears", ref="first-creature")
+        new = self.add(game.engine, "Grizzly Bears", ref="second-creature")
+        self.assert_closed(game, screen)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 1})
+        cmd = {"action_id": self.action(game, "A", screen)["id"], "targets": [original.ref],
+               "convoke_cards": [source.ref], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**cmd, "convoke_cards": []})
+        scenario.accepted_action(self, game.act, "pilot:A", cmd)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        first, = self._storm_triggers(game, source)
+        self.assertIn(KEY, first.context)
+        self._storm_copy_target(game, new.ref)
+        self._copy_before_growth(game, source)
+        self.finish(game)
+        self._growth(game, source, 1)
+        self.assertTrue(all(game.state.cards[c.object_id].phased_out for c in (original, new)))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.replay(game, load=True)
+
+        # Intervening-if is checked again after a response untaps the source.
+        game, source = self._instant_copy_scene(70710602, tapped=True)
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        untap = self.add(game.engine, "Dramatic Reversal", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "U": 1, "C": 1})
+        self.cast_for(game, "A", bolt, ["B"])
+        self.assertEqual(1, len(self._storm_triggers(game, source)))
+        self.cast_for(game, "A", untap)
+        self.assertEqual(1, len(self._storm_triggers(game, source)))
+        self.finish(game)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self._growth(game, source, 0)
+        self.assertEqual(37, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+        # Count the whole turn, including casts made before the observer
+        # arrived. Use a real activated ability to tap it after the first cast.
+        for late in (False, True):
+            with self.subTest(entered_late=late):
+                game, source = self._instant_copy_scene(70710603 + late, zone="hand" if late else "battlefield")
+                first = self.add(game.engine, "Shock", zone="hand")
+                second = self.add(game.engine, "Lightning Bolt", zone="hand", ref="second-cast")
+                next_turn = self.add(game.engine, "Lightning Bolt", zone="hand", ref="fresh-turn")
+                tap = self.add(game.engine, "Icy Manipulator")
+                self.add(game.engine, "Mountain")
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 3, "G": 1, "U": 1})
+                self.cast_for(game, "A", first, ["B"])
+                self.assertFalse(self._storm_triggers(game, source))
+                self.finish(game)
+                if late:
+                    self.cast_for(game, "A", source, reserve={"R": 1, "C": 1})
+                    self.finish(game)
+                live = game.state.cards[source.object_id]
+                action = self._copy_offer(game, tap)
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": action, "targets": [live.ref], "pay": "auto", "reserve": {"R": 1},
+                })
+                self.finish(game)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.cast_for(game, "A", second, ["B"])
+                self.assertFalse(self._storm_triggers(game, source))
+                self.finish(game)
+                self._growth(game, source, 0)
+                self.assertEqual(35, game.state.players["B"].life)
+                turn = game.state.turn_sequence
+                self.until(game, lambda s: s.state.turn_sequence > turn or s.state.pending_decision.kind == "cleanup.discard")
+                if game.state.pending_decision.kind == "cleanup.discard":
+                    ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    cards = [row["id"] for row in ctx["hand"] if row["id"] != next_turn.ref]
+                    scenario.accepted_action(self, game.act, "pilot:A", {
+                        "action_id": "discard", "cards": cards[:ctx["count"]],
+                    })
+                self.until(game, lambda s: s.state.turn_sequence > turn and s.state.phase == "precombat_main")
+                self.cast_for(game, "A", next_turn, ["C"])
+                self._storm_copy_target(game, "D")
+                self._copy_before_growth(game, source)
+                self.finish(game)
+                self.assertEqual([37, 37], [game.state.players[s].life for s in "CD"])
+                self._growth(game, source, 1)
+                self.replay(game, load=True)
+
+        # LKI of the original is required even when it is countered before
+        # the first trigger resolves.
+        game, source = self._instant_copy_scene(70710605, tapped=True)
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        deny = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update(U=2)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
+        self.cast_for(game, "A", bolt, ["C"])
+        self.cast_for(game, "B", deny, [game.state.stack[0].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual("graveyard", game.state.cards[bolt.object_id].zone)
+        pending, = self._storm_triggers(game, source)
+        self.assertTrue(EventSpellCopySource.from_dict(pending.context[KEY]).departed)
+        game = self.replay(game, load=True)
+        self._copy_command(game, {"targets": ["D"]})
+        self._copy_before_growth(game, source)
+        self.finish(game)
+        self.assertEqual([40, 37], [game.state.players[s].life for s in "CD"])
+        self._growth(game, source, 1)
+        self.replay(game, load=True)
+
+    def test_kalamax_locked_choices_and_replay(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+
+        self._instant_copy_catalog()
+        cases = (
+            ("Blue Sun's Zenith", {"C": 2, "U": 3}, {"x": 2}, {"x": 1}),
+            ("Twinferno", {"C": 1, "R": 1}, {"modes": ["mode_2"]}, {"modes": ["mode_1"]}),
+            ("Burst Lightning", {"C": 4, "R": 1}, {"cost_option": "kicked"}, {"cost_option": "normal"}),
+            ("Electrolyze", {"C": 1, "U": 1, "R": 1}, {"damage_allocation": {"A": 1, "B": 1}},
+             {"damage_allocation": {"C": 2, "D": 0}}),
+        )
+        for index, (name, mana, announced, changed) in enumerate(cases):
+            with self.subTest(spell=name):
+                game, source = self._instant_copy_scene(70710610 + index, tapped=True)
+                spell = self.add(game.engine, name, zone="hand")
+                private = self.add(game.engine, "Island", seat="A", zone="hand", ref="private-reserve")
+                original, selected, illegal = ["B"], ["C"], ["invalid-player"]
+                if index == 1:
+                    one = self.add(game.engine, "Grizzly Bears", ref="original-mode-target")
+                    two = self.add(game.engine, "Grizzly Bears", ref="other-mode-target")
+                    enemy = self.add(game.engine, "Grizzly Bears", seat="B")
+                    original, selected, illegal = [one.ref], [two.ref], [enemy.ref]
+                if index == 3:
+                    original, selected, illegal = ["A", "B"], ["C", "D"], ["C"]
+                self.assert_closed(game, spell)
+                scenario.prepare_checkpoint(self, game, mana=mana)
+                hands = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABC"}
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": self.action(game, "A", spell)["id"], "targets": original, "pay": "auto", **announced,
+                })
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual(["pilot:A"], game.pending_principals())
+                self.assertEqual("copy_stack_item", game.packet("pilot:A", full=True)["decision"]["ctx"]["operation"])
+                self.assertFalse(any(item.kind == "spell_copy" for item in game.state.stack))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(viewer, full=True)
+                    self.assertIsNone(packet["decision"])
+                    self.assertNotIn(private.ref, json.dumps(packet))
+                command = {"action_id": "choose", "targets": selected}
+                for actor, override in (("B", {}), ("A", {"targets": illegal}), ("A", changed)):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, {**command, **override})
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                copy = self._copy_before_growth(game, source)
+                self.assertEqual(selected, copy.targets)
+                self.assertEqual(original, game.state.stack[0].targets)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                self.assertFalse(copy.mana_colors_spent)
+                self.assertEqual(1, len(game.engine._current_turn_history("spell_cast")))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+                if index == 0:
+                    self.assertEqual(2, copy.x_value)
+                elif index == 1:
+                    self.assertEqual(["mode_2"], list(copy.modes))
+                elif index == 3:
+                    self.assertEqual([1, 1], list(copy.context[ANNOUNCED_DAMAGE_CONTEXT]["shares"]))
+                game = self.replay(game, load=True)
+                self.finish(game)
+                self._growth(game, source, 1)
+                if index == 0:
+                    for seat in "BC":
+                        self.assertEqual(hands[seat] + 2, len(game.state.players[seat].zones["hand"]))
+                elif index == 1:
+                    for body in (one, two):
+                        self.assertIn("double strike", game.engine._combat_keywords(game.state.cards[body.object_id]))
+                    self.assertNotIn("double strike", game.engine._combat_keywords(game.state.cards[enemy.object_id]))
+                elif index == 2:
+                    self.assertEqual([36, 36], [game.state.players[s].life for s in "BC"])
+                else:
+                    self.assertEqual([39] * 4, [game.state.players[s].life for s in "ABCD"])
+                    self.assertEqual(hands["A"] + 1, len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
+
+    def test_kalamax_real_copy_occurrences(self):
+        self._instant_copy_catalog()
+        # An untapped source sees copies made by other effects. Two previous
+        # sorceries give Storm two copies, and neither the original sorceries
+        # nor their copy qualify as an instant copy.
+        game, source = self._instant_copy_scene(70710620)
+        storm = self.add(game.engine, "Thousand-Year Storm")
+        prior = [self.add(game.engine, "Divination", zone="hand", ref=f"earlier-draw-{i}") for i in range(2)]
+        ritual = self.add(game.engine, "Dark Ritual", zone="hand")
+        self.assert_closed(game, storm)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2, "B": 1})
+        original_hand = len(game.state.players["A"].zones["hand"])
+        for i, spell in enumerate(prior):
+            self.cast_for(game, "A", spell, reserve={"B": 1} if i else {"B": 1, "U": 1})
+            self.finish(game)
+            self._growth(game, source, 0)
+        self.assertEqual(original_hand + 4, len(game.state.players["A"].zones["hand"]))
+        self.cast_for(game, "A", ritual)
+        self.assertFalse(self._storm_triggers(game, source))
+        self.until(game, lambda g: len(self._storm_triggers(g, source)) == 2)
+        self.assertEqual(2, sum(i.kind == "spell_copy" for i in game.state.stack))
+        self._growth(game, source, 0)
+        game = self.replay(game, load=True)
+        self.finish(game)
+        self._growth(game, source, 2)
+        self.assertEqual(9, game.state.players["A"].mana_pool["B"])
+        self.assertEqual(3, len(game.engine._current_turn_history("spell_cast")))
+        self.replay(game, load=True)
+
+        # The copy's controller matters, independently of who cast the spell.
+        for own in (False, True):
+            with self.subTest(copy_by_controller=own):
+                game, source = self._instant_copy_scene(70710621 + own)
+                caster, copier = ("B", "A") if own else ("A", "B")
+                bolt = self.add(game.engine, "Lightning Bolt", seat=caster, zone="hand")
+                echo = self.add(game.engine, "Twincast", seat=copier, zone="hand")
+                game.state.players["B"].mana_pool.update({"R": 1} if own else {"U": 2})
+                scenario.prepare_checkpoint(self, game, mana={"U": 2} if own else {"R": 1})
+                self.cast_for(game, caster, bolt, ["C"])
+                self.cast_for(game, copier, echo, [game.state.stack[-1].ref])
+                self.assertFalse(self._storm_triggers(game, source))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self._copy_command(game, {"targets": ["D"]}, copier)
+                copy, = [i for i in game.state.stack if i.kind == "spell_copy"]
+                self.assertEqual(copier, copy.controller)
+                self.assertEqual(int(own), len(self._storm_triggers(game, source)))
+                self.finish(game)
+                self._growth(game, source, int(own))
+                self.assertEqual([37, 37], [game.state.players[s].life for s in "CD"])
+                self.replay(game, load=True)
+
+        # Layer 6 removal suppresses both printed triggers while the Aura is
+        # present. Restoring the abilities does not reset the turn's ordinal.
+        game, source = self._instant_copy_scene(70710624, tapped=True)
+        remove = self.add(game.engine, "Kasmina's Transmutation", zone="hand")
+        restore = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        attacks = [self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref=f"bolt-{i}") for i in range(2)]
+        echoes = [self.add(game.engine, "Twincast", zone="hand", ref=f"twincast-{i}") for i in range(2)]
+        game.state.players["B"].mana_pool.update(C=1, W=1, R=2)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 5})
+        self.cast_for(game, "A", remove, [source.ref], reserve={"U": 4})
+        self.finish(game)
+        for index, (attack, echo) in enumerate(zip(attacks, echoes, strict=True)):
+            if index:
+                self.cast_for(game, "B", restore, [game.state.cards[remove.object_id].ref], reserve={"R": 1})
+                self.finish(game)
+                self._growth(game, source, 0)
+            else:
+                self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+            self.cast_for(game, "B", attack, ["C"])
+            self.cast_for(game, "A", echo, [game.state.stack[-1].ref])
+            self.assertFalse(self._storm_triggers(game, source))
+            self._storm_copy_target(game, "D")
+            self.assertEqual(index, len(self._storm_triggers(game, source)))
+            self.finish(game)
+            self.assertEqual(index, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self._growth(game, source, 1)
+        self.assertEqual([34, 34], [game.state.players[s].life for s in "CD"])
+        self.replay(game, load=True)
+
+        # The Scepter copies an exiled card, then grants a separate cast.
+        game, source = self._instant_copy_scene(70710623)
+        scepter = self.add(game.engine, "Isochron Scepter", zone="hand")
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        self.assert_closed(game, scepter)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        self.cast_for(game, "A", scepter)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self._copy_command(game, {"cards": [bolt.ref]})
+        self.assertEqual("exile", game.state.cards[bolt.object_id].zone)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": self._copy_offer(game, scepter), "pay": "auto"})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self._copy_command(game, {"choice": "copy"})
+        option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+        card, = [c for c in game.state.cards.values() if c.ref == option["card"]]
+        self.assertTrue(card.is_card_copy)
+        self.assertFalse(self._storm_triggers(game, source))
+        game = self.replay(game, load=True)
+        self._copy_command(game, {"choice": "cast", "cast": {"cost_option": option["id"], "targets": ["B"]}})
+        self.assertEqual(card.object_id, game.state.stack[-1].card_object_id)
+        self.assertFalse(self._storm_triggers(game, source))
+        self.finish(game)
+        self._growth(game, source, 0)
+        self.assertEqual(37, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_kalamax_source_incarnation_and_order(self):
+        self._instant_copy_catalog()
+        for index, action in enumerate(("counter copy", "blink", "suppress", "replace")):
+            with self.subTest(response=action):
+                game, source = self._instant_copy_scene(70710630 + index, tapped=True)
+                bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+                if action == "counter copy":
+                    deny = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update(U=2)
+                elif action == "blink":
+                    blink = self.add(game.engine, "Cloudshift", zone="hand")
+                elif action == "suppress":
+                    stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update(U=1)
+                else:
+                    doubler = self.add(game.engine, "Doubling Season")
+                    extra = self.add(game.engine, "Hardened Scales")
+                    self.assert_closed(game, doubler)
+                    self.assert_closed(game, extra)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1, "W": 1})
+                self.cast_for(game, "A", bolt, ["B"])
+                self._storm_copy_target(game, "C")
+                copy = self._copy_before_growth(game, source)
+                incarnation = game.state.cards[source.object_id].logical_object_id
+                if action == "counter copy":
+                    self.cast_for(game, "B", deny, [copy.ref])
+                elif action == "blink":
+                    self.cast_for(game, "A", blink, [source.ref])
+                elif action == "suppress":
+                    self.cast_for(game, "B", stifle, [game.state.stack[-1].ref])
+                if action == "replace":
+                    self.assertEqual("replacement.order", self.resolve(game).kind)
+                    self.assertEqual([40, 40], [game.state.players[s].life for s in "BC"])
+                    self._growth(game, source, 0)
+                    options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    self.assertEqual(2, len(options))
+                    game = self.replay(game, load=True)
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:B", {"action_id": "choose", "replacement": options[0]["id"]},
+                    )
+                    # Apply the same real replacement pair in both legal orders.
+                    alternate = self.replay(game, load=True)
+                    totals = []
+                    for branch, option in zip((game, alternate), options, strict=True):
+                        self._copy_command(branch, {"replacement": option["id"]})
+                        self.until(branch, lambda g: g.state.stack[-1].kind == "spell_copy")
+                        self.assertEqual([40, 40], [branch.state.players[s].life for s in "BC"])
+                        count = branch.state.cards[source.object_id].counters["+1/+1"]
+                        totals.append(count)
+                        self._growth(branch, source, count)
+                        self.finish(branch)
+                        self._growth(branch, source, count)
+                        self.assertEqual([37, 37], [branch.state.players[s].life for s in "BC"])
+                        self.replay(branch, load=True)
+                    self.assertCountEqual([3, 4], totals)
+                    continue
+                game = self.replay(game, load=True)
+                self.until(game, lambda g: not self._storm_triggers(g, source))
+                self.assertEqual([40, 40], [game.state.players[s].life for s in "BC"])
+                self.assertEqual(action == "blink", incarnation != game.state.cards[source.object_id].logical_object_id)
+                self.assertEqual(action != "counter copy", any(i.kind == "spell_copy" for i in game.state.stack))
+                self._growth(game, source, int(action == "counter copy"))
+                self.finish(game)
+                self.assertEqual([37, 40 if action == "counter copy" else 37],
+                                 [game.state.players[s].life for s in "BC"])
+                self.replay(game, load=True)
+
+        # Copying a triggered ability is not a spell-copy event. Each actual
+        # copy it subsequently puts onto the stack is a separate event.
+        game, source = self._instant_copy_scene(70710634, tapped=True)
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        resonator = self.add(game.engine, "Strionic Resonator")
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
+        self.cast_for(game, "A", bolt, ["B"])
+        original, = self._storm_triggers(game, source)
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": self._copy_offer(game, resonator), "targets": [original.ref], "pay": "auto",
+        })
+        self.until(game, lambda g: sum(KEY in item.context for item in g.state.stack) == 2)
+        self.assertEqual(3, len(game.state.stack))
+        self.assertFalse(any(i.kind == "spell_copy" for i in game.state.stack))
+        self._growth(game, source, 0)
+        self._storm_copy_target(game, "C")
+        self._storm_copy_target(game, "D")
+        self._growth(game, source, 1)
+        self.assertEqual([40, 37, 40], [game.state.players[s].life for s in "BCD"])
+        self.finish(game)
+        self._growth(game, source, 2)
+        self.assertEqual([37, 37, 37], [game.state.players[s].life for s in "BCD"])
+        self.replay(game, load=True)
+
+    def test_kalamax_source_binding_and_omission(self):
+        from quorune import spell_copy_engine_adapter
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.compiler import event_counter_results
+        from quorune.rules.event_spell_copy import INSTANT_COPY_COUNTER_TEMPLATE
+        from quorune.semantic_runtime.counter_placement_handlers import FixedCounterPlacementHandler
+
+        self._instant_copy_catalog()
+        game, source = self._instant_copy_scene(70710640, tapped=True)
+        card = self.db.lookup("Kalamax, the Stormsire", fuzzy=False)
+        self.assertEqual(("b8501a37-23e4-4873-80cb-d1c0f6c95155", "{1}{G}{U}{R}", "4", "4"),
+                         (card.oracle_id, card.mana_cost, card.power, card.toughness))
+        self.assertEqual(10, len(self.db.rulings(card)))
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        first, counter = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text.splitlines(), [card.oracle_text[n.span.start:n.span.end] for n in (first, counter)])
+        self.assertEqual(("spell.cast", "battlefield", "fixed-typed-effect-spell-cast-trigger-v1"),
+                         (first.event, first.active_zone, first.template_id))
+        cast, state = first.event_condition["all"]
+        controller, instant, ordinal = cast["all"]
+        self.assertEqual({"field": "controller", "op": "eq", "value": "$source.controller"}, controller)
+        self.assertEqual({"field": "types", "op": "contains_any", "value": ["instant"]}, instant)
+        self.assertEqual(("qualified_spell_cast_number", "eq", 1), (ordinal["field"], ordinal["op"], ordinal["value"]))
+        self.assertEqual(("controller", ["instant"]), (ordinal["query"]["relation"], ordinal["query"]["types_all"]))
+        self.assertIs(True, state["condition"]["predicate"]["state_predicate"]["tapped"])
+        self.assertIn("intervening_condition", first.runtime_coverage)
+        self.assertEqual(["copy_stack_item"], [e["op"] for e in first.effects])
+        self.assertEqual(("spell.cast_or_copy", "battlefield", INSTANT_COPY_COUNTER_TEMPLATE),
+                         (counter.event, counter.active_zone, counter.template_id))
+        self.assertEqual({"all": [controller, instant, {"field": "copied_from_stack", "op": "truthy", "value": True}]},
+                         counter.event_condition)
+        expected = {"op": "place_counters", "counter": "+1/+1", "amount": 1,
+                    "card": "$source.zone_object", "source": "$source"}
+        self.assertEqual([expected], list(counter.effects))
+        self.assertIsNone(counter.target_schema)
+        self.assertIn("current_ability_fragment_required", counter.runtime_coverage)
+        registered = game.engine.semantics.card_program_for_oracle(card.oracle_id)
+        proof = bind_card_program_runtime(registered, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(proof["strict_capability_ready"], proof["blockers"])
+        self.assertEqual(2, len(proof["ability_bindings"]))
+        programs = {p.event: p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)}
+        first_program, counter_program = programs["spell.cast"], programs["spell.cast_or_copy"]
+        required = {"trigger.placement.apnap", "counter.producer.fixed_event_trigger",
+                    "counter.producer.fixed_effect", "counter.producer.fixed_public_source_event",
+                    "trigger.event.normalized_public_action", "trigger.event.normalized_spell_cast"}
+        self.assertLessEqual(required, set(counter_program.capability_dependencies))
+
+        def bind(program):
+            return bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+
+        for program in (first_program, counter_program):
+            self.assertTrue(bind(program)["strict"])
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+            for owner in program.capability_dependencies:
+                remaining = [dep for dep in program.capability_dependencies if dep != owner]
+                stripped = replace(program, capability_dependencies=remaining, capability_closure=self.registry.closure(
+                    remaining, profile="commander_review").to_dict())
+                self.assertFalse(game.engine.semantic_program_is_current_trusted(stripped))
+                if owner == CAPABILITY or program is counter_program or owner in bind(program)["required_registered_capabilities"]:
+                    denial = bind(stripped)
+                    self.assertFalse(denial["strict"], owner)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + owner, denial["blockers"])
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        for old, new in (("copy an instant spell", "copy a sorcery spell"),
+                         ("copy an instant spell", "copy an instant card"),
+                         ("you copy an instant", "an opponent copies an instant"),
+                         ("copy an instant spell", "cast or copy an instant or sorcery spell"),
+                         ("counter on Kalamax", "counter on target creature"),
+                         ("put a +1/+1 counter", "put two +1/+1 counters")):
+            self.assertIn(old, card.oracle_text)
+            edited = compile_oracle_card(replace(card, oracle_text=card.oracle_text.replace(old, new)), **options)
+            self.assertFalse(any(n.template_id == INSTANT_COPY_COUNTER_TEMPLATE for n in edited.faces[0].nodes))
+        for terms in ([controller, instant], [instant, counter.event_condition["all"][2]],
+                      [controller, {**instant, "value": ["instant", "sorcery"]}, counter.event_condition["all"][2]]):
+            self.assertFalse(bind(replace(counter_program, event_condition={"all": terms}))["strict"])
+        for field in ({"card": "$source"}, {"amount": True}, {"amount": 2}, {"counter": "charge"}):
+            self.assertFalse(bind(replace(counter_program, effects=[{**expected, **field}]))["strict"])
+        with patch.object(event_counter_results, "public_event_source_counter_result", return_value=None) as omitted:
+            partial = compile_oracle_card(card, **options)
+            self.assertTrue(omitted.called)
+            self.assertNotEqual("exact", partial.status)
+            self.assertTrue(partial.faces[0].nodes[0].exact)
+        self.assertEqual("exact", compile_oracle_card(card, **options).status)
+
+        # Replay exactly the same issued continuation with one real producer
+        # omitted. Its siblings still create the copy and deal both hits.
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
+        self.cast_for(game, "A", bolt, ["B"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        no_event = self.replay(game, load=True)
+        no_counter = self.replay(game, load=True)
+        with patch.object(spell_copy_engine_adapter, "dispatch_normalized_spell_copy_event", return_value=[]) as dispatch:
+            self._copy_command(no_event, {"targets": ["C"]})
+        self.assertEqual(1, dispatch.call_count)
+        self.assertEqual(["spell", "spell_copy"], [item.kind for item in no_event.state.stack])
+        self.finish(no_event)
+        self._growth(no_event, source, 0)
+        lower = FixedCounterPlacementHandler.lower
+        attempts = []
+
+        def omit_counter(handler, effect, context):
+            plan = lower(handler, effect, context)
+            attempts.extend(plan.intents)
+            return replace(plan, intents=())
+
+        self._copy_command(no_counter, {"targets": ["C"]})
+        self._copy_before_growth(no_counter, source)
+        with patch.object(FixedCounterPlacementHandler, "lower", omit_counter):
+            self.finish(no_counter)
+        self.assertEqual(1, len(attempts))
+        self._growth(no_counter, source, 0)
+        self._copy_command(game, {"targets": ["C"]})
+        self._copy_before_growth(game, source)
+        self.finish(game)
+        self._growth(game, source, 1)
+        for branch in (no_event, no_counter, game):
+            self.assertEqual([37, 37], [branch.state.players[s].life for s in "BC"])
+        self.replay(game, load=True)
+
     def test_thousand_year_storm_counts_only_the_original_casters_earlier_qualified_casts(self):
         from quorune.rules.prior_qualified_cast_copy import PRIOR_CAST_COPY_COUNT
 

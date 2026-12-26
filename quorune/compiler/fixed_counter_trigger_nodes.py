@@ -71,6 +71,7 @@ from .public_event_closure_variants import (
     MULTI_EVENT_BINDING_CLOSURE_VARIANTS, PUBLIC_ACTION_VARIANTS,
     PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
 )
+from ..rules.event_spell_copy import INSTANT_COPY_COUNTER_TEMPLATE
 
 FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "fixed-counter-event-trigger"
 FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC = "fixed-typed-event-effect-trigger"
@@ -140,6 +141,7 @@ FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset({
     "fixed-counter-entry-return-public-zone-trigger-v1",
     "fixed-counter-heroic-spell-cast-trigger-v1",
     "fixed-counter-magecraft-spell-action-trigger-v1",
+    INSTANT_COPY_COUNTER_TEMPLATE,
     "fixed-counter-constellation-entry-trigger-v1",
     "fixed-counter-battalion-attack-trigger-v1",
     "fixed-counter-public-state-source-zone-trigger-v1",

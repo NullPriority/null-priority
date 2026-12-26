@@ -241,9 +241,14 @@ def public_event_source_counter_result(binding, body, *, effect_template, card_n
             or effect.get('card') not in ('$source', '$source.zone_object')
             or type(effect.get('amount')) is not int or effect['amount'] < 1):
         return None
+    pinned = tuple({**child, 'card': '$source.zone_object'} if child is effect else child for child in compiled[1])
+    if binding.variant == "controller_copies_instant":
+        from ..rules.event_spell_copy import instant_copy_counter_result_is_closed
+
+        if binding.event.value != "spell.cast_or_copy" or not instant_copy_counter_result_is_closed(pinned):
+            return None
     return (compiled[0] if sequence else 'fixed-public-event-source-counter-v1',
-            tuple({**child, 'card': '$source.zone_object'} if child is effect else child for child in compiled[1]), None,
-            (*compiled[3], PUBLIC_SOURCE_COUNTER_MECHANIC)), True
+            pinned, None, (*compiled[3], PUBLIC_SOURCE_COUNTER_MECHANIC)), True
 
 
 def entry_event_counter_result(binding,body,*,effect_template,card_name):
