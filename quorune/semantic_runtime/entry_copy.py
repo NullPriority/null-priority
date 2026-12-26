@@ -67,7 +67,23 @@ class EntryCopyHandler:
 
     def required_capabilities(self, descriptor) -> tuple[str, ...]:
         spec = self.validate(descriptor)
+        if spec.distinct_land_definition:
+            from ..entry_copy import DISTINCT_LAND_COPY_DEPENDENCIES
+
+            return (*self.capability_dependencies, *DISTINCT_LAND_COPY_DEPENDENCIES)
         return (*self.capability_dependencies, *spec.graveyard_copy_keyword_dependencies)
+
+    def validated_entry_spec(self, descriptor, program):
+        """A stripped definition must not degrade into an ordinary nonlegendary copy."""
+        from ..entry_copy import DISTINCT_LAND_COPY_CAPABILITY
+
+        spec = self.validate(descriptor)
+        declared = DISTINCT_LAND_COPY_CAPABILITY in program.capability_dependencies
+        if declared != spec.distinct_land_definition or (
+            declared and not set(self.required_capabilities(descriptor)) <= set(program.capability_dependencies)
+        ):
+            raise SemanticNodeError("Copy ability and distinct-land definition authority differ")
+        return spec
 
     def lower(self, descriptor, context):
         self.validate(descriptor)
@@ -546,7 +562,7 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
         for program in _copy_programs(host,view,controller=subject.destination_controller):
             for index,descriptor in enumerate(program.handlers):
                 if descriptor.get('handler_id') not in _COPY_VERSIONS:continue
-                spec=entry_copy_handler(descriptor.get('schema_version')).validate(descriptor)
+                spec = entry_copy_handler(descriptor.get("schema_version")).validated_entry_spec(descriptor, program)
                 if spec.schema_version == NAMED_LEGENDARY_ENTRY_COPY_VERSION:
                     child = validate_named_legendary_copy_child(program, spec, host.semantics.get)
                     if not host.semantic_program_is_current_trusted(child):
@@ -560,6 +576,9 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
                 candidates = _copy_candidates(host,spec,controller=subject.destination_controller,source_ref=subject.object_ref)
                 amount = _announced_copy_amount(host, source, subject.destination_controller) if candidates and spec.announced_x_counter else 0
                 for target, target_characteristics in candidates:
+                    if target.object_id == subject.object_id or target.object_id in simultaneous_departures:
+                        # CR 614.13a. The model cannot be changing zones alongside this entrant.
+                        continue
                     predicate = spec.predicate
                     if spec.schema_version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
                         predicate = EntryCopyPredicate("graveyard_from_battlefield_this_turn")
