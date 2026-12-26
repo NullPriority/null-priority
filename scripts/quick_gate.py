@@ -500,6 +500,35 @@ def _run(plan: dict) -> int:
     return 0
 
 
+def changed_compact_lookups(paths: Sequence[str], *, root: Path = ROOT) -> dict:
+    """Predict discovery failures for direct changes. Never certify compact closure."""
+    from scripts.compact_ci_report import (
+        _collect_module_requirements,
+        _shard_modules,
+        load_dependency_manifest,
+    )
+
+    changed = {path.replace("\\", "/") for path in paths}
+    shards = _shard_modules(load_manifest(root / "platform/test-shards.json"))
+    modules = tuple(sorted({
+        name for group in shards.values() for name in group if f"tests/{name}.py" in changed
+    }))
+    manifest = load_dependency_manifest(root / "tests/fixtures/compact-ci-fixtures.json", root=root)
+    # Staleness of declarations, conflicts and missing cards require the full
+    # inventory. Only unresolved sites and discovery errors are conclusive here.
+    _, sites, errors, _ = _collect_module_requirements(modules, root=root, manifest=manifest)
+    return {
+        "scope": "directly_changed_test_modules",
+        "closure_checked": False,
+        "ok": not sites and not errors,
+        "modules_checked": len(modules),
+        "unresolved": [
+            {"source": site.source, "symbol": site.symbol, "line": site.line} for site in sites
+        ],
+        "discovery_errors": len(errors),
+    }
+
+
 def main() -> int:
     require_supported_python()
     parser = argparse.ArgumentParser(
@@ -515,7 +544,12 @@ def main() -> int:
         default="normal",
     )
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--validate-text-io", action="store_true")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--validate-text-io", action="store_true")
+    checks.add_argument(
+        "--validate-compact-lookups", action="store_true",
+        help="Check changed test modules for opaque card lookups before generation. This does not validate closure.",
+    )
     args = parser.parse_args()
     if args.changed_files_stdin:
         try:provided=json.load(sys.stdin)
@@ -525,6 +559,10 @@ def main() -> int:
         paths=tuple(provided)
     else:
         paths = tuple(args.changed_file) if args.changed_file else changed_files(args.base, include_worktree=True)
+    if args.validate_compact_lookups:
+        result = changed_compact_lookups(paths)
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result["ok"] else 1
     if args.validate_text_io:
         violations = []
         checked = 0

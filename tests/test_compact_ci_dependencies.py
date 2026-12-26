@@ -119,6 +119,49 @@ class TemporaryDependencyRepository:
         )
 
 
+class ChangedModuleLookupTests(unittest.TestCase):
+    def scan(self, expression, *, declared=False):
+        from scripts.quick_gate import changed_compact_lookups
+
+        declaration = {
+            "source": "tests/test_fixture.py", "symbol": "FixtureTests.test_card",
+            "card_names": ["Absent Card"], "oracle_ids": [], "deck_files": [],
+            "fixture_files": [], "rationale": "Exercise the exact dynamic site.",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            repo = TemporaryDependencyRepository(
+                Path(folder), cards=[card("Forest", "00000000-0000-4000-8000-000000000001")],
+                source="import os\nclass FixtureTests:\n    def test_card(self):\n        " + expression + "\n",
+                declarations=[declaration] if declared else [],
+            )
+            result = changed_compact_lookups(
+                ["tests/test_fixture.py", "tests\\test_fixture.py", "tests/not_a_shard.py"], root=repo.root,
+            )
+            self.assertEqual(1, result["modules_checked"])
+            self.assertFalse(result["closure_checked"])
+            return result
+
+    def test_unknown_lookup_is_reported_by_site_without_values(self):
+        result = self.scan("self.db.lookup(os.environ['PRIVATE_NAME'])")
+        self.assertFalse(result["ok"])
+        self.assertEqual([{"source": "tests/test_fixture.py", "symbol": "FixtureTests.test_card", "line": 4}],
+                         result["unresolved"])
+        self.assertNotIn("PRIVATE_NAME", json.dumps(result))
+
+    def test_declared_and_literal_lookups_do_not_claim_inventory_closure(self):
+        for code, declared in (("self.db.lookup('Forest')", False),
+                               ("self.db.lookup(os.environ['PRIVATE_NAME'])", True)):
+            with self.subTest(declared=declared):
+                result = self.scan(code, declared=declared)
+                self.assertTrue(result["ok"])
+                self.assertEqual([], result["unresolved"])
+
+    def test_discovery_error_blocks_the_preflight(self):
+        result = self.scan("broken(")
+        self.assertFalse(result["ok"])
+        self.assertGreater(result["discovery_errors"], 0)
+
+
 class StaticBuilderDependencyTests(unittest.TestCase):
     def test_source_constants_and_scoped_lookup_comprehensions(self):
         from scripts.compact_ci_dependencies import discover_module_requirements

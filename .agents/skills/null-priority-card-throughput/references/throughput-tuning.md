@@ -52,6 +52,20 @@ Use a single test reservation per exact candidate, selector and required configu
 
 One independent certifier covers the complete cohort under the live contract. A specialist risk review supplements that decision. Validate structured guard errors, included IDs, candidate identity and both cohort flags. Exit 1 can represent a valid partial cohort. Keep all pending IDs and the final combined obligation.
 
+## Diagnose slow delivery
+
+Start with one measured candidate. Record the source commit, UTC start and finish, epoch, cache state, owner fingerprints, reuse decisions, command timings, idle intervals and effective parallelism. Correlate Git, generation, scheduler, test and hosted events by immutable source. Wall time follows the longest dependent chain. Overlapping worker durations cannot be added to estimate it. Compare unchanged inputs with one controlled change at a time.
+
+| Where time went | What to check first |
+| --- | --- |
+| Controller and ownership | Trace the union of submissions and integration mappings once. Keep independent composition proofs. One four-pair local comparison took 16.387 s for 44 Git processes and 1.675 s for five batched processes. A larger 163-receipt trace still required two composition checks. |
+| Generation | Separate misses, restores, metadata checks, full content validation and dependent owners. On one incomplete 3,050 s local warm-up the corpus accounted for 1,513 s and cohort measurements for 457 s. Fix upstream failures and coalesce semantic changes before starting another epoch. |
+| History transition | Compare source commits and payload keys separately. A three-owner fixture fell back to the full check on an unchanged payload with a stale parent envelope. Current-source validation removed the fallback, but cost 2.50 s against 0.30 s for the tiny full check. Time the production owners before claiming savings. |
+| Focused tests | Reserve the selector and subcase union per configuration. Compare identical sidecars, outcomes and setup costs. Two read-only architecture queries took 132 s with independent parses and 79 s sharing the parse, including a changed-input control. Keep the separate full architecture evaluation. |
+| Hosted checks | Inspect dependency waits, queue time, execution and the last required job separately. In one failed run, Foundations queued for 2,839 s and ran for 541 s. The generated validation tests ran for 2,273 s. Neither figure is an estimate of the saving from removing one job. |
+
+Each row describes a single observation. Measure a new distribution before setting budgets. Compare cold, unchanged, restored, history-only, narrow and semantic changes. Verify canonical outputs and reject altered inputs, missing receipts, changed schemas and damaged caches. Preserve strict assembly and independent review even when timings improve.
+
 ## Measure and act
 
 Use the existing phase ledger. At each checkpoint, normally every 20–30 minutes, record the delta, current SHA, unique IDs at each stage, oldest ready age, open failure clusters, live jobs and recovery point. Preserve the original endpoint across resets. Record authored, integrated, reviewed, verified, published, accepted and deck-ready states separately.

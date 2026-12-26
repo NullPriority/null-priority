@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import ast
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
@@ -16,7 +18,7 @@ from scripts.architecture_observability import (
     runtime_text_accesses,
     runtime_text_growth,
 )
-from scripts.update_architecture_audit import ROOT, analyze_production
+from scripts.update_architecture_audit import ROOT, _production_paths, _source, analyze_production
 from scripts.validate_architecture import (
     _card_identity_failures,
     _game_state_imports,
@@ -26,7 +28,48 @@ from scripts.validate_architecture import (
 )
 
 
+# Two independent, read-only tree queries need the same parse. Keep at most
+# one snapshot for the other query in this module. The full guard evaluation
+# and audit generation still use their own fresh production analyses.
+_pending_analysis = []
+
+
+def _same_inputs(snapshot, source, paths, root):
+    previous_source, previous_paths, analyses = snapshot
+    return (previous_source == source and previous_paths == paths
+            and all((root / name).read_text(encoding="utf-8") == row.text
+                    for name, row in analyses.items()))
+
+
+def _reader_snapshot():
+    if _pending_analysis:
+        previous = _pending_analysis.pop()
+        source = _source()
+        if _same_inputs(previous, source, _production_paths(source), ROOT):
+            return previous
+        del previous
+        return analyze_production()
+    current = analyze_production()
+    _pending_analysis.append(current)
+    unittest.addModuleCleanup(_pending_analysis.clear)
+    return current
+
+
 class ArchitectureGuardTests(unittest.TestCase):
+    def test_shared_parse_rejects_changed_scope_membership_or_contents(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            file = root / "rule.py"
+            file.write_text("x = 1\n", encoding="utf-8")
+            row = SimpleNamespace(text="x = 1\n")
+            snapshot = ({"scope": "rules"}, [file], {"rule.py": row})
+            self.assertTrue(_same_inputs(snapshot, {"scope": "rules"}, [file], root))
+            self.assertFalse(_same_inputs(snapshot, {"scope": "other"}, [file], root))
+            self.assertFalse(_same_inputs(snapshot, {"scope": "rules"}, [], root))
+            self.assertFalse(_same_inputs(snapshot, {"scope": "rules"}, [file, root / "new.py"], root))
+            file.write_text("x = 2\n", encoding="utf-8")
+            self.assertFalse(_same_inputs(snapshot, {"scope": "rules"}, [file], root))
+
     @classmethod
     def setUpClass(cls):
         cls.policy = json.loads(
@@ -194,7 +237,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         )
 
     def test_every_prohibited_runtime_text_symbol_has_one_subsystem(self):
-        source, _, analyses = analyze_production()
+        source, _, analyses = _reader_snapshot()
         inventory = runtime_text_accesses(analyses)
         assignments = _declared_runtime_text_subsystems(source, inventory)
         expected = {
@@ -569,7 +612,7 @@ def lower_self_reference(record: CardRecord, oracle_text: str):
         self.assertNotIn("card-specificity-baseline", module_source)
 
     def test_current_production_tree_has_zero_prohibited_dispatches(self):
-        _source, _paths, analyses = analyze_production()
+        _source, _paths, analyses = _reader_snapshot()
         classifications = json.loads(
             (ROOT / "platform" / "module-classifications.json").read_text(
                 encoding="utf-8"
