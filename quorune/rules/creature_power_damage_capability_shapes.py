@@ -56,10 +56,11 @@ def entry_fight_draw_node_capabilities(effects, target_schema, mechanics):
     if (schema != body.target_schema or schema.get("globally_distinct") is not True
             or any(type(group["count"]) is not int for group in schema["groups"])
             or schema["groups"][0]["source_exclusion"] is not True
-            or thaw_value(FrozenMap(effects[0])) != body.effects[0]):
+            or (offered := thaw_value(FrozenMap(effects[0]))) != body.effects[0]):
         return ()
+    # Mapping equality accepts 1 for True. Type-check the submitted fight itself.
     required = fixed_creature_power_damage_node_capabilities(
-        effects=body.effects[0]["effects"], target_schema=schema, mechanic_ids=body.mechanics,
+        effects=offered["effects"], target_schema=schema, mechanic_ids=body.mechanics,
     )
     if not required:
         return ()
