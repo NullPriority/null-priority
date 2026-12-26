@@ -85,3 +85,28 @@ def reveal_until_library_selection_effect_template(text, *, allow_reflexive=Fals
     try:validate_reveal_until_selection(effect)
     except (TypeError,ValueError,KeyError):return None
     return f'reveal-until-library-selection-v{effect["schema_version"]}',(effect,),None,(REVEAL_UNTIL_MECHANIC,)
+
+
+def reveal_suspension_entry_node(*, node_id, line, material_line, span,
+                                 capability_registry, capability_profile, residuals):
+    from ..rules.reveal_until_library_selection_shapes import (
+        REVEAL_SUSPEND_DEPENDENCIES, REVEAL_SUSPEND_MECHANICS, reveal_suspension_effect,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    body = without_ability_word_label(" ".join(line.split()))
+    if not body or body.casefold().replace("’", "'") != (
+        "when this creature enters, reveal cards from the top of your library until you reveal a nonland card "
+        "with mana value 3 or greater. exile that card with three time counters on it. "
+        "if it doesn't have suspend, it gains suspend. put the rest of the revealed cards "
+        "on the bottom of your library in a random order."
+    ):
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals, event="permanent.enter.self",
+        template_id="entry-reveal-nonland-mana-value-three-suspend-v1",
+        reason="The revealed stopping card requires a linked exile arrival and random library remainder",
+        dependencies=REVEAL_SUSPEND_DEPENDENCIES, effects=(reveal_suspension_effect(),),
+        mechanics=REVEAL_SUSPEND_MECHANICS, capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )

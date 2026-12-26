@@ -671,3 +671,542 @@ class OpponentLandPrefixNativeTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(native, "read_through_first_library_land", side_effect=lambda rows, predicate: list(rows)):
             with self.assertRaises(AssertionError):
                 self._prefix_result()
+
+
+from dataclasses import replace
+from unittest.mock import patch
+
+import test_cast_spell_suspend as suspension
+from common import resolve_pinned_card_db
+from quorune.oracle_ir import compile_oracle_card
+from quorune.rules.cast_spell_suspend import current_cast_suspended_exile
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+
+class RevealUntilSuspensionTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Sibylline Soothsayer"
+    OID = "70718e4a-c3c2-4fcd-96f8-98cd7fee257c"
+    PROFILE = "commander_review"
+    CAP = "trigger.enter.reveal_nonland_mana_value_three_suspend"
+    REQUIRED = (
+        CAP, "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+        "library.select.fixed_controller", "library.select.reveal_until_controller",
+        "zone.change.destination_replacement", "counter.placement.quantity_replacement",
+        "casting.lifecycle.fixed_zone_cast", "casting.permission.one_shot_exile_without_mana",
+    )
+    RESULT = {
+        "op": "exile", "cast_spell_suspend_version": 6, "reveal_until": "nonland",
+        "minimum_mana_value": 3, "with_time_counters": 3,
+        "remainder": "library_bottom_random", "grant_suspend": "if_absent",
+    }
+    VIEWERS = ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator")
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import attach_fixture_db_deck
+
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Public reveal",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=30)
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+    _assert_suspended = suspension.CastSpellSuspendTests._assert_suspended
+    _replacement = suspension.CastSpellSuspendTests._replacement
+    _next_upkeep = suspension.CastSpellSuspendTests._next_upkeep
+    _check_external_counter_receipt = suspension.CastSpellSuspendTests._check_external_counter_receipt
+
+    def _compile(self, card, registry):
+        return compile_oracle_card(card, capability_registry=registry, capability_profile=self.PROFILE)
+
+    def _bind(self, program):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        return bind_semantic_program_runtime(program, capability_registry=self.registry, profile=self.PROFILE)
+
+    def _catalog(self, db):
+        from hashlib import sha256
+        from quorune.card_programs.validation import program_source_is_current, rulings_source_hash
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from test_controller_creature_keyword_absence import register_card
+
+        card = db.lookup(self.NAME, fuzzy=False)
+        self.assertEqual((self.OID, "{2}{R}", "Creature — Human Warlock", "3", "2"),
+                         (card.oracle_id, card.mana_cost, card.type_line, card.power, card.toughness))
+        self.assertEqual("afbb50499fc3a18f7a2afce2dd6609428358a631c830a582f046371ebe410de4",
+                         sha256(card.oracle_text.encode()).hexdigest())
+        self.assertEqual(13, len(db.rulings(card)))
+        self.assertEqual("9356236124a4f8c05d92a89e98638721c9b59d92e817306b1861805168265182",
+                         rulings_source_hash(db, card))
+        ir = self._compile(card, self.registry)
+        self.assertEqual(("exact", ()), (ir.status, ir.material_residuals))
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable and node.exact)
+        self.assertEqual("entry-reveal-nonland-mana-value-three-suspend-v1", node.template_id)
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        admitted, semantics = register_card(db, self.registry, self.NAME)
+        self.assertTrue(admitted["strict_capability_ready"], admitted)
+        self.assertEqual("capability_closed", admitted["trust_basis"])
+        program, = semantics.programs_for_oracle(self.OID)
+        self.assertTrue(program_source_is_current(db, program))
+        self.assertEqual(("trigger:front:n1", "permanent.enter.self", "battlefield", None, None),
+                         (program.ability_id, program.event, program.active_zone,
+                          program.target_schema, program.event_condition))
+        self.assertTrue({"current_ability_fragment_required", "generated_oracle_ir"} <= set(program.coverage))
+        self.assertEqual([self.RESULT], list(program.effects))
+        self.assertTrue(set(self.REQUIRED) <= set(program.capability_dependencies))
+        self.assertNotIn("casting.suspend.external_grant", program.capability_dependencies)
+        self.assertTrue(self._bind(program)["strict"])
+        row, = semantic_preflight(db, DeckDefinition("Reveal", [DeckEntry(self.NAME)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        return card, program
+
+    def test_suspendreveal_contract(self):
+        from quorune.carddb import CardDatabase
+        from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+        from scripts.build_test_database import build_fixture_database
+
+        original, _ = self._catalog(self.db)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "reveal.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/p2-support-catalog.json"], path)
+            with CardDatabase(path) as compact:
+                other, _ = self._catalog(compact)
+                for key in ("mana_value", "layout", "color_identity", "colors", "legalities", "keywords",
+                            "released_at", "defense", "produced_mana", "loyalty", "faces"):
+                    self.assertEqual(getattr(original, key), getattr(other, key), key)
+        names = [name for handler in discover_p2_face_handlers() for name in handler.face_names]
+        self.assertNotIn(self.NAME, names)
+        self.assertEqual(len(names), len(set(names)))
+        for name in ("Rory Williams", "The Eleventh Doctor", "Sinister Concierge"):
+            self.assertIn(name, names)
+            nodes = self._compile(self.db.lookup(name), self.registry).faces[0].nodes
+            self.assertTrue(any("casting.suspend.external_grant" in n.capability_dependencies
+                                and not n.exact and not n.lowerable for n in nodes))
+
+    def test_suspendreveal_withdrawal(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+        from test_controller_creature_keyword_absence import register_card
+
+        card, program = self._catalog(self.db)
+        self.assertTrue(self._compile(card, None).material_residuals)
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        discovered = set(discover_tests(ROOT).values())
+        for key in self.REQUIRED:
+            with self.subTest(omitted=key):
+                remaining = tuple(k for k in program.capability_dependencies if k != key)
+                closure = self.registry.closure(remaining, profile=self.PROFILE)
+                reduced = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                denied = self._bind(reduced)
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + key, denied["blockers"])
+                rows = deepcopy(document)
+                next(row for row in rows["capabilities"] if row["id"] == key).update(
+                    status="blocked", blockers=["Withheld reveal supplier"])
+                registry = build_verified_capability_registry(
+                    rows, declaration_source=declarations, discovered_test_ids=discovered,
+                )
+                failed = self._compile(card, registry)
+                self.assertNotEqual("exact", failed.status)
+                self.assertTrue(any(f"status:{key}:blocked" in b for r in failed.material_residuals
+                                    for b in r.blockers))
+                node, = failed.faces[0].nodes
+                self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+                rejected, _ = register_card(self.db, registry, self.NAME)
+                self.assertFalse(rejected["strict_capability_ready"])
+                sibling, _ = register_card(self.db, registry, "Grizzly Bears")
+                self.assertTrue(sibling["strict_capability_ready"])
+        for changes in ({"event": "permanent.enter"}, {"event": "creature.attacks"}, {"active_zone": "hand"},
+                        {"coverage": (*program.coverage, "one_or_more_event_batch")}):
+            self.assertFalse(self._bind(replace(program, **changes))["strict"])
+        for delta in ({"minimum_mana_value": 3.0}, {"with_time_counters": 2}, {"then_time_counters": 3},
+                      {"grant_suspend": "always"}, {"remainder": "library_top"}, {"cast_spell_suspend_version": 5},
+                      {"reveal_until": "creature"}, {"card": "$target.0"}):
+            self.assertFalse(self._bind(replace(program, effects=({**self.RESULT, **delta},)))["strict"])
+        for before, after in (("nonland", "creature"), ("3 or greater", "4 or greater"),
+                              ("three time", "two time"), ("random order", "any order"),
+                              ("this creature enters", "another creature enters"), ("gains suspend", "gains haste")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+            self.assertNotEqual(card.oracle_text, changed.oracle_text)
+            self.assertTrue(self._compile(changed, self.registry).material_residuals)
+        with patch("quorune.compiler.reveal_until_library_selection_templates.reveal_suspension_entry_node",
+                   return_value=None) as omitted:
+            self.assertTrue(self._compile(card, self.registry).material_residuals)
+            omitted.assert_called()
+        self.assertTrue(self._bind(program)["strict"])
+        self.assertEqual("exact", self._compile(card, self.registry).status)
+
+    def _scene(self, seed, names, *, empty=False):
+        game = self.session(seed)
+        for seat in "ABCD":
+            for oid in tuple(game.state.players[seat].zones["hand"]):
+                game.engine.move_card(oid, "library", log=False)
+        if empty:
+            for oid in tuple(game.state.players["A"].zones["library"]):
+                game.engine.move_card(oid, "graveyard", semantic_events=False, log=False)
+        source = self.add(game.engine, self.NAME, zone="hand", ref="public-reveal-source")
+        cards = [self.add(game.engine, name, zone="library", ref=f"reveal-row-{i}")
+                 for i, name in reversed(tuple(enumerate(names)))]
+        for card in cards:
+            card.known_to = []
+            card.revealed_to = []
+        self.assert_closed(game, source)
+        return game, source, list(reversed(cards))
+
+    def _enter(self, game, source, *, cost=2):
+        scenario.prepare_checkpoint(self, game, mana={"C": cost, "R": 1})
+        command = {"action_id": self.action(game, "A", source)["id"], "pay": "auto"}
+        reject(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.resolve_top(game)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        item, = game.state.stack
+        self.assertEqual((source.object_id, "A", "permanent.enter", source.ref),
+                         (item.source_object_id, item.controller, item.context["event"], item.context["card"]))
+        self.assertFalse(item.targets)
+        return item
+
+    def test_suspendreveal_entry(self):
+        game, source, (target,) = self._scene(440387101, ("Hill Giant",))
+        stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        entry = self._enter(game, source)
+        self.cast_for(game, "B", stifle, [entry.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("library", game.state.cards[target.object_id].zone)
+        self.assertFalse(any(e.code == "library.reveal" for e in game.state.events))
+        self.replay(game, load=True)
+
+        game, source, (target,) = self._scene(440387102, ("Hill Giant",))
+        kill = self.add(game.engine, "Murder", seat="B", zone="hand")
+        for n in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"black-{n}")
+        self._enter(game, source)
+        self.cast_for(game, "B", kill, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self._assert_suspended(game, target, count=3)
+        self.replay(game, load=True)
+
+        game, source, (target,) = self._scene(440387103, ("Murder",))
+        other = self.add(game.engine, "Grizzly Bears", zone="hand")
+        game.engine.move_card(source.object_id, "battlefield", semantic_events=True, reason="Noncast entry")
+        suspension.CastSpellSuspendTests.place_trigger_batch(self, game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game.engine.change_control(source.object_id, "B", reason="Control change after entry")
+        game.engine.move_card(other.object_id, "battlefield", semantic_events=True, reason="Other entry")
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        self._assert_suspended(game, target, count=3)
+        self.replay(game, load=True)
+
+    def _revealed_refs(self, game):
+        return [[card["ref"] for card in event.details["cards"]]
+                for event in game.state.events if event.code == "library.reveal"]
+
+    def test_suspendreveal_prefix(self):
+        from quorune import characteristic_evaluation_host
+        from quorune.semantic_choices.reveal_until_library_selection import prepare_revealed_suspension
+
+        for n, (names, count) in enumerate((
+            (("Murder", "Hill Giant"), 1),
+            (("Island", "Grizzly Bears", "Blaze", "Murder", "Forest"), 4),
+            (("Sol Ring", "Hill Giant", "Mountain"), 2),
+            (("Wear // Tear", "Plains"), 1),
+            (("Bala Ged Recovery // Bala Ged Sanctuary", "Swamp"), 1),
+        )):
+            with self.subTest(names=names):
+                game, source, cards = self._scene(440387110 + n, names, empty=True)
+                item = self._enter(game, source)
+                expected = [card.ref for card in cards[:count]]
+                suffix = cards[count:]
+                untouched = [(card.object_id, card.logical_object_id) for card in suffix]
+                read = characteristic_evaluation_host.read_library_choice_facts
+                inspected = []
+
+                def facts(host, card, fields):
+                    inspected.append(card.ref)
+                    self.assertIn(card.ref, expected)
+                    return read(host, card, fields)
+
+                with patch.object(characteristic_evaluation_host, "read_library_choice_facts", side_effect=facts):
+                    selection = prepare_revealed_suspension(game.engine, item)
+                self.assertEqual(expected, inspected)
+                self.assertEqual(expected[-1], selection.stopping_card.ref)
+                self.assertFalse(self._revealed_refs(game))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([expected], self._revealed_refs(game))
+                self.assertEqual([cards[count - 1].object_id], game.state.players["A"].zones["exile"])
+                self._assert_suspended(game, cards[count - 1], count=3)
+                self.assertEqual(untouched, [(card.object_id, game.state.cards[card.object_id].logical_object_id)
+                                            for card in suffix])
+                for principal in self.VIEWERS:
+                    packet = json.dumps(game.packet(principal, full=True))
+                    for card in suffix:
+                        self.assertNotIn(card.ref, packet)
+                self.replay(game, load=True)
+
+    def test_suspendreveal_arrival(self):
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source, (land, card) = self._scene(440387120, ("Forest", "Rift Bolt"))
+        self._enter(game, source)
+        before = card.logical_object_id
+        observed = []
+        dispatch = game.engine._dispatch_zone_change_events
+
+        def watch(subject, *args, **kwargs):
+            if kwargs["destination"] == "exile":
+                observed.append((subject.object_id, subject.logical_object_id, subject.counters.get("time", 0)))
+            return dispatch(subject, *args, **kwargs)
+
+        with patch.object(game.engine, "_dispatch_zone_change_events", side_effect=watch):
+            self.assertIsNone(self.resolve(game))
+        live = self._assert_suspended(game, card, count=3, printed=True)
+        self.assertNotEqual(before, live.logical_object_id)
+        self.assertEqual([(card.object_id, live.logical_object_id, 3)], observed)
+        self.assertEqual("library", game.state.cards[land.object_id].zone)
+        self.replay(game, load=True)
+
+        game, source, (first, hit, unseen) = self._scene(440387121, ("Plains", "Murder", "Hill Giant"))
+        self._enter(game, source)
+        redirects = tuple(self._replacement(destination=zone) for zone in ("hand", "graveyard"))
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", return_value=redirects):
+            self.assertEqual("replacement.order", self.resolve(game).kind)
+            self.assertFalse(self._revealed_refs(game))
+            game = self.replay(game, load=True)
+            choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            selected, = [c["id"] for c in choices if "external-destination-hand" in c["id"]]
+            command = {"action_id": "choose", "replacement": selected}
+            reject(self, game, "pilot:B", command)
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+            self.assertIsNone(self.resolve(game))
+            diverted = game.state.cards[hit.object_id]
+            self.assertEqual(("hand", 0), (diverted.zone, diverted.counters.get("time", 0)))
+            self.assertIsNone(current_cast_suspended_exile(diverted))
+            self.assertEqual([[first.ref, hit.ref]], self._revealed_refs(game))
+            self.assertFalse(game.state.players["A"].zones["exile"])
+            self.assertEqual(first.object_id, game.state.players["A"].zones["library"][0])
+            self.assertEqual(unseen.object_id, game.state.players["A"].zones["library"][-1])
+            self.replay(game, load=True)
+
+        game, source, (card,) = self._scene(440387122, ("Hill Giant",))
+        self._enter(game, source)
+        with patch("quorune.counter_placement.collect_counter_placement_replacement_effects",
+                   return_value=(self._replacement(amount=0),)):
+            self.assertIsNone(self.resolve(game))
+            self._assert_suspended(game, card, count=0)
+            self.replay(game, load=True)
+
+        for mutation in ("record_cast_suspension", "commit_suspension_arrival"):
+            game, source, (card,) = self._scene(440387123, ("Hill Giant",))
+            self._enter(game, source)
+            with patch("quorune.effect_runtime.cast_spell_suspend." + mutation, return_value=None) as removed:
+                self.assertIsNone(self.resolve(game))
+                removed.assert_called_once()
+                with self.assertRaises(AssertionError):
+                    self._assert_suspended(game, card, count=3)
+        game, source, (card,) = self._scene(440387123, ("Hill Giant",))
+        self._enter(game, source)
+        self.assertIsNone(self.resolve(game))
+        self._assert_suspended(game, card, count=3)
+
+    def test_suspendreveal_bottom(self):
+        import random
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for n, (names, match) in enumerate((
+            ((), None), (("Forest",), None), (("Plains", "Mountain", "Sol Ring"), None),
+            (("Murder", "Swamp"), 0), (("Island", "Murder", "Forest"), 1),
+            (("Island", "Swamp", "Plains", "Grizzly Bears", "Hill Giant", "Forest", "Mountain"), 4),
+        )):
+            with self.subTest(names=names):
+                game, source, cards = self._scene(440387130 + n, names, empty=True)
+                trigger = self._enter(game, source)
+                remainder = cards[:match] if match is not None else cards
+                suffix = cards[match + 1:] if match is not None else []
+                order = [card.object_id for card in remainder]
+                shuffle = ZoneTransitionOwner._shuffle_private_pile
+                streams = []
+
+                def observe(owner, pile, stream):
+                    streams.append(stream)
+                    self.assertEqual(order, pile)
+                    self.assertTrue(stream.endswith("|" + trigger.ref))
+                    return shuffle(owner, pile, stream)
+
+                with patch.object(ZoneTransitionOwner, "_shuffle_private_pile", observe):
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(int(bool(remainder)), len(streams))
+                if streams:
+                    random.Random(f"{game.state.config.seed}|{streams[0]}").shuffle(order)
+                self.assertEqual(order + [c.object_id for c in reversed(suffix)],
+                                 game.state.players["A"].zones["library"])
+                expected = cards if match is None else cards[:match + 1]
+                self.assertEqual([[c.ref for c in expected]] if expected else [], self._revealed_refs(game))
+                if match is None:
+                    self.assertFalse(game.state.players["A"].zones["exile"])
+                events = [e for e in game.state.events if e.code == "library.revealed_remainder_bottom"]
+                self.assertEqual([{"count": len(order)}] if order else [], [e.details for e in events])
+                if len(order) > 1:
+                    for oid in order:
+                        self.assertFalse(game.state.cards[oid].known_to)
+                        self.assertFalse(game.state.cards[oid].revealed_to)
+                restored = self.replay(game, load=True)
+                self.assertEqual(game.state.players["A"].zones["library"], restored.state.players["A"].zones["library"])
+
+    def _external_last_counter(self, game, card):
+        from quorune.counter_removal import CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect
+        from quorune.suspend import SUSPEND_CAST_SEMANTIC_KEY
+
+        live = game.state.cards[card.object_id]
+        removal = CounterRemoval(live.object_id, "time", live.counters["time"], expected_zone="exile",
+                                 expected_logical_object_id=live.logical_object_id)
+        commit_counter_removal_effect(game.engine, plan_counter_removal_effect(game.engine, removal))
+        suspension.CastSpellSuspendTests.place_trigger_batch(self, game)
+        trigger, = game.state.stack
+        self.assertEqual((SUSPEND_CAST_SEMANTIC_KEY, live.logical_object_id),
+                         (trigger.semantic_key, trigger.context["source_logical_object_id"]))
+        self.checkpoint(game)
+
+    def test_suspendreveal_lifecycle(self):
+        from quorune.haste import has_effective_haste
+        from quorune.suspend import SUSPEND_UPKEEP_SEMANTIC_KEY
+
+        game, source, (card,) = self._scene(440387141, ("Hill Giant",))
+        self._enter(game, source)
+        self.assertIsNone(self.resolve(game))
+        for count in (3, 2, 1):
+            self._assert_suspended(game, card, count=count)
+            self._next_upkeep(game, card)
+        self.assertEqual("selection.exile_cast", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
+        self.assertIsNone(self.resolve(game))
+        live = game.state.cards[card.object_id]
+        self.assertEqual("battlefield", live.zone)
+        self.assertTrue(has_effective_haste(game.engine, live))
+        self.assertIsNone(current_cast_suspended_exile(live))
+        self.replay(game, load=True)
+
+        game, source, (card,) = self._scene(440387142, ("Rift Bolt",))
+        stifles = [self.add(game.engine, "Stifle", seat="B", zone="hand", ref=f"stifle-{i}") for i in range(2)]
+        for i in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"blue-{i}")
+        self._enter(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.step == "upkeep" and g.state.active_player == "A")
+        upkeep, = game.state.stack
+        self.assertEqual(SUSPEND_UPKEEP_SEMANTIC_KEY, upkeep.semantic_key)
+        self.cast_for(game, "B", stifles[0], [upkeep.ref])
+        self.assertIsNone(self.resolve(game))
+        self._assert_suspended(game, card, count=3, printed=True)
+        self._external_last_counter(game, card)
+        stale = self.replay(game, load=True)
+        stale.engine.move_card(card.object_id, "hand", log=False)
+        stale.engine.move_card(card.object_id, "exile", log=False)
+        self.assertIsNone(current_cast_suspended_exile(stale.state.cards[card.object_id]))
+        self.assertIsNone(self.resolve(stale))
+        self.cast_for(game, "B", stifles[1], [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self._assert_suspended(game, card, count=0, printed=True)
+        self.replay(game, load=True)
+
+        for n, mode in enumerate(("target", "decline", "tax", "unpayable")):
+            with self.subTest(mode=mode):
+                game, source, (card,) = self._scene(440387143 + n, ("Murder",))
+                taxed = mode in ("tax", "unpayable")
+                if taxed:
+                    self.add(game.engine, "Sphere of Resistance", seat="C")
+                self._enter(game, source, cost=2 + int(taxed))
+                self.assertIsNone(self.resolve(game))
+                if mode == "tax":
+                    land = self.add(game.engine, "Wastes")
+                self._external_last_counter(game, card)
+                decision = self.resolve(game)
+                if mode == "unpayable":
+                    self.assertIsNone(decision)
+                    self._assert_suspended(game, card, count=0)
+                else:
+                    self.assertEqual("selection.exile_cast", decision.kind)
+                    cast = {"action_id": "cast", "targets": [source.ref]}
+                    reject(self, game, "pilot:B", cast)
+                    reject(self, game, "pilot:A", {**cast, "targets": ["missing"]})
+                    if mode == "decline":
+                        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "decline"})
+                        self._assert_suspended(game, card, count=0)
+                    else:
+                        scenario.accepted_action(self, game.act, "pilot:A", cast)
+                        self.assertIsNone(self.resolve(game))
+                        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                        if taxed:
+                            self.assertTrue(game.state.cards[land.object_id].tapped)
+                self.replay(game, load=True)
+
+    def test_suspendreveal_replay(self):
+        from quorune.effect_runtime.cast_spell_suspend import apply_cast_spell_suspend
+        from quorune.errors import GameRuleError
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.variant_spec import Variant, VariantSpec
+        from quorune.semantic_runtime.context import semantic_source_context
+
+        game, source, cards = self._scene(440387151, ("Plains", "Island", "Murder", "Hill Giant"))
+        order = tuple(game.state.turn_order)
+        variant = VariantSpec.resolve(Variant.TEAM_VS_TEAM, order,
+                                      teams=tuple("blue" if seat in "AB" else "red" for seat in order))
+        game.state.config.multiplayer = variant
+        game.state.influence_snapshot = variant.turn_start(order).influence
+        hit = cards[2]
+        item = self._enter(game, source)
+        bound = semantic_source_context(item, game.state.cards).to_dict()
+        for key in ("stack_ref", "object_id", "logical_object_id", "card_ref"):
+            with patch.dict(item.context, currently_resolving=True):
+                before = authoritative_state_hash(game.state)
+                forged = {**self.RESULT, "_runtime_source": {**bound, key: "stale"}}
+                with self.assertRaises(GameRuleError):
+                    apply_cast_spell_suspend(game.engine, forged, actor="A", reason="Forged reveal")
+                self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        originals = [game.state.cards[c.object_id].logical_object_id for c in cards]
+        with patch("quorune.counter_placement.collect_counter_placement_replacement_effects",
+                   return_value=(self._replacement(amount=4, optional=True),)):
+            self.assertEqual("replacement.order", self.resolve(game).kind)
+            self.assertFalse(self._revealed_refs(game))
+            self.assertEqual(originals, [game.state.cards[c.object_id].logical_object_id for c in cards])
+            game = self.replay(game, load=True)
+            event, = game.state.pending_decision.continuation["replacement_batch"]["events"]
+            self.assertEqual(3, event["payload"]["requested_amount"])
+            options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            key = next(c["id"] for c in options if not c.get("decline") and "external-amount-4" in c["id"])
+            command = {"action_id": "choose", "replacement": key}
+            for principal in self.VIEWERS[1:]:
+                view = game.packet(principal, full=True)
+                self.assertIsNone(view["decision"])
+                self.assertNotIn(key, json.dumps(view))
+                self.assertNotIn(cards[-1].ref, json.dumps(view))
+            reject(self, game, "pilot:B", command)
+            reject(self, game, "pilot:C", command)
+            reject(self, game, "pilot:A", {**command, "replacement": key + "-stale"})
+            destination = self._check_external_counter_receipt(game, hit, command, "library")
+            with patch("quorune.effect_runtime.cast_spell_suspend.bind_suspension_counter_choice",
+                       return_value=None) as removed:
+                reject(self, game, "pilot:A", command)
+                removed.assert_called()
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+            self.assertIsNone(self.resolve(game))
+            live = self._assert_suspended(game, hit, count=4)
+            self.assertEqual(destination, live.logical_object_id)
+            self.assertEqual([[c.ref for c in cards[:3]]], self._revealed_refs(game))
+            self.assertEqual([hit.object_id], game.state.players["A"].zones["exile"])
+            self.assertCountEqual([c.object_id for c in cards[:2]], game.state.players["A"].zones["library"][:2])
+            reject(self, game, "pilot:A", command)
+            digest = authoritative_state_hash(game.state)
+            history = tuple(e.code for e in game.state.events)
+            loaded = self.replay(game, load=True)
+            self.assertEqual(digest, authoritative_state_hash(loaded.state))
+            self.assertEqual(history, tuple(e.code for e in loaded.state.events))

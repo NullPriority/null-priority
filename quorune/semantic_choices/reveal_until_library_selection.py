@@ -153,3 +153,55 @@ class RevealUntilLibrarySelectionHandler:
 
             return complete_chosen_name(continuation, response, query)
         raise SemanticChoiceError('The reveal-until prefix is not a player-selected count')
+
+
+@dataclass(frozen=True, slots=True)
+class RevealedSuspension:
+    """No player choice. Retain only the ordered physical identities actually inspected."""
+
+    actor: str
+    stack_ref: str
+    revealed: tuple
+    matched: bool
+
+    @property
+    def stopping_card(self):
+        return self.revealed[-1] if self.matched else None
+
+    @property
+    def remainder(self):
+        return self.revealed[:-1] if self.matched else self.revealed
+
+
+def _current_library_rows(host, actor):
+    from ..characteristic_evaluation_host import read_library_choice_facts
+    from ..object_query import object_query_result
+    from ..public_quantity_reductions import public_mana_value
+
+    for oid in reversed(host.state.players[actor].zones["library"]):
+        card = host.state.cards.get(oid)
+        if (card is None or card.object_id != oid or card.owner != actor
+                or card.zone != "library" or card.object_kind != "card"):
+            raise ValueError("The original library card is no longer available")
+        facts = read_library_choice_facts(host, card, ("type_line", "mana_value"))
+        if not facts.get("type_line"):
+            raise ValueError("A library reveal requires off-stack types")
+        public_mana_value(facts)
+        yield card.ref, object_query_result(
+            card, facts, type_parts=host._type_parts(facts["type_line"]),
+            known_to_actor=False, attached_to_ref=None,
+        )
+
+
+def prepare_revealed_suspension(host, item):
+    from ..reveal_until_library_selection_model import read_reveal_rows
+    from ..rules.library_selection import LibrarySelectionObjectIdentity
+
+    actor = item.controller
+    rows, hits = read_reveal_rows(
+        _current_library_rows(host, actor), player=actor, stop_count=1,
+        matches_row=lambda row: "land" not in row.types and row.mana_value >= 3,
+    )
+    identities = tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+                       for row in rows)
+    return RevealedSuspension(actor, item.ref, identities, bool(hits))
