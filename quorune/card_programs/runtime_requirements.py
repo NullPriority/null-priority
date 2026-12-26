@@ -452,9 +452,21 @@ def _get_program_accessors():
     return program_type, _SEMANTIC_PROGRAM_KEY_VALUES
 
 
+def needs_live_choice_binding(effect) -> bool:
+    """Counted exile relies on separate entry and component ordering choices."""
+    if not isinstance(effect, Mapping) or effect.get("op") != "exile_all":
+        return False
+    from ..rules.exile_count_reveal import IMMEDIATE_FIELD
+
+    return IMMEDIATE_FIELD in effect
+
+
 def _program_digest(program) -> bytes | None:
     program_type, key_values = _get_program_accessors()
     if type(program) is not program_type:
+        return None
+    # Program slots do not include the current semantic choice handlers.
+    if any(needs_live_choice_binding(effect) for effect in program.effects):
         return None
     # SemanticProgram is mutable. Key every slot's complete current content
     # so even a changed nested result cannot use the earlier requirements.

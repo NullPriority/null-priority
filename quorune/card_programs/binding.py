@@ -15,7 +15,7 @@ from ..semantic_runtime import (
     runtime_component_registry_fingerprint,
 )
 from ..util import stable_json
-from .runtime_requirements import program_dynamic_runtime_requirements
+from .runtime_requirements import needs_live_choice_binding, program_dynamic_runtime_requirements
 from ..rules.closed_effect_program_shapes import (
     needs_live_resolution_binding, validate_direct_resolution_handler,
 )
@@ -737,7 +737,7 @@ def _execution_runtime_binding(program, capability_registry, profile):
     if (snapshot is not None and type(program) is SemanticProgram
             and type(capability_registry) is CapabilityRegistry
             and not any(needs_live_resolution_binding(str(effect.get("op") or ""))
-                        for effect in program.effects)):
+                        or needs_live_choice_binding(effect) for effect in program.effects)):
         handlers = default_semantic_handler_registry()
         if type(handlers) is SemanticHandlerRegistry and handlers._frozen:
             try:
