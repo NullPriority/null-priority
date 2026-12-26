@@ -36175,7 +36175,9 @@
         "quorune.rules.casting.additional_tap_costs.reject_unbound_cast_declarations",
         "quorune.cast_lifecycles.fixed_cast_lifecycle_subject_replacements",
         "quorune.stack_counter.counter_stack_item",
-        "quorune.compiler.p2_wire_kw_beam_partner.P2_FACE_HANDLERS"
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_beam_me_up_keyword_faces",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_marooned_faces",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_scotty_faces"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_kw_bp_all_printed_beam_me_up_sorceries_compile_and_gate, test_kw_bp_marooned_and_scotty_clauses_compile_and_gate, test_kw_bp_beam_me_up_proposal_commit_and_security_guard_4p, test_kw_bp_marooned_aura_continuous_effect_4p, test_kw_bp_scotty_grant_and_self_exclusion_ruling_4p, test_kw_bp_non_counter_stack_departure_redirects_to_exile_4p) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -76363,7 +76365,7 @@
         "quorune.dynamic_characteristics.query_characteristic_count",
         "quorune.keyword_abilities.triggered_keyword_grant",
         "quorune.rules.activation.query.activated_abilities",
-        "quorune.rules.attached_keyword_requirements.attached_keyword_runtime_dependencies",
+        "quorune.rules.keyword_runtime_requirements.attached_keyword_runtime_dependencies",
         "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler",
         "quorune.trigger_discovery._event_programs_for_source",
         "quorune.compiler.declaration_nodes._attached_stat_activation_prohibition"

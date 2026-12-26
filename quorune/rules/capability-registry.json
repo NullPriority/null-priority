@@ -311,14 +311,14 @@
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.query_count_modifier",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "c0433bf75b4c08db9dc3afc389a3b99b72ffaa9054ac80874abfc01412a921cd"
+      "sha256": "195b95a9933491a77118cd21c135df4ef0c7d939d0e21cfb6d0d06246786ad14"
     },
     {
       "count": 882,
       "first_id": "continuous.characteristics.query_power_toughness_definition",
       "last_id": "permanent.destroy.attached_set",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "976cda87e2dfe898b08ccc250c133cf42eed1080e9f096267d09068b8f4384ef"
+      "sha256": "c35e0504bfd27ffac856bb3e2e9a189d682c47283ad917074b007bcb6bc4f25c"
     },
     {
       "count": 882,
@@ -339,7 +339,7 @@
       "first_id": "trigger.etb.sacrifice_base_pt_lte_one_create_eldrazi_angel_tokens",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "4de882ab537c92286f9c2cd0de4cbb23323582da3f1c02528adb1b1b8745dac7"
+      "sha256": "7c058f1a7ef8b2e8040d37c5f6a50c29aec4c34e0f20942c0b4577dae73f9e75"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

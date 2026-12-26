@@ -11254,6 +11254,7 @@
         "spell.tokens_and_artifact_creature_protection_choice",
         "spell.traverse_eternity.draw_greatest_historic_mv",
         "stack.copy.cast_event_spell",
+        "state_based.saga_final_chapter",
         "state_query.commander.designation",
         "state_query.permanent.any_counter",
         "state_query.permanent.public_state_predicate",

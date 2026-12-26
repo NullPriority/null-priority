@@ -58925,7 +58925,7 @@
       "id": "zone.impulse_access.combat_damage_recipient_cast",
       "implementation_components": [
         "quorune.combat_damage_library_exile.validate_combat_damage_cast_exile",
-        "quorune.compiler.trigger_result_templates._bound_source_combat_result",
+        "quorune.compiler.source_combat_trigger_results._bound_source_combat_result",
         "quorune.rules.combat_damage_library_access.combat_damage_treasure_cast_node_capabilities",
         "quorune.rules.combat_damage_library_access.combat_damage_library_program_dependencies",
         "quorune.semantic_runtime.impulse_access_handlers.FixedImpulseAccessHandler",
@@ -59094,7 +59094,7 @@
       "id": "zone.impulse_access.combat_damage_recipient_free",
       "implementation_components": [
         "quorune.combat_damage_library_exile.validate_combat_damage_exile",
-        "quorune.compiler.trigger_result_templates._bound_source_combat_result",
+        "quorune.compiler.source_combat_trigger_results._bound_source_combat_result",
         "quorune.rules.combat_damage_library_access.combat_damage_library_program_dependencies",
         "quorune.semantic_runtime.impulse_access_handlers.FixedImpulseAccessHandler",
         "quorune.impulse_access.commit_fixed_impulse_access",
@@ -61508,7 +61508,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "zone.mill.combat_damage_committed_creature_to_hand",
       "implementation_components": [
-        "quorune.compiler.trigger_result_templates._bound_source_combat_result",
+        "quorune.compiler.source_combat_trigger_results._bound_source_combat_result",
         "quorune.rules.committed_mill_cards.MillOneCreatureToHand",
         "quorune.rules.committed_mill_cards.committed_mill_card_program_dependencies",
         "quorune.semantic_runtime.generic._mill_followup"

@@ -2,8 +2,8 @@
   "declaration_count": 84800,
   "document": {
     "declaration_source_fingerprint": "c114fe72bb5879071ff051aa7f663a2abe528938dd92a8a7faa73ef9636a085d",
-    "fingerprint": "0e06e117fe393858cdb0ae34ac8342f5009990e3ced2739a041f8f0d25be1415",
-    "registry_fingerprint": "cbcf5fcd4dc1ccfb94e2710f88f8dc13492ba60baff35144ba41655a665b20c4",
+    "fingerprint": "364923df50fce1111701dc7748afcc678e703978086dd9588e444484815c4955",
+    "registry_fingerprint": "e5c45a9d3b57f150ce7574a9f423a881beeea7f011aacb2402293de97273459d",
     "schema_version": 1
   },
   "format": "sharded-v1",

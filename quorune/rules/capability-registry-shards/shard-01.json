@@ -41209,7 +41209,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "effect.choice.opponent_event_fixed_mana_payment",
       "implementation_components": [
-        "quorune.compiler.trigger_result_templates.opponent_event_mana_result",
+        "quorune.compiler.opponent_event_mana_templates.opponent_event_mana_result",
         "quorune.rules.opponent_event_mana_payment.opponent_event_mana_payment_program_dependencies",
         "quorune.rules.opponent_event_mana_payment.bind_event_player_payment_choice",
         "quorune.semantic_choices.fixed_effect_payment.prepare_fixed_payment_cost",
@@ -44198,7 +44198,8 @@
         "quorune.rules.partner_references.rose_noble_cast_triggers",
         "quorune.rules.partner_references.unearthly_child_reveal_matches",
         "quorune.rules.partner_references.akroma_has_partner_bonus",
-        "quorune.compiler.p2_wire_kw_beam_partner.P2_FACE_HANDLERS"
+        "quorune.compiler.p2_wire_specs.kw",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_akroma_faces"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_kw_bp_partner_reference_lowering_all_eight_kinds, test_kw_bp_partner_reference_cards_compile_via_p2_registry, test_kw_bp_partner_reference_live_4p_matrix) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
