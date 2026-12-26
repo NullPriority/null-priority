@@ -716,6 +716,9 @@ class CommandZoneUpkeepTriggerTests(InheritedNativeFixture, unittest.TestCase):
 
 
     def test_command_upkeep_battlefield_isolation(self):
+        from quorune.entry_copy import copiable_oracle_id
+        from quorune.rules.composition_capture import projected_copy_values
+
         game, source = self._opened(60304120)
         removal = self.add(game.engine, "Murder", seat="B", zone="hand")
         for index in range(3):
@@ -750,15 +753,22 @@ class CommandZoneUpkeepTriggerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60304121)
         original = self.add(game.engine, self.name, seat="B")
         observer = self.add(game.engine, "Grizzly Bears", ref="upkeep-copy")
-        observer.annotations["copy_overrides"] = game.engine._copyable_characteristics(original)
+        self.assert_closed(game, original)
+        observer.annotations["copy_overrides"] = projected_copy_values(game.engine, original)
+        self.assertNotEqual(original.oracle_id, observer.oracle_id)
+        self.assertEqual(self.oid, copiable_oracle_id(observer))
         self._upkeep(game)
         self.assertFalse(observer.is_commander)
         self._queued(game, observer, 1)
         self.assertEqual(0, self.trigger_count(game, original))
         self.resolve_top(game)
         self.assertEqual(42, game.state.players["A"].life)
-        self._queued(game, observer, 2)
-        self.replay(game, load=True)
+        following = self._queued(game, observer, 2)
+        self.assertEqual(("A", 2), (following.context["player"], following.context["amount"]))
+        resumed = self.replay(game, load=True)
+        copied = resumed.state.cards[observer.object_id]
+        self.assertEqual(self.oid, copiable_oracle_id(copied))
+        self.assertEqual(following.ref, self._queued(resumed, copied, 2).ref)
 
     def _payment(self, seed, *, mana=1, team=False, borrowed=False, counter=False):
         from quorune.rules.variant_spec import Variant, VariantSpec
@@ -889,7 +899,15 @@ class CommandZoneUpkeepTriggerTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.giant_teams = dict(zip("ABCD", "xyxy"))
         game.state.players["C"].mana_pool.update({"C": 1, "W": 1})
         scenario.prepare_checkpoint(self, game, observer, gain, actor="C", active="C")
-        self.cast_for(game, "C", gain)
+        # Both teammates receive priority. C casts from C's own offer.
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertCountEqual(("A", "C"), game.state.pending_decision.actors)
+        offered = self.action(game, "C", gain)
+        scenario.accepted_action(self, game.act, "pilot:C", {
+            "action_id": offered["id"], "targets": [], "pay": "auto", "reserve": {},
+        })
+        spell, = game.state.stack
+        self.assertEqual(("C", gain.object_id), (spell.controller, spell.card_object_id))
         self.assertIsNone(self.resolve(game))
         self.assertEqual((43, 43), tuple(game.state.players[s].life for s in "AC"))
         self.assertEqual(0, self.trigger_count(game, observer))
