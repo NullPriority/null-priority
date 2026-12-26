@@ -1256,6 +1256,45 @@ fn complete_opponent_hand<'py>(
     complete(py, &[return_to_hand(&row, &actor, &label)?], &[], None)
 }
 
+fn artifact_mana_value(row: &Value<'_>) -> PyResult<u8> {
+    let py = row.py();
+    let value = row.getattr("mana_value")?;
+    if value.get_type().is(&py.get_type::<PyInt>())
+        || value.get_type().is(&py.get_type::<PyFloat>())
+    {
+        let amount = value.extract::<f64>()?;
+        if (0.0..=6.0).contains(&amount) && amount.fract() == 0.0 {
+            return Ok(amount as u8);
+        }
+    }
+    Err(error(py, "Invalid mana value for an artifact creature return"))
+}
+
+fn artifact_return_layout<'py>(
+    selection: &Value<'py>,
+    rows: &[Value<'py>],
+) -> PyResult<OwnedChoiceLayout<'py>> {
+    let py = selection.py();
+    let values = PyDict::new(py);
+    for row in rows {
+        values.set_item(row_ref(row)?, artifact_mana_value(row)?)?;
+    }
+    let maximum = selection.getattr("total_mana_value_max")?;
+    let budget = fields!(py, "maximum" => &maximum, "values" => values);
+    Ok(OwnedChoiceLayout {
+        field: "cards",
+        prompt: format!(
+            "Choose any number of artifact creature cards with total mana value {} or less.",
+            maximum.str()?
+        ),
+        minimum: 0,
+        maximum: rows.len(),
+        optional: true,
+        owner: "actor",
+        extras: Some(freeze(fields!(py, "mana_value_budget" => budget).as_any())?),
+    })
+}
+
 fn prepare_owned<'py>(
     effect: &Value<'py>,
     context: &Value<'py>,
@@ -1343,6 +1382,9 @@ fn prepare_owned<'py>(
         OwnedChoiceLayout { field: "cards", prompt: "Choose any number of differently named permanent cards to return to the battlefield.".into(),
             minimum: 0, maximum: rows.len(), optional: true, owner: "actor",
             extras: Some(freeze(if truth(&bounds)? { fields!(py, "subset_maxima" => bounds) } else { PyDict::new(py) }.as_any())?) }
+    } else if attr_bool(&selection, "artifact_creature_return")? {
+        rows = sorted_ref_rows(rows)?;
+        artifact_return_layout(&selection, &rows)?
     } else if combined {
         rows = sorted_ref_rows(rows)?;
         let max = selection.getattr("total_mana_value_max")?;
@@ -1590,10 +1632,16 @@ fn complete_owned<'py>(
     }
     if attr_bool(&selection, "combined_mana_value_return")? {
         let selected = bare_empty_list(response, "cards")?;
-        if !valid_selection_vector(&selected, &identities, 2, None)? {
+        let artifacts = attr_bool(&selection, "artifact_creature_return")?;
+        let limit = if artifacts { refs.len()? } else { 2 };
+        if !valid_selection_vector(&selected, &identities, limit, None)? {
             return Err(error(
                 py,
-                "Choose up to two distinct creature cards from your graveyard",
+                if artifacts {
+                    "Choose distinct artifact creature cards from your graveyard"
+                } else {
+                    "Choose up to two distinct creature cards from your graveyard"
+                },
             ));
         }
         if selected.len()? == 0 {
@@ -1621,6 +1669,9 @@ fn complete_owned<'py>(
                     py,
                     "A chosen creature card no longer matches its graveyard incarnation",
                 ));
+            }
+            if artifacts {
+                artifact_mana_value(&row)?;
             }
             costs.push(row.getattr("mana_value")?);
         }

@@ -266,7 +266,7 @@ def _reference_descriptor(field, value, context, legal_refs):
         field["minimum"] = int(minimum)
     if maximum is not None:
         field["maximum"] = int(maximum)
-    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target'):
+    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target','mana_value_budget'):
         if constraint in value:
             field[constraint] = copy.deepcopy(value[constraint])
     if name == "replacement_objects" and context.get("object_choices"):

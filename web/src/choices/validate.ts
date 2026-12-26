@@ -187,6 +187,25 @@ export function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibil
       ? list(field.options).map((option) => record(option).value)
       : list(field.legal_refs);
     const legal = legalValues.map(stringValue);
+    if (field.mana_value_budget !== undefined) {
+      const budget = record(field.mana_value_budget);
+      const costs = record(budget.values);
+      const cap = budget.maximum;
+      let total = 0;
+      for (const ref of selected) {
+        const cost = costs[ref];
+        if (typeof cost !== "number" || !Number.isSafeInteger(cost) || cost < 0) {
+          total = NaN;
+          break;
+        }
+        total += cost;
+      }
+      if (typeof cap !== "number" || !Number.isSafeInteger(cap) || cap < 0 || !Number.isSafeInteger(total)) {
+        errors.push(`${label} requires valid mana values.`);
+      } else if (total > cap) {
+        errors.push(`${label} has total mana value ${total}. The maximum is ${cap}.`);
+      }
+    }
     const maximal = list(field.maximal_refs).map(String);
     const subsets = list(field.subset_maxima).map(record).map((group) => ({
       refs: list(group.refs).map(String), maximum: Number(group.maximum),

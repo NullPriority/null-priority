@@ -455,6 +455,26 @@ test("Opening hand actions allow one eligible card or finishing without exposing
   assert.deepEqual(executableChoices(opening, { refs: ["A02"], opening_hand: { index: 3 } }), { refs: ["A02"] });
 });
 
+test("Reference forms enforce the issued combined mana value over every selected card", () => {
+  const costs = { first: 3, second: 2, third: 2, fourth: 1, extra: 0 };
+  const choice = form([{ name: "cards", control: "refs", distinct: true, required: false,
+    minimum: 0, maximum: 5, options: Object.keys(costs).map((value) => ({ value })),
+    mana_value_budget: { maximum: 6, values: costs } }]);
+  for (const cards of [[], ["first", "second", "fourth", "extra"], ["second", "third"]]) {
+    assert.deepEqual(validateChoices(choice, { cards }), []);
+    assert.deepEqual(executableChoices(choice, { cards }), { cards });
+  }
+  assert.match(validateChoices(choice, { cards: ["first", "second", "third"] }).join(" "), /mana value 7/);
+  for (const cards of [["extra", "extra"], ["foreign"]]) {
+    assert.ok(validateChoices(choice, { cards }).length);
+  }
+  for (const cost of [true, -1, "2", null]) {
+    const bad = form([{ name: "cards", control: "refs", minimum: 0, maximum: 1,
+      options: [{ value: "bad" }], mana_value_budget: { maximum: 6, values: { bad: cost } } }]);
+    assert.ok(validateChoices(bad, { cards: ["bad"] }).length);
+  }
+});
+
 test("Overlapping untap limits preserve all maximal choices and optional exclusions", () => {
   const limit = form([{ name: "refs", control: "refs", required: true, distinct: true,
     options: ["ANIMATED", "LAND", "CREATURE", "OPTIONAL"].map((value) => ({ value })),

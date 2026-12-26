@@ -202,12 +202,20 @@ fn native_return_option<'py>(selection: &Value<'py>, name: &str) -> PyResult<boo
         "returns_to_battlefield_after_group_sacrifice" => {
             matches_version(&version, "GROUPED_RETURN_CHOICE_VERSION")?
         }
+        "artifact_creature_return" => {
+            matches_version(&version, "ARTIFACT_CREATURE_RETURN_VERSION")?
+                && types.len()? == 0
+                && no_subtype
+                && maximum.is_none()
+                && exact_int(&selection.getattr("total_mana_value_max")?, 6)?
+        }
         "combined_mana_value_return" => {
-            matches_version(&version, "COMBINED_MANA_VALUE_RETURN_VERSION")?
+            (matches_version(&version, "COMBINED_MANA_VALUE_RETURN_VERSION")?
                 && exact_creature()?
                 && no_subtype
                 && maximum.is_none()
-                && between_0_20(&selection.getattr("total_mana_value_max")?)?
+                && between_0_20(&selection.getattr("total_mana_value_max")?)?)
+                || native_return_option(selection, "artifact_creature_return")?
         }
         "different_name_permanents" => {
             matches_version(&version, "DIFFERENT_NAME_SELECTION_VERSION")?
@@ -483,7 +491,9 @@ fn selection_from_dict<'py>(class: &Value<'py>, value: &Value<'py>) -> PyResult<
             fields.push(field);
         }
     }
-    if matches_version(&version, "COMBINED_MANA_VALUE_RETURN_VERSION")? {
+    if matches_version(&version, "COMBINED_MANA_VALUE_RETURN_VERSION")?
+        || matches_version(&version, "ARTIFACT_CREATURE_RETURN_VERSION")?
+    {
         fields.push("total_mana_value_max");
     }
     if grouped_sacrifice_selection(&version)? {
@@ -512,6 +522,9 @@ fn selection_query<'py>(selection: &Value<'py>) -> PyResult<Value<'py>> {
     let zone = ("graveyard",);
     let kwargs = if native_return_option(selection, "defending_nonland")? {
         fields!(py, "zones" => zone, "excluded_types" => ("land",), "token" => false)
+    } else if native_return_option(selection, "artifact_creature_return")? {
+        fields!(py, "zones" => zone, "types_all" => ("artifact", "creature"), "token" => false,
+            "mana_value_max" => selection.getattr("total_mana_value_max")?)
     } else if !selection.getattr("alternate_subtype")?.is_none() {
         // The union includes noncreature kindred cards. Filter both branches in selection_matches.
         fields!(py, "zones" => zone, "token" => false)
@@ -863,6 +876,11 @@ fn return_node_dependencies<'py>(
             Some("zone.move.fixed_public_set"),
         ),
         (
+            "artifact_creature_return",
+            "ARTIFACT_CREATURE_RETURN_CAPABILITY",
+            None,
+        ),
+        (
             "combined_mana_value_return",
             "COMBINED_MANA_VALUE_RETURN_CAPABILITY",
             None,
@@ -948,6 +966,32 @@ fn each_graveyard_program_dependencies<'py>(program: &Value<'py>) -> PyResult<Va
         ));
     }
     Ok(required)
+}
+
+fn require_entry_mill_then_return(program: &Value<'_>, choice: &Value<'_>) -> PyResult<()> {
+    let effects = program.getattr("effects")?;
+    if !has_event_zone(program, "permanent.enter.self", "battlefield")?
+        || !program.getattr("ability_id")?.call_method1("startswith", ("trigger:",))?.is_truthy()?
+        || !program.getattr("event_condition")?.is_none()
+        || !program.getattr("trigger_limit")?.is_none()
+        || !program.getattr("target_schema")?.is_none()
+        || !program.getattr("cost_schema")?.is_none()
+        || truth(&program.getattr("handlers")?)?
+        || effects.len()? != 2
+        || !effects.get_item(1)?.eq(choice)?
+    {
+        return Err(error("Artifact creature return requires the original untargeted entry trigger"));
+    }
+    let mill = effects.get_item(0)?;
+    if !map(&mill)?
+        || !exact_fields(&mill, &["op", "player", "count"])?
+        || !get(&mill, "op")?.eq("mill")?
+        || !get(&mill, "player")?.eq("$controller")?
+        || !exact_int(&get(&mill, "count")?, 3)?
+    {
+        return Err(error("Artifact creature return requires its controller to mill three first"));
+    }
+    Ok(())
 }
 
 fn require_surveil_then_land_return(program: &Value<'_>) -> PyResult<()> {
@@ -1135,6 +1179,13 @@ fn program_deps_walk<'py>(
             if required.contains(attr(py, RULES, "TAPPED_LAND_RETURN_CAPABILITY")?)? {
                 require_surveil_then_land_return(program)?;
             }
+            if required.contains(attr(py, RULES, "ARTIFACT_CREATURE_RETURN_CAPABILITY")?)? {
+                require_entry_mill_then_return(program, value)?;
+                output.add("zone.mill.fixed")?;
+                output.add("resolution.effect_sequence.fixed_clauses")?;
+                output.add("trigger.event.normalized_zone_change")?;
+                output.add("trigger.placement.apnap")?;
+            }
             if required.contains(attr(py, RULES, "DIFFERENT_NAME_RETURN_CAPABILITY")?)?
                 && (!has_event_zone(program, "resolve", "stack")?
                     || !truth(
@@ -1194,6 +1245,12 @@ fn all_program_dependencies<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
         &deps,
     )?;
     let defending = attr(py, RULES, "DEFENDING_NONLAND_RETURN_CAPABILITY")?;
+    let artifact_return = attr(py, RULES, "ARTIFACT_CREATURE_RETURN_CAPABILITY")?;
+    if program.getattr("capability_dependencies")?.contains(&artifact_return)?
+        && !deps.contains(artifact_return)?
+    {
+        return Err(error("Artifact creature return authority requires its ordered mill and return"));
+    }
     if program
         .getattr("capability_dependencies")?
         .contains(&defending)?
