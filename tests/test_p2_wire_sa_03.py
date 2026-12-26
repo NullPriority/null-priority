@@ -2,16 +2,21 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 
 import json
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.shared_type_library import land_count_reveal_program_dependencies
+from quorune.rules.shared_type_library_model import (
+    LAND_COUNT_TRIGGER_CAPABILITY as COMMANDER_SPOCK_CAPABILITY,
+    LAND_COUNT_RESULT_CAPABILITY,
+)
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
-COMMANDER_SPOCK_CAPABILITY = 'trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands'
-COMMANDER_SPOCK_CAPS = ('casting.permission.one_shot_exile_without_mana', 'trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands', 'trigger.event.normalized_public_action', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
 COMMAND_CHAIR_CAPABILITY = 'mana.activated.any_color_greatest_commander_mv'
 COMMAND_CHAIR_CAPS = ('mana.activated.any_color_greatest_commander_mv', 'mana.activated.fixed_output')
 CONCERTED_EFFORT_CAPABILITY = 'trigger.upkeep.share_keywords_until_eot'
@@ -55,7 +60,8 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
     (
         "Commander Spock",
         COMMANDER_SPOCK_CAPABILITY,
-        tuple(c for c in COMMANDER_SPOCK_CAPS if c != COMMANDER_SPOCK_CAPABILITY),
+        (LAND_COUNT_RESULT_CAPABILITY, "trigger.subscription.fixed_multi_event", "trigger.effect.fixed_event",
+         "trigger.event.normalized_public_action", "trigger.event.normalized_zone_change", "trigger.placement.apnap"),
         ("107.3b", "118.9", "118.9d", "201.2", "202.3e", "603.2"),
     ),
     (
@@ -105,7 +111,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
     def test_p2_wire_sa_03_handlers_discovered_without_already_exact(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
         claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_01_14:sa-03-") for name in h.face_names}
-        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort"})
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort", "Commander Spock"})
         for card_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(card_name, claimed)
 
@@ -181,16 +187,17 @@ class TestP2WireSa03Compiler(unittest.TestCase):
                 for b in res.blockers
             }
             self.assertNotEqual(ir_none.status, "exact")
-            if cap_id == CONCERTED_EFFORT_CAPABILITY:
+            if cap_id in {CONCERTED_EFFORT_CAPABILITY, COMMANDER_SPOCK_CAPABILITY}:
                 self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
-                self.assertIn("mechanic:cr-611-continuous-effects", blockers_none)
+                if cap_id == CONCERTED_EFFORT_CAPABILITY:
+                    self.assertIn("mechanic:cr-611-continuous-effects", blockers_none)
             else:
                 self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_03_generated_programs_smoke(self) -> None:
         expected_counts = {
             "Command Chair": 3,
-            "Commander Spock": 0,
+            "Commander Spock": 1,
             "Concerted Effort": 1,
             "Conquest Mission": 0,
             "Curzon Dax, Bound by Blood": 2,
@@ -201,10 +208,33 @@ class TestP2WireSa03Compiler(unittest.TestCase):
             programs = generated_programs(
                 self.db,
                 card,
-                capability_registry=self.reg_with_caps,
+                capability_registry=load_default_capability_registry() if card_name == "Commander Spock" else self.reg_with_caps,
                 capability_profile="commander_duel",
             )
             self.assertEqual(len(programs), expected, card_name)
+            if card_name == "Commander Spock":
+                program, = programs
+                required = set(land_count_reveal_program_dependencies(program))
+                self.assertTrue(required <= set(program.capability_dependencies))
+                self.assertTrue({
+                    COMMANDER_SPOCK_CAPABILITY, LAND_COUNT_RESULT_CAPABILITY,
+                    "trigger.subscription.fixed_multi_event", "quantity_expression.distinct_public_names",
+                    "zone.entry.tapped_state", "zone.draw.library_to_hand",
+                } <= required)
+                self.assertNotIn("casting.permission.one_shot_exile_without_mana", program.capability_dependencies)
+                with self.assertRaises(ValueError):
+                    land_count_reveal_program_dependencies(replace(program, event_condition=None))
+                for original, changed in (
+                    ("equal to or less than", "less than"), ("differently named lands", "lands"),
+                    ("onto the battlefield tapped", "onto the battlefield"),
+                    ("If that card is still on top of your library, draw a card.", "Draw a card."),
+                ):
+                    with self.subTest(changed=changed):
+                        self.assertIn(original, card.oracle_text)
+                        altered = replace(card, oracle_text=card.oracle_text.replace(original, changed))
+                        denied = compile_oracle_card(altered, capability_registry=load_default_capability_registry(),
+                                                     capability_profile="commander_review")
+                        self.assertNotEqual("exact", denied.status)
 
 
 class TestP2WireSa03Rulings(unittest.TestCase):

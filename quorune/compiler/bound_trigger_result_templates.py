@@ -319,6 +319,16 @@ def _bound_cast_and_library_result(binding, body, *, card_name, effect_template,
         from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
         from .target_player_sequences import opponent_sacrifice_discard_trigger_result
 
+        if binding.event.value == "permanent.enter" and " ".join(body.split()).casefold().replace("’", "'") == (
+            "reveal the top card of your library. you may cast that card without paying its mana cost "
+            "if that spell's mana value is equal to or less than the number of differently named lands "
+            "you control. if it's a land card, you may put it onto the battlefield tapped. "
+            "if that card is still on top of your library, draw a card."
+        ):
+            from ..rules.shared_type_library_model import revealed_land_count_result
+
+            result = revealed_land_count_result()
+            return ("revealed-top-distinct-land-cast-v1", (result.effect(),), None, result.mechanics), True
         if ordered := opponent_sacrifice_discard_trigger_result(binding, body):
             return ordered, True
         if sequence := fixed_proliferate_sequence_template(body):

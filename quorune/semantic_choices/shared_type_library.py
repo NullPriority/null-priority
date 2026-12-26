@@ -7,11 +7,14 @@ from ..shared_creature_type_model import SharedCreatureTypeObject, canonical_cre
 from ..rules.shared_type_library_model import (
     SHARED_TYPE_LIBRARY_OPERATION, SHARED_TYPE_LIBRARY_CAPABILITY, SHARED_TYPE_PLAY_MECHANIC,
     SharedCreatureTypeComparison, SharedTypeLibraryResult, uses_mandatory_shared_type_reveal,
+    uses_land_count_reveal,
 )
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
-from ..rules.shared_type_library_play_model import PLAY_STAGE
+from ..rules.shared_type_library_play_model import DRAW_STAGE, PLAY_STAGE, PUT_LAND_STAGE
 from .fixed_library_selection import _identity
-from .shared_type_library_play import complete_shared_type_play, prepare_shared_type_play
+from .shared_type_library_play import (
+    complete_revealed_land, complete_shared_type_play, prepare_revealed_top_followup, prepare_shared_type_play,
+)
 from .model import (
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -88,6 +91,13 @@ def _prepare_mandatory_reveal(effect, context):
         **effect, "_shared_type_stage": PLAY_STAGE, "_revealed_identity": _identity(top).to_dict(),
         "_stack_label": context.stack_label,
     })
+    following = (followup,)
+    if uses_land_count_reveal(effect):
+        # Each instruction checks the original incarnation after the preceding action
+        # and all its replacements. Never reveal the card underneath it.
+        following += tuple(FrozenMap({
+            **followup, "_shared_type_stage": stage, "_stack_ref": context.stack_ref,
+        }) for stage in (PUT_LAND_STAGE, DRAW_STAGE))
     return automatic_preparation(
         continuation_effect=FrozenMap(effect),
         intent=RevealLibraryCardsIntent(
@@ -95,7 +105,7 @@ def _prepare_mandatory_reveal(effect, context):
             retain_public_top_visibility=True,
         ),
         reason="Evaluate the publicly revealed controller library card",
-        prepend_effects=(followup,),
+        prepend_effects=following,
     )
 
 
@@ -119,7 +129,9 @@ class SharedTypeLibraryHandler:
         if effect.get("_shared_type_stage") == PLAY_STAGE:
             return prepare_shared_type_play(effect, context)
         try:
-            if uses_mandatory_shared_type_reveal(effect):
+            if effect.get("_shared_type_stage") in (PUT_LAND_STAGE, DRAW_STAGE):
+                return prepare_revealed_top_followup(effect, context)
+            if uses_mandatory_shared_type_reveal(effect) or uses_land_count_reveal(effect):
                 return _prepare_mandatory_reveal(effect, context)
             spec, stage = _decode(effect, context.actor)
             if context.actor != context.stack_controller:
@@ -163,7 +175,11 @@ class SharedTypeLibraryHandler:
         try:
             effect = continuation.effect
             actor = continuation.semantic_frame.controller
+            if effect.get("_shared_type_stage") == PUT_LAND_STAGE:
+                return complete_revealed_land(continuation, response, query)
             spec, stage = _decode(effect, actor, continuation=True)
+            if spec.mandatory_reveal:
+                raise ValueError("The mandatory reveal cannot be replaced with a private look")
             if actor not in query.active_seats:
                 raise ValueError("Library chooser left the game")
             choice = response.get("choice")
