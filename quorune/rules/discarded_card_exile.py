@@ -20,6 +20,8 @@ DISCARD_EXILE_MECHANIC = "discarded-card-graveyard-exile"
 DISCARD_EXILE_VERSION = "discarded_card_exile_version"
 DISCARD_PLAY_VERSION = "discarded_card_play_version"
 DISCARD_PLAY_CAPABILITY = "zone.impulse_access.own_discard_occurrence"
+NEXT_TURN_DISCARD_PLAY_VERSION = 2
+NEXT_TURN_DISCARD_PLAY_CAPABILITY = "trigger.discard.may_exile_from_graveyard_play_until_next_turn"
 DISCARD_BATCH_COUNTER_CAPABILITY = "counter.producer.controller_discard_batch"
 DISCARD_BATCH_TOKEN_CAPABILITY = "token.creation.controller_discard_batch"
 DISCARD_BATCH_DAMAGE_DEPENDENCIES = (
@@ -130,10 +132,17 @@ def discarded_card_exile_effect():
     }
 
 
-def discarded_card_play_effect():
+def discarded_card_play_duration(version):
+    if type(version) is not int or version not in (1, NEXT_TURN_DISCARD_PLAY_VERSION):
+        raise ValueError("Discarded-card play requires its exact scoped version")
+    return (ImpulseAccessDuration.END_OF_TURN if version == 1 else ImpulseAccessDuration.END_OF_NEXT_TURN)
+
+
+def discarded_card_play_effect(*, version=1):
+    discarded_card_play_duration(version)
     move = discarded_card_exile_effect()
     del move[DISCARD_EXILE_VERSION]
-    move[DISCARD_PLAY_VERSION] = 1
+    move[DISCARD_PLAY_VERSION] = version
     return {"op": "offer_optional_effect", "player": "$controller", "effects": [move]}
 
 
@@ -197,9 +206,20 @@ def discarded_card_exile_node_capabilities(*, effects, target_schema, mechanics,
         return NONLAND_DISCARD_DEPENDENCIES
     if any(uses_discarded_card_play(effect) for effect in effects):
         if (DISCARD_EXILE_MECHANIC not in mechanics or target_schema is not None or cost_schema is not None
-                or len(effects) != 1 or thaw_value(effects[0]) != discarded_card_play_effect()
-                or type(effects[0]["effects"][0][DISCARD_PLAY_VERSION]) is not int):
+                or len(effects) != 1 or not isinstance(effects[0], Mapping)):
             return ()
+        children = effects[0].get("effects")
+        if not isinstance(children, (tuple, list)) or len(children) != 1 or not isinstance(children[0], Mapping):
+            return ()
+        version = children[0].get(DISCARD_PLAY_VERSION)
+        try:
+            expected = discarded_card_play_effect(version=version)
+        except ValueError:
+            return ()
+        if thaw_value(effects[0]) != expected:
+            return ()
+        if version == NEXT_TURN_DISCARD_PLAY_VERSION:
+            return (*DISCARD_PLAY_DEPENDENCIES, NEXT_TURN_DISCARD_PLAY_CAPABILITY)
         return DISCARD_PLAY_DEPENDENCIES
     if (
         DISCARD_EXILE_MECHANIC not in mechanics or target_schema is not None or cost_schema is not None
@@ -213,6 +233,11 @@ def discarded_card_exile_node_capabilities(*, effects, target_schema, mechanics,
 
 def discarded_card_exile_runtime_dependencies(program):
     from ..card_programs.admission import program_has_declared_complete_source_admission
+
+    if NEXT_TURN_DISCARD_PLAY_CAPABILITY in getattr(program, "capability_dependencies", ()):
+        expected = discarded_card_play_effect(version=NEXT_TURN_DISCARD_PLAY_VERSION)
+        if len(program.effects) != 1 or thaw_value(program.effects[0]) != expected:
+            raise ValueError("Next-turn discard access requires its original optional exile")
 
     if any(is_graveyard_arrival_exile(effect) for effect in program.effects):
         caps = graveyard_arrival_exile_node_capabilities(
@@ -261,6 +286,8 @@ def discarded_card_exile_runtime_dependencies(program):
     )
     if not dependencies:
         raise ValueError("Discarded-card exile requires its closed nontargeted result")
+    if NEXT_TURN_DISCARD_PLAY_CAPABILITY in dependencies and program.trigger_limit is not None:
+        raise ValueError("Each discard requires its own unrestricted trigger")
     return dependencies
 
 
@@ -296,9 +323,9 @@ def pin_discarded_madness_arrival(host, card, exile_counter):
 
 def discarded_card_play_movement(effect, *, actor):
     """Validate a resolved optional result using the committed discard owner."""
-    if (type(effect.get(DISCARD_PLAY_VERSION)) is not int or effect[DISCARD_PLAY_VERSION] != 1
-            or DISCARD_EXILE_VERSION in effect):
-        raise ValueError("Discarded-card play requires its exact scoped version")
+    discarded_card_play_duration(effect.get(DISCARD_PLAY_VERSION))
+    if DISCARD_EXILE_VERSION in effect:
+        raise ValueError("Discarded-card play cannot mix mandatory and optional exile")
     legacy = {key: value for key, value in effect.items() if key != DISCARD_PLAY_VERSION}
     return discarded_card_exile_movement({**legacy, DISCARD_EXILE_VERSION: 1}, actor=actor)
 
