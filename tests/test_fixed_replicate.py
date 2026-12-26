@@ -361,6 +361,62 @@ class GrantedReplicateArtifactTests(unittest.TestCase):
         return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"
                 and game.engine.display_name(card.object_id) == source.printed_name]
 
+    def _check_grant_dependencies(self, game, source):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replicate_model import ARTIFACT_REPLICATE_CAPABILITY
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        profile = "commander_review"
+        direct = {ARTIFACT_REPLICATE_CAPABILITY, REPLICATE_CAPABILITY}
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(bound["strict"], bound["blockers"])
+        self.assertEqual(direct, set(bound["declared_capabilities"]))
+        self.assertLessEqual(direct, set(bound["required_registered_capabilities"]))
+        # Both direct declarations are mandatory, even when the other one
+        # still transitively reaches the missing component.
+        for missing in sorted(direct):
+            with self.subTest(omit_declaration=missing):
+                keep = [cap for cap in program.capability_dependencies if cap != missing]
+                detached = replace(program, capability_dependencies=keep,
+                                   capability_closure=self.registry.closure(keep, profile=profile).to_dict())
+                denied = bind_semantic_program_runtime(detached, capability_registry=self.registry, profile=profile)
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + missing, denied["blockers"])
+
+        # Preserve edges and all unrelated evidence. A missing registry
+        # fingerprint or a stale program alone would be a vacuous negative.
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        evidence = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        original = self.registry.closure(direct, profile=profile)
+        self.assertTrue(original.trusted, original.blockers)
+        owners = direct | {"target.revalidate_resolution", "trigger.event.normalized_spell_cast",
+                           "trigger.placement.apnap"}
+        self.assertLessEqual(owners, set(original.reachable))
+        for missing in sorted(owners):
+            with self.subTest(block_authority=missing):
+                changed = deepcopy(document)
+                row = next(r for r in changed["capabilities"] if r["id"] == missing)
+                row.update(status="blocked", blockers=["Isolated grant dependency withdrawal"])
+                registry = build_verified_capability_registry(
+                    changed, declaration_source=evidence, discovered_test_ids=known)
+                closure = registry.closure(direct, profile=profile)
+                self.assertFalse(closure.trusted)
+                self.assertIn("status:" + missing + ":blocked", closure.blockers)
+                self.assertNotIn("evidence_index:unverified", closure.blockers)
+                ir = compile_oracle_card(self.db.by_oracle_id(source.oracle_id),
+                                         capability_registry=registry, capability_profile=profile)
+                self.assertNotEqual("exact", ir.status)
+                denied = bind_semantic_program_runtime(
+                    replace(program, capability_closure=closure.to_dict()),
+                    capability_registry=registry, profile=profile)
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:closure_untrusted", denied["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", denied["blockers"])
+
     def test_replicate_original(self):
         from quorune.replicate_model import ARTIFACT_REPLICATE_CAPABILITY, ARTIFACT_REPLICATE_TEMPLATE
         from quorune.rules.casting.replicate_costs import compiled_replicate_specs
@@ -398,6 +454,7 @@ class GrantedReplicateArtifactTests(unittest.TestCase):
 
         game = self.session(70256101)
         source = self.grant(game, zone="hand")
+        self._check_grant_dependencies(game, source)
         artifact = self.add(game.engine, "Memnite", zone="hand")
         other = self.add(game.engine, "Grizzly Bears", zone="hand")
         foreign = self.add(game.engine, "Sol Ring", zone="hand", seat="B")
@@ -442,6 +499,72 @@ class GrantedReplicateArtifactTests(unittest.TestCase):
                 self.assertEqual(1, len(game.engine._current_turn_history("spell_cast")))
                 self.replay(game)
 
+    def _check_live_grant_omission(self, expected):
+        from quorune.rules.casting import replicate_costs
+
+        read_grants = replicate_costs._artifact_grants
+
+        def quoted(limit):
+            # A fresh priority decision must exercise the real cast-cost
+            # builder, even if a prior game cached its legal actions.
+            game = self.session(70256105)
+            gallery = self.add(game.engine, "Mirror Gallery")
+            self.grant(game)
+            second = self.grant(game, seat="B", ref="other-grant")
+            game.engine.change_control(second.object_id, "A", reason="Second live grant")
+            card = self.add(game.engine, "Memnite", zone="hand")
+            observed = []
+
+            def omit(host, candidate, seat, cast_type_line):
+                grants = read_grants(host, candidate, seat, cast_type_line)
+                if candidate.object_id != card.object_id:
+                    return grants
+                observed.append(tuple(g.instance_id for g in grants))
+                return grants[:limit]
+
+            with mock.patch.object(replicate_costs, "_artifact_grants", side_effect=omit):
+                scenario.prepare_checkpoint(self, game, gallery, mana={"C": 6, "U": 3})
+                offers = self.offers(game, card)
+            self.assertTrue(observed)
+            self.assertTrue(all(len(pair) == 2 for pair in observed), observed)
+            self.assertEqual({s.rsplit("+replicate:", 1)[1] for s in expected}, set(observed[0]))
+            return offers
+
+        # Omitting one instance must leave the other exactly once. Omitting
+        # both removes the paid options but leaves the ordinary cast legal.
+        self.assertEqual([expected[0]], quoted(1))
+        self.assertEqual([], quoted(0))
+
+    def _check_paid_trigger_omission(self, game, action, first):
+        from quorune.rules.casting import commit
+
+        # Restore the same real pending payment prompt. Only the delivered
+        # trigger batch changes; both payments must still be committed.
+        branch = self.replay(game, load=True)
+        build = commit.replicate_trigger_items
+        observed = []
+
+        def omit_last(host, *, spell, card, program):
+            items = build(host, spell=spell, card=card, program=program)
+            if len(items) != 2:
+                return items
+            observed.append(tuple(t.context["copy_count"] for t in items))
+            return items[:1]
+
+        with mock.patch.object(commit, "replicate_trigger_items", side_effect=omit_last):
+            scenario.accepted_action(self, branch.act, "pilot:A", {
+                "action_id": action, "cost_option": first, "replicate_count_1": 1,
+                "replicate_count_2": 2, "pay": "auto",
+            })
+        self.assertTrue(observed)
+        self.assertEqual({(1, 2)}, set(observed))
+        spell, remaining = branch.state.stack
+        facts = spell.context["replicate_paid"]["instances"]
+        self.assertEqual([1, 2], [f["count"] for f in facts])
+        self.assertEqual(0, sum(branch.state.players["A"].mana_pool.values()))
+        self.assertEqual(facts[0], remaining.context["replicate_paid"])
+        self.assertEqual(1, remaining.context["copy_count"])
+
     def test_replicate_independent(self):
         game = self.session(70256105)
         gallery = self.add(game.engine, "Mirror Gallery")
@@ -453,6 +576,8 @@ class GrantedReplicateArtifactTests(unittest.TestCase):
         first, other = self.offers(game, source)
         self.assertNotEqual(first, other)
         action = "cast:" + source.ref
+        self._check_live_grant_omission((first, other))
+        self._check_paid_trigger_omission(game, action, first)
         for wrong in ({"replicate_count": 1}, {"replicate_count_1": 1, "replicate_count_3": 1},
                       {"replicate_count_1": 1, "replicate_count_2": -1}, {"replicate_count_2": 2}):
             self.reject(game, action, cost_option=first, pay="auto", **wrong)
