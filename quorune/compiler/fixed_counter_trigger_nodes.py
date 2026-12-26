@@ -1188,11 +1188,22 @@ def fixed_typed_event_effect_trigger_node(
                 grouped_departure=departure_result is not None))
     ):
         return None
+    from .fixed_resolution_characteristic_queries import SOURCE_ATTACK_SET
+
+    # Keep the result-family tag in runtime coverage so the exact query is rechecked.
+    attack_set_owners = ()
+    if template == SOURCE_ATTACK_SET:
+        from ..rules.fixed_resolution_characteristic_shapes import source_attack_set_dependencies
+
+        attack_set_owners = source_attack_set_dependencies(effects, target_schema, body_mechanics)
+        if not attack_set_owners:
+            return None
     mechanics = (
         "cr-603-handling-triggered-abilities", FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
         *binding.event_mechanics, *body_mechanics,
     )
     runtime_coverage = (
+        *((SOURCE_ATTACK_SET,) if attack_set_owners else ()),
         *_event_runtime_coverage(
             binding, effect_mechanics=body_mechanics, result_template_id=template,
             current_ability=(
@@ -1209,6 +1220,7 @@ def fixed_typed_event_effect_trigger_node(
         effects=effects, target_schema=target_schema, mechanics=mechanics,
         explicit_capabilities=(
             *binding.explicit_capabilities,
+            *attack_set_owners,
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
         ),
