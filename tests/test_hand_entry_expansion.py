@@ -110,6 +110,7 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
             write_fixture_card_subset(fixtures, folder, filename, names)
             for filename, names in (
                 ("pinned-ci-backfill-part-01-cards.json", {SCOTT, "Containment Priest"}),
+                ("shared-card-records.json", {"Fervor", "Suppression Field"}),
                 ("private-hand-collection-cards.json", {"Generic Collection Counter", "Generic Collection Watcher"}),
                 ("activation-paid-sacrifice-stat-cards.json", {"Stifle"}),
                 ("station-symbol-cards.json", {"Galvanizing Sawship"}),
@@ -134,8 +135,8 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
             self.add(engine, name, ref=f"controlled-land-{index}")
         return game, source
 
-    def _activate_deployment(self, game, source):
-        offer = self.ready(game, source, {"C": 6})
+    def _activate_deployment(self, game, source, *, available=6):
+        offer = self.ready(game, source, {"C": available})
         self.checkpoint(game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertEqual([offer["id"]], [row["id"] for row in actions
@@ -176,6 +177,55 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.rules.hand_entry_followup import distinct_land_entry_runtime_dependencies
+
+        from inherited_composition_fixture import InheritedNativeFixture
+        from quorune.compiler import activation_paid_sacrifice_results as compiler
+
+        record = self.db.by_oracle_id(SCOTT_ID)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        self.assertEqual("exact", compile_oracle_card(record, **options).status)
+        with patch.object(compiler, "_distinct_land_counter_activation", return_value=None) as omitted:
+            missing = compile_oracle_card(record, **options)
+            self.assertTrue(omitted.called)
+            self.assertNotEqual("exact", missing.status)
+            self.assertFalse(any(n.lowerable for f in missing.faces for n in f.nodes))
+        self.assertEqual("exact", compile_oracle_card(record, **options).status)
+        for authority in (
+            "activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters",
+            "counter.producer.distinct_land_hand_entry", "quantity_expression.distinct_public_names",
+            "zone.move.fixed_private_hand_choice", "zone.change.destination_replacement",
+            "counter.placement.quantity_replacement", "activation.mana_cost.static_generic",
+            "activation.tap_untap_cost.haste",
+        ):
+            with self.subTest(withdrawn=authority):
+                InheritedNativeFixture.assert_shared_capability_required(self, SCOTT_ID, authority)
+
+        # An actual static price modifier changes the live quote, not the printed six.
+        # Haste permits the same-turn tap, but cannot waive the additional generic cost.
+        for amount in (6, 8):
+            with self.subTest(taxed_mana=amount):
+                game, source = self._deployment_game(287059)
+                source.acquired_control_turn_count = game.state.players["A"].turns_begun
+                self.add(game.engine, "Fervor")
+                self.add(game.engine, "Suppression Field", seat="B")
+                body = self.add(game.engine, "Generic Bound Body", zone="hand")
+                if amount == 6:
+                    game.state.players["A"].mana_pool["C"] = amount
+                    prepare_fixture_main_phase(game, "A")
+                    self.checkpoint(game)
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    self.assertFalse([a for a in actions if a["id"].startswith(f"activate:{source.ref}:")])
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"},
+                    )
+                    self.assertFalse(game.state.cards[source.object_id].tapped)
+                else:
+                    self._activate_deployment(game, source, available=amount)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    entered = self._select_entrant(game, body)
+                    self.assertEqual("battlefield", entered.zone)
+                    self.assertFalse(entered.counters)
+                self.replay(game, load=True)
 
         for invalid in ("summoning sickness", "tapped", "short mana"):
             with self.subTest(invalid=invalid):
@@ -303,7 +353,18 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
                 life = game.state.players["A"].life
                 self._activate_deployment(game, source)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
-                entered = self._select_entrant(game, body)
+                # Observe the real dispatch boundary before an ETB trigger can be queued.
+                dispatch = type(game.engine)._dispatch_zone_change_events
+                arrivals = []
+
+                def observe(engine, card, *args, **kwargs):
+                    if card.object_id == body.object_id and card.zone == "battlefield":
+                        arrivals.append((card.counters.get("+1/+1", 0), card.counters.get("charge", 0)))
+                    return dispatch(engine, card, *args, **kwargs)
+
+                with patch.object(type(game.engine), "_dispatch_zone_change_events", new=observe):
+                    entered = self._select_entrant(game, body)
+                self.assertEqual([(expected, 0)], arrivals)
                 self.assertEqual("battlefield", entered.zone)
                 self.assertEqual(expected, entered.counters.get("+1/+1"))
                 self.assertNotIn("charge", entered.counters)
@@ -346,6 +407,42 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
                 self.replay(game, load=True)
                 observed.add((name, count))
         self.assertEqual({("Galvanizing Sawship", 2), ("Galvanizing Sawship", 3), (DUAL_TYPE, 2)}, observed)
+
+        # Kill each producer omission through the ordinary activation and replacement
+        # tree. Leave the submitted descriptor, selected hand card and program intact.
+        from quorune.semantic_runtime import zone_replacements
+
+        produce = zone_replacements.effect_entry_counter_effects
+        for kind, name, omitted_pair, restored_pair in (
+            ("creature", "Generic Bound Body", (0, 0), (2, 0)),
+            ("spacecraft", "Galvanizing Sawship", (0, 0), (0, 2)),
+            ("creature", DUAL_TYPE, (0, 2), (2, 2)),
+            ("spacecraft", DUAL_TYPE, (2, 0), (2, 2)),
+        ):
+            with self.subTest(omitted=kind, card=name):
+                game, source = self._deployment_game(287060, ("Forest", "Island"))
+                target = self.add(game.engine, name, zone="hand")
+                self._activate_deployment(game, source)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                restored = self.replay(game, load=True)
+                removed = []
+
+                def without_role(*, object_ref, counters):
+                    if object_ref == target.ref:
+                        removed.extend(c.counter_name for c in counters if c.required_entry_type == kind)
+                        counters = tuple(c for c in counters if c.required_entry_type != kind)
+                    return produce(object_ref=object_ref, counters=counters)
+
+                with patch.object(zone_replacements, "effect_entry_counter_effects", side_effect=without_role):
+                    mutant = self._select_entrant(game, target)
+                self.assertEqual({"+1/+1" if kind == "creature" else "charge"}, set(removed))
+                self.assertEqual("battlefield", mutant.zone)
+                self.assertEqual(omitted_pair, (mutant.counters.get("+1/+1", 0), mutant.counters.get("charge", 0)))
+                self.assertIs(zone_replacements.effect_entry_counter_effects, produce)
+                live = self._select_entrant(restored, restored.state.cards[target.object_id])
+                self.assertEqual("battlefield", live.zone)
+                self.assertEqual(restored_pair, (live.counters.get("+1/+1", 0), live.counters.get("charge", 0)))
+                self.replay(restored, load=True)
 
         game, source = self._deployment_game(287057, ("Forest",))
         self.add(game.engine, "Containment Priest", seat="B")
